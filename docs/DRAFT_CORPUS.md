@@ -11,6 +11,58 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-11-29 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 29 13:19Z, `_state_rev` 3594,
+`publication_control.enabled=true`). 2 pending, both graded already: Charleston `draft_20261126_053109_66` (C+ Nov 26,
+~81.7h) and The Battery `draft_20261127_003535_68` (C+ Nov 28, ~62.7h). Not re-graded; grades stand. Correction:
+the Nov 28 section gave Charleston as ~81.5h; it was ~57.5h then. It is ~81.7h now.
+
+**Queue movement since Nov 28:** nothing drafted to pending, nothing rejected. One draft auto-posted between pulls
+(ungraded, never pending at a pull):
+- Limnos `observed_metar_gust`, Nov 29 13:18Z (tweet `2127029617441616322`): "Limnos Island airport, Greece: a
+  94 km/h (59 mph) gust reported at 12:50 UTC, 29 Nov."
+
+Candidate log also shows a Wekweètì/Sarh `observed_metar_contrast` pair (Nov 29) that didn't reach pending.
+
+**Publish state:** Charleston unchanged, `publish_outcome: unknown`, no `tweet_id`. Battery still held
+`automatic_text_over_200_scalars`, no attempt.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** nothing new to grade. Both pending coastal drafts are now past 48h with dated observations,
+so both are strict staleness candidates. The one post today is the 3rd gust on the timeline. It leads with km/h
+again (2nd in a row), so the gust lead-unit fix holds. The bundle `where` field reads "Limnos Island Arpt" but
+the copy says "airport", the same as Ushuaia and Sørvágur: gust copy normalises the label, pair copy doesn't.
+
+### Observed (not graded)
+**Limnos gust (posted)** — label opener ("Place, Country:") 3/3 gusts. No slash name this time (Ushuaia and
+Sørvágur both had one). km/h (mph), no knots. No close; the line ends on the timestamp. Clean, reads as a log entry.
+Gust type: 3 posts, 3 openers the same.
+
+**Wekweètì/Sarh pair (candidate, not drafted)** — no Yakutsk. Sarh was the warm half on Nov 18 (11 days ago,
+rejected, never posted), so it sits outside the proposed 7-day key.
+
+### Patterns
+1. **P_metar_card +1 (10 cycles, observational).** Gust opener 3/3. Gust lead unit fixed 2 posts running: the Nov 26
+   addendum item can be dropped.
+2. P_close, P_coastal_lead: not tested (0 graded, no coastal text).
+3. P_event_sat: no new evidence. Unseen 2 cycles (Nov 28–29).
+4. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- **Operator: reject Charleston and Battery.** Both are dated gauge residuals >48h old. Check Charleston against the
+  timeline first (`publish_outcome: unknown`). Bot TTL (`staleness_ttl_7d`) would clear Charleston ~Dec 3 05:31Z and
+  Battery ~Dec 4 00:35Z if left.
+- Operator: P_coastal_lead is still the cheapest fix on the list. Two pending coastal drafts aged out unposted; the
+  Battery one was held only for length, which the residual-first shape solves.
+- Infra: gist write still 403 ("sessions are bound to their configured repositories"); staleness reject skipped.
+  The session harness only permits pushing to `claude/pensive-wozniak-7ytjsj`, so this cycle's commit is on that
+  branch, stacked on `daily-plan-current` (fast-forwardable), not on `daily-plan-current` itself. No Nov 27 gap
+  this time: Nov 28 → Nov 29 is consecutive.
+
+---
+
 ## 2026-11-28 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Nov 28 13:24Z, `_state_rev` 3571,
