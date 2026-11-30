@@ -1,0 +1,3 @@
+# The verified inventory uses csv.DictWriter's CRLF bytes. Preserve its digest
+# while retaining the normal whitespace checks for every field and other file.
+data/stations.csv whitespace=blank-at-eol,blank-at-eof,space-before-tab,cr-at-eol
