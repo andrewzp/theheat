@@ -232,20 +232,23 @@ def _fetch_detail(code: str, *, strict: bool) -> Mapping[str, Any] | None:
         )
         payload = response.json()
         assert_response_schema(payload, ["results"], SOURCE_NAME)
-        results = payload.get("results") if isinstance(payload, Mapping) else None
-        if not isinstance(results, list) or not results:
+        results = payload["results"]
+        if not isinstance(results, list):
+            raise _UnboundActivationDetail
+        count = payload.get("count", len(results))
+        if (
+            len(results) > 1
+            or type(count) is not int
+            or count != len(results)
+            or payload.get("next") is not None
+            or payload.get("previous") is not None
+        ):
+            raise _UnboundActivationDetail
+        if not results:
             return None
         detail = results[0]
-        # A successful HTTP response and a code in the request do not bind
-        # the returned impact statistics to the summary's activation.
-        count = payload.get("count", 1)
-        if (
-            len(results) != 1
-            or not isinstance(detail, Mapping)
-            or detail.get("code") != code
-            or type(count) is not int or count != 1
-            or payload.get("next") is not None
-        ):
+        # The request's code does not bind the returned impact statistics.
+        if not isinstance(detail, Mapping) or detail.get("code") != code:
             raise _UnboundActivationDetail
         return detail
     except (requests.RequestException, ValueError, SourceFetchError) as exc:

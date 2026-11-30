@@ -105,11 +105,21 @@ def test_unbound_detail_holds_one_activation_and_preserves_the_valid_peer(monkey
     assert len(responses.calls) == 3
 
 
+@pytest.mark.parametrize(
+    "mutations",
+    [
+        {"next": "https://example.invalid/next"},
+        {"previous": "https://example.invalid/previous"},
+        {"results": [], "next": "https://example.invalid/next"},
+        {"results": [], "count": 1},
+        {"results": None, "count": 0},
+    ],
+)
 @responses.activate
-def test_detail_continuation_holds_the_only_activation_without_fallback():
+def test_invalid_detail_envelope_holds_the_only_activation_without_fallback(mutations):
     code = "EMSR991"
     bad = _detail_payload(code)
-    bad["next"] = DETAIL_URL + "?code=EMSR991&offset=1"
+    bad.update(mutations)
     responses.add(responses.GET, SUMMARY_URL, json=_summary_payload(results=[_summary_row(code)]))
     responses.add(responses.GET, DETAIL_URL, json=bad)
     state = fresh_state()
@@ -119,4 +129,18 @@ def test_detail_continuation_holds_the_only_activation_without_fallback():
     row = run["sources"][0]
     assert (row["status"], row["observed"], row["promoted"]) == ("degraded", 1, 0)
     assert row["details"]["detail_identity_holds"] == 1
+    assert len(responses.calls) == 2
+
+
+@responses.activate
+def test_genuine_empty_detail_retains_summary_only_behavior():
+    responses.add(responses.GET, SUMMARY_URL, json=_summary_payload(results=[_summary_row()]))
+    responses.add(responses.GET, DETAIL_URL, json=_summary_payload())
+    state = fresh_state()
+    run: dict[str, Any] = {"id": "invented-empty-flood-detail", "sources": []}
+    runner.run_copernicus_ems(state, run)
+    assert not state.get("_triage_queue") and not state["drafts"]
+    row = run["sources"][0]
+    assert (row["status"], row["observed"], row["promoted"]) == ("success", 1, 0)
+    assert not row.get("details")
     assert len(responses.calls) == 2
