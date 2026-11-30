@@ -1,3 +1,7 @@
+## 0.9.109.193 — 2026-11-30
+
+- Require a unique Copernicus Rapid Mapping detail response for the requested flood activation before using its impact statistics. Report mismatches as degraded source runs and keep valid peer activations available.
+
 ## 0.9.109.192 — 2026-11-30
 
 - Adopt the existing checksum-verified station-threshold maintenance candidate through November 25 and its matching inventory. Preserve incomplete later coverage, exact database verification, source/QC/history requirements and operating limits.
