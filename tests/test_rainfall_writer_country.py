@@ -17,13 +17,16 @@ REAL_SAFETY = safety.check_llm
 
 
 @pytest.mark.parametrize("country_named,factual_pass", [(False, True), (True, False), (True, True)])
+@pytest.mark.parametrize("city,country,wrong_label", [
+    ("Seattle", "US", "WA"), ("Paris", "France", "FR"), ("Ahmedabad", "India", "IN"),
+])
 def test_required_country_instruction_reaches_writer_without_bypassing_checks(
-    monkeypatch, world, country_named, factual_pass,  # noqa: F811
+    monkeypatch, world, country_named, factual_pass, city, country, wrong_label,  # noqa: F811
 ):
     transport, state, _run, _old_calls, _old_stages, _module = world
     transport.rows = [next(row for row in gpm.load_cities()
-                           if row["city"] == "Seattle" and row["country"] == "US")]
-    place = "Seattle, US" if country_named else "Seattle, WA"
+                           if row["city"] == city and row["country"] == country)]
+    place = f"{city}, {country if country_named else wrong_label}"
     body = TEXT.split("\n")[0].replace("Paris, France", place)
     monkeypatch.setattr(writer, "write_tweet", REAL_WRITER)
     monkeypatch.setattr(fact_check, "fact_check", REAL_FACT_CHECK)
@@ -35,7 +38,8 @@ def test_required_country_instruction_reaches_writer_without_bypassing_checks(
     collect(world)
     [request] = [request for stage, request in models.requests if stage == "writer"]
     prompt = json.dumps(request["messages"])
-    assert "explicitly include the source country from bundle.country beside the place" in prompt
+    assert "current_facts entry labelled 'country' beside the place" in prompt
+    assert "identity code, not a substitute for that display value" in prompt
     assert "A US state or region cannot replace that country" in prompt
     assert "Do not infer or add an unsupplied state or country" in prompt
     if not country_named:
