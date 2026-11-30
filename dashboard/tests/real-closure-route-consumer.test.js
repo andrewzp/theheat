@@ -21,10 +21,12 @@ const sha = text => createHash("sha256").update(text, "utf8").digest("hex")
 
 function seed(count = 2) {
   const at = new Date().toISOString()
+  // Exercise current command conflicts, not the separate 30-day rejected-row
+  // retention policy. A fixed old creation date eventually changes this fixture.
   const drafts = Array.from({ length: count }, (_, index) => {
     const id = `draft_route_${index + 1}`
     const draft = { id, event_id: `event_${id}`, type: "hot10", status: "pending", text: `Invented City ${index + 1} reached 40°C today.`,
-      created_at: "2026-10-30T12:00:00Z", score: { total: 60 }, approval_policy: { can_auto_approve: true, recommended_delay_minutes: 30 },
+      created_at: at, score: { total: 60 }, approval_policy: { can_auto_approve: true, recommended_delay_minutes: 30 },
       review_context: { source: "invented observations", two_bot: { bundle: { event_id: `event_${id}`, headline_value: 40 },
         fact_check: { passed: true, extracted_claims: [{ kind: "measurement", value: 40 }] }, critic: { passed: true } } } }
     const proof = draft.review_context.two_bot
