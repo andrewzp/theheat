@@ -11,6 +11,74 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-11-30 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 30 10:34Z, `_state_rev` 3613,
+`publication_control.enabled=true`). 2 pending, both graded before and not re-graded: Charleston
+`draft_20261126_053109_66` (C+ Nov 26, ~105.5h) and The Battery `draft_20261127_003535_68` (C+ Nov 28, ~86.5h).
+No Nov 29 cycle landed on the rolling branch (last commit Nov 28), so this covers the Nov 28 ~15:00Z pull to now.
+Correction: the Nov 28 entry gave Charleston as ~81.5h; it was ~57.5h at that pull. It was over 48h either way.
+
+**Why there's nothing fresh:** everything new since Nov 28 auto-posted inside ~90s of drafting, so nothing
+was pending at a pull. Nothing rejected. Posted (ungraded):
+- Limnos `observed_metar_gust`, Nov 29 13:17Z (tweet `2127029617441616322`): "Limnos Island airport, Greece: a
+  94 km/h (59 mph) gust reported at 12:50 UTC, 29 Nov."
+- San Francisco `coastal_observed_report`, Nov 29 22:41Z (tweet `2127171459105816964`, score 62): "San Francisco,
+  CA gauge (NOAA preliminary): 2.22 m above MLLW at 22:30 UTC, 29 Nov — 0.5 m (2 ft) above the predicted tide."
+- Seattle `coastal_observed_report`, Nov 30 08:09Z (tweet `2127314398163194181`, score 62): "Seattle, WA gauge
+  (NOAA preliminary): 1.49 m above MLLW at 07:54 UTC, 30 Nov — 0.5 m (2 ft) above the predicted tide."
+
+Killed before pending: Valledupar/Pumerejo Arpt / Yakutsk Arpt pair (critic `weak_signal`, Nov 29 20:31Z);
+Yakutsk/Learmonth pair (`triage_cap`, Nov 30 08:08Z). The rest of the ledger is score-gate and
+`type_has_no_automatic_arming_route` holds (82 FIRMS fire rows, 3 `absolute_extreme`, 1 quake). No writer text.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the coastal posts have settled on Baltimore's template. SF and Seattle read word-for-word
+like it: "X, ST gauge (NOAA preliminary): N m above MLLW at T — R m (F ft) above the predicted tide." That's
+5/5 coastal texts leading with the datum reading, 3/3 posts in the same frame. Both new residuals are 0.50 m
+(observed − predicted: 2.222 − 1.722, 1.488 − 0.986), which is 1.6 ft, printed as "2 ft". Whole-foot rounding
+overstates the imperial figure by about a quarter on the smallest residuals, and those are the ones posting now
+(score 62 against a 60 floor). The Nov 28 one-decimal addendum covers it.
+
+### Observed (not graded)
+**SF + Seattle coastal (posted)** — attribution up front, ends on the residual, no "at that moment", no
+parenthetical close. That is better than Charleston and Battery. It still opens on gauge height plus "MLLW", a
+number a reader can't calibrate. "0.5 m (2 ft)": metric first on US stations, feet rounded up from 1.6.
+Two West Coast gauges at the same small residual ~9.5h apart; separate stations, not P_event_sat.
+
+**Limnos gust (posted)** — km/h leads again (2nd gust in a row since Sørvágur), so the Nov 26 gust-unit
+addendum is met. No slash name, "airport" not "Arpt". Label opener ("Limnos Island airport, Greece:") and
+no close remain. 3rd posted gust, same skeleton.
+
+**Valledupar/Yakutsk (critic-killed)** — card shape and "Arpt" ×2 in the summary label. Yakutsk is the cold
+half again ~92h after its 5th post (Teresina, Nov 26 00:19Z). The critic caught it on `weak_signal`; a 2-per-7d
+station cap would have held it upstream (Tambacounda Nov 23 + Teresina Nov 26 already inside 7 days).
+
+### Carry-over (not re-graded)
+- Charleston — C+ (Nov 26). ~105.5h. Still `publish_outcome: unknown`, no tweet_id. Strict stale, 2nd cycle.
+- The Battery — C+ (Nov 28). ~86.5h. Held `automatic_text_over_200_scalars`. Strict stale, 1st cycle.
+
+### Patterns
+1. **P_coastal_lead +1 (3 cycles, observational; 5/5 coastal texts datum-first).** The posted form is now a
+   fixed template. Feet rounding issue (1.6 → "2 ft") adds weight to the one-decimal addendum.
+2. **P_metar_card +1 (10 cycles, observational).** Gust lead-unit fix holds 2/2; drop that addendum. Label
+   opener holds 3/3 gust posts.
+3. **P_event_sat +1 (12 cycles, observational).** Yakutsk in 2 more candidates (1 critic-killed, 1 capped);
+   none reached the timeline.
+4. P_close: not counted (no graded draft); not archived under the graded-cycle rule.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- **Operator: reject Charleston and Battery from the dashboard.** Both dated observations, both >48h. Check
+  the timeline for Charleston first (`publish_outcome: unknown`). The bot's 7d TTL would clear Charleston ~Dec 3.
+- Operator: P_coastal_lead is the cheapest fix on the list. The type auto-posts about once a day now, and every
+  post carries the datum lead plus whole-foot rounding.
+- Infra: no Nov 29 cycle on the branch. Gist API 403 ("sessions are bound to their configured repositories"),
+  so the staleness write is skipped again.
+
+---
+
 ## 2026-11-28 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Nov 28 13:24Z, `_state_rev` 3571,
