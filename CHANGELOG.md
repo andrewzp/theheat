@@ -1,3 +1,7 @@
+## 0.9.109.196 — 2026-11-30
+
+- Start the automatic IMERG Late daily lookup at the newest UTC day that has reached the product's 14-hour publication target. Keep the same starting date when falling back to point reads.
+
 ## 0.9.109.195 — 2026-11-30
 
 - Hold an IMERG point estimate when the fallback response identifies a different grid cell. Other valid points remain eligible in the same run.
