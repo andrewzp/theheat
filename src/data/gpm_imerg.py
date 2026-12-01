@@ -91,9 +91,9 @@ STRICT_REPEATED_FAILURE_LIMIT = 3
 # behavior shifts.
 DEFAULT_REQUEST_TIMEOUT_S = 60.0
 DEFAULT_RETRY_BACKOFF_S = 10.0
-# The Late daily product publishes ~1-2 days after the observation date, so the
-# default "yesterday" request is frequently a 404. Walk back up to this many
-# days to the most recent file that actually exists. Env-tunable.
+# NASA's 3IMERGDL target is 14 hours after the UTC data day closes.
+# The target does not guarantee publication. Keep the existing bounded walkback.
+LATE_DAILY_RELEASE_DELAY = timedelta(hours=14)
 DEFAULT_MAX_LOOKBACK_DAYS = 5
 # Reference point for the date-availability probe — any valid grid cell works;
 # we only care whether the file exists (200 vs 404), not the precip value.
@@ -641,6 +641,9 @@ def _fetch_daily_precip_primary(
     # failure they raise _GridFetchUnavailable and we fall through to the next
     # configured grid source, then finally the legacy OPeNDAP per-city path, so
     # alternate feeds can never regress gpm.
+    lookup_start = target_date
+    if lookup_start is None:
+        lookup_start = _default_start_date() if product.lower() == "late" else date.today() - timedelta(days=1)
     source = _gpm_source()
     grid_chain = _gpm_grid_source_chain(source)
     for chain_index, grid_source in enumerate(grid_chain, start=1):
@@ -649,6 +652,7 @@ def _fetch_daily_precip_primary(
                 grid_source,
                 cities,
                 target_date=target_date,
+                lookup_start=lookup_start,
                 product=product,
                 max_cities=max_cities,
                 token=token,
@@ -677,11 +681,10 @@ def _fetch_daily_precip_primary(
     if target_date is not None:
         requested_date = target_date
     else:
-        # No explicit date: walk back to the latest published Late file rather
-        # than blindly requesting yesterday (a 404 before NASA posts it, which
-        # is correctly non-retryable and so silently failed the whole source).
+        # Use the same starting day as the grid path, even if a slow grid
+        # attempt crossed the UTC availability boundary.
         requested_date = _resolve_available_date(
-            start_date=_default_start_date(),
+            start_date=lookup_start,
             product=product,
             headers=headers,
             max_lookback=_max_lookback_days(),
@@ -1086,8 +1089,9 @@ def _retry_backoff_s() -> float:
 
 
 def _default_start_date() -> date:
-    """First date to try for the Late daily product: yesterday."""
-    return date.today() - timedelta(days=1)
+    """First completed UTC day old enough for the Late daily lookup."""
+    cutoff = datetime.now(timezone.utc) - LATE_DAILY_RELEASE_DELAY
+    return cutoff.date() - timedelta(days=1)
 
 
 def _max_lookback_days() -> int:
@@ -1362,6 +1366,7 @@ def _fetch_daily_precip_grid(
     cities: list[Mapping[str, Any]] | None,
     *,
     target_date: date | None,
+    lookup_start: date,
     product: str,
     max_cities: int | None,
     token: str,
@@ -1397,7 +1402,7 @@ def _fetch_daily_precip_grid(
         else:
             resolved_date, grid_bytes = _fetch_grid_with_walkback(
                 source,
-                start_date=_default_start_date(),
+                start_date=lookup_start,
                 product=product,
                 token=token,
                 max_lookback=_max_lookback_days(),
