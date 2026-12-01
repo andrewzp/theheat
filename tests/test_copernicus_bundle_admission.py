@@ -1,7 +1,9 @@
 """Invented activation through the real builder, evidence gate, drain and checks."""
 from dataclasses import asdict, replace
+from typing import Any
 
 import pytest
+import responses
 
 from src.orchestrator import triage_queue
 from src.orchestrator.sources import copernicus_ems as runner
@@ -11,7 +13,14 @@ from src.two_bot.intern.disasters import build_global_flood_bundle
 from src.two_bot.types import WriterResult
 from tests.live_content_harness import trap_network
 from tests.operation_budget_helpers import Spies, fresh_state
-from tests.test_copernicus_ems import _activation
+from tests.test_copernicus_ems import (
+    DETAIL_URL,
+    SUMMARY_URL,
+    _activation,
+    _detail_payload,
+    _summary_payload,
+    _summary_row,
+)
 
 
 def test_builder_exposes_the_exact_activation_url_as_primary_evidence():
@@ -50,7 +59,7 @@ def test_actual_runner_reaches_every_check_and_stays_manual_pending(monkeypatch)
 
     monkeypatch.setattr(pipeline.writer, "write_tweet", write)
     state = fresh_state()
-    run = {"id": "invented-copernicus-admission", "sources": []}
+    run: dict[str, Any] = {"id": "invented-copernicus-admission", "sources": []}
     runner.run_copernicus_ems(state, run)
     assert len(state.get("_triage_queue", [])) == 1
     assert triage_queue._drain_and_write_triage_queue(state, run) == 1
@@ -61,3 +70,77 @@ def test_actual_runner_reaches_every_check_and_stays_manual_pending(monkeypatch)
     assert "approval_binding" not in draft
     assert state["flood_activation_tiers"][event.activation_id] == event.severity
     assert run["sources"][0]["drafted"] == 1
+
+
+@pytest.mark.parametrize("invalid_detail", ["foreign_code", "missing_code", "multiple_results", "non_object"])
+@responses.activate
+def test_unbound_detail_holds_one_activation_and_preserves_the_valid_peer(monkeypatch, invalid_detail):
+    for name, value in (("THEHEAT_TRIAGE_ENABLED", "1"), ("THEHEAT_HAZARD_EPISODES", "0")):
+        monkeypatch.setenv(name, value)
+    held, valid = "EMSR991", "EMSR992"
+    bad = _detail_payload(held)
+    bad["results"][0]["stats"]["Population [No.]"] = 300_000
+    if invalid_detail == "foreign_code":
+        bad["results"][0]["code"] = valid
+    elif invalid_detail == "missing_code":
+        del bad["results"][0]["code"]
+    elif invalid_detail == "multiple_results":
+        bad["results"].append(_detail_payload(valid)["results"][0])
+        bad["count"] = 2
+    else:
+        bad["results"][0] = "a malformed activation detail"
+    responses.add(responses.GET, SUMMARY_URL, json=_summary_payload(results=[_summary_row(held), _summary_row(valid)]))
+    for code, payload in ((held, bad), (valid, _detail_payload(valid))):
+        responses.add(responses.GET, DETAIL_URL, json=payload,
+                      match=[responses.matchers.query_param_matcher({"code": code})])
+
+    state = fresh_state()
+    run: dict[str, Any] = {"id": "invented-flood-detail-binding", "sources": []}
+    runner.run_copernicus_ems(state, run)
+
+    assert [item.event_id for item in state["_triage_queue"]] == [f"copernicus_flood_{valid}_major"]
+    row = run["sources"][0]
+    assert (row["status"], row["observed"], row["promoted"], row["drafted"]) == ("degraded", 2, 1, 0)
+    assert row["details"]["detail_identity_holds"] == 1
+    assert len(responses.calls) == 3
+
+
+@pytest.mark.parametrize(
+    "mutations",
+    [
+        {"next": "https://example.invalid/next"},
+        {"previous": "https://example.invalid/previous"},
+        {"results": [], "next": "https://example.invalid/next"},
+        {"results": [], "count": 1},
+        {"results": None, "count": 0},
+    ],
+)
+@responses.activate
+def test_invalid_detail_envelope_holds_the_only_activation_without_fallback(mutations):
+    code = "EMSR991"
+    bad = _detail_payload(code)
+    bad.update(mutations)
+    responses.add(responses.GET, SUMMARY_URL, json=_summary_payload(results=[_summary_row(code)]))
+    responses.add(responses.GET, DETAIL_URL, json=bad)
+    state = fresh_state()
+    run: dict[str, Any] = {"id": "invented-flood-detail-continuation", "sources": []}
+    runner.run_copernicus_ems(state, run)
+    assert not state.get("_triage_queue") and not state["drafts"]
+    row = run["sources"][0]
+    assert (row["status"], row["observed"], row["promoted"]) == ("degraded", 1, 0)
+    assert row["details"]["detail_identity_holds"] == 1
+    assert len(responses.calls) == 2
+
+
+@responses.activate
+def test_genuine_empty_detail_retains_summary_only_behavior():
+    responses.add(responses.GET, SUMMARY_URL, json=_summary_payload(results=[_summary_row()]))
+    responses.add(responses.GET, DETAIL_URL, json=_summary_payload())
+    state = fresh_state()
+    run: dict[str, Any] = {"id": "invented-empty-flood-detail", "sources": []}
+    runner.run_copernicus_ems(state, run)
+    assert not state.get("_triage_queue") and not state["drafts"]
+    row = run["sources"][0]
+    assert (row["status"], row["observed"], row["promoted"]) == ("success", 1, 0)
+    assert not row.get("details")
+    assert len(responses.calls) == 2

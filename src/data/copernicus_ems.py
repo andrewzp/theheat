@@ -68,6 +68,18 @@ class CopernicusFloodActivation:
     source_leg: str | None = None
 
 
+class FloodActivationBatch(list[CopernicusFloodActivation]):
+    """Keep detail identity holds visible, even when every row was held."""
+
+    def __init__(self, activations: list[CopernicusFloodActivation], *, detail_identity_holds: int):
+        super().__init__(activations)
+        self.detail_identity_holds = detail_identity_holds
+
+
+class _UnboundActivationDetail(Exception):
+    """The provider did not return one unambiguous detail for the requested code."""
+
+
 def _safe_float(value: object) -> float:
     try:
         if value in (None, "", "-", "NA"):
@@ -220,13 +232,25 @@ def _fetch_detail(code: str, *, strict: bool) -> Mapping[str, Any] | None:
         )
         payload = response.json()
         assert_response_schema(payload, ["results"], SOURCE_NAME)
-        results = payload.get("results") if isinstance(payload, Mapping) else None
-        if not isinstance(results, list) or not results:
+        results = payload["results"]
+        if not isinstance(results, list):
+            raise _UnboundActivationDetail
+        count = payload.get("count", len(results))
+        if (
+            len(results) > 1
+            or type(count) is not int
+            or count != len(results)
+            or payload.get("next") is not None
+            or payload.get("previous") is not None
+        ):
+            raise _UnboundActivationDetail
+        if not results:
             return None
-        first = results[0]
-        if not isinstance(first, Mapping):
-            raise SourceFetchError(f"{SOURCE_NAME} schema drift: detail result was not an object")
-        return first
+        detail = results[0]
+        # The request's code does not bind the returned impact statistics.
+        if not isinstance(detail, Mapping) or detail.get("code") != code:
+            raise _UnboundActivationDetail
+        return detail
     except (requests.RequestException, ValueError, SourceFetchError) as exc:
         if strict:
             raise SourceFetchError(f"Copernicus EMS flood detail fetch failed for {code}: {exc}") from exc
@@ -302,17 +326,22 @@ def _fetch_active_flood_activations_primary(
             assert_freshness(latest_update, SOURCE_NAME, _SUMMARY_MAX_AGE_DAYS)
 
         activations: list[CopernicusFloodActivation] = []
+        detail_identity_holds = 0
         for row in results:
             if not isinstance(row, Mapping):
                 if strict:
                     raise SourceFetchError(f"{SOURCE_NAME} schema drift: result was not an object")
                 continue
             code = str(row.get("code") or "").strip()
-            detail = _fetch_detail(code, strict=strict) if code else None
+            try:
+                detail = _fetch_detail(code, strict=strict) if code else None
+            except _UnboundActivationDetail:
+                detail_identity_holds += 1
+                continue
             activation = _parse_activation(row, detail)
             if activation is not None:
                 activations.append(activation)
-        return activations
+        return FloodActivationBatch(activations, detail_identity_holds=detail_identity_holds)
     except (requests.RequestException, ValueError, SourceFetchError) as exc:
         if strict:
             raise SourceFetchError(f"Copernicus EMS flood fetch failed: {exc}") from exc

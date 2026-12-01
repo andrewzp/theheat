@@ -80,13 +80,17 @@ def run_copernicus_ems(bot_state: BotState, current_run: dict | None) -> None:
                 on_draft_success=_on_success,
             )
         degraded_note = degraded_via(activations)
+        detail_holds = getattr(activations, "detail_identity_holds", 0)
+        if detail_holds:
+            degraded_note = f"Rapid Mapping detail did not identify one matching activation for {detail_holds} listing row(s)"
         _record_source_run(
             current_run, bot_state, "copernicus_ems", copernicus_start,
             status="degraded" if degraded_note else "success",
-            observed=len(activations),
+            observed=len(activations) + detail_holds,
             promoted=source_promoted,
             drafted=0,
             note=degraded_note,
+            details={"detail_identity_holds": detail_holds} if detail_holds else None,
         )
     except Exception as e:
         print(f"[alerts] Copernicus EMS flood error: {e}")
