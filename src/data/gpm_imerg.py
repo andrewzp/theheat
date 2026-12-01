@@ -1301,28 +1301,46 @@ def _parse_ascii_value(
     """
     name = re.escape(variable)
     number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+    target = rf"(?:{name}\.)?{name}"
+    spatial_map = rf"(?:{name}\.)?(lat|lon)"
     axis = rf"(?:{name}\.)?(?:time|lon|lat)={number}"
-    label_pattern = re.compile(rf"(?:{name}\.)?{name}(?:(?:\[\d+\]){{0,3}}|(?:\[{axis}\]){{1,3}})")
-    map_pattern = re.compile(rf"(?:{name}\.)?(lat|lon)(?:\[\d+\])?")
+    label_pattern = re.compile(rf"{target}(?:(?:\[\d+\]){{0,3}}|(?:\[{axis}\]){{1,3}})", re.ASCII)
+    map_pattern = re.compile(rf"{spatial_map}(?:\[\d+\])?", re.ASCII)
+    target_start = re.compile(rf"{target}(?=\s*\[|$)")
+    map_start = re.compile(rf"{spatial_map}(?=\s*\[|$)")
+    numeric_pattern = re.compile(number, re.ASCII)
     expected = {} if expected_cell is None else {"lat": expected_cell[0], "lon": expected_cell[1]}
+
+    def scalar(raw: str) -> float | None:
+        raw = raw.strip().removesuffix(";").rstrip()
+        if not numeric_pattern.fullmatch(raw):
+            return None
+        value = float(raw)
+        return value if math.isfinite(value) else None
 
     def matches_coordinate(axis_name: str, raw: str) -> bool:
         if axis_name not in expected:
             return True
-        try:
-            return abs(float(raw.strip().rstrip(";")) - expected[axis_name]) < .0001
-        except ValueError:
-            return False
+        value = scalar(raw)
+        return value is not None and abs(value - expected[axis_name]) < .0001
 
     value: float | None = None
     for line in text.splitlines():
         label, separator, raw = line.strip().partition(",")
         label = label.strip()
-        if expected and (map_match := map_pattern.fullmatch(label)):
-            if not separator or not matches_coordinate(map_match[1], raw):
+        if expected and (map_match := map_start.match(label)):
+            if not separator or not map_pattern.fullmatch(label) or not matches_coordinate(map_match[1], raw):
                 return None
             continue
-        if not separator or not label_pattern.fullmatch(label):
+        if not separator:
+            if "=" in label and target_start.match(label):
+                return None
+            continue
+        if not label_pattern.fullmatch(label):
+            # A malformed row for the requested value must not disappear just
+            # because a well-formed competing row is also present.
+            if target_start.match(label):
+                return None
             continue
         selectors = re.findall(r"\[([^\[\]]+)\]", label)
         named = [selector.removeprefix(f"{variable}.").split("=", 1)
@@ -1333,11 +1351,8 @@ def _parse_ascii_value(
             return None
         if value is not None:
             return None
-        try:
-            value = float(raw.strip().rstrip(";"))
-        except ValueError:
-            return None
-        if not math.isfinite(value):
+        value = scalar(raw)
+        if value is None:
             return None
     return value
 

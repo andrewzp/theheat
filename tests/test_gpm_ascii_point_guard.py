@@ -63,7 +63,7 @@ def test_multiple_or_malformed_target_rows_are_not_a_single_point(second: str) -
     assert gpm._parse_ascii_value(body) is None
 
 
-@pytest.mark.parametrize("raw", ["nan", "inf", "-inf", "12.5, 99.0"])
+@pytest.mark.parametrize("raw", ["nan", "inf", "-inf", "12.5, 99.0", "2_00"])
 def test_nonfinite_or_multi_value_target_is_not_a_scalar(raw: str) -> None:
     assert gpm._parse_ascii_value(f"precipitation[0][0][0], {raw}") is None
 
@@ -82,6 +82,11 @@ def test_coordinate_only_point_fetch_returns_no_reading(monkeypatch: pytest.Monk
     "lon[0], -118.25\nprecipitation.precipitation[lat=34.05][lon=-118.15], 200",
     "precipitation.lat[0], NaN\nprecipitation[0][0][0], 200",
     "lat, 34.05, 35.05\nprecipitation[0][0][0], 200",
+    "precipitation.lon[bad], -118.15\nprecipitation[0][0][0], 200",
+    "precipitation[0][0][0], 200\nprecipitation.precipitation[lat=NaN][lon=-118.15], 90",
+    "lat, 3_4.05\nprecipitation[0][0][0], 200",
+    "lat, \u0663\u0664.05\nprecipitation[0][0][0], 200",
+    "precipitation.precipitation[lat=35.05]\nprecipitation[0][0][0], 200",
 ])
 def test_disagreeing_provider_point_coordinates_do_not_become_rainfall(
     monkeypatch: pytest.MonkeyPatch, body: str,
@@ -92,7 +97,8 @@ def test_disagreeing_provider_point_coordinates_do_not_become_rainfall(
 
 
 def test_all_present_coordinate_forms_can_agree_at_grid_precision(monkeypatch):
-    body = ("lat[0], 34.049999\nprecipitation.lon, -118.250008\n"
+    body = ("Dataset: invented.nc4\nFloat32 lat[lat=1800];\nprecipitationCal[bad], 175\n"
+            "lat[0], 34.049999\nprecipitation.lon, -118.250008\n"
             "precipitation.precipitation[lat=34.05][lon=-118.25], 200\n"
             "precipitation.lat[0], 34.05")
     monkeypatch.setattr(gpm, "fetch_with_retry", lambda *a, **k: SimpleNamespace(text=body))
