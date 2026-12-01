@@ -517,7 +517,9 @@ class TestCoverageWatch:
             + _log("India", "Asia", 4)
             + _log("Brazil", "South America", 4)
         )
-        assert coverage_watch(log, _alerts(), now=self.NOW) == []
+        out = coverage_watch(log, _alerts(), now=self.NOW)
+        assert len(out) == 1 and out[0]["kind"] == "diversified"
+        assert out[0]["events"] == out[0]["known_events"] == 22
 
     def test_thin_window_is_insufficient_not_silent(self):
         out = coverage_watch(_log("United States", "North America", 10), _alerts(), now=self.NOW)
@@ -557,9 +559,74 @@ class TestCoverageWatchIssue:
     def test_insufficient_data_does_not_open_issue(self):
         assert plan_coverage_watch_action(self.INSUF, None) is None
 
-    def test_close_when_clear_and_issue_open(self):
-        assert plan_coverage_watch_action([], {"number": 7, "body": COVERAGE_WATCH_MARKER}) == {
+    def test_close_when_an_adequate_diversified_sample_is_recorded(self):
+        coverage = _log("Spain", "Europe", 11) + _log("India", "Asia", 11)
+        findings = coverage_watch(coverage, _alerts(), now=TestCoverageWatch.NOW)
+        assert plan_coverage_watch_action(findings, {"number": 7, "body": COVERAGE_WATCH_MARKER}) == {
             "action": "close_coverage_watch", "number": 7}
+
+    def test_no_evidence_cannot_close_an_existing_alert(self):
+        assert plan_coverage_watch_action([], {"number": 7, "body": COVERAGE_WATCH_MARKER}) is None
+
+    def test_insufficient_data_updates_an_open_issue_without_closing_it(self):
+        findings = coverage_watch(_log("Spain", "Europe", 10), _alerts(), now=TestCoverageWatch.NOW)
+        assert plan_coverage_watch_action(findings, None) is None
+        action = plan_coverage_watch_action(findings, {"number": 7, "body": COVERAGE_WATCH_MARKER})
+        assert action["action"] == "update_coverage_watch"
+        assert "10 retained geography records" in action["body"]
+        assert "regional concentration remains unverified" in action["body"]
+
+    def test_four_retained_records_keep_the_advisory_with_truthful_wording(self):
+        findings = coverage_watch(_log("Spain", "Europe", 4), _alerts(), now=TestCoverageWatch.NOW)
+        assert findings[0]["kind"] == "sparse_data"
+        action = plan_coverage_watch_action(findings, None)
+        assert action["action"] == "create_coverage_watch"
+        assert "4 retained geography records" in action["body"]
+        assert "NO coverage data" not in action["body"]
+        assert "while drafting" not in action["body"]
+
+    def test_unknown_geography_cannot_dilute_a_concentrated_sample(self):
+        coverage = _log("Spain", "Europe", 20) + _log("", "Unknown", 40)
+        findings = coverage_watch(coverage, _alerts(), now=TestCoverageWatch.NOW)
+        assert findings[0]["kind"] == "mono_regional"
+        assert findings[0]["known_events"] == 20
+        assert findings[0]["share"] == 1.0
+        assert "20 of 60" in build_coverage_watch_body(findings)
+
+    def test_unresolved_conflicting_event_prevents_a_diversity_close(self):
+        coverage = _log("Spain", "Europe", 10) + _log("India", "Asia", 10)
+        coverage.append({**coverage[0], "country": "Brazil", "continent": "South America"})
+        coverage.extend([coverage[0]] * 6)
+        findings = coverage_watch(coverage, _alerts(), now=TestCoverageWatch.NOW)
+        assert findings[0]["kind"] == "insufficient_data"
+        assert findings[0]["events"] == 20
+        assert findings[0]["known_events"] == 19
+        assert plan_coverage_watch_action(findings, {"number": 7})["action"] == "update_coverage_watch"
+
+    def test_an_adequate_known_sample_with_unresolved_geography_does_not_close(self):
+        coverage = _log("Spain", "Europe", 11) + _log("India", "Asia", 11) + _log("", "Unknown", 1)
+        findings = coverage_watch(coverage, _alerts(), now=TestCoverageWatch.NOW)
+        assert findings[0]["kind"] == "insufficient_data"
+        assert findings[0]["events"] == 23
+        assert findings[0]["known_events"] == 22
+        assert plan_coverage_watch_action(findings, {"number": 7})["action"] == "update_coverage_watch"
+
+    def test_future_invalid_and_repeated_records_cannot_build_adequate_coverage(self):
+        actual = _log("Spain", "Europe", 3)
+        future = [{**r, "date": "2026-06-26"} for r in _log("India", "Asia", 16)]
+        malformed = [{**r, "date": "2026-06-31"} for r in _log("Brazil", "South America", 15)]
+        findings = coverage_watch(actual + [actual[0]] * 25 + future + malformed, _alerts(), now=TestCoverageWatch.NOW)
+        assert findings[0]["kind"] == "sparse_data"
+        assert findings[0]["events"] == 3
+
+    def test_sender_config_and_old_history_do_not_create_a_no_data_advisory(self):
+        history = [
+            {"mode": "auto_publish_due", "started_at": "2026-06-25T00:00:00Z"},
+            {"mode": "alerts", "started_at": "2026-06-25T00:00:00Z", "configuration_only": True},
+            {"mode": "both", "started_at": "2026-04-25T00:00:00Z"},
+            {"mode": "alerts", "started_at": "2026-06-26T00:00:00Z"},
+        ]
+        assert coverage_watch([], history, now=TestCoverageWatch.NOW) == []
 
     def test_noop_when_clear_no_issue(self):
         assert plan_coverage_watch_action([], None) is None

@@ -1,3 +1,7 @@
+## 0.9.109.198 — 2026-11-30
+
+- **Source monitoring**: Distinguish sparse heat geography from absent records in the source monitor. Keep existing coverage alerts open until enough distinct, geographically resolved heat events support closure.
+
 ## 0.9.109.197 — 2026-11-30
 
 - **Pipeline reporting**: Show the latest saved collection in Pipeline, excluding working location lists, engagement counts and other workflow steps from source and promotion totals. Report saved drafts for that collection separately from the current review queue. The weekly review uses the same collection history and respects the report cutoff.
