@@ -23,8 +23,9 @@ Classification + the create/close PLAN are pure and unit-tested (see
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import os
 import re
@@ -707,104 +708,123 @@ def _bot_is_drafting(run_history: list[dict] | None) -> bool:
     )
 
 
+_COVERAGE_CONTINENTS = frozenset({
+    "Africa", "Antarctica", "Asia", "Europe", "North America", "Oceania", "South America",
+})
+
+
+def _coverage_geography(
+    coverage_log: list[dict] | None, cls: str, *, cutoff: date, through: date,
+) -> dict[str, set[tuple[str, str]]]:
+    locations: dict[str, set[tuple[str, str]]] = {}
+    for row in coverage_log or []:
+        if not isinstance(row, Mapping) or row.get("cls") != cls:
+            continue
+        event_id, day = row.get("event_id"), row.get("date")
+        if not isinstance(event_id, str) or not event_id.strip() or not isinstance(day, str):
+            continue
+        try:
+            event_day = date.fromisoformat(day)
+        except ValueError:
+            continue
+        if event_day.isoformat() != day or not cutoff <= event_day <= through:
+            continue
+        country, continent = row.get("country"), row.get("continent")
+        if (isinstance(country, str) and country.strip() and country.strip().casefold() != "unknown"
+                and isinstance(continent, str) and continent in _COVERAGE_CONTINENTS):
+            geography = (country.strip(), continent)
+        else:
+            geography = ("", "")
+        locations.setdefault(event_id, set()).add(geography)
+    return locations
+
+
 def coverage_watch(
     coverage_log: list[dict] | None,
     run_history: list[dict] | None,
     *,
     now: datetime,
 ) -> list[dict]:
-    """Classify geographic concentration of events in the coverage_log.
-
-    Returns a list of findings, each with shape:
-        {cls, kind, dominant, share, events, distribution}
-
-    Kinds:
-      - ``no_data``          — bot is drafting but zero events (< DATA_FLOOR)
-      - ``insufficient_data``— too few events to judge (>= DATA_FLOOR, < MIN_EVENTS)
-      - ``mono_regional``    — >= MIN_EVENTS and one country or continent dominates
-    """
-    cutoff = (now - timedelta(days=COVERAGE_WINDOW_DAYS)).date().isoformat()
-    drafting = _bot_is_drafting(run_history)
+    """Assess the retained, distinct heat events available for each class."""
+    now = now.astimezone(timezone.utc)
+    cutoff = now - timedelta(days=COVERAGE_WINDOW_DAYS)
+    collecting = any(
+        isinstance(run, Mapping)
+        and run.get("mode") in ("alerts", "both")
+        and run.get("configuration_only") is not True
+        and (started := _parse_ts(run.get("started_at"), require_timezone=True)) is not None
+        and cutoff <= started <= now
+        for run in run_history or []
+    )
     findings: list[dict] = []
     for cls in COVERAGE_WATCHED_CLASSES:
-        recs = [
-            r for r in (coverage_log or [])
-            if isinstance(r, Mapping)
-            and r.get("cls") == cls
-            and str(r.get("date") or "") >= cutoff
+        locations = _coverage_geography(coverage_log, cls, cutoff=cutoff.date(), through=now.date())
+        known = [
+            next(iter(choices)) for choices in locations.values()
+            if len(choices) == 1 and ("", "") not in choices
         ]
-        n = len(recs)
-        if n < COVERAGE_DATA_FLOOR:
-            if drafting:
-                findings.append({
-                    "cls": cls,
-                    "kind": "no_data",
-                    "dominant": "—",
-                    "share": 0.0,
-                    "events": n,
-                    "distribution": {},
-                })
+        finding: dict[str, Any] = {
+            "cls": cls, "kind": "insufficient_data", "dominant": "—", "share": 0.0,
+            "events": len(locations), "known_events": len(known), "distribution": {},
+        }
+        if len(locations) < COVERAGE_DATA_FLOOR:
+            if collecting:
+                finding["kind"] = "sparse_data" if locations else "no_data"
+                findings.append(finding)
             continue
-        if n < COVERAGE_MIN_EVENTS:
-            findings.append({
-                "cls": cls,
-                "kind": "insufficient_data",
-                "dominant": "—",
-                "share": 0.0,
-                "events": n,
-                "distribution": {},
-            })
-            continue
-        for axis in ("country", "continent"):  # country takes precedence
-            counts: dict[str, int] = {}
-            for r in recs:
-                key = str(r.get(axis) or "Unknown")
-                counts[key] = counts.get(key, 0) + 1
-            dominant, top = max(counts.items(), key=lambda kv: kv[1])
-            if dominant != "Unknown" and top / n >= COVERAGE_CONCENTRATION:
-                findings.append({
-                    "cls": cls,
-                    "kind": "mono_regional",
-                    "dominant": dominant,
-                    "share": round(top / n, 3),
-                    "events": n,
-                    "distribution": dict(
-                        sorted(counts.items(), key=lambda kv: -kv[1])
-                    ),
-                })
-                break
+        if len(known) >= COVERAGE_MIN_EVENTS:
+            for axis in (0, 1):  # country takes precedence
+                distribution = Counter(geography[axis] for geography in known)
+                ranked = sorted(distribution.items(), key=lambda item: (-item[1], item[0]))
+                dominant, top = ranked[0]
+                if top / len(known) >= COVERAGE_CONCENTRATION:
+                    finding.update(kind="mono_regional", dominant=dominant,
+                                   share=round(top / len(known), 3), distribution=dict(ranked))
+                    break
+            else:
+                if len(known) == len(locations):
+                    finding["kind"] = "diversified"
+        findings.append(finding)
     return findings
 
 
 def build_coverage_watch_body(findings: list[dict]) -> str:
     lines = [
         COVERAGE_WATCH_MARKER,
-        "**A global source may be blind to a region.**",
+        "**Retained geographic coverage needs attention.**",
         "",
-        "A signal class the bot covers globally has gone mono-regional (or stopped "
-        "recording geography) — the class of failure that hid the US-only heat blind "
-        "spot. Advisory; check whether a provider/source regressed. Auto-closes only "
-        "when coverage actually diversifies.",
+        "This watch assesses the geography of retained events. An alert clears after "
+        "the retained sample is large enough, has complete geography and shows "
+        "diversity by both country and continent.",
         "",
     ]
     for f in findings:
+        events = f["events"]
+        known = f.get("known_events", events)
         if f["kind"] == "no_data":
             lines.append(
-                f"- `{f['cls']}`: NO coverage data in {COVERAGE_WINDOW_DAYS}d while "
-                f"drafting ({f['events']} records) — recording may be broken."
+                f"- `{f['cls']}` has no usable retained geography records in the "
+                f"{COVERAGE_WINDOW_DAYS}-day window despite recent collection."
+            )
+        elif f["kind"] in ("sparse_data", "insufficient_data"):
+            lines.append(
+                f"- `{f['cls']}` has {events} retained geography records in the "
+                f"{COVERAGE_WINDOW_DAYS}-day window. {known} have usable geography, "
+                "and regional concentration remains unverified."
             )
         elif f["kind"] == "mono_regional":
-            dist = ", ".join(f"{k}:{v}" for k, v in f["distribution"].items())
+            dist = ", ".join(f"{k} ({v})" for k, v in f["distribution"].items())
             lines.append(
-                f"- `{f['cls']}`: {int(f['share'] * 100)}% concentrated in "
-                f"**{f['dominant']}** over {f['events']} events. Distribution: {dist}"
+                f"- `{f['cls']}` is {int(f['share'] * 100)}% concentrated in "
+                f"**{f['dominant']}** among the {known} of {events} records with usable geography. "
+                f"The distribution is {dist}."
             )
     lines += ["", "_Auto-maintained by the source-health sentinel coverage watch._"]
     return "\n".join(lines)
 
 
 def _issue_worthy(findings: list[dict]) -> list[dict]:
-    return [f for f in findings if f.get("kind") in ("mono_regional", "no_data")]
+    return [f for f in findings if f.get("kind") in ("mono_regional", "no_data", "sparse_data")]
 
 
 def _open_coverage_watch_issue() -> dict[str, Any] | None:
@@ -828,21 +848,24 @@ def plan_coverage_watch_action(
     open_issue: Mapping[str, Any] | None,
 ) -> dict[str, Any] | None:
     worthy = _issue_worthy(findings)
-    if worthy:
-        body = build_coverage_watch_body(worthy)
-        if open_issue is None:
-            return {"action": "create_coverage_watch", "body": body, "labels": [LABEL, "unknown"]}
-        if _open_issue_body(open_issue).strip() != body.strip():
-            return {
-                "action": "update_coverage_watch",
-                "number": _open_issue_number(open_issue),
-                "body": body,
-                "labels": [LABEL, "unknown"],
-            }
-        return None
-    if open_issue is not None:
+    if open_issue is None:
+        if not worthy:
+            return None
+        return {"action": "create_coverage_watch", "body": build_coverage_watch_body(worthy),
+                "labels": [LABEL, "unknown"]}
+
+    diversified = {f.get("cls") for f in findings if f.get("kind") == "diversified"}
+    if not worthy and diversified == set(COVERAGE_WATCHED_CLASSES):
         return {"action": "close_coverage_watch", "number": _open_issue_number(open_issue)}
-    return None
+
+    reported = [f for f in findings if f.get("kind") != "diversified"]
+    if not reported:
+        return None
+    body = build_coverage_watch_body(reported)
+    if _open_issue_body(open_issue).strip() == body.strip():
+        return None
+    return {"action": "update_coverage_watch", "number": _open_issue_number(open_issue),
+            "body": body, "labels": [LABEL, "unknown"]}
 
 
 def _create_coverage_watch_issue(action: Mapping[str, Any]) -> None:
