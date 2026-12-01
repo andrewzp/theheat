@@ -11,6 +11,87 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-01 — Daily corpus grading (0 fresh drafts; 2 carry-overs from Nov 26–27, previously graded)
+
+**Context:** Gist read via git-clone path (success). State: 73 drafts (59 posted, 12 rejected,
+2 pending). The 2 pending drafts are the same two `coastal_observed_report` drafts graded Nov 27
+(same `draft_id`s, scores, text): The Battery, NY (B) and Charleston, SC (C+). No re-grade; grades
+stand. No cycle is recorded Nov 28–30. 7 drafts were created and auto-posted between Nov 28 and
+Dec 1 without passing through the pending queue at grading time. They are cited below as posted
+siblings, not graded. This cycle builds on the unmerged Nov 27 branch (PR #895, which carries
+#889); `main`'s copies of these docs still stop at Jul 6.
+
+**Grade distribution:** no fresh drafts → **A-rate N/A**. Carry-overs: 0 A / 1 B / 1 C+ / 0 D-F
+(unchanged from Nov 27).
+
+**Headline finding:** P_coastal is now in implementation. PR #906 ("Lead observed coastal reports
+with the tide difference", opened 06:41Z today, open) changes the coastal writer to lead with the
+difference from the predicted tide. Until it merges, the posted stream keeps the old order: San
+Francisco (Nov 29) and Seattle (Nov 30) both open "<x> m above MLLW at HH:MM UTC" and put the
+0.5 m residual second. That makes 5 of 5 coastal drafts absolute-first. Separately, the P_metar
+pair repeated: Teresina/Yakutsk posted Nov 26 and again Nov 30, the same two airports four days
+apart.
+
+### Carry-overs (not re-graded)
+
+- `draft_20261127_003535_68` The Battery, NY — **B** (Nov 27). Now ~4.6 days old.
+- `draft_20261126_053109_66` Charleston, SC — **C+** (Nov 27). Now ~5.4 days old.
+
+Both report a dated past observation ("00:24 UTC 27 Nov", "05:24 UTC 26 Nov"). Both are now
+strict 48h staleness candidates. A tide residual from last week is not news. The gist write was
+refused (proxy 403), so the operator should reject both from the dashboard.
+
+### Posted siblings (observed, not graded, not counted toward cycle tallies)
+
+**coastal_observed_report (2):**
+- `draft_20261129_224123_70` San Francisco, CA (score 62): "San Francisco, CA gauge (NOAA
+  preliminary): 2.22 m above MLLW at 22:30 UTC, 29 Nov — 0.5 m (2 ft) above the predicted tide."
+- `draft_20261130_080926_70` Seattle, WA (score 62): "Seattle, WA gauge (NOAA preliminary): 1.49 m
+  above MLLW at 07:54 UTC, 30 Nov — 0.5 m (2 ft) above the predicted tide."
+
+Same absolute-first order as the Nov 27 three. Both scored 62, the type's lowest so far, and the
+critic still auto-shipped them. The residual is 0.5 m at both: modest, and printed to one decimal
+where The Battery got two (1.12 m). Precision now varies by draft. "2 ft" is 1.64 ft rounded up,
+the mirror of Baltimore's 3.49 → "3 ft".
+
+**observed_metar_contrast (2):**
+- `draft_20261128_074310_70` Magadan/Sokol, Russia −31°C; Newman, Australia 40°C — "a 71°C airport
+  gap". The first posted contrast since Nov 19 without Yakutsk. Magadan is still a Russian Far
+  East cold pole.
+- `draft_20261130_212122_71` Teresina, Brazil 38°C; Yakutsk, Russia −35°C — "a 73°C airport gap".
+  This is the same pair as the Nov 26 00:17Z post. Posted contrasts since Nov 19: 6 of 7 Yakutsk,
+  plus 1 exact-pair repeat. The "airport gap" coinage persists (P_metar fix 3).
+
+**observed_metar_gust (3):** Sørvágur/Vágar, Faroe Islands 96 km/h (Nov 28); Limnos, Greece
+94 km/h (Nov 29); Îles de la Madeleine, Canada 94 km/h (Dec 1). All three use the same template:
+"<airport>: a N km/h (N mph) gust reported at HH:MM UTC, D Mon." Each is accurate and benign. The
+values sit in a 94–96 km/h band, which is a strong winter gust but routine for exposed islands.
+The frame has no context clause, so there's no violation for a reader to register. One cycle of
+observation, posted only, so no proposal yet. Logged so a future pending instance has a baseline.
+
+### Patterns named
+
+1. **Absolute-before-residual (P_coastal), 5 of 5 coastal drafts.** The fix is in flight (#906).
+   Confirmation test: the first coastal draft generated after #906 merges should open with the
+   residual.
+2. **Contrast pair repetition (P_metar).** The first exact-pair repeat (Teresina/Yakutsk, Nov 26 →
+   Nov 30). This is the specific failure the proposed 72h station cooldown prevents.
+3. **Gust template (new observation, not a proposal).** 3 of 3 posted gusts share one sentence
+   shape with no context. Watch for a pending instance.
+4. **Low-score auto-ship.** Two coastal posts at score 62 went out under automatic publication.
+   Logging only; this concerns the publish threshold, not voice.
+
+### Followups
+
+- Operator: reject the 2 stale carry-overs (Charleston, The Battery) via dashboard. Gist write is
+  blocked from this environment.
+- Operator: once #906 merges, the next graded coastal draft is P_coastal's confirmation test.
+- Operator: P_metar fix 1 (pair cooldown) now has a concrete exact-repeat instance.
+- Operator: rolling docs PRs are stacking (#889 → #895 → this one). This branch carries both
+  earlier commits, so the older two can be closed if this one merges.
+
+---
+
 ## 2026-11-27 — Daily corpus grading (2 drafts)
 
 **Context:** Gist read via git-clone path (success). State: 70 drafts (52 posted, 16 rejected,

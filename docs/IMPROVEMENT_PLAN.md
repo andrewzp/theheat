@@ -2,6 +2,18 @@
 
 Living plan for closing the gap between the bot's current voice quality and the **resumption bar** (majority A-grade rate per cycle). Refined daily by the autonomous grading agent (cron `0 15 * * *`), reviewed and implemented by the human operator.
 
+> **Dec 1: 0 fresh drafts. The 2 pending are Nov 27's coastal carry-overs (The Battery B,
+> Charleston C+), not re-graded.** Both are now >48h old with dated observations, so they're
+> strict staleness candidates. The gist write was blocked (proxy 403) and the operator should
+> reject them. **P_coastal is in implementation:** PR #906 (open, opened 06:41Z today) makes the
+> coastal writer lead with the difference from the predicted tide. Until it merges, posts keep
+> the old order: San Francisco and Seattle (both posted, score 62) are absolute-first, making 5
+> of 5. **P_metar gets its first exact-pair repeat:** Teresina/Yakutsk posted Nov 26 and again
+> Nov 30, and 6 of 7 posted contrasts since Nov 19 use Yakutsk. Posted drafts are observed, not
+> counted, so cycle counts don't change. Three posted `observed_metar_gust` drafts share one
+> context-free template; logged as an observation, not a proposal. No retirements: no fresh
+> cycle, so absence counts don't advance. No cycle recorded Nov 28–30.
+>
 > **Nov 27: 2 pending, 0% A-rate (n=2): The Battery, NY B, Charleston, SC C+.** Both are
 > `coastal_observed_report`, the type's first appearance in the corpus. A third sibling
 > (Baltimore) auto-posted within the hour. All three lead with the absolute gauge height above
@@ -211,16 +223,22 @@ Living plan for closing the gap between the bot's current voice quality and the 
 |---|---|
 | Bot commit | `0.9.81.0`+ per BRIEFING.md 2026-06-28 (reganom recency window + honesty-gating, PR #347; world-half eval-gating fix, PR #345; reganom writer-voice upgrade, PR #349. Prior: 0.9.67.0, R-02 NOAA HMS independent fire witness; 30-item audit backlog complete [S-01..S-35]; source-redundancy lane R-00..R-09; bot active since 2026-06-01) |
 | Voice engine version | **two-bot + Attenborough/Economist voice + all-sources triage + evidence contract + diversity gate + automation dashboard** (Sonnet 4.6 writer prompt-cached + Gemini 2.5 Flash fact-checker [skips unknown kinds] + Gemini 2.5 Pro critic [assesses relative to available data]; all 23 sources on triage path via PR #150; evidence contract gates writer via 0.9.0.0; pending-type cap default 3 + per-type TTL sweep [fast 7d, coral/DHW 21d] via 0.9.6.0/0.9.16.0; `THEHEAT_TRIAGE_ENABLED=1` in CI; `THEHEAT_WRITER_SAMPLES=1` + `THEHEAT_CRITIC_REVISE_ENABLED=0` since 2026-07-14 (economics P0 paired flip; was 2/1 from 2026-06-13); reganom (`reanalysis_anomaly`) enabled `manual_only` since 2026-06-27 with 2-day recency + honesty-gating [PR #347]; routine beacon writes the `ROUTINE_BEACON` repo variable via `gh variable set` each cycle) |
-| Last cycle A-rate | **0% (0/2, Nov 27)** — The Battery `coastal_observed_report` B, Charleston C+. n=2, not statistically meaningful. Prior: 0% (0/1, Nov 25, Sarh/Yakutsk `observed_metar_contrast` B-); 20% (1/5, Jul 5); 20% (2/10, Jul 4); 80% Jun 29 [BAR CLEARED]. No graded cycles Jul 7–Nov 24. |
+| Last cycle A-rate | **N/A (Dec 1, 0 fresh drafts; 2 carry-overs graded Nov 27).** Last graded: **0% (0/2, Nov 27)** — The Battery `coastal_observed_report` B, Charleston C+. n=2, not statistically meaningful. Prior: 0% (0/1, Nov 25, Sarh/Yakutsk `observed_metar_contrast` B-); 20% (1/5, Jul 5); 20% (2/10, Jul 4); 80% Jun 29 [BAR CLEARED]. No graded cycles Jul 7–Nov 24. |
 | Resumption bar | majority A (>50%) sustained — **cleared once (Jun 29, 80%, n=5); every measured cycle since has been 0–33%**. Posting no longer waits on this bar: auto-publication is enabled (see Posting). |
-| Gap | **50 pp below bar** on Nov 27's n=2 (50% − 0%), same as Nov 25. The most recent meaningful sample (Jul 4, n=10) was 30 pp below. Current output is dominated by observed-report types (`observed_metar_contrast`, `coastal_observed_report`) whose single-sentence, no-close frames cap them around B. The A-rate can't move much until those frames lead with the violation (P_coastal, P_metar). |
-| Posting | **automatic publication ENABLED** — gist `publication_control.enabled=true`, epoch `live-20261030T005536Z…` (the `p00b-paused-2026-09-09` epoch is retired). 52 drafts posted in state as of Nov 27. Since Nov 19 the posts are 5 `observed_metar_contrast` (all Yakutsk), 1 `observed_metar_gust`, 1 `coastal_observed_report` (Baltimore, Nov 27). |
+| Gap | **No new measurement Dec 1.** **50 pp below bar** on Nov 27's n=2 (50% − 0%), same as Nov 25. The most recent meaningful sample (Jul 4, n=10) was 30 pp below. Current output is dominated by observed-report types (`observed_metar_contrast`, `coastal_observed_report`) whose single-sentence, no-close frames cap them around B. The A-rate can't move much until those frames lead with the violation (P_coastal, P_metar). |
+| Posting | **automatic publication ENABLED** — gist `publication_control.enabled=true`, epoch `live-20261030T005536Z…` (the `p00b-paused-2026-09-09` epoch is retired). 59 drafts posted in state as of Dec 1. Since Nov 19 the posts are 7 `observed_metar_contrast` (6 with Yakutsk, including Teresina/Yakutsk twice), 4 `observed_metar_gust`, and 3 `coastal_observed_report` (Baltimore, San Francisco, Seattle; all absolute-first, two at score 62). |
 | Coverage | **638 cities × 180 countries** (was 613 × 179; +25 via PR #81) |
-| Queue status | **2 pending as of Nov 27**: Charleston `coastal_observed_report` (C+, ~33.6h, crosses 48h ~05:30Z Nov 28) and The Battery (B, ~14.5h). No staleness candidates. _Nov 25 (superseded):_ 1 pending: `draft_20261118_143656_56` (Sarh/Yakutsk `observed_metar_contrast`, B-, ~7.0 days old). It is a strict staleness candidate; gist write is blocked (proxy 403), so the operator should reject it or let the fast-type 7-day TTL sweep take it. |
+| Queue status | **2 pending as of Dec 1, both stale:** Charleston (C+, ~5.4 days) and The Battery (B, ~4.6 days). Both are strict 48h candidates. Gist write blocked (proxy 403); reject via dashboard or let the 7-day TTL sweep take them. _Nov 27 (superseded):_ **2 pending as of Nov 27**: Charleston `coastal_observed_report` (C+, ~33.6h, crosses 48h ~05:30Z Nov 28) and The Battery (B, ~14.5h). No staleness candidates. _Nov 25 (superseded):_ 1 pending: `draft_20261118_143656_56` (Sarh/Yakutsk `observed_metar_contrast`, B-, ~7.0 days old). It is a strict staleness candidate; gist write is blocked (proxy 403), so the operator should reject it or let the fast-type 7-day TTL sweep take it. |
 
 ## Active proposals
 
-Ordered by leverage. **Priority as of Nov 27:** **P_coastal** (new, 1 cycle, 3 of 3 instances,
+Ordered by leverage. **Priority as of Dec 1:** **P_coastal** (1 cycle, last seen Nov 27; fix
+in flight as PR #906, so the next graded coastal draft is its confirmation test) > **P_metar** (1
+cycle, last seen Nov 25; the posted stream now shows an exact-pair repeat, which makes it the top
+*unimplemented* item) > **P_close** > **P_compound** > **P5** (all untested). No fresh cycle
+today, so absence counts are unchanged from Nov 27.
+
+_Superseded ordering, Nov 27:_ **Priority as of Nov 27:** **P_coastal** (new, 1 cycle, 3 of 3 instances,
 auto-posting, a one-paragraph prompt fix) > **P_metar** (1 cycle, 13-draft run; no pending
 instance today, but the posted stream is 5 of 5 Yakutsk) > **P_close** (16 cycles, last seen Jul 5;
 untested, and both observed-report frames ban a close, so it doesn't apply to them) >
@@ -1013,6 +1031,11 @@ anomaly-vs-normal data, which would be a new data dependency and is out of scope
 **Status:** Drafted. Awaiting human implementation. 1 cycle. _Nov 27:_ no pending
 `observed_metar_contrast` draft, so the cycle count is unchanged. The posted stream adds the Nov 26
 00:17Z Teresina/Yakutsk post, making it 5 of 5 Yakutsk since Nov 19 (observed, not graded).
+_Dec 1:_ no pending instance, so the count is unchanged. Posted: Magadan/Newman (Nov 28, the first
+contrast since Nov 19 without Yakutsk) and Teresina/Yakutsk (Nov 30). **The Nov 30 post repeats the
+Nov 26 pair exactly**, four days apart: the concrete case fix 1's 72h station cooldown would
+block (a pair-level cooldown alone would also need to be ≥4 days). Running total: 6 of 7 posted
+contrasts use Yakutsk. "Airport gap" persists in both posts.
 
 ### P_coastal — coastal_observed_report leads with the datum height, not the residual
 
@@ -1054,7 +1077,13 @@ because the number becomes the first thing read. Removes the log-line register t
 Charleston at C+. Every validator-required token is still present, so there's no fact-check
 risk.
 
-**Status:** Drafted. Awaiting human implementation. 1 cycle.
+**Status:** **Implementation in flight: PR #906** ("Lead observed coastal reports with the tide
+difference", open as of Dec 1). 1 cycle. _Dec 1:_ no pending instance, so the count is unchanged.
+Posted San Francisco (Nov 29) and Seattle (Nov 30) repeat the absolute-first order, 5 of 5
+overall, and both scored 62. Both also print the residual to one decimal ("0.5 m") where The
+Battery had two ("1.12 m"), and "2 ft" rounds 1.64 ft up. The one-decimal feet note above still
+applies. **Confirmation test:** the first graded coastal draft after #906 merges should open with
+the residual. If 3 graded post-merge coastal cycles show residual-first, archive as shipped.
 
 ### ~~P6~~ — Fire template convergence — **SHIPPED 2026-05-12 (PR #85)**
 
