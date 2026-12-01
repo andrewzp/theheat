@@ -30,14 +30,22 @@ concurrency:
 
 jobs:
   canary:
+    name: canary (+${{ matrix.days }}d, ${{ matrix.suite.name }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Match the regular offline CI worker bound. The former single worker
+    # per horizon repeatedly ran out of time before completing the census.
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         # +30d catches imminent detonations; +365d proves a full year of
         # calendar (annual-cycle fixtures like ENSO seasons included).
         days: [30, 365]
+        suite:
+          - {name: core-0, partition: core, core_shard: '0'}
+          - {name: core-1, partition: core, core_shard: '1'}
+          - {name: postgres, partition: postgres, core_shard: all}
+          - {name: media, partition: media, core_shard: all}
     steps:
       - uses: actions/checkout@v6
 
@@ -69,7 +77,13 @@ jobs:
           sudo apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=20 -o Acquire::https::Timeout=20 install -y --no-install-recommends poppler-utils
           command -v pdftoppm
 
-      - name: Run the suite at +${{ matrix.days }} days
+      - name: Run the partition at +${{ matrix.days }} days
         env:
           THEHEAT_TIME_TRAVEL_DAYS: ${{ matrix.days }}
-        run: python -m pytest -q -m "not voice_replay"
+          THEHEAT_CANARY_PARTITION: ${{ matrix.suite.partition }}
+          THEHEAT_CANARY_CORE_SHARD: ${{ matrix.suite.core_shard }}
+        run: >-
+          python -m pytest -q -m "not voice_replay"
+          --ci-partition="$THEHEAT_CANARY_PARTITION"
+          --ci-core-shard="$THEHEAT_CANARY_CORE_SHARD"
+          --durations=15
