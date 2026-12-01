@@ -6,6 +6,8 @@ import { reportTimestamp } from "./runtime-report.js"
 import { postOutcomes } from "./post-outcomes.js"
 import { coverageRow, sourceOutcome } from "./live-content-status.js"
 import { sourceDetailsAreCurrent } from "./source-health.js"
+import { latestCollectionRun } from "./collection-history.js"
+import { isSourceAttempt } from "./source-registry.js"
 
 const DAY = 86400000
 const object = value => value && Object.getPrototypeOf(value) === Object.prototype
@@ -28,8 +30,16 @@ const OWNER_STATES = new Set(["access_expired", "access_refused"]), INPUT_STATES
 
 // W16.1: joins retained source outcomes, stage failures, post-age samples and supplied cost reconciliation.
 function weeklyEvidence(state, posts, inWindow, end, costReconciliation) {
-  const latestRun = Array.isArray(state.run_history) ? state.run_history.find(run => object(run) && Array.isArray(run.sources)) : null
-  const sources = latestRun ? latestRun.sources.filter(object).map(row => {
+  const history = Array.isArray(state.run_history) ? state.run_history : []
+  const latestRun = latestCollectionRun(history.filter(run => {
+    if (!object(run)) return false
+    const started = time(run.started_at)
+    const finished = time(run.ended_at ?? run.started_at)
+    // Legacy run receipts can lack a completion timestamp. An explicit
+    // completion at or beyond the report cutoff is never visible here.
+    return started !== null && finished !== null && started <= finished && finished < end
+  }))
+  const sources = Array.isArray(latestRun?.sources) ? latestRun.sources.filter(row => object(row) && isSourceAttempt(row.source)).map(row => {
     const outcome = sourceOutcome(row, Array.isArray(state.suppressions) ? state.suppressions.slice(-200) : [], {
       fireReportCurrent: row.source === "fire_footprint"
         && sourceDetailsAreCurrent(state, latestRun, row, new Date(end).toISOString(), "fire_footprint",
@@ -198,13 +208,14 @@ export function buildWeeklyReview({state, feedbackRecords = null, asOf, costReco
 }
 
 export function weeklyReviewMarkdown(report){
+  const sourceRows = report.evidence.source_outcomes.rows
   const show=v=>v===null||v===undefined?"Unknown":String(v)
   return `# TheHeat retained weekly outcome review\n\n${report.window.start} to ${report.window.end} (end exclusive).\n\n`+
     `| Retained outcome | Result |\n| --- | --- |\n| Exact receipt-bound posts | ${report.delivery.count} |\n| Median characters (descriptive only) | ${show(report.copy.median_characters)} |\n| Manual or edited posts | ${report.copy.manual_or_edited} |\n| Verified model authorship | ${show(report.copy.verified_model_authorship)} |\n| Explicit opinions in supplied window | ${show(report.editorial_feedback.records_in_window)} |\n| Feedback availability | ${report.editorial_feedback.status} |\n| Comparable engagement lift | Unknown |\n| Weekly all-in cost and cost per post | Unknown |\n\n`+
     `Cost context is a separate month-to-date retained estimate (${report.cost_context.month}), not a weekly bill. Known priced subtotal: ${show(report.cost_context.known_cost_usd)} USD; unpriced responses: ${show(report.cost_context.unpriced_calls)}. Provider invoice and complete monthly cap are unverified.\n\n`+
     (report.corrections?.status === "supplied" ? `Correction candidates for editor review (none applied): ${report.corrections.candidates} across ${report.corrections.posts.length} post(s); ${report.corrections.incomplete} supplied discrepancy record(s) still need evidence.\n\n` : "")+
     `Improvement focus (${report.improvement.kind}): ${report.improvement.issue ?? "none supported"}. ${report.improvement.proposed_change}\n\n`+
-    `Sources in the latest retained run: ${report.evidence.source_outcomes.rows ? report.evidence.source_outcomes.rows.length : "Unknown"}; post-age metrics ${report.evidence.post_age_outcomes.metrics_available ? "partly available" : "unavailable"}; cost reconciliation ${report.evidence.cost_reconciliation.status}.\n\n`+
+    `${sourceRows ? `Latest retained collection has ${sourceRows.length} source rows.` : "Retained collection source evidence is unavailable."} Post-age metrics are ${report.evidence.post_age_outcomes.metrics_available ? "partly available" : "unavailable"}, with cost reconciliation ${report.evidence.cost_reconciliation.status}.\n\n`+
     `Promotion: **HOLD**. ${report.decision.reasons.join(" ")}\n\n${report.decision.next_step}\n\n`+
     `Missing telemetry is unknown, not zero. Saved receipts are not independent public-page verification; retained history is incomplete. No raw tweet or note text is reproduced. Report ${report.report_id}.\n`
 }
