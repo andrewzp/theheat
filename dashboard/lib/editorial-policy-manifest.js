@@ -119,7 +119,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/ghcn_format.py": "d1c7b728416369e6a67f60f964b17a8762990fed0794ab4a3214cd3e7b21fb30",
     "src/data/ghcn_publication.py": "80b221d722ef14519b73556bf770f4f051fefac08ecdbcb0f019ae8a3fd8b2ef",
     "src/data/ghcnd_monthly_normals.py": "d8bea306ae035da31204f9dd7bd8f9ed360d8bb8e38958a61d55316a7fdd959d",
-    "src/data/gpm_imerg.py": "779430916ca1f11fb729f1f68abe4cc1456571a002a97800e415a3d0693b6de9",
+    "src/data/gpm_imerg.py": "7c9fc5b19ddc36db594c54525619afdbacc418607bd68911429942b6f441d5e6",
     "src/data/hot10_baselines.py": "da5a303d15522578863080ad79c7b72bf53c978f2534e7700e53de357b0e377a",
     "src/data/json_evidence.py": "06cfc76cbb5aaa39348a5d437742c2c37fc2f06b9f6489ff2ba6b6dbe16c1624",
     "src/data/newsworthiness.py": "057ed95b4f276ec9fec075a8498ca4208add3960d8fee87e58e78eff0e130ffa",
@@ -319,5 +319,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "f9df3410632862d54f713a3481498ed436879674c56b83ba14836e6bb7fca210"
+  "source_sha256": "11931ef33f262c554e85240010e2e180a52ad18f20c0c64bfaa032027322b88f"
 }

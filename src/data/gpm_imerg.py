@@ -641,9 +641,7 @@ def _fetch_daily_precip_primary(
     # failure they raise _GridFetchUnavailable and we fall through to the next
     # configured grid source, then finally the legacy OPeNDAP per-city path, so
     # alternate feeds can never regress gpm.
-    lookup_start = target_date
-    if lookup_start is None:
-        lookup_start = _default_start_date() if product.lower() == "late" else date.today() - timedelta(days=1)
+    lookup_start = _default_start_date() if target_date is None and product.lower() == "late" else None
     source = _gpm_source()
     grid_chain = _gpm_grid_source_chain(source)
     for chain_index, grid_source in enumerate(grid_chain, start=1):
@@ -681,10 +679,10 @@ def _fetch_daily_precip_primary(
     if target_date is not None:
         requested_date = target_date
     else:
-        # Use the same starting day as the grid path, even if a slow grid
-        # attempt crossed the UTC availability boundary.
+        # Late keeps the grid path's starting day across its UTC cutoff.
+        # Final keeps its existing per-leg host-calendar lookup.
         requested_date = _resolve_available_date(
-            start_date=lookup_start,
+            start_date=lookup_start or date.today() - timedelta(days=1),
             product=product,
             headers=headers,
             max_lookback=_max_lookback_days(),
@@ -1366,7 +1364,7 @@ def _fetch_daily_precip_grid(
     cities: list[Mapping[str, Any]] | None,
     *,
     target_date: date | None,
-    lookup_start: date,
+    lookup_start: date | None,
     product: str,
     max_cities: int | None,
     token: str,
@@ -1402,7 +1400,7 @@ def _fetch_daily_precip_grid(
         else:
             resolved_date, grid_bytes = _fetch_grid_with_walkback(
                 source,
-                start_date=lookup_start,
+                start_date=lookup_start or date.today() - timedelta(days=1),
                 product=product,
                 token=token,
                 max_lookback=_max_lookback_days(),

@@ -135,3 +135,24 @@ def test_explicit_late_and_default_final_keep_the_prior_request_contract(only_im
     assert len(rows) == len(only_imerg)
     assert {row.date for row in rows} == {NEW_DAY.isoformat()}
     assert {row.source_product for row in rows} == {product}
+
+
+def test_final_fallback_keeps_existing_yesterday_lookup_across_midnight(only_imerg):
+    calls = []
+    with responses.RequestsMock() as http, freeze_time("2026-12-31T23:59:59Z") as clock:
+        def grid_reply(request):
+            calls.append(("datapool", _requested_day(request)))
+            clock.tick(2)
+            return 503, {}, "invented Final grid outage"
+
+        def point_reply(request):
+            calls.append(("opendap", _requested_day(request)))
+            return 200, {}, "precipitation[0][0][0], 20"
+
+        http.add_callback(responses.GET, GRID_URL, callback=grid_reply)
+        http.add_callback(responses.GET, POINT_URL, callback=point_reply)
+        rows = gpm.fetch_daily_precip(only_imerg, product="final", strict=True, max_workers=1)
+    assert calls == [("datapool", date(2026, 12, 30))] + [
+        ("opendap", date(2026, 12, 31)),
+    ] * (len(only_imerg) + 1)
+    assert {row.date for row in rows} == {"2026-12-31"}
