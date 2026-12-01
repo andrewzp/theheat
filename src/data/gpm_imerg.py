@@ -1183,6 +1183,8 @@ def _fetch_city_precip(
     strict-mode probe can fail fast on real outages without burning retry
     budget on guaranteed failures.
     """
+    from src.data.rainfall_grid import coordinates
+
     variable = "precipitation"
     url = _ascii_subset_url(
         lat=lat,
@@ -1200,7 +1202,8 @@ def _fetch_city_precip(
         attempts=2,
         backoff_base=_retry_backoff_s(),
     )
-    value = _parse_ascii_value(resp.text, variable)
+    expected_cell = coordinates(_lon_index(lon), _lat_index(lat))
+    value = _parse_ascii_value(resp.text, variable, expected_cell=expected_cell)
     if value is None or value <= FILL_VALUE:
         return None
     return max(value, 0.0)
@@ -1282,7 +1285,10 @@ def _ascii_subset_url(
     return f"{base}/{target_date:%Y}/{target_date:%m}/{filename}.ascii?{subset}"
 
 
-def _parse_ascii_value(text: str, variable: str = "precipitation") -> float | None:
+def _parse_ascii_value(
+    text: str, variable: str = "precipitation", *,
+    expected_cell: tuple[float, float] | None = None,
+) -> float | None:
     """Read one named data scalar, never an axis whose name contains the variable.
 
     A DAP grid may label its array ``precipitation.precipitation`` and its
@@ -1290,20 +1296,40 @@ def _parse_ascii_value(text: str, variable: str = "precipitation") -> float | No
     values (``[precipitation.time=123][precipitation.lon=-118.25]``) rather than
     integer offsets. Substring matching confuses data and coordinate fields.
     Multiple target rows or a non-scalar/non-finite value are not a point read.
+    When the response names a spatial coordinate, it must match the requested
+    cell center. Scalar-only responses retain their existing interpretation.
     """
     name = re.escape(variable)
     number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
     axis = rf"(?:{name}\.)?(?:time|lon|lat)={number}"
     label_pattern = re.compile(rf"(?:{name}\.)?{name}(?:(?:\[\d+\]){{0,3}}|(?:\[{axis}\]){{1,3}})")
+    map_pattern = re.compile(rf"(?:{name}\.)?(lat|lon)(?:\[\d+\])?")
+    expected = {} if expected_cell is None else {"lat": expected_cell[0], "lon": expected_cell[1]}
+
+    def matches_coordinate(axis_name: str, raw: str) -> bool:
+        if axis_name not in expected:
+            return True
+        try:
+            return abs(float(raw.strip().rstrip(";")) - expected[axis_name]) < .0001
+        except ValueError:
+            return False
+
     value: float | None = None
     for line in text.splitlines():
         label, separator, raw = line.strip().partition(",")
-        if not separator or not label_pattern.fullmatch(label.strip()):
+        label = label.strip()
+        if expected and (map_match := map_pattern.fullmatch(label)):
+            if not separator or not matches_coordinate(map_match[1], raw):
+                return None
+            continue
+        if not separator or not label_pattern.fullmatch(label):
             continue
         selectors = re.findall(r"\[([^\[\]]+)\]", label)
-        named = [selector.split("=") for selector in selectors if "=" in selector]
-        if (len({selector[0].split(".")[-1] for selector in named}) != len(named)
-                or any(not math.isfinite(float(selector[1])) for selector in named)):
+        named = [selector.removeprefix(f"{variable}.").split("=", 1)
+                 for selector in selectors if "=" in selector]
+        if (len({key for key, _ in named}) != len(named)
+                or any(not math.isfinite(float(number)) or not matches_coordinate(key, number)
+                       for key, number in named)):
             return None
         if value is not None:
             return None

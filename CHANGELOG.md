@@ -1,3 +1,7 @@
+## 0.9.109.195 — 2026-11-30
+
+- Hold an IMERG point estimate when the fallback response identifies a different grid cell. Other valid points remain eligible in the same run.
+
 ## 0.9.109.194 — 2026-11-30
 
 - Split both scheduled future-calendar checks across the existing offline test partitions. Retain the full nonpaid suite and record the slowest tests in each job.
