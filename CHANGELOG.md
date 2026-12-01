@@ -1,3 +1,7 @@
+## 0.9.109.197 — 2026-11-30
+
+- **Pipeline reporting**: Show the latest saved collection in Pipeline, excluding working location lists, engagement counts and other workflow steps from source and promotion totals. Report saved drafts for that collection separately from the current review queue.
+
 ## 0.9.109.196 — 2026-11-30
 
 - Start the automatic IMERG Late daily lookup at the newest UTC day that has reached the product's 14-hour publication target. Keep the same starting date when falling back to point reads.

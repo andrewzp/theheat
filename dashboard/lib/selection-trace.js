@@ -1,11 +1,11 @@
 import { sourceOutcome } from "./live-content-status.js"
 import { reportTimestamp } from "./runtime-report.js"
-import { sourceContract } from "./source-registry.js"
+import { latestCollectionRun } from "./collection-history.js"
+import { isSourceAttempt } from "./source-registry.js"
 
 // Source gaps: why a source supplied nothing in the latest run, with its owner/next action.
 const GAP_STATES = new Set(["access_expired", "access_refused", "baseline_unavailable", "unqualified_input",
   "endpoint_missing", "regional_hold", "unavailable", "reachable_unqualified", "alternate_served", "stale_data"])
-const COLLECTION_MODES = new Set(["alerts", "both", "leaderboard"])
 
 // Coverage-to-selection trace (W08.6) from retained state only. Each event gets
 // exactly one of six distinct outcomes; unknown denominators stay null and a
@@ -50,15 +50,10 @@ export function selectionTrace(state, { referenceOpportunities = null } = {}) {
   }
   const notFetched = []
   const gaps = []
-  const collection = list(state?.run_history).find(run => {
-    if (run?.configuration_only === true) return false
-    if (COLLECTION_MODES.has(run?.mode)) return true
-    // Legacy records without a mode need a recognizable source witness.
-    return run?.mode == null && list(run?.sources).some(row => sourceContract(row?.source).registered)
-  })
+  const collection = latestCollectionRun(state?.run_history)
   const startedAt = reportTimestamp(collection?.started_at)
   for (const s of list(collection?.sources)) {
-    if (typeof s?.source !== "string" || !s.source.trim() || sourceContract(s.source).kind === "internal") continue
+    if (!isSourceAttempt(s?.source)) continue
     if (s.status === "failed" || s.status === "skipped") notFetched.push(s.source)
     const why = sourceOutcome(s)
     if (GAP_STATES.has(why.state)) {
