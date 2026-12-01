@@ -8,6 +8,12 @@ for (const row of registry.sources) {
   }
 }
 const telemetry = new Set(registry.telemetry_keys)
+const workflowSteps = new Set(["triage", "billing", "generation", "automatic_selection"])
+
+export function isSourceAttempt(source) {
+  return typeof source === "string" && Boolean(source.trim())
+    && !telemetry.has(source) && !workflowSteps.has(source)
+}
 
 export function sourceContract(source) {
   const row = typeof source === "string" ? byHealthKey.get(source) : null

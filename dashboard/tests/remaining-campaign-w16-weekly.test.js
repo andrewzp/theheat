@@ -145,3 +145,31 @@ test("a supplied cost reconciliation is carried without inventing totals", () =>
   assert.match(weeklyReviewMarkdown(r), /cost reconciliation supplied/)
   assert.equal(r.decision.promotion, "HOLD")
 })
+
+test("weekly source evidence uses the newest completed collection before the report cutoff", () => {
+  const collected = { ...structuredClone(RUN), id: "collected", mode: "both",
+    ended_at: "2026-10-30T01:06:00Z" }
+  collected.sources.unshift({ source: "load_cities", status: "success", observed: 633, promoted: 633 })
+  const notYetFinished = { ...structuredClone(collected), id: "after-cutoff",
+    started_at: "2026-10-30T11:59:00Z", ended_at: asOf,
+    sources: [{ source: "gpm_imerg", status: "success", observed: 1 }] }
+  const sender = { id: "sender", mode: "auto_publish_due",
+    started_at: "2026-10-30T03:00:00Z", ended_at: "2026-10-30T03:01:00Z",
+    sources: [{ source: "auto_publish_due", status: "success", promoted: 3 }] }
+  const result = buildWeeklyReview({ state: state({ run_history: [notYetFinished, sender, collected] }), asOf })
+  assert.equal(result.evidence.source_outcomes.started_at, collected.started_at)
+  assert.equal(result.evidence.source_outcomes.rows.length, 3)
+  assert.equal(result.evidence.source_outcomes.rows[0].source, "gpm_imerg")
+  assert.equal(result.improvement.kind, "owner_action")
+  assert.match(weeklyReviewMarkdown(result), /Latest retained collection has 3 source rows/)
+})
+
+test("sender-only and configuration-only history cannot establish weekly source evidence", () => {
+  const result = buildWeeklyReview({ state: state({ run_history: [
+    { id: "sender", mode: "auto_publish_due", started_at: RUN.started_at,
+      sources: [{ source: "auto_publish_due", status: "success", observed: 20 }] },
+    { ...RUN, mode: "alerts", configuration_only: true },
+  ] }), asOf })
+  assert.deepEqual(result.evidence.source_outcomes, { status: "unavailable", rows: null })
+  assert.equal(result.improvement.kind, "none")
+})

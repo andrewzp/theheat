@@ -12,6 +12,7 @@ import { CredentialsCard } from "./components/CredentialsCard.js"
 import { DraftWorkbench } from "./components/DraftWorkbench.js"
 import { Hot10Card, Hot10Leaderboard } from "./components/Hot10Card.js"
 import { PipelineView } from "./components/PipelineView.js"
+import { latestCollectionRun } from "../lib/collection-history.js"
 import { RunsTable } from "./components/RunsTable.js"
 import { SourcesView } from "./components/SourcesView.js"
 import { SourceHealthContent } from "./health/page.js"
@@ -426,18 +427,8 @@ export default function Dashboard() {
     .sort((a, b) => b[1].consecutive_days - a[1].consecutive_days)
     .slice(0, 10)
 
-  // Latest internal bot run for Source Health / Funnel / Timeline.
-  // Prefer the most recent `alerts` mode run because it sweeps every data
-  // source; `auto_publish_due` is a single-source bookkeeping run that
-  // would otherwise hide the rest of the pipeline. Fall back to any
-  // multi-source run, then to whatever's most recent.
   const runHistory = state?.run_history || []
-  const latestRichRun =
-    runHistory.find((r) => r.mode === "alerts" && (r.sources || []).length > 0) ||
-    runHistory.find((r) => (r.sources || []).length > 1) ||
-    runHistory.find((r) => (r.sources || []).length > 0) ||
-    runHistory[0] ||
-    null
+  const latestRichRun = latestCollectionRun(runHistory)
   const newestRunStartedAt = runHistory.reduce((newest, run) => {
     const startedAt = run?.started_at
     if (!startedAt) return newest
@@ -605,7 +596,6 @@ export default function Dashboard() {
         ) : activeTab === "pipeline" ? (
           <PipelineView
             run={latestRichRun}
-            runs={runHistory}
             config={modelConfig}
             drafts={drafts}
             trigger={trigger}

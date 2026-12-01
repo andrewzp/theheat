@@ -4,7 +4,9 @@ import { useState } from "react"
 import { formatDuration, timeAgo } from "../../lib/format.js"
 import { SourceStatusBadge } from "./Badge.js"
 import { clipText, draftOutcomeLabel, draftOutcomeTone, formatUtcStamp } from "./shared.js"
+import { collectionVolumes } from "../../lib/collection-history.js"
 import { summarizeSourceAttempts } from "../../lib/runtime-inventory.js"
+import { isSourceAttempt } from "../../lib/source-registry.js"
 
 function PipelineHero() {
   return (
@@ -43,9 +45,11 @@ function RichSourceRow({ source }) {
         )}
       </div>
       <div className="source-meta">
-        <span>{source.observed ?? 0} observed</span>
-        <span>{source.promoted ?? 0} promoted</span>
-        <span className={source.drafted > 0 ? "drafted-num" : ""}>{source.drafted ?? 0} drafted</span>
+        {isSourceAttempt(source.source) ? <>
+          <span>{source.observed ?? "—"} records reported</span>
+          <span>{source.promoted ?? "—"} promoted</span>
+          <span className={source.drafted > 0 ? "drafted-num" : ""}>{source.drafted ?? "—"} drafted</span>
+        </> : <span>workflow step</span>}
         <span>{formatDuration(source.duration_ms)} latency</span>
       </div>
       {source.note && <div className="source-note">{source.note}</div>}
@@ -119,36 +123,6 @@ function EventsTableInline({ events }) {
   )
 }
 
-function FunnelStagesCard({ run, drafts }) {
-  const sources = run?.sources || []
-  const totalObserved = sources.reduce((sum, s) => sum + (s.observed || 0), 0)
-  const totalPromoted = sources.reduce((sum, s) => sum + (s.promoted || 0), 0)
-  const candidatesCount = (drafts || []).reduce((sum, d) => sum + (d.candidates?.length || 1), 0)
-  const queueLen = (drafts || []).length
-  const stages = [
-    { label: "Observations ingested", value: totalObserved, desc: "raw payloads normalized into canonical facts", tone: "success" },
-    { label: "Events created", value: totalPromoted, desc: "duplicates clustered and low-confidence items suppressed", tone: "success" },
-    { label: "Draft candidates generated", value: candidatesCount, desc: "3-5 variants per high-scoring event when available", tone: "success" },
-    { label: "Queue-ready drafts", value: queueLen, desc: "best candidates that survived quality gates and policy rules", tone: queueLen > 0 ? "running" : "neutral" },
-  ]
-  return (
-    <div className="card full">
-      <h2>Funnel</h2>
-      {stages.map((s) => (
-        <div className="source-row" key={s.label}>
-          <div className="source-head">
-            <strong>{s.label}</strong>
-            <span className={`badge ${s.tone}`}>{s.value.toLocaleString()}</span>
-          </div>
-          <div className="source-meta">
-            <span>{s.desc}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 function SourceHealthRichCard({ run }) {
   const sources = run?.sources || []
   return (
@@ -157,17 +131,15 @@ function SourceHealthRichCard({ run }) {
       {sources.length > 0 ? (
         sources.map((s, i) => <RichSourceRow key={`${s.source}-${i}`} source={s} />)
       ) : (
-        <div className="empty">No source telemetry yet.</div>
+        <div className="empty">No retained collection source data.</div>
       )}
     </div>
   )
 }
 
-function RunTimelineRichCard({ run, drafts }) {
+function RunTimelineRichCard({ run }) {
   if (!run) return null
-  const sources = run.sources || []
-  const autoQueued = (drafts || []).filter((d) => !!d.auto_approve_at).length
-  const manualOnly = (drafts || []).filter((d) => d.approval_policy?.can_auto_approve === false).length
+  const sources = (run.sources || []).filter(s => isSourceAttempt(s?.source))
   const sourceTone = (status) => (status === "success" ? "success" : status === "failed" ? "failure" : "running")
   const rows = [
     {
@@ -175,7 +147,7 @@ function RunTimelineRichCard({ run, drafts }) {
       time: run.started_at,
       tone: run.failure_count ? "failure" : "success",
       label: "run started",
-      text: `${run.mode || "run"} created ${run.id} and opened ${sources.length || run.source_count || 0} source slots.`,
+      text: `${run.mode || "Collection"} · ${sources.length} source steps recorded.`,
     },
     ...sources
       .filter((s) => s.observed || s.promoted || s.drafted || s.note || s.error)
@@ -187,15 +159,8 @@ function RunTimelineRichCard({ run, drafts }) {
         label: s.source,
         text: s.error
           ? `${s.source} failed after ${formatDuration(s.duration_ms)}. ${s.error}`
-          : `${s.observed ?? 0} observations, ${s.promoted ?? 0} promoted, ${s.drafted ?? 0} drafts in ${formatDuration(s.duration_ms)}.`,
+          : s.note || `${s.observed ?? "—"} source records, ${s.promoted ?? "—"} promoted in ${formatDuration(s.duration_ms)}.`,
       })),
-    {
-      key: `${run.id}-queue`,
-      time: run.ended_at || run.started_at,
-      tone: autoQueued ? "running" : "success",
-      label: "queue updated",
-      text: `${(drafts || []).length} drafts are waiting. ${autoQueued} timed auto-approvals and ${manualOnly} manual-only reviews remain in the queue.`,
-    },
   ]
   return (
     <div className="card full">
@@ -302,52 +267,52 @@ function ModelConfigCard({ config }) {
 
 function RunSummaryStats({ run, drafts }) {
   if (!run) return null
-  const sources = run.sources || []
+  const sources = (run.sources || []).filter(s => isSourceAttempt(s?.source))
   const attempts = summarizeSourceAttempts(sources)
-  const totalObserved = sources.reduce((sum, s) => sum + (s.observed || 0), 0)
-  const totalPromoted = sources.reduce((sum, s) => sum + (s.promoted || 0), 0)
-  const failures = run.failure_count ?? sources.filter((s) => s.status === "failed").length
+  const volumes = collectionVolumes(run)
+  const failures = run.failure_count ?? (run.sources || []).filter(s => s.status === "failed").length
   const pendingDrafts = (drafts || []).length
+  const startedAt = new Date(run.started_at)
+  const recordedAt = run.started_at && Number.isFinite(startedAt.getTime())
+    ? startedAt.toISOString().slice(0, 16).replace("T", " ") + " UTC" : null
   return (
     <div className="grid stats-grid">
       <div className="card">
-        <h2>Current Run</h2>
+        <h2>Latest saved collection</h2>
         <div className="stat">{attempts.success_rate == null ? "—" : `${Math.round(attempts.success_rate * 100)}%`}</div>
         <div className="stat-label">
           {attempts.succeeded} of {attempts.active} source attempts succeeded
           {attempts.skipped > 0 ? ` · ${attempts.skipped} skipped` : ""}
           {attempts.unknown > 0 ? ` · ${attempts.unknown} unknown` : ""}
         </div>
+        {recordedAt && <time className="stat-label" dateTime={run.started_at}>{recordedAt}</time>}
       </div>
       <div className="card">
-        <h2>Signals</h2>
-        <div className="stat">{totalObserved.toLocaleString()}</div>
-        <div className="stat-label">{totalPromoted.toLocaleString()} promoted, {run.drafted_count ?? 0} drafted</div>
+        <h2>Source records reported</h2>
+        <div className="stat">{volumes.observed?.toLocaleString() ?? "—"}</div>
+        <div className="stat-label">{volumes.promoted?.toLocaleString() ?? "—"} promoted · {volumes.drafted ?? "—"} drafts saved</div>
       </div>
       <div className="card">
         <h2>Failures</h2>
         <div className={`stat ${failures > 0 ? "alert" : ""}`}>{failures}</div>
-        <div className="stat-label">{failures > 0 ? "source failure" : "no source failures"}</div>
+        <div className="stat-label">{failures > 0 ? "recorded failures" : "no recorded failures"}</div>
       </div>
       <div className="card">
         <h2>Queue</h2>
         <div className="stat">{pendingDrafts}</div>
-        <div className="stat-label">drafts waiting for review</div>
+        <div className="stat-label">drafts waiting now</div>
       </div>
     </div>
   )
 }
 
-export function PipelineView({ run, runs, config, drafts, trigger, triggering, triggerResult }) {
+export function PipelineView({ run, config, drafts, trigger, triggering, triggerResult }) {
   return (
     <>
       <PipelineHero />
       <RunSummaryStats run={run} drafts={drafts} />
-      <div className="grid">
-        <SourceHealthRichCard run={run} />
-        <FunnelStagesCard run={run} drafts={drafts} />
-      </div>
-      <RunTimelineRichCard run={run} drafts={drafts} />
+      <SourceHealthRichCard run={run} />
+      <RunTimelineRichCard run={run} />
       <div className="grid">
         <PublishingOutcomesCard drafts={drafts} />
         <CommandDeckCard trigger={trigger} triggering={triggering} triggerResult={triggerResult} />
