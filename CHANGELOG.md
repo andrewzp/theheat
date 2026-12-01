@@ -1,3 +1,7 @@
+## 0.9.109.194 — 2026-11-30
+
+- Split both scheduled future-calendar checks across the existing offline test partitions. Retain the full nonpaid suite and record the slowest tests in each job.
+
 ## 0.9.109.193 — 2026-11-30
 
 - Require a unique Copernicus Rapid Mapping detail response for the requested flood activation before using its impact statistics. Report mismatches as degraded source runs and keep valid peer activations available.
