@@ -1,3 +1,7 @@
+## 0.9.109.199 — 2026-11-30
+
+- Lead observed coastal reports with how far the named gauge read above the predicted tide. Preserve the exact sample time, date and preliminary label, and use one supported amount.
+
 ## 0.9.109.198 — 2026-11-30
 
 - **Source monitoring**: Distinguish sparse heat geography from absent records in the source monitor. Keep existing coverage alerts open until enough distinct, geographically resolved heat events support closure.
