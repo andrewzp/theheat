@@ -75,24 +75,10 @@ def _gust_operation_hold(draft, bot_state):
 
 
 def _gust_automatic_hold(draft):
-    if draft.get("type") != "observed_metar_gust" or (draft.get("approval_binding") or {}).get("mode") != "auto":
-        return None
-    if not autoship_on_critic_pass_enabled():
-        return "awc_gust_autoship_disabled"
-    from src.data.awc_observed import _time, ObservedHeld
-    try:
-        requested = _time(draft.get("auto_approve_requested_at"))
-        due = _time(draft.get("auto_approve_at"))
-        authorized = _time(draft["approval_binding"].get("authorized_at"))
-        created = _time(draft.get("created_at"))
-        clock = _utc_now()
-        if (not created <= requested <= authorized <= clock
-                or due < authorized + timedelta(minutes=1)):
-            return "awc_gust_review_window_invalid"
-        if clock < due:
-            return "awc_gust_review_window_not_due"
-    except (ObservedHeld, KeyError, TypeError):
-        return "awc_gust_review_window_invalid"
+    # Existing automatic approvals may predate the reader-context policy.
+    if (draft.get("type") == "observed_metar_gust"
+            and (draft.get("approval_binding") or {}).get("mode") == "auto"):
+        return "awc_gust_reader_context_unavailable"
     return None
 
 
@@ -815,6 +801,11 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             draft["post_error"] = "Publish intent already recorded; waiting for post result"
             _touch_draft(draft)
             failures.append(f"{draft.get('id')}: publish intent in progress")
+            continue
+
+        if gust_hold := _gust_automatic_hold(draft):
+            _demote_autoship_to_manual(draft, "A single airport gust needs supported context before automatic publication")
+            failures.append(f"{draft.get('id')}: {gust_hold}")
             continue
 
         if not automatic_approval_allowed(draft, bot_state) or not approval_is_current(draft, "auto"):

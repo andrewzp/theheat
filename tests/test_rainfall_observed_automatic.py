@@ -122,6 +122,49 @@ def test_real_ordinary_modes_check_save_and_send_once(monkeypatch, world, concur
     assert transport.x_posts == [TEXT]
 
 
+@pytest.mark.parametrize("disabled", [None, "THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED"])
+def test_bare_gust_leaves_the_only_scheduled_writer_attempt_for_observed_rainfall(monkeypatch, world, disabled):
+    from src.data import awc_gust as gust, awc_observed as awc
+    from src.orchestrator.sources.awc_observed import run_awc_observed
+    from tests import test_awc_gust as gust_fixture
+
+    transport, state, run, called, _, module = world
+    gust_transport = gust_fixture.Transport()
+    at = NOW - timedelta(minutes=15)
+    for row in gust_transport.rows:
+        row[0] = row[0].replace("151200Z", at.strftime("%d%H%MZ"))
+        row[2] = at.isoformat()
+    rainfall_send = transport.send
+
+    def send_fixture(adapter, request, **options):
+        if request.url in {awc.METARS_URL, awc.STATIONS_URL}:
+            return gust_transport.send(adapter, request, **options)
+        return rainfall_send(adapter, request, **options)
+
+    monkeypatch.setattr(transport, "send", send_fixture)
+    monkeypatch.setattr(module, "run_awc_observed", run_awc_observed)
+    monkeypatch.setenv(gust.ENABLE_FLAG, "1")
+    monkeypatch.setenv(awc.ENABLE_FLAG, "0")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    if disabled:
+        monkeypatch.setenv(disabled, "0")
+    assert collect(world) is state
+
+    airport = next(row for row in run["sources"] if row["source"] == "awc_observed")
+    assert airport["details"]["gust_nominated"] == 1 and airport["promoted"] == 0
+    assert airport["details"]["editorial_holds"] == ["awc_gust_reader_context_unavailable"]
+    assert len(gust_transport.awc_calls) == 2
+    if disabled:
+        assert called == [] and state["drafts"] == [] and transport.x_posts == []
+        return
+    assert called == ["writer", "safety", "fact_check", "critic"]
+    draft, = state["drafts"]
+    assert draft["type"] == report.KIND and draft["approval_binding"]["mode"] == "auto"
+    send(monkeypatch, world)
+    assert draft["status"] == "posted" and transport.x_posts == [TEXT]
+
+
 @pytest.mark.parametrize("triage", [False, True])
 def test_three_qualified_points_never_buy_a_replacement_after_paid_failure(monkeypatch, world, triage):
     transport, state, _, called, _, _ = world

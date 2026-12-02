@@ -35,7 +35,7 @@ from src.editorial.observed_scope import enabled, FORECAST_KINDS, MESSAGE
 # The THEHEAT_AUTOSHIP_ON_CRITIC_PASS flag and the critic remain the
 # kill-switches; flag OFF is byte-for-byte the manual behavior.
 AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
-    "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "observed_metar_gust", "satellite_precipitation_report",
+    "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "satellite_precipitation_report",
     "hot10", "co2_milestone", "ch4_milestone",
     "all_time_high", "all_time_low",
     "monthly_high", "monthly_low",
@@ -115,11 +115,9 @@ def recommend_approval_policy(
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
             reason="One attributed observed gauge residual; exact source, preliminary label, critic and current-source rechecks remain required.")
     if tweet_type == "observed_metar_gust":
-        from src.data.awc_gust import enabled as gust_enabled
-        armed = enabled() and gust_enabled() and autoship_on_critic_pass_enabled()
-        return ApprovalPolicy(key="observed_airport_gust", mode="armed_auto" if armed else "manual_only",
-            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
-            reason="One observed airport gust; source opt-in, exact report rereads and all required checks remain mandatory.")
+        return ApprovalPolicy(key="observed_airport_gust", mode="manual_only",
+            recommended_delay_minutes=None, can_auto_approve=False,
+            reason="A single airport gust needs supported context about rarity, scale or impact before it earns a story.")
     if tweet_type == "observed_metar_contrast":
         from src.data.awc_observed import enabled as awc_enabled
         armed = enabled() and awc_enabled() and autoship_on_critic_pass_enabled()

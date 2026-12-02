@@ -1,6 +1,8 @@
 ## 0.9.109.199 — 2026-11-30
 
 - Lead observed coastal reports with how far the named gauge read above the predicted tide. Preserve the exact sample time, date and preliminary label, and use one supported amount.
+- Use the UTC source day when writing a completed 24-hour satellite precipitation estimate. The following midnight is the window end.
+- Hold single airport gust readings before the scheduled writer and revoke old automatic gust approvals before sending. Keep explicit manual review available.
 - Use the existing private crash diagnostics for PostgreSQL test group 5 without an in-process timer. Preserve its full test selection and job deadline.
 
 ## 0.9.109.198 — 2026-11-30

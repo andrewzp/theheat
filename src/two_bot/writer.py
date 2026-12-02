@@ -312,7 +312,10 @@ def build_writer_user_prompt(
                    "orientation choice does not apply here. Do not infer or add an unsupplied state or country. ")
         prompt += (f"\n\nLead with one daily precipitation amount and the {place}, with country context. "
                    + country +
-                   "Credit NASA satellites and say estimate and water-equivalent precipitation. Preserve the UTC calendar date and 24-hour period. "
+                   "Credit NASA satellites and say estimate and water-equivalent precipitation. "
+                   "Write 'in 24 hours on <source_date_utc> UTC' and use the source_date_utc value in current_facts "
+                   "in place of the placeholder. The when and accumulation_end values mark midnight after that day. "
+                   "Leave that next-day date out of the copy. "
                    "Use estimate or estimates; never say recorded or measured. "
                    + scope +
                    "A correct rounded inch conversion may help a reader understand the amount. "
