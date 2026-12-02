@@ -159,6 +159,9 @@ def test_pr_and_display_branch_job_exclusions_remain_explicit(workflow):
     assert workflow["jobs"]["test-dashboard"]["if"] == test["if"]
     assert " ".join(run["if"].split()) == (
         "always() && github.event_name != 'pull_request'"
+        " && (github.event_name != 'workflow_dispatch' || inputs.automatic_catchup_run_id == ''"
+        " || (!cancelled() && needs.automatic-catchup-proof.result == 'success'"
+        " && needs.automatic-catchup-proof.outputs.eligible == 'true'))"
         " && (vars.THEHEAT_PRODUCTION_PAUSED != '1'"
         " || (github.event_name == 'workflow_dispatch'"
         " && github.event.inputs.mode == 'manual_tweet'))"
