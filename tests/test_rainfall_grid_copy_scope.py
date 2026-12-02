@@ -127,7 +127,7 @@ def test_actual_collection_refuses_multi_or_partial_cell_before_paid_checks(ordi
     assert transport.x_posts == []
 
 
-def test_end_date_only_stops_before_any_paid_check(ordinary_grid_world):
+def test_end_date_only_stops_before_any_paid_check(ordinary_grid_world, capsys):
     transport, state, _run, models, _module = ordinary_grid_world
     models.copy = COPY.replace("in 24 hours on 15 Nov", "in the 24 h ending 16 Nov UTC")
     assert collect(ordinary_grid_world) is state
@@ -136,3 +136,7 @@ def test_end_date_only_stops_before_any_paid_check(ordinary_grid_world):
     rejection = next(row for row in state["suppressions"] if row.get("stage") == "fact_check")
     assert rejection["reasons"] == ["rainfall_date_required"]
     assert rejection["rejected_candidate"]["bundle_phase"] == "before_local_fact_check"
+    log = next(line for line in capsys.readouterr().out.splitlines() if "Fact-check rejected" in line)
+    assert "check_path=local_precheck local_rules=rainfall_date_required" in log
+    assert "response_chars=28 response_sha256=69c82e3edae2e29389604069d4396a0c24c73f7ab26b07f3bee4ad0fbcd1ee62" in log
+    assert models.copy not in log

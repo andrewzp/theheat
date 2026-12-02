@@ -33,6 +33,20 @@ _FORBIDDEN_CLAIM_SIGNAL_KINDS = ("regional_anomaly", "heat_records_cluster")
 # Story kinds that need an independently current source owner: one writer
 # sample, no revise loop and the required critic, at every attempt.
 _CURRENT_SOURCE_KINDS = ("official_warning", "nhc_advisory")
+# Only fixed rule identifiers may appear in the public job log. The detailed
+# local rejection and the required checker's response stay in private evidence.
+_LOGGABLE_RAINFALL_RULES = frozenset({
+    "rainfall_text_invalid",
+    "rainfall_citation_required",
+    "rainfall_satellite_estimate_label_required",
+    "rainfall_quantity_label_required",
+    "rainfall_point_scope_required",
+    "rainfall_country_required",
+    "rainfall_daily_window_required",
+    "rainfall_date_required",
+    "rainfall_unsupported_claim",
+    "rainfall_text_source_invalid",
+})
 
 
 def _forbidden_claim_violation(tweet: str, bundle: StoryBundle) -> str | None:
@@ -327,9 +341,13 @@ def _check_safety_honesty_fact(
         fact_result = fact_check.fact_check(tweet, [], bundle, state)
     if not fact_result.passed:
         failures_str = "; ".join(fact_result.failures)
+        rules = _LOGGABLE_RAINFALL_RULES.intersection(fact_result.failures) if fact_origin == "local_precheck" else set()
+        rule_log = f" local_rules={','.join(sorted(rules))}" if rules else ""
+        kind = fact_check.rejection_kind(fact_result)
+        kind_log = f" rejection_kind={kind}" if kind is not None else ""
         print(
             f"[two_bot.pipeline] Fact-check rejected {bundle.signal_kind} "
-            f"draft ({model_response_diagnostic(fact_result.raw_response)})"
+            f"draft ({model_response_diagnostic(fact_result.raw_response)}) check_path={fact_origin}{rule_log}{kind_log}"
         )
         if result_out is not None:
             result_out.setdefault("model_diagnostics", []).append(

@@ -272,7 +272,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/critic.py": "3686da63ba9711db9461a50bbbcea5b90413d70e3d34d76fcd0012ad59bce2c9",
     "src/two_bot/engine_boundary.py": "295f59895701d9c3b74268f6c17398824dfe2904f9bc7a04d91a69a717dde735",
     "src/two_bot/evidence_contract.py": "3684f2688b19b51245a65429d0e62f6a6a339360b732cd1a07b0bf60649d5bc6",
-    "src/two_bot/fact_check.py": "09ec913239bd27d529ca5d46f4ece43f2cacc60bc7987c80f6fa2bd41f7da541",
+    "src/two_bot/fact_check.py": "38769e95563b421bf433824d9306d3b1c67b4ec9f663ad4837fb8f7da364cbd9",
     "src/two_bot/ghcn_claim_contract.py": "749443ad87f4caac9726200dcc8f0e0aa3c662d5b5aee20f9b0f3dff8fa48bcc",
     "src/two_bot/ghcn_claim_view.py": "0131240ab40e3a7492e4c04fa2d36944f1264e5b6eb31fa83abe6a0892474490",
     "src/two_bot/ghcn_readable_warrant.py": "f0b3fecd6350145627b80db087d8681c7a35899f76e9615d15ef385da6cf24bb",
@@ -299,10 +299,10 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/json_utils.py": "c09fd98817c8e478a38cdeb1028769ec146ad0f94701235b7c1e12de7a46e7da",
     "src/two_bot/memory.py": "5d295d7aff24f553c664af389a308b214fde46adf1dd63aa11720519529937ab",
     "src/two_bot/multisignal.py": "6faa78ed3c5d94b4bb9305e12f4a61d370e212fddee47190b15997b52fbb243e",
-    "src/two_bot/pipeline.py": "716ff65db36f036090f77b52c1badd617a1c3c83e8c40387c50930a3c2106ea3",
+    "src/two_bot/pipeline.py": "8088997bb6463985109c1a2215f9f2fb44100c7df1eaadecb469b4f0ca35f8aa",
     "src/two_bot/prompts/__init__.py": "b08ec3ae2e477637b1fa3aa7f04935b7744b5ea7548bb384965e20ade7fabd2b",
     "src/two_bot/prompts/critic_prompt.py": "a6993c558cd459c549f5a707aa51e034e4bd2b458c9dd8ccd180041303760439",
-    "src/two_bot/prompts/fact_check_prompt.py": "3d216dd1d857e6183162a84aa4ee10b3ede7f18225b7b6c2e11395b0f658f77a",
+    "src/two_bot/prompts/fact_check_prompt.py": "620cf3218d6314466fb6ba80fcfa728df96b1475a57d6a149dadf0652c69ed67",
     "src/two_bot/prompts/writer_prompt.py": "17437a5f4838b26030541b09e18c2eb2974d5b0bd963ec0ab7d73f7bb81115f4",
     "src/two_bot/provider_preflight.py": "9a6aa6b4834c04266acdde286a3ccae991a070ab9411a0d56e7b9ab519422021",
     "src/two_bot/rejected_candidate.py": "481df6c4c46fa84646a3f1f27daa3852df83f729a8d02d1331732508be0d3d54",
@@ -319,5 +319,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "d64261d4e438bc17bae27a0fc23450e505502781300d2b60893ad2d17d7bac61"
+  "source_sha256": "81dfcaf5da58b3d60d6abde563e31e5cf521b62978fe3b8478499d17ddf99108"
 }

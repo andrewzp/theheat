@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 import json
 import os
@@ -10,6 +11,7 @@ from src.config import CHEAP_MODEL
 from src.state_schema import BotState
 from src.two_bot import memory
 from src.two_bot.prompts.fact_check_prompt import (
+    COASTAL_CHECK_GUIDANCE,
     FACT_CHECK_SYSTEM_PROMPT,
     FACT_CHECK_USER_PROMPT_TEMPLATE,
 )
@@ -146,6 +148,8 @@ def prepare_request(
         tweet=tweet,
         bundle_json=json.dumps(bundle.to_dict(), sort_keys=True, default=_json_default, allow_nan=False),
     )
+    if bundle.signal_kind == "coastal_observed_report":
+        user_prompt += f"\n{COASTAL_CHECK_GUIDANCE}"
     return dict(
         model=FACT_CHECKER_MODEL,
         contents=(
@@ -163,11 +167,38 @@ def interpret_response(
 ) -> FactCheckResult:
     """Apply the actual strict inventory and reuse checks, without a retry."""
     passed, failures, claims = _parse_fact_check_json(raw, require_extracted_claims=True)
-    failures.extend(material_span_failures(tweet, claims, bundle=bundle))
-    failures.extend(_claim_reuse_failures(claims, state))
-    return FactCheckResult(
-        passed=passed and not failures, failures=failures, raw_response=raw, extracted_claims=claims,
-    )
+    spans = material_span_failures(tweet, claims, bundle=bundle)
+    reuse = _claim_reuse_failures(claims, state)
+    kind = None
+    if not passed or failures:
+        kind = "model_verdict"
+    elif spans:
+        kind = "claim_inventory"
+    elif reuse:
+        kind = "claim_reuse"
+    failures.extend(spans)
+    failures.extend(reuse)
+    if kind is None:
+        return FactCheckResult(True, failures, raw, claims)
+    return _FactRejection(False, failures, raw, claims, failure_kind=kind)
+
+
+@dataclass
+class _FactRejection(FactCheckResult):
+    # Execution metadata stays out of the existing archive and check identity.
+    failure_kind: str = field(kw_only=True, compare=False, repr=False)
+
+
+def rejection_kind(result: FactCheckResult) -> str | None:
+    """Fixed workflow diagnostic derived from an actual checker branch."""
+    if not isinstance(result, _FactRejection):
+        return None
+    kind = result.failure_kind
+    if type(kind) is str and kind in {
+        "model_verdict", "claim_inventory", "claim_reuse", "output_contract", "invalid_json", "local_deterministic",
+    }:
+        return kind
+    return None
 
 
 def _call_gemini(
@@ -248,9 +279,10 @@ def local_rejection(
         except UnicodeError:
             failures.append("invalid_tweet: malformed Unicode")
     if not isinstance(extracted, list) or any(not isinstance(claim, ExtractedClaim) or not isinstance(claim.kind, str) or claim.kind not in CLAIM_KINDS or not isinstance(claim.text, str) or not claim.text.strip() for claim in extracted):
-        return FactCheckResult(
+        return _FactRejection(
             passed=False, failures=[*failures, "invalid_claim_inventory: supplied claims must have nonempty text and a supported kind"],
             raw_response=json.dumps(review_snapshot(extracted), allow_nan=False), extracted_claims=[],
+            failure_kind="local_deterministic",
         )
     extracted = list(extracted)
 
@@ -260,11 +292,12 @@ def local_rejection(
     failures.extend(_claim_reuse_failures(extracted, state))
 
     if failures:
-        return FactCheckResult(
+        return _FactRejection(
             passed=False,
             failures=failures,
             raw_response="(local deterministic checks)",
             extracted_claims=extracted,
+            failure_kind="local_deterministic",
         )
 
     return None
@@ -311,9 +344,10 @@ def fact_check(
             # omit its inventory. Each completed factual check owns its claims.
             return interpret_response(tweet, raw, state, bundle=bundle)
         except (ModelJSONIntegrityError, ModelOutputContractError) as exc:
-            return FactCheckResult(
+            return _FactRejection(
                 passed=False, failures=[f"Fact-check output contract rejected: {exc}"],
                 raw_response=raw, extracted_claims=extracted,
+                failure_kind="output_contract",
             )
         except ValueError as exc:
             last_parse_error = str(exc)
@@ -322,7 +356,7 @@ def fact_check(
     # the suppression dashboard categorizes it as a fact_check stage kill
     # (not pipeline_error). The draft is blocked; the human-approval queue
     # never sees something the fact-checker couldn't read.
-    return FactCheckResult(
+    return _FactRejection(
         passed=False,
         failures=[
             f"fact-checker returned invalid JSON across "
@@ -330,4 +364,5 @@ def fact_check(
         ],
         raw_response=raw,
         extracted_claims=extracted,
+        failure_kind="invalid_json",
     )

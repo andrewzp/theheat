@@ -13,7 +13,7 @@ from src.orchestrator import posting
 from src.orchestrator.candidate_budget import CandidateBudget
 from src.orchestrator.sources import co_ops
 from src.orchestrator.triage_queue import _drain_and_write_triage_queue
-from src.two_bot import pipeline
+from src.two_bot import fact_check, pipeline
 from src.two_bot.types import MemorySlice
 from src.two_bot.writer import write_tweet
 from src.voice import safety
@@ -93,6 +93,23 @@ def collect(world):
     with freeze_time(NOW):
         co_ops.run_water_levels(state, run)
     return state["_triage_queue"][0].bundle
+
+
+def test_coastal_checker_distinguishes_a_tide_reference_from_future_weather(world):
+    bundle = collect(world)
+    unchanged = bundle.to_dict()
+    text = COPY + "\n" + source.citation(STATION[0])
+    with freeze_time(NOW):
+        assert fact_check.local_rejection(text, [], bundle, world[1]) is None
+    request = fact_check.prepare_request(text, bundle, verification_date=NOW.date())
+    contents = request["contents"]
+    assert contents.count("COASTAL GAUGE CHECK") == 1
+    assert "same gauge, time and datum" in contents
+    assert "reference for a completed gauge reading" in contents
+    assert "observed_m minus predicted_tide_m" in contents
+    assert "future water levels" in contents
+    assert "TWEET DRAFT:\n" + text + "\n" in contents
+    assert bundle.to_dict() == unchanged
 
 
 def drain(world):
