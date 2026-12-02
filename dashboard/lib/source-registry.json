@@ -744,7 +744,7 @@
     "src/orchestrator/observed_report.py": "ade51e85bc55f487fad98c46aa28cb0e05a7fb859938f4d3780bfdefb4d978e2",
     "src/orchestrator/run_alerts.py": "c488b68fc63b38dc40482a0622a5f25f616420449c9ec5e929df32e316109f42",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
-    "src/orchestrator/sources/awc_observed.py": "56beba716e16af1b4bd02bb853701fc5deac9dba6930a607e0a79284ac4ed092",
+    "src/orchestrator/sources/awc_observed.py": "a97ce416b32c6134d166e45353188d7d03c830652095b51a11c1d2da9a4fc363",
     "src/orchestrator/sources/climate_indices.py": "e46485639d62d426b5d55b6f02191a47b0434bb31eb23e8f4a6bece33e980208",
     "src/orchestrator/sources/co2.py": "2ed59676536ab5ff9fc45d3116c91ffad10986a5a4380687a7191f2bd518d4a6",
     "src/orchestrator/sources/co_ops.py": "4a7b875e7ecce4df0c76c63807951b64bf3316859bfcfb411966c472a85a5af5",
@@ -779,5 +779,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "b7fd8c4c39a3d79e2f96ef07e50b4b983ddf734b6f946ac27151bdb76ccb6282"
+  "registry_sha256": "da2137dcb6a7bd198c87b8b547a8669d2f526e10aea625a915edd6870f1e0abe"
 }

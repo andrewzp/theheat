@@ -42,6 +42,10 @@ def test_required_country_instruction_reaches_writer_without_bypassing_checks(
     assert "identity code, not a substitute for that display value" in prompt
     assert "A US state or region cannot replace that country" in prompt
     assert "Do not infer or add an unsupplied state or country" in prompt
+    assert "in 24 hours on <source_date_utc> UTC" in prompt
+    assert "use the source_date_utc value in current_facts" in prompt
+    assert "The when and accumulation_end values mark midnight after that day" in prompt
+    assert "Leave that next-day date out of the copy" in prompt
     if not country_named:
         assert models.stages() == ["writer"]
         assert state["drafts"] == []

@@ -102,6 +102,11 @@ def _run_profiles(bot_state: BotState, current_run: dict | None) -> None:
                 findings.append((source, pair))
         promoted, holds = 0, []
         for profile, evidence in findings:
+            if profile is awc_gust and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+                # Turning off the sender still leaves scheduled drafting active.
+                # A bare point reading should not take its paid writer slot.
+                holds.append("awc_gust_reader_context_unavailable")
+                continue
             bundle = profile.build_bundle(evidence, now=_utc_now)
             if (state.is_duplicate(bot_state, bundle.event_id)
                     or any(row.get("event_id") == bundle.event_id for row in bot_state.get("drafts", []))
