@@ -11,6 +11,94 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-02 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 2 15:03Z, `_state_rev` 3640,
+`publication_control.enabled=true`). 2 pending, both graded before and not re-graded: Charleston
+`draft_20261126_053109_66` (C+ Nov 26, ~153.5h) and The Battery `draft_20261127_003535_68` (C+ Nov 28, ~134.5h).
+No Dec 1 cycle landed on the rolling branch (last commit Nov 30), so this covers the Nov 30 ~15:00Z pull to now.
+
+**Why there's nothing fresh:** the two new drafts auto-posted inside ~90s of drafting. Nothing rejected.
+Posted (ungraded):
+- Teresina/Yakutsk `observed_metar_contrast`, Nov 30 21:22Z (tweet `2127513707701776829`, score 80): "Teresina
+  Arpt, Brazil: 38°C; Yakutsk Arpt, Russia: −35°C—a 73°C airport gap at 21:00 UTC, 30 Nov."
+- Îles de la Madeleine `observed_metar_gust`, Dec 1 12:19Z (tweet `2127739406979043361`, score 81): "Îles de la
+  Madeleine airport, Canada: a 94 km/h (59 mph) gust reported at 12:00 UTC, 1 Dec."
+
+Killed before pending, with writer text:
+- Los Angeles `coastal_observed_report`, fact_check, Dec 2 13:50Z (score 63): "Los Angeles, CA gauge (NOAA
+  preliminary): 2.04 m above MLLW at 13:42 UTC, 2 Dec — 0.6 m (2 ft) above the predicted tide." The checker
+  objected to "0.6 m" beside "2 ft" (bundle `difference_m` 0.563, i.e. 1.85 ft) and flagged "NOAA" and "MLLW" as
+  uncovered spans.
+- Madagascar `satellite_precipitation_report` (new type, IMERG grid cell, score 81), local precheck, 2 attempts:
+  Dec 1 15:59Z, "Madagascar: a NASA IMERG satellite estimate puts one grid cell near (-17.05°, 46.95°) at ~167 mm
+  (6.6 in) of water-equivalent precipitation in the 24 h ending 1 Dec UTC." (`rainfall_date_required`); Dec 2
+  10:50Z, "Madagascar (inland, ~17°S/47°E): one IMERG satellite grid cell estimated ~167 mm (6.6 in) of
+  water-equivalent precipitation in 24 h on 30 Nov — a NASA satellite estimate, not a gauge reading."
+  (`rainfall_point_scope_required`).
+
+Capped without writer text (`triage_cap`, `global_cap=1`): Los Angeles coastal (Dec 1, Dec 2), Seattle coastal
+(Dec 1), St Pierre gust (Dec 1), Cook Isl/Penrhyn / Yakutsk pair (Dec 1), Yakutsk/Newman pair (Dec 2 ×2). The rest
+of the ledger is `automatic_policy`, `editorial_scope` and score-gate holds (fire, quake, dust, air quality,
+absolute_extreme). No writer text.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** Teresina/Yakutsk is on the timeline a 3rd time (Nov 21, Nov 26, Nov 30). Same two
+airports, 72°C, 72°C, 73°C. The Nov 30 post came ~117h after the Nov 26 one, so the Nov 26 addendum's 7-day
+identical-pair key would have held it; the 2-per-7d station cap would not (Yakutsk had only the Nov 26 post inside
+7 days). Yakutsk is now the cold half of 6 of 7 posted pairs. Separately, the coastal template lost a draft at
+fact-check for the first time, and the two things the checker tripped on are both in the P_coastal_lead fix:
+"MLLW" in copy and the m/ft pairing.
+
+### Observed (not graded)
+**Teresina/Yakutsk (posted)** — the card, 13/13. "Arpt" ×2 plus "airport gap" in one line. The dash lost its
+spaces ("−35°C—a"), which reads as a typo next to the minus sign. Nothing else differs from the Nov 26 text
+except the readings by a degree.
+
+**Îles de la Madeleine gust (posted)** — km/h leads (3/3 since Sørvágur). "airport", no slash. Label opener and
+no close, 4/4 gust posts. The figure is the same 94 km/h (59 mph) as Limnos two days earlier; different station,
+coincidence, but two consecutive gust posts now differ only in the place name and the clock.
+
+**Los Angeles coastal (fact-check-killed)** — Baltimore's frame again, datum first: 6/6 coastal texts. The
+checker's complaint about "0.6 m (2 ft)" is the rounding inconsistency already logged (Nov 28, Nov 30), now
+costing a draft instead of just reading loose. "MLLW" flagged as an uncovered span: the datum code is not only
+unreadable to a reader, the claim extractor can't cover it either. LA station `9410660` was a candidate 3 times
+in ~26h (2 capped, 1 killed).
+
+**Madagascar satellite rain (precheck-killed ×2)** — first writer text for the type. Raw decimal coordinates in
+copy ("(-17.05°, 46.95°)"), "IMERG", "grid cell", "water-equivalent precipitation", tilde on a figure the bundle
+has exactly (167.2 mm). Attempt 2 swaps the coordinates for "inland, ~17°S/47°E" and closes on a disclaimer ("not
+a gauge reading"). The violation is real (167 mm in a day) and sits under four pieces of method vocabulary. Same
+family as "(MLLW)": the instrument's terms in the reader's sentence. n=2 texts, 1 event, none reached pending.
+Watch only.
+
+### Carry-over (not re-graded)
+- Charleston — C+ (Nov 26). ~153.5h. Still `publish_outcome: unknown`, no tweet_id. Strict stale, 3rd cycle.
+- The Battery — C+ (Nov 28). ~134.5h. Held `automatic_text_over_200_scalars`. Strict stale, 2nd cycle.
+
+### Patterns
+1. **P_event_sat +1 (13 cycles, observational).** Exact pair posted a 3rd time; Yakutsk 6/7 posted pairs and in 3
+   more capped candidates (Penrhyn, Newman ×2). The pair key is the part that would have worked here.
+2. **P_metar_card +1 (11 cycles, observational).** Card 13/13 with "Arpt" ×2; gust label opener 4/4.
+3. **P_coastal_lead +1 (4 cycles, observational; 6/6 coastal texts datum-first).** First fact-check kill on the
+   template, on "MLLW" and the m/ft rounding.
+4. P_close: not counted (no graded draft); not archived under the graded-cycle rule.
+5. Watch: `satellite_precipitation_report` method vocabulary in copy (n=2 killed texts, 1 event). Not a proposal.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- **Operator: reject Charleston and Battery from the dashboard.** Both dated observations, both far past 48h.
+  Check the timeline for Charleston first (`publish_outcome: unknown`). The bot's 7d TTL should clear Charleston
+  ~Dec 3 05:31Z and Battery ~Dec 4 00:35Z if nothing is done.
+- Operator: the identical-pair key (P_event_sat, Nov 26 addendum) is the one line that stops the Teresina/Yakutsk
+  repeat. Three posts of one pair in 9 days.
+- Operator: P_coastal_lead now also removes a fact-check failure cause (no "MLLW" span, one-decimal feet).
+- Infra: no Dec 1 cycle on the branch. Gist API 403 ("sessions are bound to their configured repositories"),
+  so the staleness write is skipped again.
+
+---
+
 ## 2026-11-30 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Nov 30 10:34Z, `_state_rev` 3613,
