@@ -210,7 +210,7 @@ def test_lower_ranked_other_format_keeps_the_one_writer_slot(monkeypatch, mode):
         monkeypatch.setenv("THEHEAT_CRITIC_ENABLED", "1")
         monkeypatch.setenv("THEHEAT_WRITER_SAMPLES", "1")
         monkeypatch.setenv("THEHEAT_CRITIC_REVISE_ENABLED", "0")
-        record = scheduled.run()
+        record = dict(scheduled.run(), mode="metar_report")
         run_awc_observed(state, record)
         [airport] = state["_triage_queue"]
         state["_triage_queue"][0] = replace(airport, score=replace(airport.score, total=99))

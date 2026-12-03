@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "bffbbfffc1d22b3cceb0b6aaf9ef670bf5c24455c260206480adf9887254d881",
+    "archive_sha256": "cc3c3c192c003d35ba2963aa43ea5881f6aca3cd02c13fa56129934187388f14",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -59,7 +59,7 @@
       "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
       "src/editorial/__init__.py": "ae88e85a4a7a2d49e32df9e41a7e424f8d61492db308742ece8f2fb6cac24896",
       "src/editorial/_util.py": "98efd5327d85052022b73cbee72931790a8457e7f133f0ff2bbd109cee5bfa05",
-      "src/editorial/approval.py": "cc94938f09977e9e9e62cc653f4b369bd56c78bf7523769faa9542feff1ca0be",
+      "src/editorial/approval.py": "42efd7fbe2d5839e35bb44a04d7aa881da3326c382cff9d0f04acc09afa1b6ac",
       "src/editorial/candidates.py": "80d50c488f44fd879c137751701a306cfae78eb376c3da33b9b7f3150cf9270d",
       "src/editorial/hot10_contract.py": "68dbb3c9081af24c7869ede677659a530a701a7270606307b122624a706fa534",
       "src/editorial/marine_evidence.py": "d6c9bb8c7ca12133eefa9ddf6283977c7a86da65ef50869d686c352263c1099d",
@@ -124,7 +124,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "a55d3d907aab5002f74f10a366cf88583ab8877e237d45e9c49c91d8a0b6a6b2",
+    "policy_source_sha256": "1e1e9ef88f58e8f61ec7185c726b64bacec5d48ae6b50bd0c0951cf71e810729",
     "resource_sources": {
       "src/data/registry/cities.csv": "data/cities.csv",
       "src/data/registry/country_codes.json": "data/country_codes.json",
@@ -134,5 +134,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "df3e7cecfdd0ee21aab7b3d2f534fa86b63397423306284340e7eacfbc12fbd2"
+  "runtime_sha256": "ff99733c59af99df3681c915ba410922f0b8f6daad8f0dd9b5f2fee6fbfe87f6"
 }

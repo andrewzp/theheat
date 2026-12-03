@@ -48,7 +48,7 @@ def run_awc_observed(bot_state: BotState, current_run: dict | None) -> None:
             _record_source_run(current_run, bot_state, "awc_observed", started, status="success",
                                observed=0, promoted=0, drafted=0, note="No qualified same-time airport pair")
             return
-        if hold := routine_airport_hold(source.KIND):
+        if hold := routine_airport_hold(source.KIND, mode=(current_run or {}).get("mode")):
             _record_source_run(current_run, bot_state, "awc_observed", started, status="success",
                                observed=1, promoted=0, drafted=0, note="Airport comparison requires reader context",
                                details={"editorial_hold": hold})
@@ -107,8 +107,9 @@ def _run_profiles(bot_state: BotState, current_run: dict | None) -> None:
             if pair is not None:
                 findings.append((source, pair))
         promoted, holds = 0, []
+        mode = (current_run or {}).get("mode")
         for profile, evidence in findings:
-            if hold := routine_airport_hold(profile.KIND):
+            if hold := routine_airport_hold(profile.KIND, mode=mode):
                 holds.append(hold)
                 continue
             bundle = profile.build_bundle(evidence, now=_utc_now)

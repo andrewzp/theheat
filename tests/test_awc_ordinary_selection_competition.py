@@ -71,7 +71,7 @@ def slate(monkeypatch, state, *, triage, fresh):
         row[0] = row[0].replace("151200Z", "141200Z")
         row[2] = old_target
     with freeze_time(NOW - timedelta(days=1), tick=True):
-        stage(state, {"id": "invented-previous-source", "mode": "alerts", "sources": []})
+        stage(state, {"id": "invented-previous-source", "mode": "metar_report", "sources": []})
     [old] = state["_triage_queue"]
     assert old.event_id == "metar_pair_TAAA_TBBB_2026-11-14"
     assert models.stages() == []
@@ -80,7 +80,7 @@ def slate(monkeypatch, state, *, triage, fresh):
             row[0] = row[0].replace("141200Z", "151200Z")
             row[2] = TARGET
         with freeze_time(NOW, tick=True):
-            stage(state, {"id": "invented-current-source", "mode": "alerts", "sources": []})
+            stage(state, {"id": "invented-current-source", "mode": "metar_report", "sources": []})
         assert len(state["_triage_queue"]) == 2
         current = state["_triage_queue"][1]
         assert current.event_id == "metar_pair_TAAA_TBBB_2026-11-15"
@@ -95,7 +95,7 @@ def test_staged_old_pair_cannot_take_the_fresh_pairs_only_sdk_attempt(
     transport, models, old = slate(monkeypatch, fresh_state, triage=triage, fresh=True)
     if reverse:
         fresh_state["_triage_queue"].reverse()
-    run: dict = {"id": "invented-mixed-drain", "mode": "alerts", "sources": []}
+    run: dict = {"id": "invented-mixed-drain", "mode": "metar_report", "sources": []}
     sink = funnel.new_funnel()
     # Use the actual configured operation budget: legacy intentionally has no
     # ranking cap, while the route and automatic policy still permit one story.
@@ -129,7 +129,7 @@ def test_staged_old_pair_cannot_take_the_fresh_pairs_only_sdk_attempt(
 @pytest.mark.parametrize("triage", ["0", "1"], ids=["legacy", "production-triage"])
 def test_staged_all_old_pairs_make_no_sdk_request_or_budget_reservation(monkeypatch, fresh_state, triage):
     transport, models, old = slate(monkeypatch, fresh_state, triage=triage, fresh=False)
-    run: dict = {"id": "invented-held-drain", "mode": "alerts", "sources": []}
+    run: dict = {"id": "invented-held-drain", "mode": "metar_report", "sources": []}
     budget = CandidateBudget.for_operation("alerts")
     before_http = list(transport.awc_calls)
     with freeze_time(NOW + timedelta(minutes=1), tick=True), _suppression_context(
@@ -149,7 +149,7 @@ def test_staged_all_old_pairs_make_no_sdk_request_or_budget_reservation(monkeypa
 def test_real_source_window_preflight_reserves_time_for_the_minimum_send_delay(
         monkeypatch, fresh_state, seconds_before_delay_boundary, expected):
     transport, models, _old = slate(monkeypatch, fresh_state, triage="1", fresh=True)
-    run: dict = {"id": "invented-window-drain", "mode": "alerts", "sources": []}
+    run: dict = {"id": "invented-window-drain", "mode": "metar_report", "sources": []}
     budget = CandidateBudget.for_operation("alerts")
     boundary = NOW.replace(hour=12, minute=0) + source.MAX_AGE - timedelta(minutes=source.AUTO_DELAY_MINUTES)
     at = boundary - timedelta(seconds=seconds_before_delay_boundary)

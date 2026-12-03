@@ -1,8 +1,9 @@
 # Observed airport gusts
 
 `THEHEAT_AWC_OBSERVED_GUST=1` separately opts into `observed_metar_gust`.
-The default is off. Scheduled and verified catch-up alerts record the
-observations and hold them before writing. An editor can still request an
+The default is off. Scheduled alerts, verified catch-up alerts and generic
+automatic-only `alerts` or `both` requests record the observations and hold
+them before writing. An editor can still request an
 observed gust through the manual drafting path, with the existing checks.
 A deployed implementation does not itself change the operator setting.
 

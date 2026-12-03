@@ -122,9 +122,13 @@ def test_real_ordinary_modes_check_save_and_send_once(monkeypatch, world, concur
     assert transport.x_posts == [TEXT]
 
 
-@pytest.mark.parametrize("disabled", [None, "THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED"])
+@pytest.mark.parametrize(("automatic_only", "disabled"), [
+    (False, None), (False, "THEHEAT_AUTOSHIP_ON_CRITIC_PASS"), (False, "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED"),
+    (True, None),
+])
 @pytest.mark.parametrize("profile", ["gust", "contrast"])
-def test_bare_airport_report_leaves_the_scheduled_writer_attempt_for_observed_rainfall(monkeypatch, world, disabled, profile):
+def test_bare_airport_report_leaves_the_writer_attempt_for_observed_rainfall(
+        monkeypatch, world, automatic_only, disabled, profile):
     from src.data import awc_gust as gust, awc_observed as awc
     from src.orchestrator.sources.awc_observed import run_awc_observed
     from tests import test_awc_gust as gust_fixture
@@ -149,6 +153,9 @@ def test_bare_airport_report_leaves_the_scheduled_writer_attempt_for_observed_ra
     monkeypatch.setenv(awc.ENABLE_FLAG, "1" if profile == "contrast" else "0")
     monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    if automatic_only:
+        monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+        monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "1")
     if disabled:
         monkeypatch.setenv(disabled, "0")
     assert collect(world) is state

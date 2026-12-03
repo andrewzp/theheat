@@ -29,15 +29,16 @@ def alerts(monkeypatch, world):
 
 @pytest.mark.parametrize("concurrent", [False, True], ids=["production-sequential", "concurrent"])
 @pytest.mark.parametrize("triage", [False, True], ids=["legacy-drain", "production-triage"])
-@pytest.mark.parametrize("catchup", [False, True], ids=["scheduled", "verified-catchup"])
-def test_routine_alerts_observe_but_hold_a_bare_airport_comparison(monkeypatch, world, alerts, concurrent, triage, catchup):
+@pytest.mark.parametrize("trigger", ["scheduled", "verified-catchup", "automatic-only"])
+def test_routine_alerts_observe_but_hold_a_bare_airport_comparison(monkeypatch, world, alerts, concurrent, triage, trigger):
     transport, state, run, called, _ = world
     monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "1" if concurrent else "0")
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1" if triage else "0")
-    if catchup:
+    if trigger != "scheduled":
         monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
-        monkeypatch.setenv("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP", "true")
         monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "1")
+    if trigger == "verified-catchup":
+        monkeypatch.setenv("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP", "true")
     run.update(mode="alerts", id="invented-ordinary-airport-alerts")
     with freeze_time(NOW, tick=True):
         assert alerts.run_alerts(state, run) is state
@@ -48,6 +49,23 @@ def test_routine_alerts_observe_but_hold_a_bare_airport_comparison(monkeypatch, 
     assert rows[0]["details"]["editorial_hold"] == "awc_contrast_reader_context_unavailable"
     assert len(transport.awc_calls) == 2
     assert not called and state["drafts"] == [] and transport.x_posts == []
+
+
+@pytest.mark.parametrize("mode", ["alerts", "both"])
+def test_generic_automatic_drain_holds_an_airport_already_in_the_queue(world, mode):
+    from src.orchestrator.candidate_budget import CandidateBudget
+    from src.orchestrator.sources.awc_observed import run_awc_observed
+    from src.orchestrator.triage_queue import _drain_and_write_triage_queue
+
+    transport, state, request, called, _ = world
+    with freeze_time(NOW, tick=True):
+        run_awc_observed(state, request)
+        assert request["sources"][0]["promoted"] == 1
+        run = {"mode": mode, "id": "invented-automatic-only-drain", "sources": []}
+        budget = CandidateBudget(operation="alerts", limit=1)
+        assert _drain_and_write_triage_queue(state, run, candidate_budget=budget) == 0
+    assert budget.attempts == 0 and not called and not state["drafts"]
+    assert len(transport.awc_calls) == 2 and not transport.x_posts
 
 
 @pytest.mark.parametrize("concurrent", [False, True], ids=["production-sequential", "concurrent"])

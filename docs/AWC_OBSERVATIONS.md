@@ -8,8 +8,9 @@ The normal critic can still reject the story as uninteresting.
 
 The source is OFF unless `THEHEAT_AWC_OBSERVED_CONTRAST=1`. It also requires
 observed-only mode, the critic, exactly one candidate/sample and no revision or
-refill. Scheduled alert runs and verified unattended catch-up runs record these
-pairs as observed and hold them before writing. A raw difference between two
+refill. Scheduled alert runs, verified unattended catch-up runs and generic
+automatic-only `alerts` or `both` requests record these pairs as observed and
+hold them before writing. A raw difference between two
 airports does not establish local rarity or event impact. The `metar_report`
 mode remains an explicit operator nomination with automatic-selection intent.
 It does not invoke the sender on its own. Scheduled sending also holds pending

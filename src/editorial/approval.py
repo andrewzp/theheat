@@ -48,9 +48,11 @@ AIRPORT_READER_CONTEXT_HOLDS = {
     "observed_metar_gust": "awc_gust_reader_context_unavailable",
 }
 
-def routine_airport_hold(kind: str) -> str | None:
-    """Scheduled work and the existing verified sentinel child are unattended."""
-    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" or os.environ.get("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP") == "true":
+def routine_airport_hold(kind: str, *, mode: str | None = None) -> str | None:
+    """Apply the reader-context hold to scheduled and generic automatic selection."""
+    if (os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+            or os.environ.get("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP") == "true"
+            or (mode in ("alerts", "both") and os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1")):
         return AIRPORT_READER_CONTEXT_HOLDS.get(kind)
     return None
 

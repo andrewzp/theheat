@@ -41,7 +41,7 @@ def nominated_comparison(monkeypatch, fresh_state, *, triage="1", copy=SHORT, **
     transport.rows[0][3:5] = ["40.2", "-8.0"]
     transport.rows[1][3:5] = ["60.0", "10.0"]
     transport.install(monkeypatch.setattr)
-    run = {"id": "invented-ordinary-budget", "mode": "alerts", "sources": []}
+    run = {"id": "invented-nominated-budget", "mode": "metar_report", "sources": []}
     return transport, models, run, CandidateBudget.for_operation("alerts")
 
 
