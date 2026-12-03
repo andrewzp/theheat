@@ -102,6 +102,7 @@ We grade drafts on an A through F rubric in `docs/DRAFT_CORPUS.md` (the longitud
 | 2026-11-28 | 1 | 0 | 0 | 1 | 0 | **0%** | ✗ | n=1 fresh: The Battery, NY `coastal_observed_report` C+. Same shape as Charleston: 2.20 m MLLW gauge height leads, the 1.12 m residual second; "(MLLW)", "at that moment", "(~4 ft)" round-up of 3.7 ft, parenthetical disclaimer close. Held `automatic_text_over_200_scalars` (207 chars). Charleston carry-over still `publish_outcome: unknown` (~81.5h, strict stale). Posted since Nov 26: Baltimore coastal (datum lead, residual close), Magadan/Newman pair (card 12/12), Sørvágur gust (km/h now leads). No Nov 27 cycle on the branch. P_coastal_lead +1 (confirmed, 3/3 coastal texts), P_close +1, P_metar_card +1 (obs.). |
 | 2026-11-30 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; everything new since Nov 28 auto-posted within ~90s (ungraded): Limnos gust (km/h lead, 2nd in a row), SF and Seattle coastal (both datum-first, both 0.50 m residual printed "0.5 m (2 ft)" for 1.6 ft; 5/5 coastal texts datum-first). 2 carry-overs, both strict stale: Charleston C+ (~105.5h, `publish_outcome: unknown`), Battery C+ (~86.5h). Valledupar/Yakutsk critic-killed; Yakutsk/Learmonth capped. No Nov 29 cycle on the branch. P_coastal_lead +1, P_metar_card +1, P_event_sat +1 (all observational). |
 | 2026-12-02 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; the 2 new drafts auto-posted within ~90s (ungraded): Teresina/Yakutsk METAR pair (Nov 30 21:22Z; same pair as Nov 21 and Nov 26, 3rd post, ~117h after the 2nd; card 13/13, "Arpt" ×2) and Îles de la Madeleine gust (Dec 1; km/h lead 3/3, label opener 4/4). Los Angeles coastal killed at fact-check (datum-first, 6/6; checker objected to "0.6 m (2 ft)" for 0.563 m and to "MLLW" as an uncovered span). New type `satellite_precipitation_report` (Madagascar IMERG cell, 167 mm) killed at local precheck ×2; coordinates and "IMERG grid cell" in copy, watch only. 2 carry-overs, both strict stale: Charleston C+ (~153.5h, `publish_outcome: unknown`), Battery C+ (~134.5h). Gist write 403. P_event_sat +1 (13), P_metar_card +1 (11), P_coastal_lead +1 (4), all observational. No Dec 1 cycle on the branch. |
+| 2026-12-03 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Yakutsk (Russia) −35°C / Newman (Australia) 36°C `observed_metar_contrast` B, caught 6s after drafting with auto-approve armed. Card 14/14, "Arpt" ×2, unspaced dash (2nd in a row). Same warm station and same 71°C gap as the Nov 28 Magadan/Newman post; passes both proposed P_event_sat keys. Seattle coastal killed at fact-check (uncovered spans "MLLW"/"NOAA", 2nd coastal kill in two days; "1.906 m" three-decimal gauge height, "0.55 m (2 ft)"; 7/7 coastal texts datum-first). Charleston cleared by bot TTL Dec 3 13:52Z, `publish_outcome: unknown` never reconciled. 1 carry-over: Battery C+ (~158.5h, strict stale, TTL ~Dec 4 00:35Z). Nothing posted between pulls. Gist write 403. P_metar_card +1 (12), P_event_sat +1 (14), P_close +1 (weak), P_coastal_lead +1 (5, obs.). |
 
 **Trend interpretation:**
 The Apr 25 jump to 43% was real but came from a small cohort (7 drafts) and didn't sustain into Apr 27. The Apr 27 regression has named causes (Sonnet rewrite path, verb-list gap in opener regex, era-anchor over-deployment, political anchor curation error). All four have proposed fixes documented in `docs/DRAFT_CORPUS.md` Apr 27 implications section. Next data point: tomorrow's scheduled grader (fires 2026-04-27 06:00 UTC) on the Apr 26-27 cycle output under v2.5 + post-humor-lens fixes.
@@ -111,6 +112,14 @@ We've been in the 9-43% band for three cycles. Need to clear 50% sustained.
 ## Rejection events
 
 Drafts that got rejected, with dates.
+
+### 2026-12-03 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+The Battery `draft_20261127_003535_68` (~158.5h, "00:24 UTC 27 Nov", 3rd cycle flagged). Write skipped:
+`gh api gists/...` returns 403 ("sessions are bound to their configured repositories"). The bot's 7d TTL clears
+it ~Dec 4 00:35Z. Charleston `draft_20261126_053109_66` was cleared by that TTL at Dec 3 13:52Z
+(`rejected_reason: staleness_ttl_7d`), still `publish_outcome: unknown`. The fresh Yakutsk/Newman draft is
+minutes old, not a candidate.
 
 ### 2026-12-02 — Staleness bulk-reject: 2 strict candidates; write skipped
 
