@@ -622,7 +622,12 @@ def _verified_ghcn_signals(bot_state: BotState, metrics: dict, *, ghcn_supply: S
         result = ([], [])
     else:
         try:
-            result = ghcn.check_extreme_signals_for_stations(metrics_out=metrics, bot_state=bot_state)
+            if ghcn_supply is None and os.environ.get("THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT") == "1":
+                result = ghcn.check_extreme_signals_for_stations(
+                    metrics_out=metrics, bot_state=bot_state, include_current_snapshot=True,
+                )
+            else:
+                result = ghcn.check_extreme_signals_for_stations(metrics_out=metrics, bot_state=bot_state)
         except Exception:
             metrics.update(status="failed", error="ghcn_fetch_failed")
             print("[alerts] GHCN unavailable: source fetch failed")

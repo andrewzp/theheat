@@ -808,6 +808,10 @@ jobs:
                 ( "$mode" == alerts || "$mode" == both ) ]]; then
             python -m src.main auto_publish_due
           fi
+          # NOAA can publish a diff ending today with already observed readings.
+          if [[ "$mode" == alerts || "$mode" == both ]]; then
+            export THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT=1
+          fi
           python -m src.main "$mode"
 
       - name: Service due drafts after scheduled collection
