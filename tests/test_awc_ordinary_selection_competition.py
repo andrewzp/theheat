@@ -23,7 +23,7 @@ from src.two_bot.types import StoryBundle
 from tests import live_content_harness as h
 from tests.test_awc_observed import NOW, TARGET, csv_bytes, history_xml
 from tests.test_awc_observed_automatic import Transport
-from tests.test_observed_airport_body_budget import SHORT, clock, ordinary
+from tests.test_observed_airport_body_budget import SHORT, clock, nominated_comparison
 
 
 class DatedTransport(h.Transport):
@@ -63,7 +63,7 @@ def stage(state, run):
 
 
 def slate(monkeypatch, state, *, triage, fresh):
-    initial, models, _run, _budget = ordinary(monkeypatch, state, triage=triage)
+    initial, models, _run, _budget = nominated_comparison(monkeypatch, state, triage=triage)
     transport = DatedTransport(initial)
     transport.install(monkeypatch.setattr)
     old_target = (NOW - timedelta(days=1, minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")

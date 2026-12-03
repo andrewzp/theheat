@@ -59,7 +59,7 @@ CONTRACTS = (
         "Named reporting airports: same-time cross-country temperatures or one qualified observed gust.",
         "station_points", "NOAA Aviation Weather Center decoded METARs and reporting-station catalogue.",
         "Observed airport temperature contrast or primary-body 50–100 kt gust; no sustained-wind, impact, global ranking, record, rarity, cause or forecast claim.",
-        collection="Default OFF; explicit observed-only opt-in and one-candidate/sample budget, no refill.",
+        collection="Default OFF; explicit observed-only opt-in and one-candidate/sample budget, no refill. Scheduled and verified catch-up candidates are held.",
         time_rule="Same UTC timestamp, at most two hours old; exact historical METAR and station metadata reread before writing, admission and sending.",
         support=("src/data/awc_observed.py", "src/data/awc_gust.py", "src/orchestrator/metar_report.py")),
     SourceContract("c3s_monthly", ("c3s_monthly",), "derived",

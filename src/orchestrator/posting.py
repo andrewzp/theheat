@@ -46,7 +46,8 @@ def _current_nws_source(draft, *, live, bot_state=None):
         return calendar_hold
     # An NHC advisory needs this process's own owner: static before intent,
     # a fresh fixed read at the live boundaries (manual entry, after intent).
-    return (current_warning_source(draft) or current_advisory_source(draft, live=live)
+    return (_airport_automatic_hold(draft)
+            or current_warning_source(draft) or current_advisory_source(draft, live=live)
             or _retained_nws_source(draft, live=live) or _current_hot10_source(draft)
             or _current_air_quality_source(draft, live=live) or _current_warning_auto_source(draft)
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
@@ -65,8 +66,6 @@ def _gust_operation_hold(draft, bot_state):
     from src.data import awc_gust
     if draft.get("type") != awc_gust.KIND:
         return None
-    if timing_hold := _gust_automatic_hold(draft):
-        return timing_hold
     try:
         bundle = draft["review_context"]["two_bot"]["bundle"]
     except (KeyError, TypeError):
@@ -74,11 +73,17 @@ def _gust_operation_hold(draft, bot_state):
     return awc_gust.operation_hold(bundle, bot_state, now=_utc_now)
 
 
-def _gust_automatic_hold(draft):
+def _airport_automatic_hold(draft):
     # Existing automatic approvals may predate the reader-context policy.
-    if (draft.get("type") == "observed_metar_gust"
-            and (draft.get("approval_binding") or {}).get("mode") == "auto"):
-        return "awc_gust_reader_context_unavailable"
+    from src.editorial.approval import AIRPORT_READER_CONTEXT_HOLDS, routine_airport_hold
+
+    approval = draft.get("approval_binding")
+    if isinstance(approval, dict) and approval.get("mode") == "auto":
+        kind = draft.get("type")
+        if kind == "observed_metar_gust":
+            return AIRPORT_READER_CONTEXT_HOLDS[kind]
+        if isinstance(kind, str):
+            return routine_airport_hold(kind)
     return None
 
 
@@ -352,8 +357,8 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         print("[post] Untracked text cannot publish; create and review a sourced draft")
         return "failed"
     mode = (draft.get("approval_binding") or {}).get("mode")
-    if gust_hold := _gust_automatic_hold(draft):
-        draft["post_error"] = gust_hold
+    if airport_hold := _airport_automatic_hold(draft):
+        draft["post_error"] = airport_hold
         _touch_draft(draft)
         return "failed"
     if calendar_hold := _current_calendar_automatic(draft, bot_state):
@@ -533,7 +538,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     # Source, storage and policy work cannot carry an obsolete epoch to X.
     if mode == "auto" and (not automatic_approval_allowed(snapshot, bot_state)
             or snapshot.get("autoship_on_critic_pass") and not autoship_on_critic_pass_enabled()
-            or _gust_automatic_hold(snapshot)):
+            or _airport_automatic_hold(snapshot)):
         row["phase"] = "not_sent"
         draft["publish_outcome"] = "not_sent"
         draft.pop("autoship_attempted", None)
@@ -797,15 +802,15 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             break
 
         if _publish_intent_in_progress(draft, bot_state):
-            revoke_approval(draft)
+            revoke_approval(draft, preserve_publish_request=True)
             draft["post_error"] = "Publish intent already recorded; waiting for post result"
             _touch_draft(draft)
             failures.append(f"{draft.get('id')}: publish intent in progress")
             continue
 
-        if gust_hold := _gust_automatic_hold(draft):
-            _demote_autoship_to_manual(draft, "A single airport gust needs supported context before automatic publication")
-            failures.append(f"{draft.get('id')}: {gust_hold}")
+        if airport_hold := _airport_automatic_hold(draft):
+            _demote_autoship_to_manual(draft, "An airport observation needs supported context before automatic publication")
+            failures.append(f"{draft.get('id')}: {airport_hold}")
             continue
 
         if not automatic_approval_allowed(draft, bot_state) or not approval_is_current(draft, "auto"):

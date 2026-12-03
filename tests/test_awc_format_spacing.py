@@ -133,8 +133,8 @@ def test_malformed_history_is_explicitly_unavailable(fresh_state, field, value):
 @pytest.mark.parametrize("triage", ["0", "1"])
 def test_actual_source_still_observes_but_does_not_enqueue_a_recent_format(monkeypatch, fresh_state, triage):
     from src.orchestrator.sources.awc_observed import run_awc_observed
-    from tests.test_observed_airport_body_budget import ordinary
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state, triage=triage)
+    from tests.test_observed_airport_body_budget import nominated_comparison
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, triage=triage)
     prior_publication(fresh_state)
     with freeze_time(NOW, tick=True):
         run_awc_observed(fresh_state, run)
@@ -150,8 +150,8 @@ def test_actual_source_still_observes_but_does_not_enqueue_a_recent_format(monke
 def test_prequeued_candidate_cannot_spend_after_a_known_publication(monkeypatch, fresh_state, mode):
     from src.orchestrator import funnel, triage_queue
     from src.orchestrator.sources.awc_observed import run_awc_observed
-    from tests.test_observed_airport_body_budget import ordinary
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state, triage="0" if mode == "legacy" else "1")
+    from tests.test_observed_airport_body_budget import nominated_comparison
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, triage="0" if mode == "legacy" else "1")
     with freeze_time(NOW, tick=True):
         run_awc_observed(fresh_state, run)
         assert len(fresh_state["_triage_queue"]) == 1
@@ -174,8 +174,8 @@ def test_recheck_before_writer_sees_a_publication_after_preflight(monkeypatch, f
     from src.editorial import format_spacing
     from src.orchestrator import triage_queue
     from src.orchestrator.sources.awc_observed import run_awc_observed
-    from tests.test_observed_airport_body_budget import ordinary
-    _transport, models, run, budget = ordinary(monkeypatch, fresh_state, triage="0" if mode == "legacy" else "1")
+    from tests.test_observed_airport_body_budget import nominated_comparison
+    _transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, triage="0" if mode == "legacy" else "1")
     with freeze_time(NOW, tick=True):
         run_awc_observed(fresh_state, run)
         original = format_spacing.candidate_format_hold
@@ -202,6 +202,8 @@ def test_lower_ranked_other_format_keeps_the_one_writer_slot(monkeypatch, mode):
     from tests import test_scheduled_automatic_preflight as scheduled
     with freeze_time(NOW, tick=True):
         spy = scheduled.world.__wrapped__(monkeypatch)
+        monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+        monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "1")
         state, _manual = scheduled.manual_slate()
         state["_triage_queue"].clear()
         install(monkeypatch)
@@ -279,8 +281,8 @@ def test_receipt_appearing_after_selection_or_last_cache_check_never_reserves_wr
     from src.orchestrator import funnel, triage_queue, triage
     from src.orchestrator.sources.awc_observed import run_awc_observed
     from src.two_bot import negative_cache
-    from tests.test_observed_airport_body_budget import ordinary
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state, triage="0" if mode == "legacy" else "1")
+    from tests.test_observed_airport_body_budget import nominated_comparison
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, triage="0" if mode == "legacy" else "1")
     with freeze_time(NOW, tick=True):
         run_awc_observed(fresh_state, run)
         [queued] = fresh_state["_triage_queue"]
@@ -315,8 +317,8 @@ def test_editorial_hold_does_not_reduce_source_ready_denominator(monkeypatch, fr
     from dataclasses import replace
     from src.orchestrator import triage_queue
     from src.orchestrator.sources.awc_observed import run_awc_observed
-    from tests.test_observed_airport_body_budget import ordinary
-    _transport, models, run, budget = ordinary(monkeypatch, fresh_state)
+    from tests.test_observed_airport_body_budget import nominated_comparison
+    _transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state)
     with freeze_time(NOW, tick=True):
         run_awc_observed(fresh_state, run)
         [valid] = fresh_state["_triage_queue"]

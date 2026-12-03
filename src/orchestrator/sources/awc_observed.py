@@ -6,6 +6,7 @@ import time
 
 from src.data import awc_observed as source
 from src.data import awc_gust
+from src.editorial.approval import routine_airport_hold
 from src.editorial.observed_scope import enabled as observed_only
 from src.editorial.scoring._shared import _build_score
 from src.orchestrator.candidate_budget import CandidateBudgetConfigError, configured_max_candidates
@@ -46,6 +47,11 @@ def run_awc_observed(bot_state: BotState, current_run: dict | None) -> None:
         if evidence is None:
             _record_source_run(current_run, bot_state, "awc_observed", started, status="success",
                                observed=0, promoted=0, drafted=0, note="No qualified same-time airport pair")
+            return
+        if hold := routine_airport_hold(source.KIND):
+            _record_source_run(current_run, bot_state, "awc_observed", started, status="success",
+                               observed=1, promoted=0, drafted=0, note="Airport comparison requires reader context",
+                               details={"editorial_hold": hold})
             return
         bundle = source.build_bundle(evidence)
         from src import state
@@ -102,10 +108,8 @@ def _run_profiles(bot_state: BotState, current_run: dict | None) -> None:
                 findings.append((source, pair))
         promoted, holds = 0, []
         for profile, evidence in findings:
-            if profile is awc_gust and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
-                # Turning off the sender still leaves scheduled drafting active.
-                # A bare point reading should not take its paid writer slot.
-                holds.append("awc_gust_reader_context_unavailable")
+            if hold := routine_airport_hold(profile.KIND):
+                holds.append(hold)
                 continue
             bundle = profile.build_bundle(evidence, now=_utc_now)
             if (state.is_duplicate(bot_state, bundle.event_id)

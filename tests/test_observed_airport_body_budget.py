@@ -1,4 +1,4 @@
-"""Invented source-shaped copy through ordinary staging/drain and actual SDK args.
+"""Invented source-shaped copy through an operator-requested staging/drain and actual SDK args.
 
 No live source/model/platform call, sender, Gist write or synthetic fallback.
 The model replies are explicit SDK-factory fixtures, not quality evidence.
@@ -30,10 +30,10 @@ SHORT = ("North/Kelda, Portugal: -20°C; S/Varda, Norway: 45°C—"
          "a 65°C airport gap at 12:00 UTC, 15 Nov.")
 
 
-def ordinary(monkeypatch, fresh_state, *, triage="1", copy=SHORT, **script):
+def nominated_comparison(monkeypatch, fresh_state, *, triage="1", copy=SHORT, **script):
     models = _models(monkeypatch, copy=copy, **script)
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
-    monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "1")
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", triage)
     transport = Transport()
     transport.stations[0].update(site="North/Kelda Arpt", country="PT", lat=40.2, lon=-8.0)
@@ -54,8 +54,8 @@ def stage_and_drain(state, run, budget):
 
 
 @pytest.mark.parametrize("triage", ["0", "1"], ids=["legacy", "production-triage"])
-def test_current_ordinary_sdk_request_supplies_109_body_and_exact_citation(monkeypatch, fresh_state, triage):
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state, triage=triage)
+def test_nominated_sdk_request_supplies_109_body_and_exact_citation(monkeypatch, fresh_state, triage):
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, triage=triage)
     with freeze_time(NOW, tick=True):
         assert stage_and_drain(fresh_state, run, budget) == 1
         [saved] = fresh_state["drafts"]
@@ -81,7 +81,7 @@ def test_current_ordinary_sdk_request_supplies_109_body_and_exact_citation(monke
 
 
 def test_source_change_after_critic_still_refuses_final_admission(monkeypatch, fresh_state):
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state)
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state)
     answer = models.google_text
 
     def reply_then_correct_source(request):
@@ -102,7 +102,7 @@ def test_source_change_after_critic_still_refuses_final_admission(monkeypatch, f
 
 
 def test_airport_request_has_one_place_first_instruction_and_compact_syntax(monkeypatch, fresh_state):
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state)
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state)
     with freeze_time(NOW, tick=True):
         assert stage_and_drain(fresh_state, run, budget) == 1
     [request] = [request for stage, request in models.requests if stage == "writer"]
@@ -127,7 +127,7 @@ def test_airport_request_has_one_place_first_instruction_and_compact_syntax(monk
     (SHORT.replace("15 Nov", "16 Nov"), "awc_time_label_missing"),
 ])
 def test_short_copy_cannot_save_by_omitting_a_required_fact(monkeypatch, fresh_state, copy, reason):
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state, copy=copy)
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, copy=copy)
     with freeze_time(NOW, tick=True):
         assert stage_and_drain(fresh_state, run, budget) == 0
     assert models.stages() == ["writer"]
@@ -143,7 +143,7 @@ def test_short_copy_cannot_save_by_omitting_a_required_fact(monkeypatch, fresh_s
                  "selected_index": None}}, ["writer", "safety", "fact_check", "critic"]),
 ])
 def test_short_body_still_requires_every_model_check(monkeypatch, fresh_state, script, stages):
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state, **script)
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, **script)
     with freeze_time(NOW, tick=True):
         assert stage_and_drain(fresh_state, run, budget) == 0
     assert models.stages() == stages
@@ -155,7 +155,7 @@ def test_complete_over_budget_body_keeps_checks_and_stays_manual(monkeypatch, fr
     body = ("North/Kelda airport in Portugal recorded -20°C, while S/Varda airport in Norway "
             "recorded 45°C: a 65°C difference at 12:00 UTC, 15 Nov.")
     assert 109 < len(body) < 189
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state, copy=body)
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, copy=body)
     with freeze_time(NOW, tick=True):
         assert stage_and_drain(fresh_state, run, budget) == 1
     assert models.stages() == ["writer", "safety", "fact_check", "critic"]

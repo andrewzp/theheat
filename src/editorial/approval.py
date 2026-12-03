@@ -43,6 +43,17 @@ AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
     "marine_heatwave",
 })
 
+AIRPORT_READER_CONTEXT_HOLDS = {
+    "observed_metar_contrast": "awc_contrast_reader_context_unavailable",
+    "observed_metar_gust": "awc_gust_reader_context_unavailable",
+}
+
+def routine_airport_hold(kind: str) -> str | None:
+    """Scheduled work and the existing verified sentinel child are unattended."""
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" or os.environ.get("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP") == "true":
+        return AIRPORT_READER_CONTEXT_HOLDS.get(kind)
+    return None
+
 _DEFAULT_AUTOSHIP_MAX_AGE_H = 36
 
 
@@ -120,10 +131,10 @@ def recommend_approval_policy(
             reason="A single airport gust needs supported context about rarity, scale or impact before it earns a story.")
     if tweet_type == "observed_metar_contrast":
         from src.data.awc_observed import enabled as awc_enabled
-        armed = enabled() and awc_enabled() and autoship_on_critic_pass_enabled()
+        armed = enabled() and awc_enabled() and autoship_on_critic_pass_enabled() and not routine_airport_hold(tweet_type)
         return ApprovalPolicy(key="observed_airport_pair", mode="armed_auto" if armed else "manual_only",
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
-            reason="Two same-time airport observations; source opt-in, current exact-point rereads and all required checks remain mandatory.")
+            reason="Explicitly requested comparisons need exact-point rereads and all required checks. Routine runs require additional reader context.")
     if tweet_type == "satellite_precipitation_report":
         from src.data.rainfall_observed import settings_hold
         armed = settings_hold() is None

@@ -69,7 +69,7 @@ def automatic_publication_policy(bot_state: Mapping[str, Any] | None = None) -> 
 
 def observe_publication_policy(bot_state: BotState | dict) -> dict:
     """Record policy and disarm obsolete auto decisions without erasing attempts."""
-    from src.editorial.revisions import revoke_approval
+    from src.editorial.revisions import has_unresolved_publish, revoke_approval
 
     control = merge_publication_control(bot_state.get("publication_control"), None)
     policy = automatic_publication_policy(bot_state)
@@ -90,8 +90,7 @@ def observe_publication_policy(bot_state: BotState | dict) -> dict:
         if not policy["enabled"] or bound_epoch != policy["epoch"] or bound_epoch in retired:
             if valid_epoch(bound_epoch):
                 retired.add(bound_epoch)
-            # revoke_approval retains publish_outcome, timestamps and ledger data.
-            revoke_approval(draft)
+            revoke_approval(draft, preserve_publish_request=has_unresolved_publish(draft, bot_state))
             draft["post_error"] = "Automatic approval revoked: publication paused or release epoch changed. Review this draft again."
     control.update(policy, retired_epochs=sorted(retired), observed_at=datetime.now(UTC).isoformat().replace("+00:00", "Z"))
     bot_state["publication_control"] = control

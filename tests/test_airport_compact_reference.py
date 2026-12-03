@@ -13,7 +13,7 @@ from src.two_bot.source_links import source_citation
 from src.two_bot.types import MemorySlice
 from tests.test_awc_observed import NOW
 from tests.test_awc_observed_automatic import Transport
-from tests.test_observed_airport_body_budget import SHORT, ordinary, stage_and_drain
+from tests.test_observed_airport_body_budget import SHORT, nominated_comparison, stage_and_drain
 
 MARKER = "observed_airport_compact_reference: "
 
@@ -35,7 +35,7 @@ def make_bundle(monkeypatch, name="North Test Arpt"):
 def test_real_sdk_reference_fits_but_does_not_replace_the_returned_reply(
     monkeypatch, fresh_state, triage
 ):
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state, triage=triage)
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, triage=triage)
     with freeze_time(NOW, tick=True):
         assert stage_and_drain(fresh_state, run, budget) == 1
     [request] = [request for stage, request in models.requests if stage == "writer"]
@@ -110,7 +110,7 @@ def test_actual_sdk_keeps_json_response_and_decline_with_a_reference(
     monkeypatch, fresh_state, decline
 ):
     script = {"writer_kill": "weak supported context"} if decline else {}
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state, **script)
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state, **script)
     with freeze_time(NOW, tick=True):
         assert stage_and_drain(fresh_state, run, budget) == (0 if decline else 1)
     requests = [request for stage, request in models.requests if stage == "writer"]

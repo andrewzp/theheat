@@ -447,8 +447,10 @@ def _automatic_type_may_arm(kind: str, signal_total: int) -> bool:
     Mirror save_draft's two branches without inventing a future copy score.
     suggested_auto/can_auto_approve alone does not schedule a draft.
     """
-    from src.editorial.approval import AUTOSHIP_ALLOWLIST, recommend_approval_policy
+    from src.editorial.approval import AUTOSHIP_ALLOWLIST, recommend_approval_policy, routine_airport_hold
 
+    if routine_airport_hold(kind):
+        return False
     policy = recommend_approval_policy(kind, signal_total=signal_total)
     return kind in AUTOSHIP_ALLOWLIST or (
         policy.mode == "armed_auto" and bool(policy.recommended_delay_minutes))
