@@ -32,6 +32,7 @@ from src.media.evidence_graphic import HEIGHT, WIDTH, build_alt_text, chart_titl
 from src.media import air_quality_graphic_adapter as pm25_adapter, canonical_png, fire_map_graphic_adapter as locator
 from src.media import hot10_graphic_adapter as hot10_adapter, viirs_map_graphic_adapter as viirs_adapter
 from src.media import awc_graphic_adapter as awc_adapter
+from src.media import nino12_graphic_adapter as nino12
 from src.media.temperature_graphic_adapter import _StoredBundle
 
 # Schema 2 / renderer 2: canonical PNG bytes (canonical_png.py) replace the host
@@ -43,6 +44,7 @@ MODIS = "gist_modis_locator_v1"
 VIIRS = "gist_viirs_locator_v1"
 HOT10 = "gist_hot10_bulletin_v1"
 AWC = "gist_awc_observed_pair_v1"
+NINO12 = nino12.MEDIA_KIND
 MAX_DESCRIPTOR_BYTES = 16_384
 MAX_PNG_BYTES = 750_000
 # Existing conservative house limit, both Unicode scalars and UTF-8 bytes. This
@@ -56,6 +58,13 @@ SHA = re.compile(r"[a-f0-9]{64}\Z")
 # Kind -> its one template, adapter versions, delivery derivation and every file
 # whose bytes affect rendering, descriptions or source selection.
 FAMILIES = {
+    NINO12: dict(
+        template=nino12.TEMPLATE, template_version=nino12.TEMPLATE_VERSION,
+        adapter_version=nino12.ADAPTER_VERSION, derivation="nino12_monthly_record_delivery_v1",
+        signal_kind=nino12.KIND, products=("noaa_cpc_oisst_v2_1_monthly_nino12",),
+        files=("src/media/gist_media.py", "src/media/gist_hazard_media.py", "src/media/canonical_png.py", FONT,
+               "src/data/nino12_monthly_contract.py", "src/media/nino12_graphic_adapter.py", "src/editorial/revisions.py"),
+    ),
     AWC: dict(
         template=awc_adapter.TEMPLATE, template_version=awc_adapter.TEMPLATE_VERSION,
         adapter_version=awc_adapter.ADAPTER_VERSION, derivation="awc_pair_delivery_v2",
@@ -110,11 +119,12 @@ FAMILIES = {
     ),
 }
 # Bundle signals this module owns; any other signal keeps the temperature path.
-SIGNALS = frozenset({"air_quality_hazard", "fire", "hot10", "observed_metar_contrast"})
+SIGNALS = frozenset({"air_quality_hazard", "fire", "hot10", "observed_metar_contrast", nino12.KIND})
 KINDS = frozenset(FAMILIES)
 _TOP_KEYS = frozenset({"schema_version", "kind", "template", "template_version", "adapter_version",
                        "synthetic", "source", "renderer", "image", "description"})
 _SOURCE_KEYS = {
+    NINO12: frozenset({"bundle_sha256", "evidence_sha256", "source_product", "table_sha256", "captured_at"}),
     AWC: frozenset({"bundle_sha256", "evidence_sha256", "source_product", "source_sha256",
                     "points_sha256", "observed_at", "retrieved_at"}),
     PM25: frozenset({"bundle_sha256", "evidence_sha256", "source_product", "window_sha256",
@@ -201,6 +211,8 @@ def family_for(bundle):
 
 
 def _spec(kind, bundle, synthetic):
+    if kind == NINO12:
+        return nino12.direct_graphic_spec(bundle, synthetic=synthetic)
     if kind == AWC:
         return awc_adapter.awc_graphic_spec(bundle, expected_bundle_sha256=fingerprint(bundle), synthetic=synthetic)
     if kind == PM25:
@@ -222,6 +234,10 @@ def _spec(kind, bundle, synthetic):
 
 
 def _source_fields(kind, bundle, evidence_sha256):
+    if kind == NINO12:
+        source = bundle["raw_signal_dump"]["evidence"]
+        return {"bundle_sha256": fingerprint(bundle), "evidence_sha256": evidence_sha256,
+                **{key: source[key] for key in ("source_product", "table_sha256", "captured_at")}}
     if kind == AWC:
         source = bundle["raw_signal_dump"]["evidence"]
         return {"bundle_sha256": fingerprint(bundle), "evidence_sha256": evidence_sha256,
@@ -356,7 +372,7 @@ def _hot10_delivery(evidence):
 def delivery_text(kind, evidence):
     """Versioned deterministic source projection; refuses rather than shortens."""
     _require(kind in FAMILIES, "media_unsupported", "unsupported attachment")
-    text = (awc_adapter.delivery_text(evidence) if kind == AWC else
+    text = (nino12.alt_text(evidence) if kind == NINO12 else awc_adapter.delivery_text(evidence) if kind == AWC else
             _pm25_delivery(evidence) if kind == PM25 else _hot10_delivery(evidence) if kind == HOT10
             else _map_delivery(evidence))
     try:
@@ -456,6 +472,40 @@ class _Canvas:
 INK = "#f4f4f5"
 MUTED = "#b6bdcb"
 WARM = "#ffb38a"
+
+
+def _render_nino12(evidence):
+    canvas = _Canvas("#10141b")
+    left, right = 66, 1120
+    canvas.text((left, 78), "THEHEAT", size=42, fill=MUTED)
+    if evidence["synthetic"]:
+        canvas.text((right, 78), "SYNTHETIC DATA", size=42, fill=WARM, anchor="rs")
+    canvas.text((left, 172), nino12.TITLE, size=54, fill=INK)
+    canvas.text((left, 265), "Niño 1+2 · off Peru and Ecuador", size=46, fill=MUTED)
+    canvas.text((left, 348), "Sea temperature vs 1991–2020", size=44, fill=MUTED)
+    high = math.ceil(evidence["current_departure_c"] / 2) * 2
+    low = min(0, math.floor(evidence["previous_departure_c"] / 2) * 2)
+    zero = left + round((right - left) * -low / (high - low))
+    for row, name, label, color in ((491, "current", "New monthly high", "#ff9d94"),
+                                    (773, "previous", "Previous series high", "#91d0e6")):
+        value = evidence[f"{name}_departure_c"]
+        month = datetime.fromisoformat(evidence[f"{name}_month"] + "-01").strftime("%B %Y")
+        canvas.text((left, row), label, size=48, fill=INK)
+        canvas.text((left, row + 72), month, size=46, fill=MUTED)
+        canvas.text((right, row + 72), f"{value:+.2f}°C", size=54, fill=color, anchor="rs")
+        end = zero + round((right - left) * value / (high - low))
+        top = row + 123
+        canvas.draw.line((left, top + 66, right, top + 66), fill="#35404e", width=3)
+        canvas.draw.rectangle((min(zero, end), top, max(zero, end), top + 65), fill=color)
+        canvas.draw.line((zero, top - 12, zero, top + 73), fill=MUTED, width=3)
+    if low:
+        canvas.text((left, 1074), f"{low}°C", size=42, fill=MUTED)
+    canvas.text((zero, 1074), "0", size=42, fill=MUTED, anchor="ms" if low else "ls")
+    canvas.text((right, 1074), f"+{high}°C", size=42, fill=MUTED, anchor="rs")
+    canvas.text((left, 1194), "Monthly series from January 1982", size=45, fill=INK)
+    canvas.text((left, 1301), nino12.SOURCE_LABEL, size=44, fill=INK)
+    canvas.text((left, 1407), f"Table saved {evidence['captured_at'][:10]} UTC", size=42, fill=MUTED)
+    return canvas.png()
 
 
 def _render_awc(evidence):
@@ -799,9 +849,9 @@ def prepare_media(bundle, *, synthetic=False):
         raise MediaWithheld("media_source_unqualified", str(exc)[:200] or "unqualified source") from exc
     template, evidence = spec["template"], spec["evidence"]
     _require(template == FAMILIES[kind]["template"], "media_unsupported", "unexpected template")
-    png = (_render_awc(evidence) if kind == AWC else _render_pm25(evidence) if kind == PM25
+    png = (_render_nino12(evidence) if kind == NINO12 else _render_awc(evidence) if kind == AWC else _render_pm25(evidence) if kind == PM25
            else _render_hot10(evidence) if kind == HOT10 else _render_map(evidence))
-    full = (awc_adapter.full_description(evidence) if kind == AWC else
+    full = (nino12.alt_text(evidence) if kind == NINO12 else awc_adapter.full_description(evidence) if kind == AWC else
             hot10_adapter.full_description(evidence) if kind == HOT10 else build_alt_text(template, evidence))
     full_raw = _text_identity(full, "media_description_unicode")
     _require(0 < len(full_raw) <= MAX_FULL_DESCRIPTION_BYTES, "media_description_too_long", "full description bound")
@@ -811,7 +861,8 @@ def prepare_media(bundle, *, synthetic=False):
     descriptor = {
         "schema_version": SCHEMA_VERSION, "kind": kind, "template": template,
         "template_version": family["template_version"], "adapter_version": family["adapter_version"],
-        "synthetic": synthetic, "source": _source_fields(kind, bundle, spec["expected_evidence_sha256"]),
+        "synthetic": synthetic, "source": _source_fields(kind, bundle, fingerprint(nino12.source_context(evidence))
+                                                        if kind == NINO12 else spec["expected_evidence_sha256"]),
         "renderer": renderer_identity(kind),
         "image": {"mime_type": "image/png", "png_sha256": _digest(png), "byte_count": len(png),
                   "width": WIDTH, "height": HEIGHT, "mode": "RGB"},
@@ -822,7 +873,7 @@ def prepare_media(bundle, *, synthetic=False):
     }
     if not synthetic:
         validate_descriptor(descriptor, bundle)
-    title = awc_adapter.TITLE if kind == AWC else hot10_adapter.TITLE if kind == HOT10 else chart_title(template, evidence)
+    title = nino12.TITLE if kind == NINO12 else awc_adapter.TITLE if kind == AWC else hot10_adapter.TITLE if kind == HOT10 else chart_title(template, evidence)
     return {"kind": kind, "descriptor": descriptor, "png": png, "title": title,
             "delivery_text": delivery, "full_text": full, "scope": evidence["scope"]}
 
@@ -863,7 +914,9 @@ def validate_descriptor(value, bundle):
              "media_descriptor_invalid", "invalid source binding")
     _require(source["source_product"] in family["products"], "media_source_changed", "source product changed")
     try:
-        expected = _source_fields(kind, bundle, source["evidence_sha256"])
+        evidence_sha256 = (fingerprint(nino12.source_context(nino12.direct_graphic_spec(bundle)["evidence"]))
+                           if kind == NINO12 else source["evidence_sha256"])
+        expected = _source_fields(kind, bundle, evidence_sha256)
     except (KeyError, TypeError, AttributeError, ValueError, UnicodeError, OverflowError, RecursionError):
         raise MediaWithheld("media_source_changed", "retained source missing or changed") from None
     _require(source == expected, "media_source_changed", "source binding changed")
@@ -912,6 +965,8 @@ def currentness(kind, bundle, now=None):
     Not a provider-certified expiry. A new render or review never refreshes source time.
     """
     current = _aware_now(now)
+    if kind == NINO12:
+        return nino12.currentness(bundle, current)
     if kind == AWC:
         from src.data import awc_observed
         try:
@@ -991,6 +1046,9 @@ def media_for_draft(draft, *, now=None):
     reason = currentness(attached["kind"], bundle, now)
     if reason:
         raise MediaWithheld(*reason)
+    if attached["kind"] == NINO12:
+        _require(nino12.caption_matches(draft, bundle), "media_source_changed",
+                 "tweet text does not match the NOAA table comparison")
     prepared = prepare_media(bundle)
     _require(prepared["descriptor"] == attached, "media_render_mismatch",
              "image, description or render profile changed; preview and review again")

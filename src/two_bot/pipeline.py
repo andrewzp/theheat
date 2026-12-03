@@ -464,6 +464,23 @@ def generate_draft(
             return None
         if not _audit_bundle_for_generation(bundle, state, record_kill=_record_kill, result_out=result_out):
             return None
+        from src.editorial import nino12_monthly_story as nino12
+        from src.orchestrator.common import _utc_now
+
+        monthly_nino12 = nino12.is_nino12(bundle)
+        if monthly_nino12:
+            if not nino12.is_direct(bundle) or nino12.expected_copy(bundle) is None:
+                _record_kill("nino12_source", nino12.COPY_HOLD)
+                return None
+            if not _critic_enabled():
+                _record_kill("nino12_source", "nino12_critic_required")
+                return None
+            if not nino12.nomination_context_matches(bundle.when[:7]):
+                _record_kill("nino12_source", "nino12_explicit_report_run_required")
+                return None
+            if hold := nino12.current_bundle_hold(bundle, live=True, clock=_utc_now):
+                _record_kill("nino12_source", hold)
+                return None
         from src.data import coastal_observed
         if source_hold := coastal_observed.current_bundle_hold(bundle, live=True):
             _record_kill("coastal_source", source_hold)
@@ -511,7 +528,7 @@ def generate_draft(
             return None
         from src.two_bot.intern.nwps_forecast import forecast_clock, forecast_source_hold, is_nwps_forecast
         nwps = is_nwps_forecast(bundle)
-        strict_source = (nwps or bundle.signal_kind in _CURRENT_SOURCE_KINDS
+        strict_source = (nwps or monthly_nino12 or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",
                                                    rainfall_observed.KIND})
         if nwps and (hold := forecast_source_hold(checked_bundle.payload(), live=True, clock=forecast_clock)):

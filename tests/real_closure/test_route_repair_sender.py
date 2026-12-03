@@ -10,6 +10,7 @@ Red: receipts/red-review3-r2-sender-plaintext.txt, red-review3-r2-sender-print.t
 from __future__ import annotations
 
 from copy import deepcopy
+from types import SimpleNamespace
 import json
 from pathlib import Path
 import re
@@ -140,3 +141,59 @@ def test_legacy_text_dispatch_is_unchanged(external, monkeypatch, capsys):  # no
     posting.run_manual_tweet(_state(draft))
     send.assert_called_once_with(PRIVATE, media_png=None, alt_text=None)
     assert f"[manual] Posting: {PRIVATE}" in capsys.readouterr().out, "legacy logging unchanged (pre-existing root decision)"
+
+
+@pytest.mark.parametrize("mode_value", ["state", " \tstate "])
+@pytest.mark.parametrize(("outcome", "phase", "diagnostic"), [
+    ("confirmed", "confirmed", "X delivery confirmed"),
+    ("sdk_failure", "unknown", "publish request failed (HTTP 400)"),
+    ("lost_response", "unknown", "Publication outcome unknown"),
+])
+def test_reference_sender_keeps_copy_and_platform_error_bodies_out_of_logs(
+        external, monkeypatch, capsys, outcome, phase, diagnostic, mode_value):  # noqa: F811
+    """The exported sender and X wrapper both run. Only the platform is simulated."""
+    import tweepy
+    from src.posting import twitter
+
+    draft = _draft()
+    monkeypatch.setenv("DRAFT_ID", draft["id"])
+    monkeypatch.setenv("PUBLISH_INTENT_ID", INTENT)
+    monkeypatch.setenv("THEHEAT_SENDER_TEXT_SOURCE", mode_value)
+    monkeypatch.delenv("TWEET_TEXT", raising=False)
+    monkeypatch.setattr(posting, "post_tweet", twitter.post_tweet)
+    platform_body = "PRIVATE_PROVIDER_BODY " + PRIVATE
+    create_args = []
+
+    def create(*, text):
+        create_args.append(text)
+        if outcome == "lost_response":
+            raise TimeoutError(platform_body)
+        if outcome == "sdk_failure":
+            response = SimpleNamespace(status_code=400, reason="Bad Request",
+                                       json=lambda: {"errors": [{"message": platform_body}]})
+            raise tweepy.HTTPException(response)
+        return SimpleNamespace(data={"id": "900"})
+
+    monkeypatch.setattr(twitter, "_get_client", lambda: SimpleNamespace(create_tweet=create))
+    state = _state(draft)
+    posting.run_manual_tweet(state)
+    assert create_args == [PRIVATE]
+    row = state["publish_ledger"][draft["event_id"]]
+    assert row["phase"] == phase
+    assert row["tweet_id"] == ("900" if outcome == "confirmed" else None)
+    output = capsys.readouterr()
+    logs = output.out + output.err
+    assert "PRIVATE unpublished" not in logs and "PRIVATE_PROVIDER_BODY" not in logs
+    assert diagnostic in logs
+    if outcome == "confirmed":
+        assert "X post ID 900" in logs
+
+
+def test_reference_transport_does_not_log_an_arbitrary_provider_receipt(monkeypatch, capsys):
+    from src.posting import twitter
+
+    monkeypatch.setenv("THEHEAT_SENDER_TEXT_SOURCE", " state ")
+    monkeypatch.setattr(twitter, "_get_client", lambda: SimpleNamespace(
+        create_tweet=lambda **_: SimpleNamespace(data={"id": PRIVATE})))
+    assert twitter.post_tweet(PRIVATE) == {"id": PRIVATE, "text": PRIVATE}
+    assert capsys.readouterr().out.strip() == "[twitter] X create acknowledged"

@@ -9,7 +9,7 @@ import { HOLD_MESSAGES, automaticTextHold } from "./automatic-text.js"
 import { dashboardEditorialPolicy } from "./editorial-policy.js"
 import { observedWeatherHold, OBSERVED_WEATHER_MESSAGE } from "./observed-weather.js"
 import { dashboardAutomaticPolicy } from "./publication-control.js"
-import { assertMediaCurrent, assertSavedSourceTiming } from "./draft-decision-confirm.js"
+import { assertMediaCurrent, assertNino12ImageReview, assertSavedSourceTiming } from "./draft-decision-confirm.js"
 import {
   authorizeDraft,
   draftIdentity,
@@ -103,7 +103,8 @@ export async function applyDraftAction(draft, state, { runtimeReport = null, act
       && observedWeatherHold(draft, editorialPolicy.policy?.flags?.observed_weather_only)) {
     fail(OBSERVED_WEATHER_MESSAGE, 409, "editorial_forecast_excluded")
   }
-  if (["review", "approve", "auto_approve"].includes(action)) assertSavedSourceTiming(draft)
+  if (["review", "approve", "auto_approve"].includes(action)) assertSavedSourceTiming(draft, action)
+  if (action === "review" || action === "approve") assertNino12ImageReview(draft, editorialPolicy.policy)
   if (action === "attach_graphic") {
     // Store-backed images also name their exact retained input (CRW packet or published asset).
     const descriptor = await prepareMedia(draft, body.expectedMediaSha256, body.retainedInputSha256 ?? null)

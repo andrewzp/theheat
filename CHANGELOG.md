@@ -1,3 +1,9 @@
+## 0.9.109.201 — 2026-12-03
+
+- Open a manual draft for a qualifying NOAA monthly ocean-temperature record. Bind the chart, text and required review to the exact source table.
+- Dispatch approved drafts using saved references. Hold ambiguous delivery evidence across older draft and event IDs, and explain the hold in the Workbench.
+- Keep earlier receipt-bound graphics readable and require the current rendering and review evidence for a new attachment.
+
 ## 0.9.109.200 — 2026-12-03
 
 - Recover overdue alerts only after checking collection history and recording one recovery reservation. Preserve the due-sender step before a scheduled catch-up collection.

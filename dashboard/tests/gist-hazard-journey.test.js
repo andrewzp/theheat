@@ -124,7 +124,7 @@ test("owned hazard PNG preview, full-size view, attach, joint review, edits, app
           assert.equal((await act(page.getByRole("button", { name: "Approve + Post", exact: true }))).ok, true)
           const approved = await saved(id), dispatches = (await control()).dispatches
           assert.equal(approved.status, "approved"); assert.equal(dispatches.length, 1)
-          assert.deepEqual(dispatches[0].inputs, { mode: "manual_tweet", tweet_text: reviewed.text, draft_id: id, publish_intent_id: approved.publish_intent_id })
+          assert.deepEqual(dispatches[0].inputs, { mode: "manual_tweet", text_source: "state", draft_id: id, publish_intent_id: approved.publish_intent_id })
           result.expired_approval_refused = true; result.approved_dispatches = 1
         } else if (family === "modis") {
           // A quote-reference-only edit keeps text, source and image but revokes joint review.
@@ -337,7 +337,7 @@ test("owned Hot10 table: ten readable rows, states, attach, re-review, approval 
       assert.equal((await act(page.getByRole("button", { name: "Approve + Post", exact: true }))).ok, true)
       const approved = await saved("invented-hot10"), dispatches = (await control()).dispatches
       assert.equal(approved.status, "approved"); assert.equal(dispatches.length, 1)
-      assert.deepEqual(dispatches[0].inputs, { mode: "manual_tweet", tweet_text: reviewed.text, draft_id: "invented-hot10", publish_intent_id: approved.publish_intent_id })
+      assert.deepEqual(dispatches[0].inputs, { mode: "manual_tweet", text_source: "state", draft_id: "invented-hot10", publish_intent_id: approved.publish_intent_id })
 
       // Long names, both signs and two local days stay readable.
       await command({ action: "clock", family: "hot10-mixed", when: "current" })

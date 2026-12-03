@@ -219,6 +219,14 @@ def save_draft(
             guard_advisory_story(StoryBundle(**raw_bundle), candidate=tweet_text, live=True)
         except (WarningHold, TypeError, ValueError, AttributeError):
             return False
+    from src.editorial import nino12_monthly_story
+
+    if hold := nino12_monthly_story.direct_draft_hold(
+            {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context},
+            clock=_utc_now):
+        _record_save_rejection(bot_state=bot_state, event_id=event_id, score=score,
+                               kill_stage="nino12_save_source", kill_reason=hold, summary=None)
+        return False
     air_quality_admission = None
     if tweet_type in ("air_quality_hazard", "dust_event"):
         from src.data import air_quality_current

@@ -259,6 +259,13 @@ def build_writer_user_prompt(
         prompt = f"{prompt}\n\n{THERMAL_TIME_GUIDANCE}"
     if getattr(bundle, "human_impact", None):
         prompt = f"{prompt}\n\n{IMPACT_GUIDANCE}"
+    from src.editorial.nino12_monthly_story import expected_copy as nino12_copy, is_nino12
+    if is_nino12(bundle):
+        copy = nino12_copy(bundle)
+        if copy is None:
+            raise ValueError("nino12_monthly_record_copy_scope")
+        prompt += ("\n\nFor this monthly regional departure, keep the exact region, units, date and comparison. "
+                   "Use the following sentence verbatim or decline to draft it.\n" + copy)
     if bundle.signal_kind == "coastal_observed_report":
         prompt += ("\n\nLead with how far the named gauge read above the predicted tide at the same time. "
                    "Use one amount: difference_m in metres, or difference_ft_rounded in feet with 'about'. "
