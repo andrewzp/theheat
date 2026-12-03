@@ -1,6 +1,7 @@
 """Posting and publish queue modes."""
 
 from __future__ import annotations
+from collections import Counter
 from datetime import UTC
 from src.data.fire_identity import legacy_history_reason
 from src.data.places import has_unregistered_identity, legacy_publication_status, requires_identity_review
@@ -46,7 +47,8 @@ def _current_nws_source(draft, *, live, bot_state=None):
         return calendar_hold
     # An NHC advisory needs this process's own owner: static before intent,
     # a fresh fixed read at the live boundaries (manual entry, after intent).
-    return (current_warning_source(draft) or current_advisory_source(draft, live=live)
+    return (_airport_automatic_hold(draft)
+            or current_warning_source(draft) or current_advisory_source(draft, live=live)
             or _retained_nws_source(draft, live=live) or _current_hot10_source(draft)
             or _current_air_quality_source(draft, live=live) or _current_warning_auto_source(draft)
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
@@ -65,8 +67,6 @@ def _gust_operation_hold(draft, bot_state):
     from src.data import awc_gust
     if draft.get("type") != awc_gust.KIND:
         return None
-    if timing_hold := _gust_automatic_hold(draft):
-        return timing_hold
     try:
         bundle = draft["review_context"]["two_bot"]["bundle"]
     except (KeyError, TypeError):
@@ -74,25 +74,17 @@ def _gust_operation_hold(draft, bot_state):
     return awc_gust.operation_hold(bundle, bot_state, now=_utc_now)
 
 
-def _gust_automatic_hold(draft):
-    if draft.get("type") != "observed_metar_gust" or (draft.get("approval_binding") or {}).get("mode") != "auto":
-        return None
-    if not autoship_on_critic_pass_enabled():
-        return "awc_gust_autoship_disabled"
-    from src.data.awc_observed import _time, ObservedHeld
-    try:
-        requested = _time(draft.get("auto_approve_requested_at"))
-        due = _time(draft.get("auto_approve_at"))
-        authorized = _time(draft["approval_binding"].get("authorized_at"))
-        created = _time(draft.get("created_at"))
-        clock = _utc_now()
-        if (not created <= requested <= authorized <= clock
-                or due < authorized + timedelta(minutes=1)):
-            return "awc_gust_review_window_invalid"
-        if clock < due:
-            return "awc_gust_review_window_not_due"
-    except (ObservedHeld, KeyError, TypeError):
-        return "awc_gust_review_window_invalid"
+def _airport_automatic_hold(draft):
+    # Existing automatic approvals may predate the reader-context policy.
+    from src.editorial.approval import AIRPORT_READER_CONTEXT_HOLDS, routine_airport_hold
+
+    approval = draft.get("approval_binding")
+    if isinstance(approval, dict) and approval.get("mode") == "auto":
+        kind = draft.get("type")
+        if kind == "observed_metar_gust":
+            return AIRPORT_READER_CONTEXT_HOLDS[kind]
+        if isinstance(kind, str):
+            return routine_airport_hold(kind)
     return None
 
 
@@ -366,8 +358,8 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         print("[post] Untracked text cannot publish; create and review a sourced draft")
         return "failed"
     mode = (draft.get("approval_binding") or {}).get("mode")
-    if gust_hold := _gust_automatic_hold(draft):
-        draft["post_error"] = gust_hold
+    if airport_hold := _airport_automatic_hold(draft):
+        draft["post_error"] = airport_hold
         _touch_draft(draft)
         return "failed"
     if calendar_hold := _current_calendar_automatic(draft, bot_state):
@@ -547,7 +539,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     # Source, storage and policy work cannot carry an obsolete epoch to X.
     if mode == "auto" and (not automatic_approval_allowed(snapshot, bot_state)
             or snapshot.get("autoship_on_critic_pass") and not autoship_on_critic_pass_enabled()
-            or _gust_automatic_hold(snapshot)):
+            or _airport_automatic_hold(snapshot)):
         row["phase"] = "not_sent"
         draft["publish_outcome"] = "not_sent"
         draft.pop("autoship_attempted", None)
@@ -772,6 +764,12 @@ def run_manual_tweet(bot_state: BotState, current_run: dict | None = None) -> Bo
     return bot_state
 
 
+def _log_automatic_outcome(**counts: int) -> None:
+    # Public Actions logs may carry fixed field names and counts only.
+    fields = " ".join(f"{key}={count}" for key, count in sorted(counts.items()))
+    print(f"[posting] automatic outcome {fields}")
+
+
 def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> BotState:
     """Post drafts whose auto-approval window has elapsed."""
     queue_start = time.perf_counter()
@@ -780,14 +778,20 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
     if not policy["enabled"]:
         _record_source_run(current_run, bot_state, "auto_publish_due", queue_start,
                            status="skipped", note=policy["reason"])
+        _log_automatic_outcome(policy_hold=1)
         return bot_state
     now = _utc_now()
     due_drafts = []
+    waiting = unscheduled = 0
     for draft in bot_state.get("drafts", []):
         if draft.get("status") != "pending":
             continue
         auto_approve_at = _parse_iso_utc(draft.get("auto_approve_at"))
-        if auto_approve_at and auto_approve_at <= now:
+        if auto_approve_at is None:
+            unscheduled += 1
+        elif auto_approve_at > now:
+            waiting += 1
+        else:
             due_drafts.append(draft)
 
     if not due_drafts:
@@ -795,10 +799,17 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             current_run, bot_state, "auto_publish_due", queue_start,
             status="skipped", observed=0, note="No drafts due for auto-approval"
         )
+        _log_automatic_outcome(due=0, waiting=waiting, unscheduled=unscheduled)
         return bot_state
 
     published = 0
     failures = []
+    outcomes: Counter[str] = Counter()
+
+    def record_hold(code: str, detail: str) -> None:
+        outcomes[code] += 1
+        failures.append(detail)
+
     spacing = _min_tweet_spacing()
     for idx, draft in enumerate(due_drafts):
         last_post = _last_posted_at(bot_state)
@@ -808,18 +819,24 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
                 if remaining.get("status") == "pending"
             )
             print(f"[posting] spacing guard: deferring {deferred} due drafts")
+            outcomes["spacing_deferred"] += deferred
             break
 
         if _publish_intent_in_progress(draft, bot_state):
-            revoke_approval(draft)
+            revoke_approval(draft, preserve_publish_request=True)
             draft["post_error"] = "Publish intent already recorded; waiting for post result"
             _touch_draft(draft)
-            failures.append(f"{draft.get('id')}: publish intent in progress")
+            record_hold("delivery_hold", f"{draft.get('id')}: publish intent in progress")
+            continue
+
+        if airport_hold := _airport_automatic_hold(draft):
+            _demote_autoship_to_manual(draft, "An airport observation needs supported context before automatic publication")
+            record_hold("editorial_hold", f"{draft.get('id')}: {airport_hold}")
             continue
 
         if not automatic_approval_allowed(draft, bot_state) or not approval_is_current(draft, "auto"):
             _demote_autoship_to_manual(draft, "Auto-approval needs a current model review and revision authorization")
-            failures.append(f"{draft.get('id')}: stale review or approval")
+            record_hold("approval_hold", f"{draft.get('id')}: stale review or approval")
             continue
 
         policy = draft.get("approval_policy", {})
@@ -832,7 +849,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             revoke_approval(draft)
             draft["post_error"] = "Auto-approval blocked by policy"
             _touch_draft(draft)
-            failures.append(f"{draft.get('id')}: blocked by policy")
+            record_hold("approval_hold", f"{draft.get('id')}: blocked by policy")
             continue
 
         # Phase B auto-ship guards. A draft is "managed" if it was armed at save
@@ -849,26 +866,26 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             # (1) Rollback: flag flipped OFF stops auto-shipping even pre-marked drafts.
             if not flag_on:
                 _demote_autoship_to_manual(draft, "Autoship disabled (flag off)")
-                failures.append(f"{draft.get('id')}: autoship disabled")
+                record_hold("approval_hold", f"{draft.get('id')}: autoship disabled")
                 continue
             # (1b) Critic PASS remains mandatory at send time, including for a draft
             # marked at save time (fail-closed: no critic PASS means manual review).
             if not _critic_passed(draft.get("review_context")):
                 _demote_autoship_to_manual(draft, "Autoship blocked: no critic PASS")
-                failures.append(f"{draft.get('id')}: autoship no critic pass")
+                record_hold("approval_hold", f"{draft.get('id')}: autoship no critic pass")
                 continue
             # (2) Idempotency (one-shot): a prior attempt that didn't confirm 'posted'
             # is handed to a human — never blind-retried (unknown-success double-post).
             if draft.get("autoship_attempted"):
                 _demote_autoship_to_manual(draft, "Autoship attempt unconfirmed; needs human review")
-                failures.append(f"{draft.get('id')}: autoship attempt unconfirmed")
+                record_hold("delivery_hold", f"{draft.get('id')}: autoship attempt unconfirmed")
                 continue
             # (3) Freshness: stale real-time framing must not auto-ship — checks
             # both queue age AND source-observation date (oldest wins).
             anchor = _autoship_freshness_anchor(draft)
             if anchor is not None and _utc_now() - anchor > timedelta(hours=autoship_max_age_hours()):
                 _demote_autoship_to_manual(draft, "Autoship blocked: stale framing (queue or source age)")
-                failures.append(f"{draft.get('id')}: autoship stale")
+                record_hold("source_hold", f"{draft.get('id')}: autoship stale")
                 continue
             # (4) Event idempotency: never auto-post an event already posted (a
             # second pending draft for the same event_id from a state merge must
@@ -880,14 +897,14 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             )
             if already_posted:
                 _demote_autoship_to_manual(draft, "Autoship blocked: event already posted")
-                failures.append(f"{draft.get('id')}: autoship event already posted")
+                record_hold("delivery_hold", f"{draft.get('id')}: autoship event already posted")
                 continue
             # post_approved marks the attempt immediately before its durable write.
 
         fire_hold = legacy_history_reason(bot_state, draft.get("event_id", ""))
         if fire_hold:
             _demote_autoship_to_manual(draft, f"Fire history requires reconciliation: {fire_hold}")
-            failures.append(f"{draft.get('id')}: {fire_hold}")
+            record_hold("identity_hold", f"{draft.get('id')}: {fire_hold}")
             continue
         history_status = legacy_publication_status(bot_state, draft.get("event_id", ""))
         if has_unregistered_identity(draft) or requires_identity_review(draft) or history_status != "clear":
@@ -901,22 +918,22 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
                 "Legacy place evidence requires identity review"
             )
             _demote_autoship_to_manual(draft, identity_reason)
-            failures.append(f"{draft.get('id')}: {identity_reason}")
+            record_hold("identity_hold", f"{draft.get('id')}: {identity_reason}")
             continue
 
         source_hold = _current_nws_source(draft, live=True, bot_state=bot_state)
         if source_hold:
             _hold_nws_draft(draft, source_hold)
-            failures.append(f"{draft.get('id')}: {source_hold}")
+            record_hold("source_hold", f"{draft.get('id')}: {source_hold}")
             continue
         if not approval_is_current(draft, "auto"):
             _demote_autoship_to_manual(draft, "Editorial policy changed before final safety")
-            failures.append(f"{draft.get('id')}: policy changed")
+            record_hold("approval_hold", f"{draft.get('id')}: policy changed")
             continue
         text_hold = automatic_text_hold(draft.get("text"))
         if text_hold is not None:
             _demote_autoship_to_manual(draft, HOLD_MESSAGES[text_hold])
-            failures.append(f"{draft.get('id')}: {text_hold}")
+            record_hold("editorial_hold", f"{draft.get('id')}: {text_hold}")
             continue
         if draft.get("type") in ("air_quality_hazard", "dust_event"):
             # The one bounded live re-read of this city/window, with the episode
@@ -925,7 +942,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             aq_hold = auto_text_hold(draft, bot_state, _utc_now(), live=True)
             if aq_hold is not None:
                 _hold_nws_draft(draft, aq_hold)
-                failures.append(f"{draft.get('id')}: {aq_hold}")
+                record_hold("source_hold", f"{draft.get('id')}: {aq_hold}")
                 continue
         from src.editorial import warning_automatic
         if warning_automatic.governs(draft):
@@ -934,7 +951,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             warning_hold = warning_automatic.auto_text_hold(draft, bot_state, _utc_now())
             if warning_hold is not None:
                 _hold_nws_draft(draft, warning_hold)
-                failures.append(f"{draft.get('id')}: {warning_hold}")
+                record_hold("source_hold", f"{draft.get('id')}: {warning_hold}")
                 continue
 
         # Safety check before auto-posting (same gate as manual path)
@@ -945,7 +962,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             draft["approval_mode"] = "manual"
             draft["post_error"] = f"Auto-post safety rejected: {reason}"
             _touch_draft(draft)
-            failures.append(f"{draft.get('id')}: safety rejected: {reason}")
+            record_hold("safety_hold", f"{draft.get('id')}: safety rejected: {reason}")
             continue
 
         requested_identity = draft_identity(draft)
@@ -953,6 +970,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
         if result == "posted" and not binding_matches(draft, requested_identity):
             draft["post_error"] = "A prior revision was published; current text was not sent"
             published += 1
+            outcomes["confirmed_earlier_revision"] += 1
         elif result == "posted":
             draft["status"] = "posted"
             draft["approved_at"] = draft.get("approved_at") or _utc_now_iso()
@@ -962,6 +980,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             draft.pop("auto_approve_requested_at", None)
             draft.pop("post_error", None)
             published += 1
+            outcomes["confirmed_current_revision"] += 1
         elif result == "rate_limited":
             draft["post_error"] = "Rate limited — retry later"
             # Clean pre-post rejection (no tweet sent) — safe to retry next cycle, so
@@ -970,13 +989,14 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             # drafts ever carry.
             if draft.get("autoship_attempted"):
                 draft.pop("autoship_attempted", None)
-            failures.append(f"{draft.get('id')}: rate limited")
+            record_hold("rate_limited", f"{draft.get('id')}: rate limited")
         else:
             draft["post_error"] = draft.get("post_error") or "Failed to post to X"
+            outcome = "delivery_unresolved" if has_unresolved_publish(draft, bot_state) else "send_stopped"
             # Unknown outcome (request may have reached X) — hand to a human rather
             # than blind-retry into a possible double-post.
             revoke_approval(draft)
-            failures.append(f"{draft.get('id')}: failed to post")
+            record_hold(outcome, f"{draft.get('id')}: failed to post")
         _touch_draft(draft)
 
     status = "success" if not failures else "partial_failure"
@@ -988,4 +1008,5 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
         drafted=published,
         error="; ".join(failures[:3]) if failures else None,
     )
+    _log_automatic_outcome(due=len(due_drafts), waiting=waiting, unscheduled=unscheduled, **outcomes)
     return bot_state

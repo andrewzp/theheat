@@ -123,9 +123,18 @@ def test_non_automatic_contexts_keep_manual_generation(world, monkeypatch, chang
     assert world.writer_events() == [event] and state["drafts"][0]["approval_mode"] == "manual"
 
 
-@pytest.mark.parametrize("kind", sorted(AUTOSHIP_ALLOWLIST) + ["oscillation_transition"])
+@pytest.mark.parametrize("kind", sorted(AUTOSHIP_ALLOWLIST - {"observed_metar_contrast"}) + ["oscillation_transition"])
 def test_existing_arming_branches_are_potential_routes(world, kind):
     assert triage_queue._automatic_type_may_arm(kind, 80) is True
+
+
+def test_bare_airport_preflight_distinguishes_routine_and_explicit_nomination(world, monkeypatch):
+    assert triage_queue._automatic_type_may_arm("observed_metar_contrast", 80) is False
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    monkeypatch.setenv("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP", "true")
+    assert triage_queue._automatic_type_may_arm("observed_metar_contrast", 80) is False
+    monkeypatch.setenv("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP", "false")
+    assert triage_queue._automatic_type_may_arm("observed_metar_contrast", 80) is True
 
 
 @pytest.mark.parametrize("kind", ["anomaly_hot", "anomaly_cold", "country_high", "ozone_hole_peak", "unknown",

@@ -33,3 +33,13 @@ STORY BUNDLE:
 
 Check every material claim and its implications.
 """
+
+COASTAL_CHECK_GUIDANCE = """\
+COASTAL GAUGE CHECK
+Verify that the observation and astronomical tide use the same gauge, time and datum.
+The paired tide prediction is a reference for a completed gauge reading. A valid
+difference describes an observation. Check observed_m minus predicted_tide_m
+against difference_m or the supplied approximate whole-foot conversion. Preserve
+the gauge, UTC sample time/date and quality. A residual alone cannot establish
+flooding, a storm cause, a record or future water levels.
+"""

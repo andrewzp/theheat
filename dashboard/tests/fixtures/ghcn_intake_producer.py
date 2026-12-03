@@ -16,12 +16,13 @@ from unittest.mock import patch
 
 from freezegun import freeze_time
 
+from src.data.ghcn import _diff_urls_for_end_date
 from src.data.ghcn_db import open_db, upsert_thresholds
 from src.data.ghcn_format import DiffRecord, compute_thresholds, parse_dly_text
 from src.data.temperature_history import record_observation_revision
 from src.orchestrator.sources.open_meteo import run_extreme_signals
 from src.state import DEFAULT_STATE
-from tests.ghcn_intake_cases import NOW, SID, Replies, payloads
+from tests.ghcn_intake_cases import DATES, NOW, SID, TODAY, Replies, payloads
 from tests.test_ghcn_format import make_dly_line
 
 CASES = ("mixed", "empty", "inactive", "no_temperature", "missing", "unavailable")
@@ -48,17 +49,23 @@ def forbidden(*args, **kwargs):
     raise AssertionError("Uninvented network operation refused")
 
 
-def produce(case="mixed", provider="ghcn"):
+def produce(case="mixed", provider="ghcn", *, current_snapshot=None):
     assert case in CASES and provider in {"ghcn", "both_global"}
+    assert current_snapshot in {None, "only", "missing"}
     baseline, current = archive(case, baseline=True), archive(case)
     state = deepcopy(DEFAULT_STATE)
     record_observation_revision(state, DiffRecord("insert", SID, date(2026, 11, 16), "TMAX", 25),
                                 retrieved_at=NOW, source_revision=sha256(baseline).hexdigest())
     run = {"id": "invented-ghcn-" + case, "mode": "alerts", "sources": [],
            "started_at": "2026-11-21T11:59:00Z", "ended_at": "2026-11-21T12:01:00Z"}
-    replies = Replies(payloads(case), {
+    data = payloads(case)
+    if current_snapshot == "only":
+        data = {TODAY: data[DATES[-1]]}
+    replies = Replies(data, {
         f"https://www.ncei.noaa.gov/pub/data/ghcn/daily/all/{SID}.dly": current,
     })
+    if current_snapshot:
+        replies.allowed.update(_diff_urls_for_end_date(TODAY))
     with TemporaryDirectory(prefix="invented-ghcn-intake-") as directory:
         path = os.path.join(directory, "fixture.sqlite")
         with open_db(path) as db:
@@ -71,6 +78,8 @@ def produce(case="mixed", provider="ghcn"):
         env = {"THEHEAT_GHCN_DB_PATH": path, "THEHEAT_SIGNALS_PROVIDER": provider,
                "THEHEAT_GHCN_THRESHOLD_VERIFICATION": "success", "THEHEAT_OBSERVED_WEATHER_ONLY": "1",
                "THEHEAT_TRIAGE_ENABLED": "1", "THEHEAT_CONCURRENT_SOURCES": "0"}
+        if current_snapshot:
+            env["THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT"] = "1"
         with patch.dict(os.environ, env), freeze_time(NOW), patch("requests.get", replies.get), \
              patch.object(socket.socket, "connect", forbidden), patch.object(socket, "create_connection", forbidden), \
              patch.object(socket, "getaddrinfo", forbidden), patch("builtins.print"):

@@ -65,6 +65,74 @@ def _state(draft):
     return state
 
 
+def _automatic_outcome(capsys):
+    prefix = "[posting] automatic outcome "
+    [line] = [line.removeprefix(prefix) for line in capsys.readouterr().out.splitlines()
+              if line.startswith(prefix)]
+    return dict(field.split("=", 1) for field in line.split())
+
+
+def test_automatic_outcome_separates_waiting_and_unscheduled_drafts(external, capsys):
+    future = _draft("auto")
+    future["auto_approve_at"] = "2100-01-01T00:00:00Z"
+    manual = {"id": "private-manual", "status": "pending", "text": "private unpublished copy"}
+    invalid = {"id": "private-invalid", "status": "pending", "auto_approve_at": "private bad date"}
+    bot_state = _state(future)
+    bot_state["drafts"].extend([manual, invalid, {"status": "posted"}])
+    posting.process_due_drafts(bot_state)
+    assert _automatic_outcome(capsys) == {"due": "0", "waiting": "1", "unscheduled": "2"}
+    external[1].assert_not_called()
+
+
+def test_automatic_outcome_reports_policy_hold_without_draft_details(external, monkeypatch, capsys):
+    bot_state = _state(_draft("auto"))
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "0")
+    posting.process_due_drafts(bot_state)
+    assert _automatic_outcome(capsys) == {"policy_hold": "1"}
+    posting.run_safety_pipeline.assert_not_called()
+    external[1].assert_not_called()
+
+
+@pytest.mark.parametrize("outcome,expected", [
+    ("source_hold", "source_hold"),
+    ("safety_hold", "safety_hold"),
+    ("approval_hold", "approval_hold"),
+    ("spacing", "spacing_deferred"),
+    ("cap", "send_stopped"),
+    ("unknown", "delivery_unresolved"),
+    ("rate_limited", "rate_limited"),
+    ("confirmed", "confirmed_current_revision"),
+    ("changed_revision", "confirmed_earlier_revision"),
+])
+def test_automatic_outcome_reports_fixed_disposition(external, monkeypatch, capsys, outcome, expected):
+    private_reason = "private diagnostic https://example.invalid/metadata"
+    draft = _draft("auto")
+    bot_state = _state(draft)
+    if outcome == "source_hold":
+        monkeypatch.setattr(posting, "_current_nws_source", lambda *_a, **_kw: private_reason)
+    elif outcome == "safety_hold":
+        posting.run_safety_pipeline.return_value = (False, private_reason)
+    elif outcome == "approval_hold":
+        draft["text"] = "Private edited text went through no checks."
+    elif outcome == "spacing":
+        monkeypatch.setattr(posting, "_last_posted_at", lambda _state: posting._utc_now())
+    elif outcome == "cap":
+        external[0].check_daily_cap.return_value = False
+    elif outcome == "unknown":
+        external[1].return_value = None
+    elif outcome == "rate_limited":
+        external[1].return_value = {"error": "rate_limited"}
+    elif outcome == "changed_revision":
+        def changed(_text, **_attachments):
+            invalidate_text(draft, "A different revision")
+            return {"id": "older_fixture_receipt"}
+        external[1].side_effect = changed
+
+    posting.process_due_drafts(bot_state)
+    assert _automatic_outcome(capsys) == {"due": "1", "waiting": "0", "unscheduled": "0", expected: "1"}
+    assert external[1].call_count == int(outcome in {"unknown", "rate_limited", "confirmed", "changed_revision"})
+
+
 @pytest.mark.parametrize("outcome", ["confirmed", "unknown", "exception", "rate_limited"])
 def test_x_only_delivery_preserves_receipt_and_never_crossposts(external, monkeypatch, outcome):
     from src.posting import bluesky

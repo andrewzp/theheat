@@ -13,7 +13,9 @@ from src.orchestrator import posting
 from src.orchestrator.candidate_budget import CandidateBudget
 from src.orchestrator.sources import co_ops
 from src.orchestrator.triage_queue import _drain_and_write_triage_queue
-from src.two_bot import pipeline
+from src.two_bot import fact_check, pipeline
+from src.two_bot.types import MemorySlice
+from src.two_bot.writer import write_tweet
 from src.voice import safety
 from tests import live_content_harness as h
 from tests.nhc_advisory_pipeline_helpers import stage_fakes
@@ -93,6 +95,23 @@ def collect(world):
     return state["_triage_queue"][0].bundle
 
 
+def test_coastal_checker_distinguishes_a_tide_reference_from_future_weather(world):
+    bundle = collect(world)
+    unchanged = bundle.to_dict()
+    text = COPY + "\n" + source.citation(STATION[0])
+    with freeze_time(NOW):
+        assert fact_check.local_rejection(text, [], bundle, world[1]) is None
+    request = fact_check.prepare_request(text, bundle, verification_date=NOW.date())
+    contents = request["contents"]
+    assert contents.count("COASTAL GAUGE CHECK") == 1
+    assert "same gauge, time and datum" in contents
+    assert "reference for a completed gauge reading" in contents
+    assert "observed_m minus predicted_tide_m" in contents
+    assert "future water levels" in contents
+    assert "TWEET DRAFT:\n" + text + "\n" in contents
+    assert bundle.to_dict() == unchanged
+
+
 def drain(world):
     _, state, run, _, _ = world
     budget = CandidateBudget(operation="alerts", limit=1)
@@ -112,6 +131,32 @@ def sender(monkeypatch, world, *, at=NOW + timedelta(minutes=2)):
     monkeypatch.setattr(posting, "run_safety_pipeline", safety.run_safety_pipeline)
     with freeze_time(at, tick=True):
         posting.process_due_drafts(state, {"sources": []})
+
+
+def test_qualified_coastal_writer_leads_with_difference_above_predicted_tide(world, monkeypatch):
+    bundle = collect(world)
+    prompts = []
+
+    def invented_writer(prompt):
+        prompts.append(prompt)
+        return json.dumps({
+            "tweet": COPY, "kill_reason": None, "angle_chosen": "tide_difference",
+            "era_anchor_used": None, "peer_comparison_used": None, "reasoning": "Invented response.",
+        })
+
+    monkeypatch.setattr(pipeline.writer, "_call_writer_provider", invented_writer)
+    with freeze_time(NOW):
+        result = write_tweet(bundle, MemorySlice())
+        assert result.tweet == COPY and result.initial_response
+        assert source.claim_failures(COPY + "\n" + source.citation(STATION[0]), bundle, now=NOW) == []
+    assert len(prompts) == 1
+    lead = "Lead with how far the named gauge read above the predicted tide"
+    assert lead in prompts[0]
+    guidance = prompts[0].partition(lead)[2].split("\n\n", 1)[0]
+    assert "Leave out the absolute gauge height and the MLLW datum label" in guidance
+    assert "difference_m" in guidance and "difference_ft_rounded" in guidance
+    assert "preserve preliminary status when present" in guidance
+    assert "sample_clock_utc" in guidance and "sample_date_utc" in guidance
 
 
 def test_actual_observation_pipeline_arms_sends_once_and_retains_exact_source(monkeypatch, world):

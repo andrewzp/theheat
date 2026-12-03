@@ -35,13 +35,26 @@ from src.editorial.observed_scope import enabled, FORECAST_KINDS, MESSAGE
 # The THEHEAT_AUTOSHIP_ON_CRITIC_PASS flag and the critic remain the
 # kill-switches; flag OFF is byte-for-byte the manual behavior.
 AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
-    "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "observed_metar_gust", "satellite_precipitation_report",
+    "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "satellite_precipitation_report",
     "hot10", "co2_milestone", "ch4_milestone",
     "all_time_high", "all_time_low",
     "monthly_high", "monthly_low",
     "record", "record_low",
     "marine_heatwave",
 })
+
+AIRPORT_READER_CONTEXT_HOLDS = {
+    "observed_metar_contrast": "awc_contrast_reader_context_unavailable",
+    "observed_metar_gust": "awc_gust_reader_context_unavailable",
+}
+
+def routine_airport_hold(kind: str, *, mode: str | None = None) -> str | None:
+    """Apply the reader-context hold to scheduled and generic automatic selection."""
+    if (os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+            or os.environ.get("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP") == "true"
+            or (mode in ("alerts", "both") and os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1")):
+        return AIRPORT_READER_CONTEXT_HOLDS.get(kind)
+    return None
 
 _DEFAULT_AUTOSHIP_MAX_AGE_H = 36
 
@@ -115,17 +128,15 @@ def recommend_approval_policy(
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
             reason="One attributed observed gauge residual; exact source, preliminary label, critic and current-source rechecks remain required.")
     if tweet_type == "observed_metar_gust":
-        from src.data.awc_gust import enabled as gust_enabled
-        armed = enabled() and gust_enabled() and autoship_on_critic_pass_enabled()
-        return ApprovalPolicy(key="observed_airport_gust", mode="armed_auto" if armed else "manual_only",
-            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
-            reason="One observed airport gust; source opt-in, exact report rereads and all required checks remain mandatory.")
+        return ApprovalPolicy(key="observed_airport_gust", mode="manual_only",
+            recommended_delay_minutes=None, can_auto_approve=False,
+            reason="A single airport gust needs supported context about rarity, scale or impact before it earns a story.")
     if tweet_type == "observed_metar_contrast":
         from src.data.awc_observed import enabled as awc_enabled
-        armed = enabled() and awc_enabled() and autoship_on_critic_pass_enabled()
+        armed = enabled() and awc_enabled() and autoship_on_critic_pass_enabled() and not routine_airport_hold(tweet_type)
         return ApprovalPolicy(key="observed_airport_pair", mode="armed_auto" if armed else "manual_only",
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
-            reason="Two same-time airport observations; source opt-in, current exact-point rereads and all required checks remain mandatory.")
+            reason="Explicitly requested comparisons need exact-point rereads and all required checks. Routine runs require additional reader context.")
     if tweet_type == "satellite_precipitation_report":
         from src.data.rainfall_observed import settings_hold
         armed = settings_hold() is None

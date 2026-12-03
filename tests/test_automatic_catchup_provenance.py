@@ -84,6 +84,53 @@ def test_actual_bounded_http_seam_admits_only_matching_scheduled_dispatch(monkey
     assert reads == [65537, 65537] and len(closed) == 2
 
 
+@pytest.mark.parametrize("success", [False, True])
+def test_proof_job_exports_only_the_original_parent_deadline(monkeypatch, tmp_path, success):
+    for key, value in context().items():
+        monkeypatch.setenv(key, value)
+    target = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(target))
+    if not success:
+        monkeypatch.setenv("THEHEAT_AUTOMATIC_CATCHUP_RUN_ID", "0")
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW
+
+    monkeypatch.setattr(proof, "datetime", Clock)
+    calls, _, _ = transport(monkeypatch)
+    assert proof.main() == 0
+    assert target.read_text() == ("eligible=true\nvalid_until=2026-11-21T16:25:00+00:00\n" if success else "eligible=false\n")
+    assert len(calls) == (2 if success else 0)
+
+
+@pytest.mark.parametrize("start, finish, completed, expected", [
+    ("16:00:00", "16:00:02", "16:00:01", True),
+    ("16:24:59", "16:25:00", "15:58:00", True),
+    ("16:24:59", "16:25:01", "15:58:00", False),
+    ("16:00:00", "16:00:02", "16:00:03", False),
+    ("16:00:00", "15:59:59", "15:58:00", False),
+], ids=["completed-during-read", "at-deadline", "expired-during-read", "future-completion", "clock-reversed"])
+def test_proof_decision_uses_complete_metadata_and_unchanged_deadline(
+    monkeypatch, start, finish, completed, expected,
+):
+    values = bodies()
+    values[1]["jobs"][0]["completed_at"] = f"2026-11-21T{completed}Z"
+    readings = iter(datetime.fromisoformat(f"2026-11-21T{time}+00:00") for time in (start, finish))
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return next(readings)
+
+    monkeypatch.setattr(proof, "datetime", Clock)
+    calls, _, closed = transport(monkeypatch, values)
+    deadline = proof.verified_deadline(context())
+    assert deadline == (NOW.replace(minute=25) if expected else None)
+    assert len(calls) == len(closed) == 2
+
+
 @pytest.mark.parametrize("key,value", [
     ("GITHUB_EVENT_NAME", "schedule"), ("GITHUB_EVENT_NAME", "pull_request"),
     ("GITHUB_ACTOR", "invented-person"), ("GITHUB_TRIGGERING_ACTOR", "invented-person"),

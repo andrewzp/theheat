@@ -37,6 +37,17 @@ test("returned bodies retain the separate real parsing and station-day denominat
   assert.notEqual(out.state, "ghcn_fetch_unavailable")
 })
 
+test("the scheduled window records both available and missing current-date snapshots", () => {
+  assert.match(projected(copy("current_only")).detail, /31 client calls; 1 payloads returned; 30 HTTP 404/)
+  assert.match(projected(copy("current_missing")).detail, /13 client calls; 3 payloads returned; 10 HTTP 404/)
+  const mislabeled = copy("current_missing")
+  metrics(mislabeled).diff_fetch.schema_version = 1
+  assert.doesNotMatch(projected(mislabeled).detail, /client calls/)
+  const wrongOldestDay = copy("current_only")
+  metrics(wrongOldestDay).diff_missing_dates[2] = "2026-11-17"
+  assert.doesNotMatch(projected(wrongOldestDay).detail, /client calls/)
+})
+
 test("missing, stale, contradictory or unbound acquisition facts remain unknown", () => {
   const changes = [
     m => { m.diff_fetch.schema_version = 2 },

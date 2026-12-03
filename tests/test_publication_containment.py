@@ -114,6 +114,17 @@ def test_pausing_preserves_unknown_attempts_and_manually_reviewed_approval(monke
     assert manual == expected_manual
 
 
+def test_pause_still_clears_a_provably_unsent_request(monkeypatch):
+    item = draft(monkeypatch)
+    item.update(publish_outcome="not_sent", publish_intent_id="known-unsent",
+                publish_requested_at="2026-09-08T12:00:00Z")
+    bot_state = {"drafts": [item], "publish_ledger": {"event": {"phase": "not_sent"}}}
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "0")
+    observe_publication_policy(bot_state)
+    assert item["publish_outcome"] == "not_sent"
+    assert all(key not in item for key in ("approval_binding", "publish_intent_id", "publish_requested_at"))
+
+
 def test_pause_release_never_revives_old_epoch_even_after_stale_merge(monkeypatch):
     item = draft(monkeypatch)
     old = deepcopy(item)
