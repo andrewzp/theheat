@@ -11,6 +11,89 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-03 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 3 15:05Z, `_state_rev` 3645,
+`publication_control.enabled=true`). 2 pending: `draft_20261203_150516_73`, Yakutsk/Newman
+`observed_metar_contrast` (fresh, created 15:05:16Z, 6 seconds before the pull, `approval_mode: auto`,
+`auto_approve_at` 15:06:19Z, so it has almost certainly posted by now), and The Battery carry-over
+`draft_20261127_003535_68` (C+ Nov 28, ~158.5h, not re-graded).
+
+**Queue movement since Dec 2:** nothing posted between pulls (last post is still the Îles de la Madeleine gust,
+Dec 1 12:19Z). Charleston `draft_20261126_053109_66` was cleared by the bot, `staleness_ttl_7d`, Dec 3 13:52Z. It
+ends with `publish_outcome: unknown` and `post_error` "Publication outcome unknown; reconcile before another
+attempt"; nobody confirmed whether it reached the timeline.
+
+Killed before pending, with writer text:
+- Seattle `coastal_observed_report`, fact_check, Dec 3 13:52Z (score 62): "Seattle, WA gauge (NOAA preliminary):
+  1.906 m above MLLW at 13:42 UTC, 3 Dec — 0.55 m (2 ft) above the predicted tide." Reasons: uncovered spans
+  "NOAA" and "MLLW". The checker's own response was `passed: true` with no failures; the span-coverage rule
+  killed it.
+
+Capped without writer text: Yakutsk/Newman pair (`triage_cap`, `global_cap=1`, Dec 3 13:52Z), the same event_id
+that drafted 73 minutes later. The rest is `automatic_policy` (8 FIRMS fire rows) and one fire_footprint
+score-gate hold. The suppressions log only reaches back to Nov 30 21:20Z and shows nothing for Dec 2 15:00Z to
+Dec 3 13:51Z.
+
+**Grade distribution (fresh):** 0 A / 1 B / 0 C / 0 D-F. **A-rate 0% (n=1).**
+
+**Headline finding:** first METAR pair caught at a pull since Nov 21, and it is the same card, 14/14. Put it
+next to the Nov 28 post: "Magadan/Sokol Arpt, Russia: −31°C; Newman Arpt, Australia: 40°C — a 71°C airport gap"
+and today's "Yakutsk Arpt, Russia: −35°C; Newman Arpt, Australia: 36°C—a 71°C airport gap". Same warm station,
+same gap figure, same layout, five days apart. Neither proposed P_event_sat rule holds it: it is not an
+identical pair, and Yakutsk and Newman each have one post inside 7 days. The repetition a reader sees is the
+layout, which is P_metar_card's problem.
+
+### B grade
+
+**[1] Yakutsk/Newman `observed_metar_contrast` — B**
+> Yakutsk Arpt, Russia: −35°C; Newman Arpt, Australia: 36°C—a 71°C airport gap at 14:30 UTC, 3 Dec.
+- Violation: present. 71°C between two airports in the same minute.
+- Benign: yes. Flat, no cause or record claim, inside the bundle's claim scope.
+- Setup→punchline: readings then gap, right order. The gap is the only beat and it is a noun stack
+  ("71°C airport gap").
+- Mechanic: pure data delivery (juxtaposition). No close.
+- Wodehouse: clean on exactness (whole degrees, exact time). "Arpt" ×2 plus "airport gap" in one line is the
+  station database talking. The dash is unspaced against the reading ("36°C—a"), 2nd text in a row, after 12
+  with spaces.
+- Same grade as the four graded card instances (Nov 18–21). Nothing here is wrong; nothing lifts it either.
+- Score 80, fact-check and critic passed. Critic quality block: `repetition: none`, which is true inside the
+  tweet and blind to the feed.
+
+### Observed (not graded)
+**Seattle coastal (fact-check-killed)** — Baltimore's frame, datum first: 7/7 coastal texts. Two changes from
+the Nov 30 Seattle post. The gauge height is now "1.906 m", three decimals on a preliminary reading (was
+"1.49 m"); that is the bundle's raw `observed_m` copied through. The residual is "0.55 m" (bundle 0.547), two
+decimals, which is what the Dec 2 addendum asked for, but still beside "2 ft" for 1.8 ft. Second coastal draft
+in two days lost on "MLLW" and "NOAA" as uncovered spans. No coastal post since Nov 30.
+
+### Carry-over (not re-graded)
+- The Battery — C+ (Nov 28). ~158.5h. Held `automatic_text_over_200_scalars`. Strict stale, 3rd cycle. Bot TTL
+  should clear it ~Dec 4 00:35Z.
+
+### Patterns
+1. **P_metar_card +1 (12 cycles, 5 graded).** Card 14/14, "Arpt" ×2, unspaced dash 2/2 since Nov 30.
+2. **P_event_sat +1 (14 cycles).** Yakutsk is the cold half again (7 of 8 pairs if this one posts); Newman is
+   the warm half twice in 5 days at the same 71°C. Passes both proposed keys.
+3. **P_close +1 (graded, weak).** No close; the type has never had one.
+4. **P_coastal_lead +1 (5 cycles, observational; 7/7 coastal texts datum-first).** 2nd fact-check kill on the
+   "MLLW"/"NOAA" spans; three-decimal gauge height is new.
+5. Correction: the Dec 2 entry gave the three Teresina/Yakutsk gaps as 72/72/73°C. The posted texts read 72
+   (Nov 21), 70 (Nov 26), 73 (Nov 30).
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: Battery is the only stale draft left and the TTL takes it within ~10h. No action needed unless you
+  want it gone sooner.
+- Operator: Charleston closed as `publish_outcome: unknown`. Worth one look at the timeline for Nov 26 ~05:32Z
+  to know whether a datum-first coastal tweet went out unrecorded.
+- Operator: P_coastal_lead now pays twice. Dropping "MLLW" and the tail attribution removes the span-coverage
+  kill that has stopped the last two coastal drafts (LA Dec 2, Seattle Dec 3).
+- Operator: P_metar_card is the fix for today's draft. The station keys in P_event_sat would not have touched it.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped again.
+
+---
+
 ## 2026-12-02 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 2 15:03Z, `_state_rev` 3640,
