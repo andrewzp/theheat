@@ -133,7 +133,7 @@ def test_observed_pair_through_all_required_checks_arms_and_sends_once(monkeypat
 
 @pytest.mark.parametrize("event", ["schedule", "catchup"])
 @pytest.mark.parametrize("direct", [False, True])
-def test_already_armed_comparison_holds_in_routine_sender(monkeypatch, world, event, direct):
+def test_already_armed_comparison_holds_in_routine_sender(monkeypatch, world, capsys, event, direct):
     transport, state, _, called, _ = world
     generate(world)
     draft, = state["drafts"]
@@ -150,13 +150,14 @@ def test_already_armed_comparison_holds_in_routine_sender(monkeypatch, world, ev
     else:
         sender(monkeypatch, world)
         assert "supported context" in draft["post_error"] and "approval_binding" not in draft
+        assert "[posting] automatic outcome due=1 editorial_hold=1 unscheduled=0 waiting=0" in capsys.readouterr().out
     assert draft["status"] == "pending" and state["publish_ledger"] == {}
     assert called == ["writer", "safety", "fact_check", "critic"]
     assert transport.awc_calls == before and not transport.x_posts
 
 
 @pytest.mark.parametrize("policy_change", ["unchanged", "pause", "rotate"])
-def test_routine_sender_retains_the_only_intent_for_an_unknown_airport_delivery(monkeypatch, world, policy_change):
+def test_routine_sender_retains_the_only_intent_for_an_unknown_airport_delivery(monkeypatch, world, capsys, policy_change):
     transport, state, _, called, _ = world
     generate(world)
     draft, = state["drafts"]
@@ -174,6 +175,8 @@ def test_routine_sender_retains_the_only_intent_for_an_unknown_airport_delivery(
     assert "approval_binding" not in draft and "auto_approve_at" not in draft
     assert called == ["writer", "safety", "fact_check", "critic"]
     assert transport.awc_calls == before and not transport.x_posts
+    if policy_change == "unchanged":
+        assert "[posting] automatic outcome delivery_hold=1 due=1 unscheduled=0 waiting=0" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("key,value", [

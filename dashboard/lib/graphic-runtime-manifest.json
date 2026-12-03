@@ -124,7 +124,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "a881e34c74f85a39bc672b05473fb21a8d2de71d30fd08ff40cd2fdca46f1b9b",
+    "policy_source_sha256": "a55d3d907aab5002f74f10a366cf88583ab8877e237d45e9c49c91d8a0b6a6b2",
     "resource_sources": {
       "src/data/registry/cities.csv": "data/cities.csv",
       "src/data/registry/country_codes.json": "data/country_codes.json",
@@ -134,5 +134,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "0bf7f1520ce3ed20bbe3bb77d94297cb526bb1c7d9c7f3279fb03a0297a76ebd"
+  "runtime_sha256": "df3e7cecfdd0ee21aab7b3d2f534fa86b63397423306284340e7eacfbc12fbd2"
 }
