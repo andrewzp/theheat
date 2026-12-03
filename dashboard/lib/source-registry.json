@@ -25,7 +25,7 @@
       "scope": "Named reporting airports: same-time cross-country temperatures or one qualified observed gust.",
       "data_family": "station_points",
       "provenance": "NOAA Aviation Weather Center decoded METARs and reporting-station catalogue.",
-      "collection_rule": "Default OFF; explicit observed-only opt-in and one-candidate/sample budget, no refill. Scheduled and verified catch-up candidates are held.",
+      "collection_rule": "Default OFF; explicit observed-only opt-in and one-candidate/sample budget, no refill.",
       "time_rule": "Same UTC timestamp, at most two hours old; exact historical METAR and station metadata reread before writing, admission and sending.",
       "claim_limit": "Observed airport temperature contrast or primary-body 50–100 kt gust; no sustained-wind, impact, global ranking, record, rarity, cause or forecast claim.",
       "evidence_files": [
@@ -730,7 +730,7 @@
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "8468d2c22b4386bf1c430f2b05d643a3c67cc1210e51dcb84014b2de4b7ed208",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "3ab3dc4a032dcd424ff78da6022a0fe41cddd3671901de10ad040f4e772de219",
+    "src/data/source_registry.py": "d996d5022dfb5716ccfedc5fb163f00b90d92ac06f67ddbe155e3febf623c8fc",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
@@ -779,5 +779,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "d2e917b86580a814b77ab7a666fa6d1eee0b46fccb04dc63f88ca22a6b62de39"
+  "registry_sha256": "39012bcf2845e250bd01025b5f81de99f69c36442affaafc3c84632fe32dd27a"
 }
