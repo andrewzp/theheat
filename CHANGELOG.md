@@ -1,3 +1,25 @@
+## 0.9.109.201 — 2026-12-03
+
+- Open a manual draft for a qualifying NOAA monthly ocean-temperature record. Bind the chart, text and required review to the exact source table.
+- Dispatch approved drafts using saved references. Hold ambiguous delivery evidence across older draft and event IDs, and explain the hold in the Workbench.
+- Keep earlier receipt-bound graphics readable and require the current rendering and review evidence for a new attachment.
+
+## 0.9.109.200 — 2026-12-03
+
+- Recover overdue alerts only after checking collection history and recording one recovery reservation. Preserve the due-sender step before a scheduled catch-up collection.
+- Hold bare airport temperature comparisons and single gust readings before routine and automatic-only drafting. Keep the explicit airport report route available with its required checks.
+- Check coastal reports against the named gauge's observed level and predicted tide at the same time. Keep the date, UTC clock, preliminary status and NOAA attribution attached to the comparison.
+- Check NOAA's current daily update during alerts collection, including the existing earlier-date probes. Show sender outcomes for waiting, held, unresolved and confirmed drafts.
+- Preserve the historical source-product exports. Exercise scheduled writing and metrics together with an eligible observed rainfall case.
+- Keep draft pull request checks free of paid model calls. The keyless check still runs, and paid voice replay uses the existing opt-ins on ready pull requests.
+
+## 0.9.109.199 — 2026-11-30
+
+- Lead observed coastal reports with how far the named gauge read above the predicted tide. Preserve the exact sample time, date and preliminary label, and use one supported amount.
+- Use the UTC source day when writing a completed 24-hour satellite precipitation estimate. The following midnight is the window end.
+- Hold single airport gust readings before the scheduled writer and revoke old automatic gust approvals before sending. Keep explicit manual review available.
+- Use the existing private crash diagnostics for PostgreSQL test group 5 without an in-process timer. Preserve its full test selection and job deadline.
+
 ## 0.9.109.198 — 2026-11-30
 
 - **Source monitoring**: Distinguish sparse heat geography from absent records in the source monitor. Keep existing coverage alerts open until enough distinct, geographically resolved heat events support closure.

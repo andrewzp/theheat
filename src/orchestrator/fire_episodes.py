@@ -4,10 +4,11 @@ from __future__ import annotations
 from copy import deepcopy
 
 
-def _unknown_delivery_fence(snapshot, episode, opportunities):
+def _unknown_delivery_fence(snapshot, context, opportunities):
     from src.editorial.revisions import has_unresolved_publish
     from src.storage.cyclone_supply import require
 
+    episode = context.binding["episode_id"]
     event_ids = {"mapped-fire:" + row["opportunity_id"] for row in opportunities}
 
     def related(row):
@@ -57,14 +58,49 @@ def _unknown_delivery_fence(snapshot, episode, opportunities):
     require(type(drafts) is list and type(ledger) is dict and type(memory) is dict, "invalid_fire_snapshot")
     shipped = memory.get("shipped_tweets", [])
     require(type(shipped) is list, "invalid_fire_snapshot")
-    for row in drafts + shipped:
+    for row in drafts:
         if related(row):
             require(not explicit_unknown(row) and not has_unresolved_publish(row, snapshot), "fire_unknown_delivery")
+    historical_receipts: dict[str, dict] = {}
+    for row in shipped:
+        if not related(row):
+            continue
+        require(not explicit_unknown(row) and not row.get("attempt_conflicts"), "fire_unknown_delivery")
+        # Historical publication memory predates draft status. Interpret only
+        # exact fire history here and leave the saved row and sender rules alone.
+        receipt_view = row
+        historical_text = row.get("tweet_text")
+        if ("status" not in row and row.get("phase") in (None, "confirmed")
+                and isinstance(historical_text, str) and historical_text
+                and row.get("text", historical_text) == historical_text
+                and not (row.get("autoship_attempted") or row.get("last_publish_attempt_at"))
+                and context.contains(row)):
+            # A modern receipt binds the posted draft's evidence revision.
+            # Publication memory can corroborate it but cannot supply that revision.
+            event_id = row.get("event_id")
+            posted_drafts = [
+                draft for draft in drafts
+                if isinstance(event_id, str) and event_id and isinstance(draft, dict)
+                and (draft.get("event_id") or draft.get("id")) == event_id and draft.get("status") == "posted"
+            ]
+            require(len(posted_drafts) <= 1, "fire_unknown_delivery")
+            if posted_drafts:
+                receipt_view = posted_drafts[0]
+                require(receipt_view.get("tweet_id") == row["tweet_id"] and receipt_view.get("text") == historical_text
+                        and ("id" not in row or receipt_view.get("id") == row["id"])
+                        and not explicit_unknown(receipt_view), "fire_unknown_delivery")
+            else:
+                receipt_view = {**row, "status": "posted", "text": historical_text}
+            if isinstance(event_id, str) and event_id:
+                prior = historical_receipts.setdefault(event_id, receipt_view)
+                require(prior.get("tweet_id") == row["tweet_id"] and prior.get("text") == historical_text,
+                        "fire_unknown_delivery")
+        require(not has_unresolved_publish(receipt_view, snapshot), "fire_unknown_delivery")
     for event_id, entry in ledger.items():
         if event_id in event_ids or related(entry):
             draft = next((row for row in drafts if isinstance(row, dict)
                           and (row.get("event_id") or row.get("id")) == event_id),
-                         {"event_id": event_id})
+                         historical_receipts.get(event_id, {"event_id": event_id}))
             require(not explicit_unknown(entry) and not has_unresolved_publish(draft, snapshot), "fire_unknown_delivery")
 
 
@@ -83,7 +119,7 @@ def prepare_fire_request(session, episode_id, revision_sha256, snapshot, *, now)
     require(type(snapshot) is dict, "invalid_fire_snapshot")
     detached = deepcopy(snapshot)
     context, revision = session.prepare_story_context(episode_id, revision_sha256, now=now)
-    _unknown_delivery_fence(detached, episode_id, revision["derived"]["opportunities"])
+    _unknown_delivery_fence(detached, context, revision["derived"]["opportunities"])
     policy = editorial_policy.current_editorial_policy()
     require(policy is not None and WRITER_PROVIDER == "anthropic", "fire_request_configuration_unavailable")
     bundle = build_fire_perimeter_bundle(context)
@@ -96,7 +132,7 @@ def prepare_fire_request(session, episode_id, revision_sha256, snapshot, *, now)
     memory = build_memory_slice(detached, bundle, now=clock, episode_context=context)
     request = anthropic_writer_request(build_writer_user_prompt(bundle, memory, episode_context=context))
     context.validate(context.binding)
-    _unknown_delivery_fence(detached, episode_id, revision["derived"]["opportunities"])
+    _unknown_delivery_fence(detached, context, revision["derived"]["opportunities"])
     require(editorial_policy.current_editorial_policy() == policy, "fire_policy_changed")
     return dict(opportunity_id=revision["derived"]["opportunities"][-1]["opportunity_id"],
         bundle=captured.payload(), memory=memory.to_dict(), writer_request=request,

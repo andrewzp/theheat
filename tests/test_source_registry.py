@@ -20,7 +20,7 @@ def test_all_actual_alert_runners_health_keys_and_serial_calls_have_one_contract
     runners = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
                and isinstance(node.func, ast.Name) and node.func.id == "SourceRunner"]
     # Explicit CLI modes are not serial/concurrent run_alerts adapters.
-    contracts = {row.source_id: row for row in CONTRACTS if row.source_id not in {"leaderboard", "c3s_monthly"}}
+    contracts = {row.source_id: row for row in CONTRACTS if row.source_id not in {"leaderboard", "c3s_monthly", "nino12_monthly_record"}}
     assert len(runners) == len(contracts)
     source_functions = set()
     for runner in runners:
@@ -49,6 +49,14 @@ def test_nominated_monthly_report_has_an_explicit_mode_not_a_scheduled_alert_ada
     assert 'if args.mode == "observed_report"' in cli and '_run("observed_report")' in cli
     assert '"observed_report": run_observed_report' in (ROOT / "src/main.py").read_text()
     assert "Explicit observed_report workflow only" in row.collection_rule
+
+
+def test_nino12_only_enters_the_explicit_operator_report():
+    row = next(row for row in CONTRACTS if row.source_id == "nino12_monthly_record")
+    assert row.kind == "derived" and row.data_family == "derived_index"
+    assert row.entry_point == "src/orchestrator/observed_report.py:run_observed_report"
+    assert "Explicit observed_report nomination only" in row.collection_rule
+    assert "nino12" not in (ROOT / "src/orchestrator/run_alerts.py").read_text()
 
 
 def test_entry_points_exist_and_all_frozen_references_match_actual_code():

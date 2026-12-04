@@ -11,7 +11,8 @@ import { fileURLToPath } from "node:url"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { transformSync } from "next/dist/build/swc/index.js"
-import { RECOVERY_NOTE, publicationAttempt, publicationAttemptLines } from "../lib/publication-recovery.js"
+import { publicationAttempt } from "../lib/publication-attempt.js"
+import { RECOVERY_NOTE, publicationAttemptLines } from "../lib/publication-recovery.js"
 import { body, withGist } from "./helpers/gist-hazard-harness.js"
 
 // Compile the actual JSX Workbench with the installed Next compiler (same local loader as
@@ -52,16 +53,40 @@ test("the attempt view names phase, intent, version and receipt, and degrades to
   assert.doesNotMatch(lines + RECOVERY_NOTE, /try again|retry now|resend now/i)
 })
 
-test("the actual route projects the affected attempt and refuses every mutation while it is unresolved", async () => {
+test("legacy delivery entries never imply an authoritative attempt or leak their keys", () => {
+  const draft = { id: "older-draft", event_id: "event", content_revision: 3, text: "Invented." }
+  const clean = { phase: "not_sent" }
+  const confirmation = row(draft, { phase: "confirmed", tweet_id: "invented-platform-id" })
+  const attempt = publicationAttempt(draft, { publish_ledger: { event: clean, "\u0085event\u001c": confirmation } })
+  assert.equal(attempt.legacy_identity, true)
+  assert.equal(attempt.receipt, "recorded")
+  const lines = publicationAttemptLines(attempt).join(" ")
+  assert.match(lines, /older draft or event ID/)
+  assert.doesNotMatch(lines, /different revision|invented-platform-id/)
+
+  const entries = [["event", row(draft)], ["older-draft", confirmation]]
+  for (const ordered of [entries, entries.toReversed()]) {
+    const multiple = publicationAttempt(draft, { publish_ledger: Object.fromEntries(ordered) })
+    assert.deepEqual(multiple, { status: "multiple_identities" })
+    assert.match(publicationAttemptLines(multiple).join(" "), /multiple saved identifiers/)
+  }
+  const marker = publicationAttempt(draft, { publish_ledger: { event: clean }, posted_events: [" older-draft "] })
+  assert.deepEqual(marker, { status: "legacy_marker" })
+  assert.match(publicationAttemptLines(marker).join(" "), /matching X receipt still needs verification/)
+  assert.equal(publicationAttempt(draft, { publish_ledger: { "older-draft": clean, other: row(draft) } }), null)
+})
+
+for (const legacy of [false, true]) test(`the actual route explains an unresolved ${legacy ? "legacy" : "canonical"} attempt and blocks mutations`, async () => {
   await withGist("pm25", async t => {
     const state = t.state(), draft = state.drafts.find(d => d.id === t.primary)
-    state.publish_ledger = { ...(state.publish_ledger || {}), [draft.event_id]: row(draft) }
-    draft.publish_outcome = "unknown"
+    state.publish_ledger = { ...(state.publish_ledger || {}), [legacy ? ` ${draft.id} ` : draft.event_id]: row(draft) }
+    if (!legacy) draft.publish_outcome = "unknown"
     t.replaceState(state)
     const projected = (await t.list()).find(d => d.id === t.primary)
     assert.equal(projected.publish_blocked, true)
     assert.equal(projected.publish_attempt.intent_id, "invented-intent-unknown")
     assert.equal(projected.publish_attempt.phase, "unknown")
+    assert.equal(Boolean(projected.publish_attempt.legacy_identity), legacy)
     const before = t.raw(), writes = t.patches.length
     for (const [action, extra] of [["edit", { editedText: `${draft.text} Changed.` }], ["approve", {}], ["review", { reviewConfirmed: true }],
       ["attach_graphic", { expectedMediaSha256: "0".repeat(64) }], ["remove_graphic", {}], ["reject", {}]]) {
@@ -75,6 +100,7 @@ test("the actual route projects the affected attempt and refuses every mutation 
       setSelectedDraftId: () => {}, draftAct: () => {}, startEditing: () => {}, setEditText: () => {}, setEditingId: () => {} }))
     assert.match(html, /A publication attempt needs reconciliation/)
     assert.match(html, /Affected attempt: intent invented-intent-unknown/)
+    if (legacy) assert.match(html, /older draft or event ID/)
     assert.match(html, /Nothing on this page publishes, resends or spends for this draft/)
     assert.doesNotMatch(html, /Retry same action|Try again/)
   })

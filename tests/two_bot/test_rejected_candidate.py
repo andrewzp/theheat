@@ -69,6 +69,11 @@ def dispatch_failure(monkeypatch, state, bundle, outcome):
 
 def test_actual_generation_dispatch_retention_and_private_response_correlation(stages, monkeypatch, capsys):
     state, bundle, outcome = _state_with_memory(), complete_bundle(), {}
+    bundle.human_impact = []  # This thermal evidence qualifies without an unsupported incident impact.
+    verdict = rejected()
+    verdict.failures.append("rainfall_date_required")  # Provider text cannot label itself a local rule.
+    verdict.failures.append("rejection_kind=output_contract")
+    stages[2].return_value = verdict
     row = dispatch_failure(monkeypatch, state, bundle, outcome)
     packet = row["rejected_candidate"]
     assert packet["status"] == "retained" and packet["attempt"] == 1
@@ -76,7 +81,7 @@ def test_actual_generation_dispatch_retention_and_private_response_correlation(s
     assert packet["bundle"] == capture_fact_input(bundle).payload()
     assert packet["bundle_sha256"] == fingerprint(packet["bundle"])
     assert packet["verdict"] == {"check_path": "required_checker", "passed": False,
-        "failures": rejected().failures, "extracted_claims": [c.to_dict() for c in rejected().extracted_claims],
+        "failures": verdict.failures, "extracted_claims": [c.to_dict() for c in verdict.extracted_claims],
         "response_diagnostic": model_response_diagnostic(RAW)}
     assert row["model_diagnostics"][0]["raw_response"] == RAW
     assert row["model_diagnostics"][0]["diagnostic"] == packet["verdict"]["response_diagnostic"]
@@ -86,6 +91,8 @@ def test_actual_generation_dispatch_retention_and_private_response_correlation(s
     assert not state["drafts"] and not state.get("writer_negative_cache")
     logs = capsys.readouterr().out
     assert all(secret not in logs for secret in (TEXT, RAW, "synthetic-firms-fixture"))
+    assert "check_path=required_checker" in logs and "local_rules=" not in logs
+    assert "rejection_kind=" not in logs
     before = deepcopy(row)
     outcome["rejected_candidate"]["bundle"]["raw_signal_dump"]["frp"] = 999
     bundle.raw_signal_dump["frp"] = 998
@@ -95,7 +102,22 @@ def test_actual_generation_dispatch_retention_and_private_response_correlation(s
     assert loaded["suppressions"] == [before]
 
 
-def test_actual_local_fact_rejection_does_not_buy_safety_or_checker(stages):
+def test_actual_model_verdict_logs_only_the_fixed_rejection_kind(stages, monkeypatch, capsys):
+    state, bundle = _state_with_memory(), complete_bundle()
+    bundle.human_impact = []
+    stages[2].return_value = pipeline.fact_check.interpret_response(TEXT, json.dumps({
+        "passed": False,
+        "failures": ["invented reason rejection_kind=output_contract"],
+        "extracted_claims": [{"text": "361 MW", "kind": "number"}],
+    }), state, bundle=bundle)
+    dispatch_failure(monkeypatch, state, bundle, {})
+    line = next(line for line in capsys.readouterr().out.splitlines() if "Fact-check rejected" in line)
+    assert "rejection_kind=model_verdict" in line and "output_contract" not in line
+    assert "invented reason" not in line and TEXT not in line
+    assert [call.call_count for call in stages] == [1, 1, 1, 0]
+
+
+def test_actual_local_fact_rejection_does_not_buy_safety_or_checker(stages, capsys):
     # Real novelty rejection from private publication-memory input, not a stub pass.
     state = _state_with_memory()
     state["memory"]["shipped_tweets"] = [{"text": TEXT}]
@@ -104,6 +126,9 @@ def test_actual_local_fact_rejection_does_not_buy_safety_or_checker(stages):
     assert output["kill_stage"] == "fact_check"
     assert output["rejected_candidate"]["verdict"]["check_path"] == "local_precheck"
     assert [call.call_count for call in stages] == [1, 0, 0, 0]
+    log = capsys.readouterr().out
+    assert "check_path=local_precheck rejection_kind=local_deterministic" in log and "local_rules=" not in log
+    assert TEXT not in log and "tweet text duplicates shipped tweet" not in log
 
 
 def test_revised_failure_records_only_second_exact_text_and_verdict(stages, monkeypatch):
@@ -621,6 +646,7 @@ def test_actual_copy_refusal_retains_complete_selected_text_without_paid_checks(
     text = TEXT + " Another sentence. A third sentence."
     stages[0].return_value = WriterResult(text, None, "number", None, None, "offline fixture")
     state, bundle, output = _state_with_memory(), complete_bundle(), {}
+    bundle.human_impact = []
     row = dispatch_failure(monkeypatch, state, bundle, output)
     assert output["kill_stage"] == "copy_gate"
     packet = row["rejected_candidate"]

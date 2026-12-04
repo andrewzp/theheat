@@ -22,8 +22,11 @@ function containsValue(value, target) {
 for (const example of cases) {
   test(`shared uncertainty gate: ${example.name}`, () => {
     for (const outcome of [undefined, "not_sent", "confirmed", "unknown"]) {
-      const record = { ...draft, ...(outcome ? { publish_outcome: outcome } : {}) }
-      const state = { publish_ledger: Object.hasOwn(example, "row") ? { event: example.row } : {} }
+      const record = { ...draft, ...example.draft, ...(outcome ? { publish_outcome: outcome } : {}) }
+      const state = {
+        publish_ledger: example.ledger ?? (Object.hasOwn(example, "row") ? { event: example.row } : {}),
+        posted_events: example.posted_events ?? [],
+      }
       const original = structuredClone([record, state])
       assert.equal(hasUnresolvedPublish(record, state), example.unresolved || outcome === "unknown")
       assert.deepEqual([record, state], original)

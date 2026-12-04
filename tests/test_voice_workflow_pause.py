@@ -21,7 +21,7 @@ def workflow():
 
 
 def eligible(workflow, job, *, paused, evaluation_enabled, event, schedule=None, opted_in="1", same_repo=True,
-             action="synchronize", label=None, writer_paths="true", labels=()):
+             action="synchronize", label=None, writer_paths="true", labels=(), draft=False):
     expression = " ".join(workflow["jobs"][job]["if"].split())
     if job == "changes":
         assert expression == "github.event_name == 'pull_request'"
@@ -39,6 +39,7 @@ def eligible(workflow, job, *, paused, evaluation_enabled, event, schedule=None,
         " github.event_name == 'workflow_dispatch' ||"
         " (github.event_name == 'schedule' && github.event.schedule == '0 9 * * 0') ||"
         " (github.event_name == 'pull_request' &&"
+        " toJSON(github.event.pull_request.draft) == 'false' &&"
         " vars.THEHEAT_PAID_PR_REPLAY_ENABLED == '1' &&"
         " github.event.pull_request.head.repo.full_name == github.repository &&"
         " (github.event.action != 'labeled' || github.event.label.name == 'voice-check') &&"
@@ -48,7 +49,7 @@ def eligible(workflow, job, *, paused, evaluation_enabled, event, schedule=None,
     return paused != "1" and evaluation_enabled == "1" and (
         event == "workflow_dispatch"
         or (event == "schedule" and schedule == WEEKLY)
-        or (event == "pull_request" and opted_in == "1" and same_repo
+        or (event == "pull_request" and draft is False and opted_in == "1" and same_repo
             and (action != "labeled" or label == "voice-check")
             and (writer_paths == "true" or "voice-check" in labels))
     )
@@ -80,6 +81,21 @@ def test_paid_jobs_obey_pause_without_changing_existing_eligibility(
     assert eligible(workflow, "replay", paused=paused, evaluation_enabled=evaluation_enabled, **context) is (replay and admitted)
     assert eligible(workflow, "canary", paused=paused, evaluation_enabled=evaluation_enabled, **context) is (canary and admitted)
     assert eligible(workflow, "changes", paused=paused, evaluation_enabled=evaluation_enabled, **context) is (context["event"] == "pull_request")
+
+
+@pytest.mark.parametrize("draft,action,label", [
+    (True, "opened", None),
+    (True, "synchronize", None),
+    (True, "reopened", None),
+    (True, "labeled", "voice-check"),
+    (None, "opened", None),
+    ("false", "opened", None),
+])
+def test_draft_or_missing_readiness_keeps_pr_checks_free(workflow, draft, action, label):
+    context = dict(paused="0", evaluation_enabled="1", event="pull_request",
+                   draft=draft, action=action, label=label, labels=("voice-check",))
+    assert not eligible(workflow, "replay", **context)
+    assert eligible(workflow, "changes", **context)
 
 
 def test_schedule_and_keyless_gate_remain_independent(workflow):

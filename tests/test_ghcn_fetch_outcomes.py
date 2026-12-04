@@ -45,6 +45,47 @@ def test_combined_provider_keeps_the_same_source_scoped_acquisition_denominator(
     assert single["drafts"] == combined["drafts"] == []
 
 
+@pytest.mark.parametrize("case,calls,fetched,missing", [
+    ("only", 31, 1, ["2026-11-20", "2026-11-19", "2026-11-18"]),
+    ("missing", 13, 3, ["2026-11-21"]),
+])
+def test_scheduled_window_accounts_for_today_without_skipping_any_prior_date(case, calls, fetched, missing):
+    state = produce_fetch("payload", current_snapshot=case)
+    m = metrics(state)
+    trace = m["diff_fetch"]
+    assert trace["schema_version"] == 2 and trace["window_day"] == TODAY.isoformat()
+    assert trace["target_count"] == m["diff_dates_attempted"] == 4
+    assert trace["get_calls"] == calls
+    assert trace["counts"]["payload_returned"] == m["diff_dates_fetched"] == fetched
+    assert trace["counts"]["http_404"] == calls - fetched
+    assert m["diff_missing_dates"] == missing
+    assert m["diff_intake"]["counts"]["final_station_days"] == 1
+    assert not state["drafts"]
+    status = state["run_history"][0]["sources"][0]["status"]
+    assert status == ("success" if case == "missing" else "degraded")
+
+
+def test_current_publication_transport_failure_does_not_qualify_as_a_normal_gap():
+    from src.orchestrator.common import _classify_ghcn_source_status
+
+    m = metrics(produce_fetch("payload", current_snapshot="missing"))
+    assert _classify_ghcn_source_status(m, today=TODAY) == "success"
+    m["diff_fetch"]["counts"]["http_404"] -= 1
+    m["diff_fetch"]["counts"]["http_5xx"] += 1
+    assert _classify_ghcn_source_status(m, today=TODAY) == "degraded"
+
+
+def test_scheduled_all_404_keeps_only_existing_verified_archive_intake():
+    state = produce_fetch("404", current_snapshot="missing")
+    m = metrics(state)
+    trace = m["diff_fetch"]
+    assert trace["schema_version"] == 2 and trace["target_count"] == 4
+    assert trace["get_calls"] == trace["counts"]["http_404"] == 40
+    assert m["diff_dates_fetched"] == 0 and m["diff_fetch_failed"] == 1
+    assert "diff_intake" not in m and m["station_archive_intake"]["verified_archives"] == 1
+    assert not state["drafts"]
+
+
 def test_fetch_capture_does_not_change_retained_scientific_outcome():
     from src.storage.scientific_supply import _outcome
     m = metrics(produce_fetch("payload"))

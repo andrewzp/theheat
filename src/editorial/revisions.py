@@ -268,14 +268,14 @@ def review_is_current(draft: dict, *, policy=_CURRENT_POLICY) -> bool:
     binding = draft.get("review_binding")
     if media:
         try:
-            from src.media.gist_media import NATIVE_KINDS, kind_of, required_attestations, validate_descriptor
+            from src.media.gist_media import DELEGATABLE_NATIVE_KINDS, kind_of, required_attestations, validate_descriptor
             validate_descriptor(draft["media_attachment"], _two_bot(draft)["bundle"], review_context=draft.get("review_context"))
             if not isinstance(binding, dict) or binding.get("kind") not in ("human_media", "delegated_media") \
                     or binding.get("media_sha256") != fingerprint(draft["media_attachment"]):
                 return False
             # A delegated joint review covers only a native image with no published-product attestation.
             if binding.get("kind") == "delegated_media" and (
-                    kind_of(draft["media_attachment"]) not in NATIVE_KINDS
+                    kind_of(draft["media_attachment"]) not in DELEGATABLE_NATIVE_KINDS
                     or required_attestations(draft["media_attachment"])
                     or not _valid_delegation(binding.get("delegation"))):
                 return False
@@ -331,9 +331,20 @@ def approval_is_current(draft: dict, mode: str | None = None, *, policy=_CURRENT
 def has_unresolved_publish(draft: dict, state: Mapping[str, Any]) -> bool:
     """Unknown attempts and receipts for other content cannot be cleared by edits."""
     ledger = state.get("publish_ledger") or {}
-    event_id = draft.get("event_id") or draft.get("id")
+    raw_event_id = draft.get("event_id") or draft.get("id")
+    event_id = raw_event_id.strip() if isinstance(raw_event_id, str) else None
+    known_ids = {value.strip() for value in (raw_event_id, draft.get("id"))
+                 if isinstance(value, str) and value.strip()}
+    draft_receipt = draft.get("tweet_id")
+    posted_receipt = (draft.get("status") == "posted" and isinstance(draft_receipt, str)
+                      and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", draft_receipt) is not None)
+    confirmed_id: str | None = None
+
+    def is_alias(key: Any) -> bool:
+        return isinstance(key, str) and key != event_id and key.strip() in known_ids
 
     def unresolved(attempt: Any) -> bool:
+        nonlocal confirmed_id
         if not isinstance(attempt, dict):
             return True
         conflicts = attempt.get("attempt_conflicts", [])
@@ -341,7 +352,14 @@ def has_unresolved_publish(draft: dict, state: Mapping[str, Any]) -> bool:
             return True
         if any(unresolved(other) for other in conflicts):
             return True
-        if attempt.get("tweet_id"):
+        receipt = attempt.get("tweet_id")
+        if receipt is not None and receipt != "":
+            if (not isinstance(receipt, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", receipt)
+                    or ("phase" in attempt and attempt["phase"] != "confirmed")
+                    or (confirmed_id is not None and receipt != confirmed_id)):
+                return True
+            # A matching draft fingerprint cannot resolve two different X receipts.
+            confirmed_id = receipt
             if "text_sha256" in attempt:
                 return not binding_matches(draft, attempt)
             return isinstance(attempt.get("text"), str) and attempt["text"] != draft.get("text")
@@ -350,7 +368,26 @@ def has_unresolved_publish(draft: dict, state: Mapping[str, Any]) -> bool:
 
     # Missing evidence and an explicitly malformed retained row are different.
     # Never treat null/scalar conflict members as proof that nothing was sent.
-    if isinstance(ledger, dict) and event_id in ledger and unresolved(ledger[event_id]):
+    if isinstance(ledger, dict):
+        primary = ledger.get(event_id)
+        if event_id in ledger and unresolved(primary):
+            return True
+        # Older producers used draft IDs or untrimmed event IDs. Inspect their
+        # evidence before treating the primary event as clear to send.
+        if any(unresolved(row) for key, row in ledger.items() if is_alias(key)):
+            return True
+        if (confirmed_id is not None and (not isinstance(primary, dict) or not primary.get("tweet_id"))
+                and not (posted_receipt and draft_receipt == confirmed_id)):
+            # A receipt outside the primary row still needs reconciliation.
+            return True
+    posted = state.get("posted_events")
+    if (confirmed_id is None and not posted_receipt and isinstance(posted, list)
+            and any(is_alias(key) for key in posted)):
+        return True
+    if draft_receipt not in (None, "") and (
+        (confirmed_id is None and draft.get("status") != "posted")
+        or (confirmed_id is not None and draft_receipt != confirmed_id)
+    ):
         return True
     if draft.get("publish_outcome") in ("submitted", "unknown"):
         return True
@@ -497,7 +534,7 @@ def record_delegated_joint_media_review(draft: dict, *, authorization_sha256: st
     human-held; a delegated review never authorizes automatic publication. The
     caller (src.editorial.delegated_media_review) verifies both retained references.
     """
-    from src.media.gist_media import NATIVE_KINDS, kind_of, required_attestations
+    from src.media.gist_media import DELEGATABLE_NATIVE_KINDS, kind_of, required_attestations
 
     delegation = {"scope": "one_manual_post", "reviewer": "codex",
                   "authorization_sha256": authorization_sha256,
@@ -507,7 +544,7 @@ def record_delegated_joint_media_review(draft: dict, *, authorization_sha256: st
     if "media_attachment" not in draft:
         raise ValueError("A delegated joint review needs an attached native image")
     attachment = draft["media_attachment"]
-    if kind_of(attachment) not in NATIVE_KINDS or required_attestations(attachment):
+    if kind_of(attachment) not in DELEGATABLE_NATIVE_KINDS or required_attestations(attachment):
         raise ValueError("Published or store-backed images need an ordinary human joint review")
     # Reuse the ordinary joint review's descriptor, text, conflict and policy checks.
     record_joint_media_review(draft, at=at, policy=policy)
@@ -563,13 +600,17 @@ def bind_reviewed_revision(draft: dict, mode: str, *, at: str,
     return draft
 
 
-def revoke_approval(draft: dict) -> dict:
+def revoke_approval(draft: dict, *, preserve_publish_request: bool = False) -> dict:
+    """Clear posting authority, keeping an unresolved request for reconciliation when needed."""
     _advance_decision(draft)
     for key in (
         "approval_binding", "approved_at", "auto_approve_at", "auto_approve_requested_at",
-        "publish_requested_at", "publish_intent_id", "autoship_on_critic_pass",
+        "autoship_on_critic_pass",
     ):
         draft.pop(key, None)
+    if not preserve_publish_request:
+        draft.pop("publish_requested_at", None)
+        draft.pop("publish_intent_id", None)
     draft["approval_mode"] = "manual"
     return draft
 

@@ -259,12 +259,21 @@ def build_writer_user_prompt(
         prompt = f"{prompt}\n\n{THERMAL_TIME_GUIDANCE}"
     if getattr(bundle, "human_impact", None):
         prompt = f"{prompt}\n\n{IMPACT_GUIDANCE}"
+    from src.editorial.nino12_monthly_story import expected_copy as nino12_copy, is_nino12
+    if is_nino12(bundle):
+        copy = nino12_copy(bundle)
+        if copy is None:
+            raise ValueError("nino12_monthly_record_copy_scope")
+        prompt += ("\n\nFor this monthly regional departure, keep the exact region, units, date and comparison. "
+                   "Use the following sentence verbatim or decline to draft it.\n" + copy)
     if bundle.signal_kind == "coastal_observed_report":
-        prompt += ("\n\nThis is an observed gauge reading above the same-time astronomical tide prediction, "
-                   "not a weather forecast, flood impact, storm cause or record. Name the gauge and exact UTC "
-                   "sample time (HH:MM UTC) and UTC reporting date (day plus month, e.g. 13 Nov); "
-                   "preserve preliminary status when present. Do not describe an older sample as conditions now. "
-                   "Use one supported residual value as intelligible context; the source link is appended before checks.")
+        prompt += ("\n\nLead with how far the named gauge read above the predicted tide at the same time. "
+                   "Use one amount: difference_m in metres, or difference_ft_rounded in feet with 'about'. "
+                   "Leave out the absolute gauge height and the MLLW datum label. The difference from the "
+                   "predicted tide is the comparison readers need. Use sample_clock_utc (HH:MM UTC) and "
+                   "sample_date_utc (day plus month), and preserve preliminary status when present. "
+                   "Describe the observed reading in one sentence. Do not imply present conditions, a weather "
+                   "forecast, flooding, storm cause or a record. The exact NOAA link is appended before checks.")
     if bundle.signal_kind == "observed_metar_gust":
         prompt += ("\n\nLead with the reported gust at the complete named airport and its country. "
                    "Use the word airport explicitly; the catalogue abbreviation Arpt may be expanded "
@@ -310,7 +319,10 @@ def build_writer_user_prompt(
                    "orientation choice does not apply here. Do not infer or add an unsupplied state or country. ")
         prompt += (f"\n\nLead with one daily precipitation amount and the {place}, with country context. "
                    + country +
-                   "Credit NASA satellites and say estimate and water-equivalent precipitation. Preserve the UTC calendar date and 24-hour period. "
+                   "Credit NASA satellites and say estimate and water-equivalent precipitation. "
+                   "Write 'in 24 hours on <source_date_utc> UTC' and use the source_date_utc value in current_facts "
+                   "in place of the placeholder. The when and accumulation_end values mark midnight after that day. "
+                   "Leave that next-day date out of the copy. "
                    "Use estimate or estimates; never say recorded or measured. "
                    + scope +
                    "A correct rounded inch conversion may help a reader understand the amount. "

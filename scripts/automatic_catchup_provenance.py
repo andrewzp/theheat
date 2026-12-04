@@ -127,13 +127,13 @@ def _get(path: str, token: str) -> dict:
         connection.close()
 
 
-def verify(env: Mapping[str, str], *, now: datetime | None = None) -> bool:
-    """At most two metadata GETs; every refusal returns false without echoing input."""
+def verified_deadline(env: Mapping[str, str], *, now: datetime | None = None) -> datetime | None:
+    """At most two metadata GETs; an accepted parent's expiry never moves."""
     if not context_eligible(env) or not env.get("GH_TOKEN"):
-        return False
+        return None
     instant = now or datetime.now(UTC)
     if instant.tzinfo is None:
-        return False
+        return None
     parent_id, sha = int(env["THEHEAT_AUTOMATIC_CATCHUP_RUN_ID"]), env["GITHUB_SHA"]
     base = f"/repos/{REPOSITORY}/actions/runs/{parent_id}"
     try:
@@ -144,45 +144,59 @@ def verify(env: Mapping[str, str], *, now: datetime | None = None) -> bool:
                 and parent.get("head_branch") == "main" and parent.get("head_sha") == sha
                 and parent.get("path") == PARENT_WORKFLOW and parent.get("event") == "schedule"
                 and type(parent.get("run_attempt")) is int and parent["run_attempt"] == 1):
-            return False
+            return None
         created = _time(parent.get("created_at"))
         if not timedelta(0) <= instant - created <= MAX_PARENT_AGE:
-            return False
+            return None
         listing = _get(base + "/attempts/1/jobs?per_page=100", env["GH_TOKEN"])
         count, jobs = listing.get("total_count"), listing.get("jobs")
         if type(count) is not int or not 1 <= count <= 100 or not isinstance(jobs, list) or len(jobs) != count:
-            return False
+            return None
         if any(not isinstance(job, dict) or type(job.get("id")) is not int for job in jobs):
-            return False
+            return None
         if len({job["id"] for job in jobs}) != count:
-            return False
+            return None
         matching = [job for job in jobs if job.get("name") == "alerts-catchup"]
         if len(matching) != 1:
-            return False
+            return None
         job = matching[0]
         if not (type(job.get("run_id")) is int and job["run_id"] == parent_id
                 and job.get("head_sha") == sha and job.get("status") == "completed"
                 and job.get("conclusion") == "success" and isinstance(job.get("steps"), list)):
-            return False
+            return None
         if any(not isinstance(step, dict) for step in job["steps"]):
-            return False
+            return None
         steps = [step for step in job["steps"] if step.get("name") == DISPATCH_STEP]
         if len(steps) != 1 or steps[0].get("status") != "completed" or steps[0].get("conclusion") != "success":
-            return False
+            return None
         step = steps[0]
-        return (created <= _time(job.get("started_at")) <= _time(step.get("started_at"))
-                <= _time(step.get("completed_at")) <= _time(job.get("completed_at")) <= instant)
+        # The job can finish while the two responses are in flight. Judge
+        # completed metadata at the decision time without extending expiry.
+        decision_time = now or datetime.now(UTC)
+        deadline = created + MAX_PARENT_AGE
+        if not instant <= decision_time <= deadline:
+            return None
+        if (created <= _time(job.get("started_at")) <= _time(step.get("started_at"))
+                <= _time(step.get("completed_at")) <= _time(job.get("completed_at")) <= decision_time):
+            return deadline
+        return None
     except (ValueError, TypeError, AttributeError, RecursionError, OSError, http.client.HTTPException):
-        return False
+        return None
+
+
+def verify(env: Mapping[str, str], *, now: datetime | None = None) -> bool:
+    return verified_deadline(env, now=now) is not None
 
 
 def main() -> int:
-    eligible = verify(os.environ)
+    deadline = verified_deadline(os.environ)
     output = os.environ.get("GITHUB_OUTPUT")
     if output:
         with open(output, "a", encoding="utf-8") as stream:
-            stream.write(f"eligible={'true' if eligible else 'false'}\n")
-    print("Automatic catch-up completion: " + ("verified." if eligible else "held."))
+            stream.write(f"eligible={'true' if deadline else 'false'}\n")
+            if deadline:
+                stream.write(f"valid_until={deadline.isoformat()}\n")
+    print("Automatic catch-up completion: " + ("verified." if deadline else "held."))
     return 0
 
 

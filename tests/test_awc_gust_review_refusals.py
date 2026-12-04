@@ -52,31 +52,24 @@ def test_calm_off_target_report_without_a_gust_does_not_hide_exact_target(world,
     assert awc.current_bundle_hold(bundle, live=True, now=t.NOW) is None
 
 
-@pytest.mark.parametrize("case", ["before-due", "autoship-withdrawn", "normal-due"])
-def test_final_transport_respects_due_clock_and_current_autoship(world, monkeypatch, case):
-    t.generate(world)
+@pytest.mark.parametrize("case", ["direct", "autoship-withdrawn", "due"])
+def test_retained_automatic_approval_cannot_send_a_bare_gust(world, monkeypatch, case):
+    draft = t.retained_auto_draft(world)
     transport, state, _, called, _ = world
-    draft = state["drafts"][0]
     assert called == ["writer", "safety", "fact_check", "critic"]
-    if case == "before-due":
-        from src.posting import twitter
-        transport.gist = {"state.json": json.dumps(state)}
-        monkeypatch.setattr("src.state.GIST_ID", GIST_ID)
-        monkeypatch.setattr("src.state.GITHUB_TOKEN", "invented-no-access")
-        for key in ("API_KEY", "API_SECRET", "ACCESS_TOKEN", "ACCESS_SECRET"):
-            monkeypatch.setattr(twitter, key, "invented-no-access")
-        with freeze_time(t.NOW + timedelta(seconds=20), tick=True):
+    before = list(transport.awc_calls)
+    if case == "direct":
+        with freeze_time(t.NOW + timedelta(minutes=2), tick=True):
             assert posting.post_approved(draft, state) == "failed"
-        assert not state["publish_ledger"]  # Not even an early durable intent.
+        assert draft["post_error"] == "awc_gust_reader_context_unavailable"
     else:
-        before = len(transport.awc_calls)
         if case == "autoship-withdrawn":
-            def withdraw():
-                if len(transport.awc_calls) == before + 4:
-                    monkeypatch.setenv("THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "0")
-            transport.before_reply = withdraw
+            monkeypatch.setenv("THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "0")
         t.sender(monkeypatch, world)
-    assert len(transport.x_posts) == (1 if case == "normal-due" else 0)
+        assert "supported context" in draft["post_error"] and "approval_binding" not in draft
+    assert draft["status"] == "pending" and not state["publish_ledger"]
+    assert transport.x_posts == [] and transport.awc_calls == before
+    assert called == ["writer", "safety", "fact_check", "critic"]
 
 
 @pytest.mark.parametrize("when", ["before-selection", "before-send"])
@@ -92,7 +85,7 @@ def test_nested_or_malformed_previous_attempt_remains_held(world, monkeypatch, w
         assert called == []
     else:
         state["publish_ledger"][event] = deepcopy(row)
-        t.sender(monkeypatch, world)
+        t.manual_sender(monkeypatch, world)
     assert transport.x_posts == [] and state["publish_ledger"][event] == row
 
 
@@ -129,12 +122,12 @@ def test_old_station_draft_cannot_hide_malformed_or_uncertain_conflicts(conflict
     {"requested": "2026-11-15T12:10:00Z", "due": "2026-11-15T12:10:10Z"},
 ])
 def test_mutable_schedule_fields_cannot_shorten_the_bound_approval_window(world, monkeypatch, fields):
-    t.generate(world)
-    draft = world[1]["drafts"][0]
+    draft = t.retained_auto_draft(world)
     draft["auto_approve_requested_at"] = fields["requested"]
     draft["auto_approve_at"] = fields["due"]
     t.sender(monkeypatch, world, t.NOW + timedelta(seconds=20))
     assert world[0].x_posts == [] and not world[1]["publish_ledger"]
+    assert draft["status"] == "pending" and "approval_binding" not in draft
 
 
 def test_old_unresolved_attempt_timestamp_blocks_the_actual_writer(world):

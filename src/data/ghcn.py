@@ -334,6 +334,7 @@ def _fetch_recent_obs(
     metrics_out: dict | None = None,
     revisions_out: list | None = None,
     tracked_keys: set[tuple[str, date, str]] | None = None,
+    include_current_snapshot: bool = False,
     _runtime=None,
 ) -> dict[tuple[str, date], list[DailyObs]]:
     """Fetch recent TMAX/TMIN observations for active stations.
@@ -351,7 +352,11 @@ def _fetch_recent_obs(
     backfills).
     """
     today = today or date.today()
-    dates = [today - timedelta(days=i) for i in range(1, lookback_days + 1)]
+    # A snapshot date is a NOAA publication boundary, not an observation date.
+    # Keep all prior days and preserve the exact request plan for sealed replays.
+    use_current_snapshot = include_current_snapshot and _runtime is None
+    first_lag = 0 if use_current_snapshot else 1
+    dates = [today - timedelta(days=i) for i in range(first_lag, lookback_days + 1)]
     obs_age_cutoff = today - timedelta(days=max_obs_age_days)
     intake_counts = None
     if metrics_out is not None:
@@ -410,7 +415,8 @@ def _fetch_recent_obs(
             for target, item in fetch_diagnostics.items()
         ):
             metrics_out["diff_fetch"] = {
-                "schema_version": 1, "scope": "client_get_invocations", "window_day": today.isoformat(),
+                "schema_version": 2 if use_current_snapshot else 1,
+                "scope": "client_get_invocations", "window_day": today.isoformat(),
                 "started_at": fetch_started_at, "ended_at": utc_now(),
                 "target_count": len(dates), "get_calls": sum(item["get_calls"] for item in fetch_diagnostics.values()),
                 "counts": {name: sum(item["counts"][name] for item in fetch_diagnostics.values())
@@ -471,7 +477,7 @@ def _fetch_recent_obs(
 
     log.info(
         "GHCN: fetched diffs for %d/%d dates; %d active station/date groups have fresh readings (%d backfill records skipped, cutoff=%s)",
-        len(raw_by_date), lookback_days, len(by_station_date), skipped_stale, obs_age_cutoff.isoformat(),
+        len(raw_by_date), len(dates), len(by_station_date), skipped_stale, obs_age_cutoff.isoformat(),
     )
     if not by_station_date and revisions_out is None:
         raise RuntimeError("GHCN: diff files parsed but contained no active TMAX/TMIN observations within obs-age cutoff")
@@ -786,6 +792,7 @@ def check_extreme_signals_for_stations(
     archive_verification_limit: int = ARCHIVE_VERIFICATION_LIMIT,
     _fetch_archive_fn: Callable | None = None,
     _now_fn: Callable | None = None,
+    include_current_snapshot: bool = False,
     _runtime=None,
 ) -> tuple[list[ExtremeSignalBundle], list[CountryRecord]]:
     """Check active GHCN-Daily stations for extreme signals.
@@ -808,6 +815,7 @@ def check_extreme_signals_for_stations(
         archive_verification_limit: candidate/tracked station cap; always at most 20.
         _fetch_archive_fn: offline test seam returning original .dly bytes.
         _now_fn: explicit UTC retrieval clock seam, never an observation date.
+        include_current_snapshot: also probe for a published diff ending today.
         metrics_out: if provided, populated in-place with funnel counts
             (stations_active, stations_with_obs, station_obs_pairs,
             stations_checked, raw_signals, bundles_after_dedup,
@@ -861,7 +869,8 @@ def check_extreme_signals_for_stations(
                 active_ids, metrics_out=fetch_metrics, revisions_out=revisions,
                 tracked_keys=points, today=date.fromisoformat(now[:10]),
                 **({"lookback_days": _runtime.lookback, "max_obs_age_days": _runtime.max_age, "_runtime": _runtime}
-                   if _runtime is not None else {}),
+                   if _runtime is not None else
+                   {"include_current_snapshot": True} if include_current_snapshot else {}),
             )
         except RuntimeError as exc:
             fetch_metrics["diff_fetch_failed"] = 1
@@ -908,7 +917,8 @@ def check_extreme_signals_for_stations(
             and active_ids & tracked_stations and untracked_active
             and type(archive_verification_limit) is int and archive_verification_limit > 0
             and type(MAX_OBS_AGE_DAYS) is int and 1 <= MAX_OBS_AGE_DAYS <= 366
-            and capture.get("schema_version") == 1 and capture.get("scope") == "client_get_invocations"
+            and type(capture.get("schema_version")) is int and capture["schema_version"] in (1, 2)
+            and capture.get("scope") == "client_get_invocations"
             and capture.get("window_day") == now[:10]
             and type(capture.get("get_calls")) is int and capture["get_calls"] > 0
             and set(counts) == set(_DIFF_FETCH_OUTCOMES)

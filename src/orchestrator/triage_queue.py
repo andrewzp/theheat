@@ -441,14 +441,16 @@ def _ended_air_quality_window(candidate: TriageCandidateBundle) -> bool:
             and static_hold(bundle, _utc_now(), automatic=False) == "air_quality_window_ended")
 
 
-def _automatic_type_may_arm(kind: str, signal_total: int) -> bool:
+def _automatic_type_may_arm(kind: str, signal_total: int, *, mode: str | None = None) -> bool:
     """Potential arming path only; no source, copy, check or approval verdict.
 
     Mirror save_draft's two branches without inventing a future copy score.
     suggested_auto/can_auto_approve alone does not schedule a draft.
     """
-    from src.editorial.approval import AUTOSHIP_ALLOWLIST, recommend_approval_policy
+    from src.editorial.approval import AUTOSHIP_ALLOWLIST, recommend_approval_policy, routine_airport_hold
 
+    if routine_airport_hold(kind, mode=mode):
+        return False
     policy = recommend_approval_policy(kind, signal_total=signal_total)
     return kind in AUTOSHIP_ALLOWLIST or (
         policy.mode == "armed_auto" and bool(policy.recommended_delay_minutes))
@@ -905,6 +907,7 @@ def _drain_and_write_triage_queue(
     funnel_sink: dict | None = None,
     generation_client=None,
     candidate_budget: CandidateBudget | None = None,
+    maintain_pending: bool = True,
 ) -> int:
     """Drain the triage queue and call _try_two_bot_draft() for each survivor.
 
@@ -946,7 +949,7 @@ def _drain_and_write_triage_queue(
 
     triage_enabled = _triage_enabled()
     refill_enabled = _caps.refill_enabled()
-    if triage_enabled or refill_enabled:
+    if maintain_pending and (triage_enabled or refill_enabled):
         # Airport source windows are hours, not the generic pending TTL's days.
         # Retire only intact, unattempted expired pairs before the type cap.
         try:
@@ -1178,8 +1181,9 @@ def _drain_and_write_triage_queue(
             # policy lookup cannot partially select or fall back to paid writing.
             classified = []
             from src.editorial.format_spacing import candidate_format_hold
+            mode = (current_run or {}).get("mode")
             for candidate in queue:
-                possible = _automatic_type_may_arm(candidate.legacy_type, candidate.score.total)
+                possible = _automatic_type_may_arm(candidate.legacy_type, candidate.score.total, mode=mode)
                 source_hold = _automatic_source_hold(candidate) if possible else None
                 spacing = candidate_format_hold(bot_state, candidate, now=_utc_now()) if possible and source_hold is None else None
                 classified.append((candidate, possible, source_hold, spacing))

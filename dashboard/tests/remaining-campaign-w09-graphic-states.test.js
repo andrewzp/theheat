@@ -118,7 +118,8 @@ for (const family of FAMILIES) {
       const review = await t.post(body(textOnly, "review", { reviewConfirmed: true, expectedPolicySha256: fingerprint(policy) }))
       assert.equal(review.status, 200, JSON.stringify(review.body))
       assert.equal((await t.post(body(t.get(), "approve"))).status, 200)
-      assert.equal(t.dispatches.length, 1); assert.equal(t.dispatches[0].inputs.tweet_text, edited.text)
+      assert.equal(t.dispatches.length, 1); assert.equal(t.dispatches[0].inputs.text_source, "state")
+      assert.equal(Object.hasOwn(t.dispatches[0].inputs, "tweet_text"), false)
     }, options)
   })
 }

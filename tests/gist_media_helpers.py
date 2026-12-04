@@ -15,6 +15,14 @@ from src.editorial import revisions
 from src.state import DEFAULT_STATE
 
 
+def private_sender_environment(inputs):
+    """Apply the workflow mapping for a real dashboard dispatch without copy."""
+    assert set(inputs) == {"mode", "draft_id", "publish_intent_id", "text_source"}
+    assert inputs["mode"] == "manual_tweet" and inputs["text_source"] == "state"
+    return {"DRAFT_ID": inputs["draft_id"], "PUBLISH_INTENT_ID": inputs["publish_intent_id"],
+            "THEHEAT_SENDER_TEXT_SOURCE": inputs["text_source"], "TWEET_TEXT": ""}
+
+
 def state_for(*drafts):
     state = deepcopy(DEFAULT_STATE)
     state["drafts"] = list(drafts)

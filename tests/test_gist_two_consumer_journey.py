@@ -30,6 +30,7 @@ from scripts.gen_dashboard_graphic_runtime import DEPLOYMENT_FILES
 from src.editorial.policy import current_editorial_policy
 from src.media import gist_assets, gist_assets_postgres as pg
 from tests import gist_pg_protocol_fixture as fx
+from tests.gist_media_helpers import private_sender_environment
 from tests.gist_store_helpers import retain
 from tests.test_gist_store_journey import FAMILIES, node_binary
 
@@ -171,8 +172,7 @@ def send(tmp_path, raw_state, inputs, event_id, now, store_env, *, family, name=
         config["nws_feature"] = radar_feature()
     (workdir / "config.json").write_text(json.dumps(config))
     env = {**base_env(workdir), **store_env, "GIST_ID": GIST_ID, "GITHUB_TOKEN": "invented-not-a-real-token",
-           "THEHEAT_STATE_BACKEND": "gist", "TWEET_TEXT": inputs["tweet_text"], "DRAFT_ID": inputs["draft_id"],
-           "PUBLISH_INTENT_ID": inputs["publish_intent_id"]}
+           "THEHEAT_STATE_BACKEND": "gist", **private_sender_environment(inputs)}
     run = subprocess.run([sys.executable, "-m", "tests.gist_two_consumer_sender", str(workdir / "config.json")],
                          cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
     assert run.returncode == 0, run.stderr[-4000:]
@@ -268,7 +268,8 @@ def approved_state(family, tmp_path, writer, store_env, fixture=None, *, python=
 
 
 def inputs_for(draft):
-    return {"tweet_text": draft["text"], "draft_id": draft["id"], "publish_intent_id": draft["publish_intent_id"]}
+    return {"mode": "manual_tweet", "text_source": "state", "draft_id": draft["id"],
+            "publish_intent_id": draft["publish_intent_id"]}
 
 
 def python_two_consumers(family, tmp_path, writer, store_env, fixture=None, *, python=None):

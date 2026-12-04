@@ -131,6 +131,53 @@ def test_observed_pair_through_all_required_checks_arms_and_sends_once(monkeypat
     generate(world)
     assert len(state["drafts"]) == 1 and called == ["writer", "safety", "fact_check", "critic", "safety"]
 
+@pytest.mark.parametrize("event", ["schedule", "catchup"])
+@pytest.mark.parametrize("direct", [False, True])
+def test_already_armed_comparison_holds_in_routine_sender(monkeypatch, world, capsys, event, direct):
+    transport, state, _, called, _ = world
+    generate(world)
+    draft, = state["drafts"]
+    before = list(transport.awc_calls)
+    assert draft["approval_binding"]["mode"] == "auto"
+    if event == "schedule":
+        monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    else:
+        monkeypatch.setenv("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP", "true")
+    if direct:
+        with freeze_time(NOW + timedelta(minutes=2)):
+            assert posting.post_approved(draft, state) == "failed"
+        assert draft["post_error"] == "awc_contrast_reader_context_unavailable"
+    else:
+        sender(monkeypatch, world)
+        assert "supported context" in draft["post_error"] and "approval_binding" not in draft
+        assert "[posting] automatic outcome due=1 editorial_hold=1 unscheduled=0 waiting=0" in capsys.readouterr().out
+    assert draft["status"] == "pending" and state["publish_ledger"] == {}
+    assert called == ["writer", "safety", "fact_check", "critic"]
+    assert transport.awc_calls == before and not transport.x_posts
+
+
+@pytest.mark.parametrize("policy_change", ["unchanged", "pause", "rotate"])
+def test_routine_sender_retains_the_only_intent_for_an_unknown_airport_delivery(monkeypatch, world, capsys, policy_change):
+    transport, state, _, called, _ = world
+    generate(world)
+    draft, = state["drafts"]
+    before = list(transport.awc_calls)
+    request = dict(publish_intent_id="invented-unresolved-intent", publish_requested_at=NOW.isoformat())
+    draft.update(request, publish_outcome="unknown")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    if policy_change == "pause":
+        monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "0")
+    if policy_change == "rotate":
+        monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_EPOCH", "airport-epoch-rotated")
+    sender(monkeypatch, world)
+    assert {key: draft[key] for key in request} == request
+    assert draft["publish_outcome"] == "unknown" and state["publish_ledger"] == {}
+    assert "approval_binding" not in draft and "auto_approve_at" not in draft
+    assert called == ["writer", "safety", "fact_check", "critic"]
+    assert transport.awc_calls == before and not transport.x_posts
+    if policy_change == "unchanged":
+        assert "[posting] automatic outcome delivery_hold=1 due=1 unscheduled=0 waiting=0" in capsys.readouterr().out
+
 
 @pytest.mark.parametrize("key,value", [
     (source.ENABLE_FLAG, "0"), ("THEHEAT_OBSERVED_WEATHER_ONLY", "0"),

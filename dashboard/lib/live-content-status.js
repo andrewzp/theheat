@@ -390,14 +390,16 @@ function ghcnFetch(m, context, archive = null) {
   const end = typeof context?.ended_at === "string" ? Date.parse(context.ended_at) : NaN
   const fetchStart = typeof f?.started_at === "string" ? Date.parse(f.started_at) : NaN
   const fetchEnd = typeof f?.ended_at === "string" ? Date.parse(f.ended_at) : NaN
+  const includesToday = f?.schema_version === 2
   if (context?.current !== true || !Number.isFinite(start) || !Number.isFinite(end) || end < start
-      || !f || Array.isArray(f) || f.schema_version !== 1 || f.scope !== "client_get_invocations"
+      || !f || Array.isArray(f) || ![1, 2].includes(f.schema_version) || f.scope !== "client_get_invocations"
       || Object.keys(f).sort().join() !== "counts,ended_at,get_calls,schema_version,scope,started_at,target_count,window_day"
       || !Number.isFinite(fetchStart) || !Number.isFinite(fetchEnd)
       || fetchStart < start || fetchEnd > end || fetchEnd < fetchStart
       || !day(f.window_day) || f.window_day < new Date(start).toISOString().slice(0, 10)
       || f.window_day > new Date(end).toISOString().slice(0, 10)
-      || !integer(f.target_count) || f.target_count < 1 || f.target_count > 366
+      || !integer(f.target_count) || f.target_count < (includesToday ? 2 : 1)
+      || f.target_count > (includesToday ? 367 : 366)
       || !integer(f.get_calls) || !c || Array.isArray(c)
       || Object.keys(c).sort().join() !== [...names].sort().join() || !names.every(name => integer(c[name]))
       || names.reduce((total, name) => total + c[name], 0) !== f.get_calls
@@ -409,7 +411,7 @@ function ghcnFetch(m, context, archive = null) {
       || !Array.isArray(m.diff_missing_dates) || m.diff_missing_dates.length !== m.diff_dates_missing
       || new Set(m.diff_missing_dates).size !== m.diff_dates_missing) return null
   const targets = new Set(Array.from({ length: f.target_count }, (_, i) =>
-    new Date(Date.parse(f.window_day) - (i + 1) * 86400000).toISOString().slice(0, 10)))
+    new Date(Date.parse(f.window_day) - (includesToday ? i : i + 1) * 86400000).toISOString().slice(0, 10)))
   if (!m.diff_missing_dates.every(value => day(value) && targets.has(value))
       || (c.payload_returned === 0 && (m.diff_fetch_failed !== 1 || Object.hasOwn(m, "diff_intake")
         || (!archive && ![m.station_obs_pairs, m.stations_with_obs].every(n => n === undefined || n === 0))))) return null

@@ -11,6 +11,7 @@ from src.editorial.approval import (
     AUTOSHIP_ALLOWLIST,
     ApprovalPolicy,
     autoship_on_critic_pass_enabled,
+    routine_airport_hold,
 )
 from src.editorial.newsworthiness import detect_impact_citation
 from src.editorial.revisions import authorize_draft, review_is_current
@@ -218,6 +219,14 @@ def save_draft(
             guard_advisory_story(StoryBundle(**raw_bundle), candidate=tweet_text, live=True)
         except (WarningHold, TypeError, ValueError, AttributeError):
             return False
+    from src.editorial import nino12_monthly_story
+
+    if hold := nino12_monthly_story.direct_draft_hold(
+            {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context},
+            clock=_utc_now):
+        _record_save_rejection(bot_state=bot_state, event_id=event_id, score=score,
+                               kill_stage="nino12_save_source", kill_reason=hold, summary=None)
+        return False
     air_quality_admission = None
     if tweet_type in ("air_quality_hazard", "dust_event"):
         from src.data import air_quality_current
@@ -278,6 +287,7 @@ def save_draft(
         and history_status != "ambiguous"
         and autoship_on_critic_pass_enabled()
         and tweet_type in AUTOSHIP_ALLOWLIST
+        and not routine_airport_hold(tweet_type)
     ):
         # Phase B: when the flag is ON, this branch governs ALL auto-shipping for the
         # HARD allowlist types — including the armed_auto-policy (strong) variants, so

@@ -15,6 +15,7 @@ import uuid
 import pytest
 
 from src.data import nifc_perimeter as source
+from src.editorial.revisions import draft_identity
 from src.orchestrator.fire_episodes import prepare_fire_request
 from src.state import DEFAULT_STATE
 from src.storage import fire_episodes as fire, postgres_projection as p
@@ -74,16 +75,32 @@ def seed(repo):
     return session, first, initial, context, second, final
 
 
-def test_actual_retention_memory_audit_request_and_snapshot_roundtrip(repository):
+@pytest.mark.parametrize("delivery", ["memory_only", "legacy_ledger", "bound_ledger"])
+def test_actual_retention_memory_audit_request_and_snapshot_roundtrip(repository, delivery):
     session, first, initial, context, second, final = seed(repository[1])
     # A previous context is genuinely stale after the second immutable head.
     with pytest.raises(ValueError, match="fire_head_changed"):
         build_fire_perimeter_bundle(context)
     snapshot = deepcopy(DEFAULT_STATE)
     old_binding = context.binding
+    old_event = "mapped-fire:" + session.repository.read(
+        fire.REVISION, fire._prefix(EPISODE) + "0000000001",
+    )[1]["derived"]["opportunities"][0]["opportunity_id"]
     snapshot["memory"]["shipped_tweets"] = [dict(tweet_text="Invented prior dated map.",
         tweet_id="123456789", shipped_at="2026-11-21T15:00:00Z", signal_kind="source_mapped_fire_perimeter",
-        physical_episode=old_binding, event_id="invented-old", country="")]
+        physical_episode=old_binding, event_id=old_event, country="")]
+    if delivery == "legacy_ledger":
+        snapshot["publish_ledger"][old_event] = {
+            "tweet_id": "123456789", "phase": "confirmed", "text": "Invented prior dated map.",
+        }
+    elif delivery == "bound_ledger":
+        posted = dict(id="invented-prior-draft", event_id=old_event, status="posted",
+                      tweet_id="123456789", text="Invented prior dated map.", physical_episode=old_binding,
+                      content_revision=3, type="mapped_fire")
+        snapshot["drafts"] = [posted]
+        snapshot["publish_ledger"][old_event] = {
+            **draft_identity(posted), "tweet_id": "123456789", "phase": "confirmed",
+        }
     snapshot["memory"]["ongoing_events"] = [dict(physical_episode=old_binding,
         days_running=999, first_seen="1900-01-01", tweet_text="Invented duration poison")]
     before = deepcopy(snapshot)
@@ -359,7 +376,12 @@ def test_whole_second_map_precedes_later_millisecond_in_actual_bundle_history(re
     assert result["bundle"]["historical_context"]["dated_source_maps"][0]["polygon_captured_at"] == "2026-11-21T12:00:00Z"
 
 
-@pytest.mark.parametrize("where", ["draft", "draft_id", "ledger", "conflict", "memory", "ledger_receipt", "conflict_receipt"])
+@pytest.mark.parametrize("where", [
+    "draft", "draft_id", "ledger", "conflict", "memory", "ledger_receipt", "conflict_receipt",
+    "legacy_memory_alias", "legacy_memory_receipt_conflict", "legacy_memory_attempt", "legacy_memory_unbound",
+    "legacy_memory_explicit_conflict", "legacy_memory_text_conflict",
+    "legacy_memory_draft_receipt_conflict", "legacy_memory_draft_text_conflict",
+])
 def test_explicit_unknown_attempt_fences_request_even_with_a_numeric_receipt(repository, where):
     session, _, initial, old_context, _, final = seed(repository[1])
     state = deepcopy(DEFAULT_STATE)
@@ -374,6 +396,29 @@ def test_explicit_unknown_attempt_fences_request_even_with_a_numeric_receipt(rep
         state["drafts"] = [fallback]
     elif where == "memory":
         state["memory"]["shipped_tweets"] = [unknown]
+    elif where.startswith("legacy_memory_"):
+        historical = {**unknown, "tweet_text": unknown["text"]}
+        historical.pop("publish_outcome")
+        historical.pop("text")
+        state["memory"]["shipped_tweets"] = [historical]
+        if where == "legacy_memory_alias":
+            state["publish_ledger"][historical["id"]] = {"phase": "unknown"}
+        elif where == "legacy_memory_receipt_conflict":
+            state["publish_ledger"][historical["event_id"]] = {"phase": "confirmed", "tweet_id": "456"}
+        elif where == "legacy_memory_attempt":
+            historical["last_publish_attempt_at"] = NOW
+        elif where == "legacy_memory_explicit_conflict":
+            historical["attempt_conflicts"] = [{"phase": "confirmed", "tweet_id": "456"}]
+        elif where == "legacy_memory_text_conflict":
+            state["publish_ledger"][historical["event_id"]] = {
+                "phase": "confirmed", "tweet_id": "123", "text": "Conflicting prior copy.",
+            }
+        elif where in {"legacy_memory_draft_receipt_conflict", "legacy_memory_draft_text_conflict"}:
+            state["drafts"] = [{**historical, "status": "posted", "text": historical["tweet_text"],
+                **({"tweet_id": "456"} if where == "legacy_memory_draft_receipt_conflict"
+                   else {"text": "Conflicting prior copy."})}]
+        else:
+            historical["physical_episode"] = {**old_context.binding, "revision_sha256": "f" * 64}
     elif where in {"ledger_receipt", "conflict_receipt"}:
         state["drafts"] = [{**unknown, "publish_outcome": "confirmed", "status": "posted"}]
         state["publish_ledger"][unknown["event_id"]] = dict(phase="unknown" if where == "ledger_receipt" else "confirmed",

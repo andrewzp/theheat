@@ -196,6 +196,15 @@ def _classify_ghcn_source_status(
 
     current_date = today or date.today()
     tolerated_missing_dates = {current_date - timedelta(days=1)}
+    capture = pipeline_metrics.get("diff_fetch")
+    if (isinstance(capture, dict) and capture.get("schema_version") == 2
+            and capture.get("window_day") == current_date.isoformat()):
+        counts = capture.get("counts")
+        # A missing current publication can be normal. Transport failures do not
+        # establish that NOAA simply has not published it.
+        if (isinstance(counts, dict) and type(counts.get("http_404")) is int
+                and counts["http_404"] + diff_fetched == capture.get("get_calls")):
+            tolerated_missing_dates.add(current_date)
     try:
         parsed_missing = {date.fromisoformat(str(raw)) for raw in missing_dates}
     except ValueError:

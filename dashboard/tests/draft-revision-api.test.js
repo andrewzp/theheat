@@ -43,7 +43,7 @@ async function withStore(drafts, run, options = {}) {
       dispatches.push(JSON.parse(request.body))
       options.onDispatch?.(state)
       if (options.dispatchThrows) throw new Error("request timed out")
-      return { ok: !options.dispatchStatus, status: options.dispatchStatus || 204, async text() { return "dispatch failure" } }
+      return { ok: !options.dispatchStatus, status: options.dispatchStatus || 204, async text() { return "invented upstream request details" } }
     }
     if (request.method === "PATCH") {
       state = JSON.parse(JSON.parse(request.body).files["state.json"].content)
@@ -108,7 +108,8 @@ test("saved NWS preparation window permits human review and one existing manual 
     assert.equal(reviewedDraft.review_binding.kind, "human")
     assert.equal((await post(request(reviewedDraft, "approve"))).status, 200)
     assert.equal(dispatches.length, 1)
-    assert.equal(dispatches[0].inputs.tweet_text, draft.text)
+    assert.equal(dispatches[0].inputs.text_source, "state")
+    assert.equal(Object.hasOwn(dispatches[0].inputs, "tweet_text"), false)
   })
 })
 
@@ -207,7 +208,8 @@ test("legacy draft needs explicit human review; human review allows manual posti
     assert.equal((await post(request(current, "approve"))).status, 200)
     assert.equal(dispatches.length, 1)
     const saved = state().drafts[0]
-    assert.equal(dispatches[0].inputs.tweet_text, current.text)
+    assert.equal(dispatches[0].inputs.text_source, "state")
+    assert.equal(Object.hasOwn(dispatches[0].inputs, "tweet_text"), false)
     assert.equal(dispatches[0].inputs.publish_intent_id, saved.approval_binding.publish_intent_id)
     assert.equal(saved.approval_binding.text_sha256, draftIdentity(current).text_sha256)
     assert.equal((await post(request(saved, "approve"))).status, 409)
@@ -294,6 +296,7 @@ test("known dispatch failure rolls back only its unchanged approval", async () =
     const result = await post(request(original, "approve"))
     assert.equal(result.status, 500)
     assert.equal(result.body.rollbackSkipped, false)
+    assert.equal(result.body.error, "Failed to trigger workflow: 503")
     assert.equal(state().drafts[0].status, "pending")
     assert.equal(state().drafts[0].approval_binding, undefined)
     assert.equal(state().drafts[0].publish_intent_id, undefined)

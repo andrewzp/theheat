@@ -29,6 +29,7 @@ KINDS = frozenset({TEMPERATURE, *hazard.KINDS, *STORE_KINDS})
 # Rendered here from retained source only (no store input, no published product):
 # the only kinds a trusted delegated joint review may cover.
 NATIVE_KINDS = frozenset({TEMPERATURE, *hazard.KINDS})
+DELEGATABLE_NATIVE_KINDS = NATIVE_KINDS - {hazard.NINO12}
 _CYCLONE_SIGNALS = frozenset({"cyclone_rapid_intensification", "cyclone_tier_crossing", "cyclone_landfall",
                               "cyclone_land_threat", "cyclone_basin_record"})
 

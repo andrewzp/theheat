@@ -33,6 +33,20 @@ _FORBIDDEN_CLAIM_SIGNAL_KINDS = ("regional_anomaly", "heat_records_cluster")
 # Story kinds that need an independently current source owner: one writer
 # sample, no revise loop and the required critic, at every attempt.
 _CURRENT_SOURCE_KINDS = ("official_warning", "nhc_advisory")
+# Only fixed rule identifiers may appear in the public job log. The detailed
+# local rejection and the required checker's response stay in private evidence.
+_LOGGABLE_RAINFALL_RULES = frozenset({
+    "rainfall_text_invalid",
+    "rainfall_citation_required",
+    "rainfall_satellite_estimate_label_required",
+    "rainfall_quantity_label_required",
+    "rainfall_point_scope_required",
+    "rainfall_country_required",
+    "rainfall_daily_window_required",
+    "rainfall_date_required",
+    "rainfall_unsupported_claim",
+    "rainfall_text_source_invalid",
+})
 
 
 def _forbidden_claim_violation(tweet: str, bundle: StoryBundle) -> str | None:
@@ -327,9 +341,13 @@ def _check_safety_honesty_fact(
         fact_result = fact_check.fact_check(tweet, [], bundle, state)
     if not fact_result.passed:
         failures_str = "; ".join(fact_result.failures)
+        rules = _LOGGABLE_RAINFALL_RULES.intersection(fact_result.failures) if fact_origin == "local_precheck" else set()
+        rule_log = f" local_rules={','.join(sorted(rules))}" if rules else ""
+        kind = fact_check.rejection_kind(fact_result)
+        kind_log = f" rejection_kind={kind}" if kind is not None else ""
         print(
             f"[two_bot.pipeline] Fact-check rejected {bundle.signal_kind} "
-            f"draft ({model_response_diagnostic(fact_result.raw_response)})"
+            f"draft ({model_response_diagnostic(fact_result.raw_response)}) check_path={fact_origin}{rule_log}{kind_log}"
         )
         if result_out is not None:
             result_out.setdefault("model_diagnostics", []).append(
@@ -446,6 +464,23 @@ def generate_draft(
             return None
         if not _audit_bundle_for_generation(bundle, state, record_kill=_record_kill, result_out=result_out):
             return None
+        from src.editorial import nino12_monthly_story as nino12
+        from src.orchestrator.common import _utc_now
+
+        monthly_nino12 = nino12.is_nino12(bundle)
+        if monthly_nino12:
+            if not nino12.is_direct(bundle) or nino12.expected_copy(bundle) is None:
+                _record_kill("nino12_source", nino12.COPY_HOLD)
+                return None
+            if not _critic_enabled():
+                _record_kill("nino12_source", "nino12_critic_required")
+                return None
+            if not nino12.nomination_context_matches(bundle.when[:7]):
+                _record_kill("nino12_source", "nino12_explicit_report_run_required")
+                return None
+            if hold := nino12.current_bundle_hold(bundle, live=True, clock=_utc_now):
+                _record_kill("nino12_source", hold)
+                return None
         from src.data import coastal_observed
         if source_hold := coastal_observed.current_bundle_hold(bundle, live=True):
             _record_kill("coastal_source", source_hold)
@@ -493,7 +528,7 @@ def generate_draft(
             return None
         from src.two_bot.intern.nwps_forecast import forecast_clock, forecast_source_hold, is_nwps_forecast
         nwps = is_nwps_forecast(bundle)
-        strict_source = (nwps or bundle.signal_kind in _CURRENT_SOURCE_KINDS
+        strict_source = (nwps or monthly_nino12 or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",
                                                    rainfall_observed.KIND})
         if nwps and (hold := forecast_source_hold(checked_bundle.payload(), live=True, clock=forecast_clock)):

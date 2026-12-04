@@ -22,8 +22,11 @@ const AWC = "gist_awc_observed_pair_v1"
 const NWPS = "gist_nwps_forecast_v1"
 const FONT = "src/media/fonts/DejaVuSansMono.ttf"
 // Schema 2: canonical, host-independent PNG bytes (src/media/canonical_png.py).
+import { NINO12, NINO12_FAMILY, NINO12_SIGNAL, NINO12_PRODUCT, claimsNOAARecord, noaaCaptionMatches, noaaRecordContext } from "./nino12-graphic.js"
+
 const CODEC_FILE = "src/media/canonical_png.py", PNG_CODEC = "canonical-png-fixed-huffman-1"
 const FAMILIES = Object.freeze({
+  [NINO12]: NINO12_FAMILY,
   [AWC]: Object.freeze({ template: "awc_airport_temperature_pair", templateVersion: "p31-awc-airport-pair-2",
     adapterVersion: "p31-awc-observed-pair-2", derivation: "awc_pair_delivery_v2", signalKind: "observed_metar_contrast",
     products: ["awc-observed-airport-pair-v1"],
@@ -64,7 +67,7 @@ const FAMILIES = Object.freeze({
     source: ["bundle_sha256", "evidence_sha256", "source_product", "baseline_product", "rows_sha256", "local_days"] }),
 })
 // Bundle signals the hazard families own; any other signal keeps the temperature path.
-const SIGNALS = ["air_quality_hazard", "fire", "hot10", "observed_metar_contrast"]
+const SIGNALS = ["air_quality_hazard", "fire", "hot10", "observed_metar_contrast", NINO12_SIGNAL]
 // Store-backed kinds (src/media/gist_crw_media.py, gist_published_media.py): Gist keeps
 // only the exact SHA256 of a retained CRW source packet or published asset manifest.
 const CRW = "gist_crw_anomaly_v1", RADAR = "gist_published_radar_v1", CHART = "gist_published_chart_v1"
@@ -93,6 +96,7 @@ export const GIST_HAZARD_KINDS = Object.freeze(Object.keys(FAMILIES))
 // Paired with gist_media.NATIVE_KINDS: rendered from retained source only, the
 // only kinds a trusted delegated joint review may cover.
 export const GIST_NATIVE_KINDS = Object.freeze([TEMPERATURE, ...Object.keys(FAMILIES)])
+export const GIST_DELEGATABLE_NATIVE_KINDS = Object.freeze(GIST_NATIVE_KINDS.filter(kind => kind !== NINO12))
 export const MAX_DELIVERY = 1000
 const MAX_DESCRIPTOR_BYTES = 16384, MAX_PNG_BYTES = 750000, MAX_FULL_BYTES = 100000
 const SHA = /^[a-f0-9]{64}$/
@@ -130,6 +134,11 @@ function wellFormed(text) {
 
 function sourceFields(kind, bundle) {
   const raw = bundle.raw_signal_dump
+  if (kind === NINO12) {
+    const context = noaaRecordContext(bundle)
+    return { bundle_sha256: fingerprint(bundle), evidence_sha256: fingerprint(context), source_product: NINO12_PRODUCT,
+      table_sha256: context.table_sha256, captured_at: context.captured_at }
+  }
   if (kind === AWC) {
     const source = raw.evidence
     return { bundle_sha256: fingerprint(bundle), source_product: "awc-observed-airport-pair-v1",
@@ -163,6 +172,7 @@ function validHazardMedia(draft, value) {
   // The legacy Hot10 card is never a second image; the Hot10 family is that bulletin's own image.
   if (value.kind !== HOT10 && Array.isArray(draft.hot10_rows) && draft.hot10_rows.length) return false
   if (!plain(bundle) || bundle.signal_kind !== family.signalKind) return false
+  if (value.kind === NINO12 && !noaaCaptionMatches(draft, bundle)) return false
   const source = value.source
   const fire = family.signalKind === "fire", list = source?.receipt_sha256
   if (!exact(source, family.source) || !Object.keys(source).every(k => k === "receipt_sha256" || typeof source[k] === "string")
@@ -273,6 +283,7 @@ function validPublishedMedia(draft, value) {
 
 export function validGistMedia(draft, value = draft?.media_attachment) {
   const kind = gistMediaKind(value)
+  if (claimsNOAARecord(draft) && kind !== NINO12) return false
   if (kind === TEMPERATURE) return validGistTemperatureMedia(draft, value)
   if (!kind) return false
   try {
@@ -314,6 +325,17 @@ export function gistMediaCurrentness(draft, nowMs = Date.now()) {
   const kind = gistMediaKind(draft?.media_attachment)
   if (!kind || kind === TEMPERATURE) return null
   const now = nowMs * 1000, bundle = draft.review_context?.two_bot?.bundle
+  if (kind === NINO12) {
+    const captured = micros(bundle?.raw_signal_dump?.evidence?.captured_at)
+    if (!noaaCaptionMatches(draft, bundle) || !Number.isFinite(now) || captured === null)
+      return { code: "media_source_unqualified", message: "The saved NOAA comparison is not qualified" }
+    if (captured > now) return { code: "media_source_future", message: "The saved NOAA table is dated in the future" }
+    const current = new Date(nowMs)
+    const end = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), 0))
+    if (end.toISOString().slice(0, 7) !== bundle.when.slice(0, 7))
+      return { code: "media_source_stale", message: "The NOAA report is past its completed-month review window" }
+    return null
+  }
   if (kind === AWC) {
     const evidence = bundle?.raw_signal_dump?.evidence, points = evidence?.points
     const captured = micros(evidence?.retrieved_at)

@@ -26,14 +26,16 @@ NOMINATION_SCHEMA = "theheat.source-product-contracts/v5"
 CRW_CADENCE_SCHEMA = "theheat.source-product-contracts/v6"
 CRW_REUSE_SCHEMA = "theheat.source-product-contracts/v7"
 FIRMS_QUOTA_SCHEMA = "theheat.source-product-contracts/v8"
-SCHEMA = "theheat.source-product-contracts/v9"
+GHCN_REUSE_SCHEMA = "theheat.source-product-contracts/v9"
+SCHEMA = "theheat.source-product-contracts/v11"
 _SCHEMAS = frozenset({LEGACY_SCHEMA, PREVIOUS_SCHEMA, GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA,
-                      CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, SCHEMA})
+                      CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA})
 _EXPANDED_INVENTORY_SCHEMAS = frozenset({NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                                       FIRMS_QUOTA_SCHEMA, SCHEMA})
+                                       FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA})
 _DISCOVERY_PRODUCT = "open_meteo_extreme_signals.ghcn_daily_access_hints"
 _ARCHIVE_OBSERVATIONS = "open_meteo_extreme_signals.ghcn_archive_observations"
 _V5_PRODUCTS = frozenset({_DISCOVERY_PRODUCT, _ARCHIVE_OBSERVATIONS})
+_NINO12_SOURCE = "nino12_monthly_record"
 PURPOSE = "product_and_serving_leg_inventory_not_activation_or_claim_permission"
 UNKNOWN_FIELDS = ("provider_cadence", "provider_quota", "reuse_rights", "cost")
 
@@ -130,7 +132,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "No affirmative reuse license for every contributing dataset or base map is established by this metadata.",
             _NIFC_ITEM_DOC)
     elif schema in {GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                    FIRMS_QUOTA_SCHEMA, SCHEMA} and product_id in {"gpm_imerg.imerg_late_opendap", "gpm_imerg.imerg_late_grid_datapool"}:
+                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in {"gpm_imerg.imerg_late_opendap", "gpm_imerg.imerg_late_grid_datapool"}:
         if (leg.provider, leg.upstream) != ("nasa_gesdisc", "nasa_gesdisc.gpm_3imergdl_07"):
             return fields
         fields["provider_cadence"] = _provider_fact(
@@ -146,7 +148,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "third-party maps, logos or imagery are not cleared here.",
             _GPM_DAILY_DOC, _GPM_POLICY_DOC, checked_at=_GPM_CHECKED_AT)
     elif schema in {GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                    FIRMS_QUOTA_SCHEMA, SCHEMA} and product_id in {"open_meteo_extreme_signals.ghcn_daily",
+                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in {"open_meteo_extreme_signals.ghcn_daily",
                                              "open_meteo_extreme_signals.ghcn_station_history", _ARCHIVE_OBSERVATIONS}:
         upstream = ("noaa_ncei.ghcn_daily_superghcnd_diff" if product_id.endswith(".ghcn_daily")
                     else "noaa_ncei.ghcn_daily_station_archive")
@@ -157,7 +159,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "Dataset processing, not each station's reporting clock or an availability/freshness guarantee. "
             "Values and QC flags can change after archive-quality inputs arrive; no publication-time certainty.",
             _GHCN_DAILY_DOC, checked_at=_GHCN_CHECKED_AT)
-        if schema == SCHEMA:
+        if schema in {GHCN_REUSE_SCHEMA, SCHEMA}:
             fields["reuse_rights"] = _provider_fact(
                 "partial", "GHCN-Daily requests citation of the dataset version, subset and access date. "
                 "Its hosted documentation describes non-commercial use alongside international commercial-use/re-export restrictions.",
@@ -166,7 +168,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
                 "or commercial reuse clearance, nor clearance of third-party images. No route access, quota, cost, "
                 "source truth, claim permission or publication activation is established.",
                 _GHCN_USE_DOC, _GHCN_README_DOC, checked_at=_GHCN_USE_CHECKED_AT)
-    elif schema in {CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, SCHEMA} and product_id in {"ocean_sst_anomaly.coastwatch_erddap", "ocean_sst_anomaly.noaa_star_nc"}:
+    elif schema in {CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in {"ocean_sst_anomaly.coastwatch_erddap", "ocean_sst_anomaly.noaa_star_nc"}:
         if (leg.provider, leg.upstream) != ("noaa_crw", "noaa_crw.ssta_daily_v3_1"):
             return fields
         fields["provider_cadence"] = _provider_fact(
@@ -174,7 +176,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "Product production frequency, not a route delivery clock, each cell's observation time "
             "or a freshness, access or uptime guarantee.",
             _CRW_SSTA_DOC, checked_at=_CRW_CHECKED_AT)
-    if (schema in {CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, SCHEMA} and product_id in _CRW_REUSE_PRODUCTS
+    if (schema in {CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in _CRW_REUSE_PRODUCTS
             and (leg.provider, leg.upstream) == ("noaa_crw", _CRW_REUSE_PRODUCTS[product_id])):
         fields["reuse_rights"] = _provider_fact(
             "partial", "CRW internet data are freely available to the public; "
@@ -184,7 +186,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "No independent clearance of third-party layers, logos or linked publications. "
             "No service access, quota, cost, scientific qualification or publication activation is established.",
             _CRW_REUSE_DOC, checked_at=_CRW_REUSE_CHECKED_AT)
-    if (schema in {FIRMS_QUOTA_SCHEMA, SCHEMA} and product_id in _FIRMS_AREA_PRODUCTS
+    if (schema in {FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in _FIRMS_AREA_PRODUCTS
             and (leg.provider, leg.upstream) == ("nasa_firms", _FIRMS_AREA_PRODUCTS[product_id])):
         fields["provider_quota"] = _provider_fact(
             "partial", "The FIRMS area API documents a default MAP_KEY allowance of 5000 transactions "
@@ -677,6 +679,15 @@ LEGS += (
             time_limit="Non-future and no older than two hours; fresh exact-point rereads at writing, admission and sending.",
             disposition="Explicit default-off observed-only source opt-in; one candidate/sample and all required checks.",
             bound="Two fixed cache requests to nominate; two fixed requests per live exact-target recheck, no retries or redirects."),
+    _single(_NINO12_SOURCE, "oisst_monthly_departures", "noaa_cpc", "noaa_cpc.oisst_v2_1_monthly_nino12",
+            "derived_index", "NOAA CPC OISST v2.1 monthly Niño 1+2 departures",
+            "Eastern Pacific off Peru and Ecuador in the NOAA Niño 1+2 region.",
+            "Sea-surface temperature departures in degrees C from the 1991–2020 baseline.",
+            "NOAA CPC monthly table and a retained comparison with all earlier rows in the series since 1982.",
+            ("src/data/nino12_monthly_capture.py:capture_monthly_table", "src/editorial/nino12_monthly_story.py:current_bundle_hold"),
+            status="conditional", time_limit="Previous completed month of a contiguous monthly series from January 1982.",
+            disposition="Explicit nomination and manual review. Scope is the record monthly departure within this regional series.",
+            bound="One fixed HTTPS transfer per capture or reread, with no retries or redirects and a 128 KiB response bound."),
     _single("awc_observed", "station_catalogue", "noaa_awc", "noaa_awc.station_catalogue",
             "official_reference", "Reporting-station metadata", "Source-matched airport names, country codes and coordinates.",
             "station identity and coordinates", "NOAA Aviation Weather Center station catalogue.",
@@ -885,10 +896,25 @@ LEGS += (
 )
 
 
+def _schema_registry(registry, schema):
+    if schema == SCHEMA:
+        return registry
+    return tuple(row for row in registry if row.source_id != _NINO12_SOURCE)
+
+
+def _inventory_legs(schema):
+    if schema == SCHEMA:
+        return LEGS
+    return tuple(leg for leg in LEGS if leg.source_id != _NINO12_SOURCE)
+
+
 def validate_legs(legs=LEGS, registry=REGISTRY_CONTRACTS, *, schema=SCHEMA) -> None:
     """Reject unknown identities, invalid parents/keys and unsupported permissions."""
     if type(schema) is not str or schema not in _SCHEMAS:
         raise ValueError("source_product_export_schema")
+    registry = _schema_registry(registry, schema)
+    if legs is LEGS:
+        legs = _inventory_legs(schema)
     parents = {row.source_id: row for row in registry}
     if not 1 <= len(legs) <= 256:
         raise ValueError("source_product_size")
@@ -1261,9 +1287,12 @@ def _schema_legs(legs, schema):
 
 
 def product_contract_document(legs=LEGS, registry=REGISTRY_CONTRACTS, *, schema=SCHEMA) -> dict[str, Any]:
-    """v9 product facts or exact prior v1-v8 documents; no authority."""
+    """Current product facts or exact prior published documents."""
     if type(schema) is not str or schema not in _SCHEMAS:
         raise ValueError("source_product_export_schema")
+    registry = _schema_registry(registry, schema)
+    if legs is LEGS:
+        legs = _inventory_legs(schema)
     validate_legs(legs, registry, schema=schema)
     legs = _schema_legs(legs, schema)
     adapters = []
@@ -1381,7 +1410,7 @@ def decode_product_contract_document(document: Any) -> dict[str, Any]:
         raise ValueError("source_product_export_row")
     legs = tuple(_decode_leg(row, schema=document["schema"]) for row in rows)
     validate_legs(legs, REGISTRY_CONTRACTS, schema=document["schema"])
-    if legs != _schema_legs(LEGS, document["schema"]):
+    if legs != _schema_legs(_inventory_legs(document["schema"]), document["schema"]):
         raise ValueError("source_product_export_inventory")
     expected = product_contract_document(legs, schema=document["schema"])
     if [row["restriction_enforcement"] for row in rows] != [row["restriction_enforcement"] for row in expected["products"]]:

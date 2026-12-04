@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { GIST_NATIVE_KINDS, requiredAttestations, validGistMedia } from "./gist-media.js"
+import { GIST_DELEGATABLE_NATIVE_KINDS, requiredAttestations, validGistMedia } from "./gist-media.js"
 import { validEditorialPolicy } from "./editorial-policy.js"
 import { configuredAutomaticPolicy } from "./publication-control.js"
 import { projectSavedClaimEvidence } from "./saved-claim-evidence.js"
@@ -111,7 +111,7 @@ export function reviewIsCurrent(draft, policy = null) {
   const binding = draft.review_binding
   if (media && (!validGistMedia(draft) || !["human_media", "delegated_media"].includes(binding?.kind) || binding.media_sha256 !== fingerprint(draft.media_attachment))) return false
   // Paired with revisions.py: a delegated joint review covers only a native image with no attestation.
-  if (media && binding.kind === "delegated_media" && (!GIST_NATIVE_KINDS.includes(draft.media_attachment.kind)
+  if (media && binding.kind === "delegated_media" && (!GIST_DELEGATABLE_NATIVE_KINDS.includes(draft.media_attachment.kind)
       || requiredAttestations(draft.media_attachment).length || !validDelegation(binding.delegation))) return false
   // Published originals also need the person's exact label/context/reuse attestations.
   if (media && JSON.stringify(binding.published_attestations ?? null) !== JSON.stringify(attestationRecord(requiredAttestations(draft.media_attachment)))) return false
@@ -133,20 +133,46 @@ export function approvalIsCurrent(draft, mode = null, policy = null) {
   return binding.mode !== "auto" || draft.review_binding.kind === "model"
 }
 
+export function publicationIdentity(draft) {
+  // Match the Python sender's str.strip() when comparing persisted IDs.
+  const trimId = value => value.replace(/^[\p{White_Space}\u001c-\u001f]+|[\p{White_Space}\u001c-\u001f]+$/gu, "")
+  const rawEventId = draft?.event_id || draft?.id
+  const eventId = typeof rawEventId === "string" ? trimId(rawEventId) : null
+  const knownIds = new Set([rawEventId, draft?.id].filter(value => typeof value === "string")
+    .map(trimId).filter(Boolean))
+  const isAlias = key => typeof key === "string" && key !== eventId && knownIds.has(trimId(key))
+  return { eventId, isAlias }
+}
+
 export function hasUnresolvedPublish(draft, state) {
+  let confirmedId = null
   function unresolved(attempt) {
     if (!attempt || typeof attempt !== "object" || Array.isArray(attempt)) return true
     const conflicts = Object.hasOwn(attempt, "attempt_conflicts") ? attempt.attempt_conflicts : []
     if (!Array.isArray(conflicts) || conflicts.some(unresolved)) return true
-    if (attempt.tweet_id) {
+    if (attempt.tweet_id != null && attempt.tweet_id !== "") {
+      const id = attempt.tweet_id
+      if (typeof id !== "string" || id !== id.trim() || !/^[A-Za-z0-9_-]{1,80}$/.test(id)
+          || (Object.hasOwn(attempt, "phase") && attempt.phase !== "confirmed")
+          || (confirmedId !== null && id !== confirmedId)) return true
+      confirmedId = id
       if (Object.hasOwn(attempt, "text_sha256")) return !bindingMatches(draft, attempt)
       return typeof attempt.text === "string" && attempt.text !== draft.text
     }
     return attempt.phase !== "not_sent"
   }
   const ledger = state.publish_ledger || {}
-  const eventId = draft.event_id || draft.id
-  if (Object.hasOwn(ledger, eventId) && unresolved(ledger[eventId])) return true
+  const { eventId, isAlias } = publicationIdentity(draft)
+  const postedReceipt = draft.status === "posted" && typeof draft.tweet_id === "string"
+    && draft.tweet_id === draft.tweet_id.trim() && /^[A-Za-z0-9_-]{1,80}$/.test(draft.tweet_id)
+  const primary = ledger[eventId]
+  if (Object.hasOwn(ledger, eventId) && unresolved(primary)) return true
+  if (Object.entries(ledger).some(([key, row]) => isAlias(key) && unresolved(row))) return true
+  if (confirmedId !== null && !primary?.tweet_id && !(postedReceipt && draft.tweet_id === confirmedId)) return true
+  if (confirmedId === null && !postedReceipt && Array.isArray(state.posted_events)
+      && state.posted_events.some(isAlias)) return true
+  if (draft.tweet_id != null && draft.tweet_id !== ""
+      && (confirmedId === null ? draft.status !== "posted" : draft.tweet_id !== confirmedId)) return true
   if (["submitted", "unknown"].includes(draft.publish_outcome)) return true
   if (draft.status === "posted" || ["not_sent", "confirmed"].includes(draft.publish_outcome)) return false
   return !!(draft.autoship_attempted || draft.last_publish_attempt_at)

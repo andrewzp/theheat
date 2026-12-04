@@ -6,6 +6,7 @@ import os
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Callable, cast
+from urllib.parse import unquote
 
 import requests
 
@@ -28,7 +29,7 @@ from src.two_bot.json_utils import json_default
 from src.two_bot.usage_observations import merge_observations
 from src.editorial.publication import automatic_approval_allowed, merge_publication_control
 from src.data.temperature_history import merge_temperature_history
-from src.editorial.revisions import decision_revision, draft_identity, fingerprint, merge_passive_maps, passive_comparison_value, normalize_passive_snapshots
+from src.editorial.revisions import decision_revision, draft_identity, fingerprint, has_unresolved_publish, merge_passive_maps, passive_comparison_value, normalize_passive_snapshots
 
 GIST_ID = os.environ.get("GIST_ID", "")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
@@ -1552,8 +1553,9 @@ def _consume_gist_request() -> None:
     consume("gist_state", join=False)
 
 
-def reserve_scheduled_alerts_catchup(*, window: timedelta) -> bool:
+def reserve_scheduled_alerts_catchup(*, window: timedelta, history: dict[str, Any] | None = None) -> bool:
     """Reserve one extra collector under the existing non-cancelling bot workflow lock."""
+    from scripts.alerts_lane_catchup import catchup_due, decode_history
     from src.commands import gist_route
 
     repository = os.environ.get("GITHUB_REPOSITORY", "")
@@ -1566,7 +1568,6 @@ def reserve_scheduled_alerts_catchup(*, window: timedelta) -> bool:
         "THEHEAT_CRITIC_REVISE_ENABLED": "0",
     }
     if (os.environ.get("THEHEAT_SCHEDULED_ALERTS_CATCHUP") != "1"
-            or os.environ.get("GITHUB_EVENT_NAME") != "schedule"
             or os.environ.get("GITHUB_RUN_ATTEMPT") != "1"
             or os.environ.get("GITHUB_REF") != "refs/heads/main"
             or os.environ.get("GITHUB_WORKFLOW_REF") != f"{repository}/.github/workflows/bot.yml@refs/heads/main"
@@ -1577,10 +1578,30 @@ def reserve_scheduled_alerts_catchup(*, window: timedelta) -> bool:
             or window <= timedelta(0)):
         return False
 
+    expires = None
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    if event == "workflow_dispatch":
+        from scripts.automatic_catchup_provenance import MAX_PARENT_AGE, _time, context_eligible
+
+        if (not context_eligible(os.environ) or os.environ.get("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP") != "true"
+                or history is None):
+            return False
+        try:
+            expires = _time(os.environ.get("THEHEAT_AUTOMATIC_CATCHUP_VALID_UNTIL"))
+            now = datetime.now(UTC)
+            if not timedelta(0) <= expires - now <= MAX_PARENT_AGE:
+                return False
+            if not catchup_due(history, now=now, max_age=window):
+                return False
+        except (ValueError, OverflowError, RecursionError):
+            return False
+    elif event != "schedule" or history is not None:
+        return False
+
     url = f"https://api.github.com/gists/{GIST_ID}"
     writer = "scheduled_alerts_catchup"
 
-    def read() -> dict:
+    def read(*, include_history: bool = False) -> tuple[dict, dict[str, Any] | None]:
         _consume_gist_request()
         response = requests.get(url, headers={**_headers(), "Cache-Control": "no-cache"}, timeout=5, allow_redirects=False)
         if response.status_code != 200:
@@ -1590,7 +1611,7 @@ def reserve_scheduled_alerts_catchup(*, window: timedelta) -> bool:
         # production Gist is public; bind its exact identity and keep the
         # authenticated writer/receipt checks for either known visibility.
         if (not isinstance(gist, dict) or gist.get("id") != GIST_ID or type(gist.get("public")) is not bool
-                or gist.get("truncated") or not isinstance(gist.get("files"), dict)):
+                or gist.get("truncated", False) is not False or not isinstance(gist.get("files"), dict)):
             raise ValueError("gist identity refused")
         files = gist["files"]
         gist_route.check_writer(gist_route.record_from_files(files), writer=writer)
@@ -1607,13 +1628,32 @@ def reserve_scheduled_alerts_catchup(*, window: timedelta) -> bool:
                 or receipt["repository"] != repository
                 or json.dumps(receipt, sort_keys=True, separators=(",", ":")) != content):
             raise ValueError("catch-up receipt invalid")
-        return receipt
+        saved_history = None
+        if include_history:
+            saved = files.get(STATE_FILENAME)
+            if (not isinstance(saved, dict) or saved.get("filename") != STATE_FILENAME
+                    or type(saved.get("truncated")) is not bool):
+                raise StateReadError("catch-up state inventory missing or incomplete")
+            saved_content: str | None
+            if saved["truncated"]:
+                saved_content = _read_raw_gist_state(gist, saved)
+            else:
+                saved_content = saved.get("content")
+                if (not isinstance(saved_content, str) or type(saved.get("size")) is not int
+                        or len(saved_content.encode("utf-8")) != saved["size"]):
+                    raise StateReadError("catch-up state does not match the advertised length")
+            saved_history = decode_history(saved_content)
+        return receipt, saved_history
 
     try:
         if _configured_backend() != "gist":
             return False
-        previous = read()
+        previous, saved_history = read(include_history=True)
         now = datetime.now(UTC)
+        if expires is not None and now > expires:
+            return False
+        if saved_history is None or not catchup_due(saved_history, now=now, max_age=window):
+            return False
         if previous["run_id"] is not None or previous["reserved_at"] is not None:
             prior_run = previous["run_id"]
             prior_time = previous["reserved_at"]
@@ -1629,8 +1669,10 @@ def reserve_scheduled_alerts_catchup(*, window: timedelta) -> bool:
             url, headers=_headers(), timeout=5, allow_redirects=False,
             json={"files": {ALERTS_CATCHUP_FILENAME: {"content": json.dumps(receipt, sort_keys=True, separators=(",", ":"))}}},
         )
-        return response.status_code == 200 and read() == receipt
-    except (requests.RequestException, ValueError, TypeError, StateReadError, gist_route.RouteRefused):
+        return (response.status_code == 200 and read()[0] == receipt
+                and (expires is None or datetime.now(UTC) <= expires))
+    except (requests.RequestException, ValueError, TypeError, OverflowError, RecursionError,
+            StateReadError, gist_route.RouteRefused):
         return False
 
 
@@ -1660,6 +1702,43 @@ def _decode_gist_state_json(content: str) -> dict:
     return value
 
 
+def _read_raw_gist_state(gist: dict, file_meta: dict) -> str:
+    """Read the exact revision advertised by the configured Gist."""
+    owner = gist.get("owner")
+    login = owner.get("login") if isinstance(owner, dict) else None
+    raw_url = file_meta.get("raw_url")
+    size = file_meta.get("size")
+    match = re.fullmatch(
+        r"https://gist\.githubusercontent\.com(?::443)?/([A-Za-z0-9-]{1,39})/"
+        r"([a-f0-9]{5,40})/raw/[a-f0-9]{40}/([A-Za-z0-9%.]{1,30})",
+        raw_url,
+    ) if isinstance(raw_url, str) else None
+    if (not match or not isinstance(login, str) or match[1].lower() != login.lower()
+            or match[2] != GIST_ID or gist.get("id") != GIST_ID or unquote(match[3]) != STATE_FILENAME
+            or file_meta.get("filename") != STATE_FILENAME or type(size) is not int or not 0 < size < 2**53):
+        raise StateReadError("Gist raw state metadata does not match the configured state file")
+    _consume_gist_request()
+    try:
+        with requests.Session() as session:
+            # The raw file is a different origin. The token belongs to the
+            # metadata API; a fresh session also excludes netrc credentials.
+            session.trust_env = False
+            with session.get(match[0], headers={"Cache-Control": "no-cache"}, timeout=30,
+                             stream=True, allow_redirects=False) as response:
+                if response.status_code != 200:
+                    raise StateReadError("Gist raw state returned an incomplete or unavailable file")
+                body = bytearray()
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if len(body) + len(chunk) > size:
+                        raise StateReadError("Gist raw state length does not match its metadata")
+                    body.extend(chunk)
+                if len(body) != size:
+                    raise StateReadError("Gist raw state length does not match its metadata")
+                return body.decode("utf-8")
+    except (requests.RequestException, UnicodeError):
+        raise StateReadError("Gist raw state could not be read as complete UTF-8") from None
+
+
 def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) -> BotState:
     """Read state.json; ``route_sink`` (P00c) receives the route file entry of the SAME GET.
 
@@ -1681,10 +1760,11 @@ def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) ->
         )
         resp.raise_for_status()
         gist = resp.json()
-        if route_sink is not None:
-            from src.commands.gist_route import ROUTE_FILENAME
-            route_sink.append(gist["files"].get(ROUTE_FILENAME))
+        if not isinstance(gist, dict) or gist.get("truncated", False) is not False:
+            raise StateReadError("Gist state file inventory is incomplete")
         file_meta = gist["files"][STATE_FILENAME]
+        if not isinstance(file_meta, dict):
+            raise StateReadError("Gist state file metadata is invalid")
         # GitHub Gists REST API truncates the inline ``content`` field at
         # ~900 KB. When that happens the API sets ``truncated: true`` and
         # exposes the full payload at ``raw_url``. Reading ``content``
@@ -1692,20 +1772,10 @@ def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) ->
         # every scheduled run until the state shrank back below the
         # threshold. Observed in production 2026-05-13 (three alerts runs
         # failed at 11:03, 13:34, 14:47 UTC with state.json = 928 KB).
-        if file_meta.get("truncated"):
-            raw_url = file_meta.get("raw_url")
-            if not raw_url:
-                if strict:
-                    raise StateReadError(
-                        f"{STATE_FILENAME} is truncated and has no raw_url"
-                    )
-                return _fresh_state()
-            _consume_gist_request()
-            raw_resp = requests.get(raw_url, headers=_headers(), timeout=30)
-            raw_resp.raise_for_status()
-            content = raw_resp.text
-        else:
-            content = file_meta["content"]
+        truncated = file_meta.get("truncated", False)
+        if type(truncated) is not bool:
+            raise StateReadError("Gist state truncation flag is invalid")
+        content = _read_raw_gist_state(gist, file_meta) if truncated else file_meta["content"]
         decoded = _decode_gist_state_json(content)
         if type(decoded) is not dict:
             raise StateReadError("Gist state root must be a JSON object")
@@ -1715,6 +1785,9 @@ def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) ->
             # this distinction in the existing map through ordinary merges;
             # do not reinterpret partial in-process merge inputs as Gist reads.
             normalized["fire_complex_tiers"] = {NIFC_TIER_TRACKING_UNAVAILABLE: 0}
+        if route_sink is not None:
+            from src.commands.gist_route import ROUTE_FILENAME
+            route_sink.append(gist["files"].get(ROUTE_FILENAME))
         return normalized
     except requests.RequestException as exc:
         if strict:
@@ -1845,10 +1918,12 @@ def _expected_draft_matches(current: BotState | dict, expected: dict | None, exp
     if (expected.get("approval_binding") or {}).get("mode") == "auto" and not automatic_approval_allowed(expected, current):
         return False
     draft = next((row for row in current.get("drafts", []) if row.get("id") == expected.get("id")), None)
-    event_id = str(expected.get("event_id") or expected.get("id") or "")
+    event_id = str(expected.get("event_id") or expected.get("id") or "").strip()
     ledger_row = current.get("publish_ledger", {}).get(event_id)
     return (
         draft is not None
+        and event_id not in (current.get("posted_events") or [])
+        and not has_unresolved_publish(draft, current)
         and fingerprint(_passive_guard_payload(draft)) == fingerprint(_passive_guard_payload(json.loads(json.dumps(expected, default=json_default))))
         and fingerprint(_passive_guard_payload(ledger_row)) == fingerprint(_passive_guard_payload(expected_publish_ledger))
     )

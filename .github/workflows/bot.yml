@@ -44,7 +44,7 @@ on:
         required: false
         type: string
       report_month:
-        description: 'Observed report only: previous completed month, YYYY-MM'
+        description: 'Observed report only: previous completed month, YYYY-MM or nino12:YYYY-MM (NOAA draft only)'
         required: false
         type: string
       tweet_text:
@@ -60,7 +60,7 @@ on:
         required: false
         type: string
       text_source:
-        description: 'P00c route sender only: state = resolve the approved text from Gist state (no tweet_text input)'
+        description: 'state = resolve the approved text from Gist state using the draft and approval IDs'
         required: false
         type: string
 
@@ -179,7 +179,7 @@ jobs:
         if: matrix.partition != 'core'
         timeout-minutes: 5
         env:
-          THEHEAT_CI_INSTALL_GDB: ${{ matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '8') && '1' || '0' }}
+          THEHEAT_CI_INSTALL_GDB: ${{ matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '5' || matrix.postgres-shard == '8') && '1' || '0' }}
         run: |
           packages=(postgresql-17 postgresql-client-17 poppler-utils)
           if [[ "${THEHEAT_CI_INSTALL_GDB:-0}" == 1 ]]; then
@@ -252,8 +252,8 @@ jobs:
       # `voice_replay` tests live in tests/voice_regression/ and call the
       # real Anthropic writer. They run in voice-regression.yml (daily
       # canary + weekly full + writer-path PR gate), not in this suite.
-      - name: Prepare private PG1/PG2/PG8 crash evidence
-        if: matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '8')
+      - name: Prepare private PG1/PG2/PG5/PG8 crash evidence
+        if: matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '5' || matrix.postgres-shard == '8')
         timeout-minutes: 3
         run: python scripts/ci_native_crash.py prepare
 
@@ -261,16 +261,18 @@ jobs:
       # the SIG11 recipient. PG1 also crashed just after a native dump; its
       # precise cause remains unproven. PG1/PG8 use the Python 300s witness.
       # PG2's retained-supply replay requires a single-threaded process.
+      # PG5's temperature delivery test can exceed 300s even when it passes.
+      # Reuse PG2's threadless postmortem path after PG5 died during a dump.
       # Fatal handling, every test and the 45min job deadline stay intact.
-      - run: python -m pytest tests/ -v -m "not voice_replay" --ci-partition=${{ matrix.partition }} --ci-postgres-shard=${{ matrix.postgres-shard }} --ci-core-shard=${{ matrix.core-shard || 'all' }} --ci-critical-first --maxfail=1 --durations=20 -o faulthandler_timeout=${{ matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '8') && '0' || '300' }}
+      - run: python -m pytest tests/ -v -m "not voice_replay" --ci-partition=${{ matrix.partition }} --ci-postgres-shard=${{ matrix.postgres-shard }} --ci-core-shard=${{ matrix.core-shard || 'all' }} --ci-critical-first --maxfail=1 --durations=20 -o faulthandler_timeout=${{ matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '5' || matrix.postgres-shard == '8') && '0' || '300' }}
         id: offline-suite
         env:
           THEHEAT_TEST_POSTGRES: "1"
           THEHEAT_POSTGRES_BINDIR: /usr/lib/postgresql/17/bin
           THEHEAT_CI_SAFE_DIAGNOSTIC: ${{ matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '8') && '1' || '0' }}
 
-      - name: Observe and remove private PG1/PG2/PG8 crash evidence
-        if: always() && matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '8') && env.THEHEAT_CI_CORE_DIR != ''
+      - name: Observe and remove private PG1/PG2/PG5/PG8 crash evidence
+        if: always() && matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '5' || matrix.postgres-shard == '8') && env.THEHEAT_CI_CORE_DIR != ''
         timeout-minutes: 2
         run: python scripts/ci_native_crash.py finish
         env:
@@ -331,7 +333,11 @@ jobs:
   # only because listing artifacts needs actions permission the run job does not hold;
   # the workflow-level theheat-bot group keeps them inside the same serialized boundary.
   commands-before:
-    if: github.event_name != 'pull_request' && vars.THEHEAT_GIST_WRITE_ROUTE == 'serialized'
+    needs: [automatic-catchup-proof]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && vars.THEHEAT_GIST_WRITE_ROUTE == 'serialized'
+      && (github.event_name != 'workflow_dispatch' || inputs.automatic_catchup_run_id == ''
+      || (needs.automatic-catchup-proof.result == 'success' && needs.automatic-catchup-proof.outputs.eligible == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -393,6 +399,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       eligible: ${{ steps.provenance.outputs.eligible }}
+      valid_until: ${{ steps.provenance.outputs.valid_until }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -411,6 +418,8 @@ jobs:
     needs: [test, commands-before, automatic-catchup-proof]
     env:
       THEHEAT_VERIFIED_AUTOMATIC_CATCHUP: ${{ needs.automatic-catchup-proof.result == 'success' && needs.automatic-catchup-proof.outputs.eligible == 'true' && 'true' || 'false' }}
+      THEHEAT_AUTOMATIC_CATCHUP_VALID_UNTIL: ${{ needs.automatic-catchup-proof.outputs.valid_until }}
+      THEHEAT_AUTOMATIC_CATCHUP_RUN_ID: ${{ inputs.automatic_catchup_run_id }}
     permissions:
       contents: read
       issues: write
@@ -427,6 +436,8 @@ jobs:
     if: |
       always()
       && github.event_name != 'pull_request'
+      && (github.event_name != 'workflow_dispatch' || inputs.automatic_catchup_run_id == ''
+          || (!cancelled() && needs.automatic-catchup-proof.result == 'success' && needs.automatic-catchup-proof.outputs.eligible == 'true'))
       && (vars.THEHEAT_PRODUCTION_PAUSED != '1'
           || (github.event_name == 'workflow_dispatch'
               && github.event.inputs.mode == 'manual_tweet'))
@@ -472,6 +483,15 @@ jobs:
             exit 2
           fi
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            if [[ -n "${THEHEAT_AUTOMATIC_CATCHUP_RUN_ID:-}" ]]; then
+              if [[ "${THEHEAT_VERIFIED_AUTOMATIC_CATCHUP:-}" != true || "$REQUESTED_MODE" != alerts ||
+                    "${THEHEAT_AUTOMATIC_SELECTION_ONLY:-}" != 1 ]]; then
+                echo "Automatic sentinel catch-up proof is unavailable." >&2
+                exit 2
+              fi
+              echo "catchup=1" >> "$GITHUB_OUTPUT"
+              echo "sentinel_catchup=1" >> "$GITHUB_OUTPUT"
+            fi
             echo "mode=$REQUESTED_MODE" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.event.schedule }}" == "41 * * * *" ||
                   "${{ github.event.schedule }}" == "11 1,2,3,5,6,7,9,10,11,13,14,15,17,18,19,21,22,23 * * *" ]]; then
@@ -514,7 +534,7 @@ jobs:
           python -c "import src.main"
 
       - name: Service hourly sender before catch-up
-        if: steps.mode.outputs.catchup == '1'
+        if: steps.mode.outputs.catchup == '1' && steps.mode.outputs.sentinel_catchup != '1'
         env: &bot_runtime_env
           # Per-request writer selection only; never an approval or publishing switch.
           THEHEAT_AUTOMATIC_SELECTION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.automatic_only && '1' || '0' }}
@@ -692,7 +712,7 @@ jobs:
           THEHEAT_GIST_WRITE_ROUTE: ${{ steps.route-mode.outputs.mode }}
           THEHEAT_SERIALIZED_WRITER: ${{ steps.route-mode.outputs.mode == 'serialized' && format('{0}:run', github.run_id) || '' }}
           TWEET_TEXT: ${{ github.event.inputs.tweet_text }}
-          # P00c route sender: references only; the text is resolved privately from state (review R2).
+          # Reference-based senders resolve approved text privately from Gist state.
           THEHEAT_SENDER_TEXT_SOURCE: ${{ github.event.inputs.text_source }}
           DRAFT_ID: ${{ github.event.inputs.draft_id }}
           PUBLISH_INTENT_ID: ${{ github.event.inputs.publish_intent_id }}
@@ -713,6 +733,9 @@ jobs:
         id: catchup-reservation
         if: steps.mode.outputs.catchup == '1'
         env:
+          REQUESTED_MODE: ${{ steps.mode.outputs.mode }}
+          THEHEAT_AUTOMATIC_SELECTION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.automatic_only && '1' || '0' }}
+          THEHEAT_SENTINEL_CATCHUP: ${{ steps.mode.outputs.sentinel_catchup }}
           GIST_ID: ${{ secrets.GIST_ID }}
           GITHUB_TOKEN: ${{ (steps.route-mode.outputs.mode == 'serialized' && secrets.THEHEAT_GIST_WRITER_TOKEN) || (steps.route-mode.outputs.mode == 'legacy' && secrets.GH_GIST_TOKEN) || '' }}
           THEHEAT_GIST_WRITE_ROUTE: ${{ steps.route-mode.outputs.mode }}
@@ -724,7 +747,21 @@ jobs:
           THEHEAT_REFILL_ENABLED: ${{ vars.THEHEAT_REFILL_ENABLED || '0' }}
           THEHEAT_CRITIC_REVISE_ENABLED: ${{ vars.THEHEAT_CRITIC_REVISE_ENABLED || '0' }}
         run: |
-          if timeout -k 1s 20s python -m scripts.alerts_lane_catchup --reserve; then
+          args=(--reserve)
+          if [[ "${THEHEAT_SENTINEL_CATCHUP:-}" == 1 ]]; then
+            if [[ "${THEHEAT_SCHEDULED_ALERTS_CATCHUP:-0}" != 1 || -z "${GIST_ID:-}" || -z "${GITHUB_TOKEN:-}" ]]; then
+              echo "alerts-lane catch-up: sentinel recheck unavailable"
+              exit 0
+            fi
+            state_copy=$(mktemp "${RUNNER_TEMP:-/tmp}/theheat-sentinel-state.XXXXXX")
+            trap 'rm -f -- "$state_copy"' EXIT
+            if ! GH_TOKEN="$GITHUB_TOKEN" timeout -k 1s 8s gh gist view "$GIST_ID" -f state.json > "$state_copy"; then
+              echo "alerts-lane catch-up: sentinel history unavailable"
+              exit 0
+            fi
+            args+=(--reserve-state "$state_copy")
+          fi
+          if timeout -k 1s 20s python -m scripts.alerts_lane_catchup "${args[@]}"; then
             echo "confirmed=1" >> "$GITHUB_OUTPUT"
           fi
 
@@ -771,6 +808,10 @@ jobs:
                 ( "$mode" == alerts || "$mode" == both ) ]]; then
             python -m src.main auto_publish_due
           fi
+          # NOAA can publish a diff ending today with already observed readings.
+          if [[ "$mode" == alerts || "$mode" == both ]]; then
+            export THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT=1
+          fi
           python -m src.main "$mode"
 
       - name: Service due drafts after scheduled collection
@@ -797,8 +838,11 @@ jobs:
             || true
 
   commands-after:
-    needs: [commands-before, run]
-    if: always() && github.event_name != 'pull_request' && vars.THEHEAT_GIST_WRITE_ROUTE == 'serialized'
+    needs: [commands-before, run, automatic-catchup-proof]
+    if: >-
+      always() && github.event_name != 'pull_request' && vars.THEHEAT_GIST_WRITE_ROUTE == 'serialized'
+      && (github.event_name != 'workflow_dispatch' || inputs.automatic_catchup_run_id == ''
+      || (!cancelled() && needs.automatic-catchup-proof.result == 'success' && needs.automatic-catchup-proof.outputs.eligible == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

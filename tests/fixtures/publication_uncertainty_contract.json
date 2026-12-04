@@ -22,5 +22,209 @@
   {"name":"array retained row","row":[],"unresolved":true,"malformed":true},
   {"name":"boolean retained row","row":false,"unresolved":true,"malformed":true},
   {"name":"numeric retained row","row":0,"unresolved":true,"malformed":true},
-  {"name":"string retained row","row":"Original opaque attempt","unresolved":true,"malformed":true}
+  {"name":"string retained row","row":"Original opaque attempt","unresolved":true,"malformed":true},
+  {
+    "name": "receipt retained only under not-sent row",
+    "row": {
+      "phase": "not_sent",
+      "attempt_conflicts": [
+        {
+          "phase": "confirmed",
+          "tweet_id": "first_receipt",
+          "text": "Current reviewed text."
+        }
+      ]
+    },
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "conflicting IDs on identical text",
+    "row": {
+      "phase": "confirmed",
+      "tweet_id": "first_receipt",
+      "text": "Current reviewed text.",
+      "attempt_conflicts": [
+        {
+          "phase": "confirmed",
+          "tweet_id": "another_receipt",
+          "text": "Current reviewed text."
+        }
+      ]
+    },
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "primary receipt disagrees with the draft",
+    "row": {
+      "phase": "confirmed",
+      "tweet_id": "first_receipt",
+      "text": "Current reviewed text."
+    },
+    "unresolved": true,
+    "malformed": false,
+    "draft": {
+      "tweet_id": "different_draft_receipt"
+    }
+  },
+  {
+    "name": "receipt without a confirmed phase",
+    "row": {
+      "phase": "not_sent",
+      "tweet_id": "first_receipt",
+      "text": "Current reviewed text."
+    },
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "invalid receipt ID",
+    "row": {
+      "phase": "confirmed",
+      "tweet_id": " first_receipt",
+      "text": "Current reviewed text."
+    },
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "same receipt repeated on identical text",
+    "row": {
+      "phase": "confirmed",
+      "tweet_id": "first_receipt",
+      "text": "Current reviewed text.",
+      "attempt_conflicts": [
+        {
+          "phase": "confirmed",
+          "tweet_id": "first_receipt",
+          "text": "Current reviewed text."
+        }
+      ]
+    },
+    "unresolved": false,
+    "malformed": false
+  },
+  {
+    "name": "legacy receipt without an explicit phase",
+    "row": {
+      "tweet_id": "first_receipt",
+      "text": "Current reviewed text."
+    },
+    "unresolved": false,
+    "malformed": false
+  },
+  {
+    "name": "unposted draft retains its only receipt",
+    "draft": {
+      "tweet_id": "draft_only"
+    },
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "posted legacy draft retains its only receipt",
+    "draft": {
+      "tweet_id": "draft_only",
+      "status": "posted"
+    },
+    "unresolved": false,
+    "malformed": false
+  },
+  {
+    "name": "attempt retained under the draft ID",
+    "ledger": {"draft": {"phase": "unknown"}},
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "only receipt retained under the draft ID",
+    "ledger": {"draft": {"phase": "confirmed", "tweet_id": "first_receipt"}},
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "definitively unsent draft ID attempt",
+    "ledger": {"draft": {"phase": "not_sent"}},
+    "unresolved": false,
+    "malformed": false
+  },
+  {
+    "name": "attempt retained under the normalized event ID",
+    "draft": {"event_id": " event "},
+    "ledger": {"event": {"phase": "submitted"}},
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "matching receipt at event ID and draft ID",
+    "ledger": {
+      "event": {"phase": "confirmed", "tweet_id": "first_receipt"},
+      "draft": {"phase": "confirmed", "tweet_id": "first_receipt"}
+    },
+    "unresolved": false,
+    "malformed": false
+  },
+  {
+    "name": "conflicting receipts under two known IDs",
+    "ledger": {
+      "event": {"phase": "confirmed", "tweet_id": "first_receipt"},
+      "draft": {"phase": "confirmed", "tweet_id": "other_receipt"}
+    },
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "attempt retained under an untrimmed event ID",
+    "ledger": {" event ": {"phase": "unknown"}},
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "posted marker under an untrimmed event ID",
+    "posted_events": [" event "],
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "sender whitespace normalization includes NEXT LINE",
+    "draft": {"event_id": "\u0085event\u0085"},
+    "ledger": {"event": {"phase": "submitted"}},
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "sender whitespace normalization does not trim a byte-order mark",
+    "draft": {"event_id": "\ufeffevent\ufeff"},
+    "ledger": {"event": {"phase": "submitted"}},
+    "unresolved": false,
+    "malformed": false
+  },
+  {
+    "name": "legacy posted draft corroborated by a draft-ID marker",
+    "draft": {"status": "posted", "tweet_id": "first_receipt"},
+    "posted_events": ["draft"],
+    "unresolved": false,
+    "malformed": false
+  },
+  {
+    "name": "legacy posted draft corroborated by a draft-ID receipt",
+    "draft": {"status": "posted", "tweet_id": "first_receipt"},
+    "ledger": {"draft": {"phase": "confirmed", "tweet_id": "first_receipt"}},
+    "unresolved": false,
+    "malformed": false
+  },
+  {
+    "name": "legacy posted draft conflicts with a draft-ID receipt",
+    "draft": {"status": "posted", "tweet_id": "first_receipt"},
+    "ledger": {"draft": {"phase": "confirmed", "tweet_id": "other_receipt"}},
+    "unresolved": true,
+    "malformed": false
+  },
+  {
+    "name": "posted marker under the draft ID",
+    "posted_events": ["draft"],
+    "unresolved": true,
+    "malformed": false
+  }
 ]
