@@ -20,7 +20,7 @@ from src.dashboard_preview.reader import Budget
 from src.editorial import revisions
 from src.editorial.policy import current_editorial_policy
 from src.state import DEFAULT_STATE
-from tests.gist_media_helpers import install_fake_x
+from tests.gist_media_helpers import install_fake_x, private_sender_environment
 from tests.test_awc_observed import install
 from tests.test_gist_hazard_journey import ROUTE_JOURNEY, node_binary
 
@@ -60,10 +60,7 @@ def test_awc_actual_handlers_sender_restored_history_and_no_resend(tmp_path, mon
     png = base64.b64decode(preview["png_base64"])
     assert hashlib.sha256(png).hexdigest() == draft["media_attachment"]["image"]["png_sha256"]
     fake = install_fake_x(monkeypatch)
-    inputs = route["dispatches"][0]["inputs"]
-    for name, key in (("DRAFT_ID", "draft_id"), ("TWEET_TEXT", "tweet_text"), ("PUBLISH_INTENT_ID", "publish_intent_id")):
-        monkeypatch.setenv(name, inputs[key])
-    sent_at = datetime.fromtimestamp(route["clock"] / 1000, timezone.utc)
+    sent_at = _dispatch_environment(monkeypatch, route)
     with freeze_time(sent_at):
         fake.posting.run_manual_tweet(state)
     assert [call[0] for call in fake.calls] == ["upload", "alt", "create"]
@@ -213,8 +210,8 @@ finally:
 
 def _dispatch_environment(monkeypatch, route):
     inputs = route['dispatches'][0]['inputs']
-    for name, key in [('DRAFT_ID', 'draft_id'), ('TWEET_TEXT', 'tweet_text'), ('PUBLISH_INTENT_ID', 'publish_intent_id')]:
-        monkeypatch.setenv(name, inputs[key])
+    for name, value in private_sender_environment(inputs).items():
+        monkeypatch.setenv(name, value)
     return datetime.fromtimestamp(route['clock'] / 1000, timezone.utc)
 
 

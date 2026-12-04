@@ -21,6 +21,7 @@ import pytest
 
 from src.state import DEFAULT_STATE
 from tests import nhc_advisory_helpers as h
+from tests.gist_media_helpers import private_sender_environment
 from tests.nhc_advisory_import_helpers import FLAGS, TRIAL_ID, production_policy, report
 from tests.test_gist_store_journey import node_binary
 
@@ -155,8 +156,7 @@ def review(journey, now):
 def sender(journey, inputs, now, *, extra_env_override=None, **options):
     env = {"THEHEAT_STATE_BACKEND": "gist", "GITHUB_TOKEN": "invented-not-a-real-token",
            "TWITTER_API_KEY": "invented", "TWITTER_API_SECRET": "invented", "TWITTER_ACCESS_TOKEN": "invented",
-           "TWITTER_ACCESS_SECRET": "invented", "TWEET_TEXT": inputs["tweet_text"], "DRAFT_ID": inputs["draft_id"],
-           "PUBLISH_INTENT_ID": inputs["publish_intent_id"], **(extra_env_override or {})}
+           "TWITTER_ACCESS_SECRET": "invented", **private_sender_environment(inputs), **(extra_env_override or {})}
     record, _ = child(journey, "module", "src.main", ["manual_tweet"], now, extra_env=env, **options)
     return record, json.loads((journey["dir"] / "gist/state.json").read_text())
 

@@ -28,7 +28,7 @@ import pytest
 from src.editorial.policy import current_editorial_policy
 from src.media import gist_assets
 from src.state import DEFAULT_STATE
-from tests.gist_media_helpers import install_fake_x
+from tests.gist_media_helpers import install_fake_x, private_sender_environment
 from tests.gist_published_helpers import fake_nws_feed
 from tests.gist_store_helpers import retain
 
@@ -125,10 +125,9 @@ def test_actual_handler_journey_sends_exact_retained_bytes_and_description(famil
     fake = install_fake_x(monkeypatch)
     if family == "radar":
         fake_nws_feed(monkeypatch)
-    for name, value in (("TWEET_TEXT", inputs["tweet_text"]), ("DRAFT_ID", inputs["draft_id"]),
-                        ("PUBLISH_INTENT_ID", inputs["publish_intent_id"]),
-                        (gist_assets.ENV, f"sqlite:{store_path}")):
+    for name, value in private_sender_environment(inputs).items():
         monkeypatch.setenv(name, value)
+    monkeypatch.setenv(gist_assets.ENV, f"sqlite:{store_path}")
     bot_state = {**deepcopy(DEFAULT_STATE), **saved}
     sent_at = datetime.fromtimestamp(route["clock"] / 1000, timezone.utc)
     with freeze_time(sent_at):

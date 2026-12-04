@@ -27,7 +27,7 @@ import pytest
 
 from src.editorial.policy import current_editorial_policy
 from src.state import DEFAULT_STATE
-from tests.gist_media_helpers import install_fake_x
+from tests.gist_media_helpers import install_fake_x, private_sender_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 FAMILIES = ["pm25", "modis", "viirs", "hot10"]
@@ -95,15 +95,14 @@ def test_actual_handler_journey_sends_exact_reviewed_png_and_delivery_text(famil
     inputs = route["dispatches"][0]["inputs"]
     saved = json.loads(route["raw_state"])
     primary = next(d for d in saved["drafts"] if d["id"] == route["primary"])
-    assert inputs["mode"] == "manual_tweet" and inputs["draft_id"] == primary["id"] and inputs["tweet_text"] == primary["text"]
+    assert inputs["draft_id"] == primary["id"] and inputs["publish_intent_id"] == primary["publish_intent_id"]
     assert primary["media_attachment"] == preview["media_descriptor"] and primary["status"] == "approved"
     assert saved["unrelated"] == {"preserve": True}
     assert "png_base64" not in route["raw_state"] and "iVBORw0KGgo" not in route["raw_state"]
 
     reviewed_png = base64.b64decode(preview["png_base64"])
     fake = install_fake_x(monkeypatch)
-    for name, value in (("TWEET_TEXT", inputs["tweet_text"]), ("DRAFT_ID", inputs["draft_id"]),
-                        ("PUBLISH_INTENT_ID", inputs["publish_intent_id"])):
+    for name, value in private_sender_environment(inputs).items():
         monkeypatch.setenv(name, value)
     bot_state = {**deepcopy(DEFAULT_STATE), **saved}
     # Sender time equals the approval time: inside the explicit image-path window.
