@@ -11,6 +11,88 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-04 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 4 10:19Z, `_state_rev` 3660,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~24h).
+
+**Correction to Dec 3:** that entry said the Yakutsk/Newman draft "has almost certainly posted by now". It did
+not. The publish attempt at 15:06:38Z came back `not_sent`, `post_error` "Observed airport report needs fresh
+source review: awc_http_502" (the source reread got a 502 from AWC). The draft dropped to `approval_mode: manual`
+and has sat in pending since. Its 14:30 UTC, 3 Dec reading is a day old.
+
+**Why there's nothing fresh:** the two new drafts auto-posted inside ~90s of drafting. Posted (ungraded):
+- Port Elizabeth `observed_metar_gust`, Dec 4 08:44Z (tweet `2128772467074236885`, score 81): "Port Elizabeth
+  airport, South Africa: a 98 km/h (61 mph) gust reported at 08:00 UTC, 4 Dec."
+- Mirny/Kalgoorlie `observed_metar_contrast`, Dec 4 10:19Z (tweet `2128796247012024342`, score 80): "Mirny Arpt,
+  Russia: −36°C; Kalgoorlie/Boulder Arpt, Australia: 39°C—a 75°C airport gap at 10:00 UTC, 4 Dec." Capped at
+  08:42Z (`triage_cap`, `global_cap=1`; the gust took the slot), drafted on the next run.
+
+Killed before pending, with writer text:
+- Taloyoak/San Miguel `observed_metar_contrast`, critic `weak_signal`, Dec 3 18:07Z (score 80): "Taloyoak Arpt,
+  Canada: −29°C; San Miguel/Papalon Arpt, El Salvador: 34°C—a 63°C airport gap at 17:50 UTC, 3 Dec."
+
+Held without writer text:
+- Cyclone Bertrand `cyclone_rapid_intensification` (JTWC), `evidence_contract`, twice: Dec 4 08:42Z (advisory
+  003, 75 kt, +40 kt/24h, score 74) and 10:16Z (advisory 004, 85 kt, +50 kt/24h, score 78). Both above the 70
+  threshold. Reason both times: `invalid_valid_time` / `invalid_evidence_date`. The bundle's `when` is
+  "Fri, 04 Dec 26 08:42:01 +0000", an RFC-822 string where the contract wants ISO. Lat/lon and pressure are null.
+  First time this hold shows in the log; the storm never reached the writer.
+- The rest is `automatic_policy` (14 FIRMS fire rows) and score-gate holds (2 fire_footprint, 2 M4.0 quake).
+
+The Battery `draft_20261127_003535_68` was cleared by the bot, `staleness_ttl_7d`, Dec 4 08:42Z.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the feed's METAR pair is now a regional template as well as a layout. Mirny is in the same
+republic as Yakutsk; Kalgoorlie is the same state as Newman. The pending Dec 3 draft and today's post, side by
+side: "Yakutsk Arpt, Russia: −35°C; Newman Arpt, Australia: 36°C—a 71°C airport gap" / "Mirny Arpt, Russia:
+−36°C; Kalgoorlie/Boulder Arpt, Australia: 39°C—a 75°C airport gap". All 8 posted pairs have a Russian Far East
+cold half (Yakutsk ×6, Magadan, Mirny); 4 of 8 have an Australian warm half. No station repeats, so both
+P_event_sat keys pass it. The one text that broke the geography (Taloyoak, Canada / San Miguel, El Salvador,
+63°C) was the one the critic killed.
+
+### Observed (not graded)
+**Mirny/Kalgoorlie (posted)** — the card, on both new pair texts. "Arpt" ×2, a slash name
+("Kalgoorlie/Boulder", 4th posted), unspaced dash against the reading (4/4 texts since Nov 30). To a reader
+"Mirny Arpt, Russia" places nothing; "Russia" is doing all the work, as it did for Yakutsk.
+
+**Taloyoak/San Miguel (critic-killed)** — same card, "Arpt" ×2, slash name, unspaced dash. `weak_signal` at
+63°C; the Nov 24 Kayes/Yakutsk kill was 67°C, and nothing under 69°C has posted. So the critic's floor sits
+somewhere in the high 60s, which in December only Siberia-vs-tropics pairs clear. That is the selection half of
+the sameness; the layout is the other half.
+
+**Port Elizabeth gust (posted)** — km/h leads (4/4 since Sørvágur). "airport", no slash. Label opener and no
+close, 5/5 gust posts. The five posts now read 94, 96, 94, 94, 98 km/h: one sentence with the place swapped.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~24h, under the 48h line, so not a strict staleness candidate today. It is
+  `not_sent` after `awc_http_502` and manual-only. Posting it now would put a day-old "14:30 UTC, 3 Dec" reading
+  behind the Mirny post that says the same thing 4°C wider.
+
+### Patterns
+1. **P_metar_card +1 (13 cycles, observational).** Card on both new pair texts; "Arpt" ×2 on each; slash names
+   on both; unspaced dash 4/4. Gust label opener 5/5.
+2. **P_event_sat +1 (15 cycles, observational, weak).** Region-level repeat, not station-level: cold half from
+   the Russian Far East 8/8 posts, Western Australia warm half on consecutive pair texts. Both proposed keys
+   pass it. Counted because the feed reads as a repeat; the fix for it is still P_metar_card.
+3. **P_close not counted.** No graded draft. Last Dec 3.
+4. **P_coastal_lead not seen.** No coastal candidate of any kind since the Dec 3 Seattle kill. 1st cycle unseen.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: reject the Yakutsk/Newman draft from the dashboard. It crosses 48h before the next cycle, and the
+  Mirny post has superseded it.
+- Operator: Bertrand is a rapid-intensification signal scoring above threshold and it is being stopped by a
+  timestamp format (`when` arrives as RFC-822). Worth a look while the storm is still active. Logging only here; the fix
+  is in code this routine doesn't touch.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: no gist write attempted (0 strict candidates). State gist logged "size 7351543B approaching gist
+  inline cliff" at 10:19Z.
+
+---
+
 ## 2026-12-03 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 3 15:05Z, `_state_rev` 3645,
