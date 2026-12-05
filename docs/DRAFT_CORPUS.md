@@ -11,6 +11,80 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-05 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 5 10:34Z, `_state_rev` 3678,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~48h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** one new draft since the Dec 4 pull, and it auto-posted inside ~90s. Nothing has
+been drafted since Dec 4 17:30Z; three alert runs after that (20:48Z, 23:10Z, Dec 5 07:33Z) drafted 0.
+Posted (ungraded):
+- Stanley `observed_metar_gust`, Dec 4 17:31Z (tweet `2128905123502129427`, score 81): "Stanley Airport,
+  Falkland Islands: a 93 km/h (58 mph) gust reported at 16:50 UTC, 4 Dec." Third post of Dec 4, second gust
+  of the day.
+
+Killed before pending, with writer text: none.
+
+Held without writer text:
+- Cyclone Bertrand `cyclone_rapid_intensification` (JTWC), `evidence_contract`, three more times: Dec 4 17:28Z
+  and 20:49Z (advisory 004, 85 kt, +50 kt/24h, score 78) and 23:11Z (advisory 005, 80 kt, +45 kt/24h, score 76).
+  Same reason as Dec 4: `invalid_valid_time` / `invalid_evidence_date`, `when` in RFC-822. Five holds across
+  three advisories, all above the 70 threshold. Absent from the Dec 5 07:33Z run; the storm had already eased
+  from 85 to 80 kt, so the window is probably closed.
+- Anchorage, AK `coastal_observed_report`, `triage_cap` (`global_cap=1`), Dec 4 17:29Z, score 62. The Stanley
+  gust took the slot. Not redrafted since.
+- Two cold `absolute_extreme` candidates, `automatic_policy` (`type_has_no_automatic_arming_route`), Dec 5
+  07:35Z: Fraser (score 86) and Brown Duck (score 88), threshold 78. The two highest scores in the log this
+  cycle, on a type with no route to the writer.
+- Score-gate: two hot anomalies one and two points short (72 and 73 against 74; +9.8°C and +10.3°C from
+  normal), M6.4 quake (62/70, twice), M4.0 quake, 2 fire_footprint (63/72). `editorial_scope`: St Lawrence
+  Island NWS forecast alert, twice. The rest is `automatic_policy` (19 FIRMS fire rows).
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the bot's output for the cycle is one gust sentence, and the candidates that would have
+read differently never reached the writer. Bertrand (a +50 kt/24h intensification) was stopped five times by a
+timestamp format. The two cold extremes outscored everything that posted and have no arming route. What the
+feed got is the sixth copy of the gust line.
+
+### Observed (not graded)
+**Stanley gust (posted)** — label opener and no close, 6/6 gust posts. km/h leads, 5/5 since Sørvágur. The six
+now read 94, 96, 94, 94, 98, 93 km/h. "Stanley Airport" is capitalised where the previous five wrote
+"airport"; probably the station's catalog name coming through, a fourth label form after "airport", "Arpt" and
+the slash names. Two gusts posted nine hours apart on Dec 4 (Port Elizabeth, Stanley), five km/h apart, same
+sentence.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~48h (created Dec 3 15:05Z), strict stale as of this pull. Its "14:30 UTC, 3 Dec"
+  reading is two days old and the Mirny/Kalgoorlie post covered the same ground on Dec 4. Bot TTL would not
+  clear it until ~Dec 10.
+
+### Patterns
+1. **P_metar_card +1 (14 cycles, observational).** Gust label opener 6/6, no close 6/6. New label form
+   ("Airport", capitalised). No pair text this cycle.
+2. **P_event_sat not counted.** No pair drafted, posted or killed. The two same-day gusts are different
+   stations and a region apart; the sameness is the sentence, which is P_metar_card. Last Dec 4.
+3. **P_close not counted.** No graded draft. Last Dec 3.
+4. **P_coastal_lead not seen.** One coastal candidate (Anchorage), capped before the writer, so no text to
+   read. 2nd cycle without a coastal text; absence of opportunity, not a fix.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: reject the Yakutsk/Newman draft from the dashboard. Asked Dec 4; it is now past 48h and the write
+  path here is still 403.
+- Operator: Bertrand went unreported. Five `evidence_contract` holds on the RFC-822 `when`; lat/lon and
+  pressure also null in the bundle. The next JTWC storm will hit the same wall. Logging only; the fix is in
+  code this routine doesn't touch.
+- Operator: `absolute_extreme` scored 86 and 88 and stopped at `type_has_no_automatic_arming_route`. If that
+  is deliberate, nothing to do. Noting it because the gust type posts at 81.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped. State
+  gist logged "size 7399232B approaching gist inline cliff" at Dec 5 10:34Z, and has hovered at 7.32–7.43 MB
+  since Dec 4.
+
+---
+
 ## 2026-12-04 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 4 10:19Z, `_state_rev` 3660,
