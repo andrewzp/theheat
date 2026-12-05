@@ -5,7 +5,8 @@ import { mergePublicationControl } from "./publication-control.js"
 import { mergeUsageLedgers } from "./usage-ledger.js"
 import { DatabaseSync } from "node:sqlite"
 import { createHash } from "node:crypto"
-import { parseGistDocument, stringifyGistDocument, assertGistEvidenceUnchanged, gistDraftNumericIdentity } from "./lossless-gist.js"
+import { GIST_EDIT_MAX_BYTES, assertGistEditByteLimit, parseGistDocument, stringifyGistDocument, assertGistEvidenceUnchanged, gistDraftNumericIdentity } from "./lossless-gist.js"
+import { completeGistInventory, inlineGistFileText, rawGistStateReference } from "./gist-state-inventory.js"
 import { STATE_DEFAULTS, METADATA_JSON_KEYS, DRAFT_RETENTION } from "./state-contract.js"
 import { decisionRevision, draftIdentity, fingerprint, mergePassiveMaps, passiveComparisonValue, normalizePassiveSnapshots } from "./draft-revisions.js"
 import { decideReconciliation } from "./delivery-reconciliation.js"
@@ -415,6 +416,25 @@ export function mergeDrafts(current = [], incoming = [], maxItems = DRAFT_RETENT
   return retainDrafts(ordered, maxItems, { now })
 }
 
+function runRetentionConflict(current, incoming) {
+  // Match the Python writer's rule so a dashboard save retains the conflict
+  // even when its normally selected run carries only one of the two outcomes.
+  const flagged = (run, key) => Object.hasOwn(run, key) && run[key] !== false
+  const excluded = run => flagged(run, "configuration_only") || flagged(run, "collection_paused")
+  const completed = run => ["success", "partial_failure", "failed"].includes(run.status)
+  if (flagged(current, "retention_conflict") || flagged(incoming, "retention_conflict")) return true
+  if (!completed(current) || !completed(incoming)) return false
+  if (excluded(current) !== excluded(incoming)) return true
+  const outcome = run => {
+    if (!Array.isArray(run.sources)) return null
+    const stages = run.sources.filter(stage => stage?.source === "synthesis_fire_drought_heat")
+    return stages.length === 0 ? null
+      : stages.length === 1 && stages[0].status === "success" && run.status !== "failed"
+  }
+  const earlier = outcome(current), later = outcome(incoming)
+  return earlier !== null && later !== null && earlier !== later
+}
+
 function mergeRunHistory(current = [], incoming = [], maxItems = 20) {
   const merged = new Map()
   const anonymous = []
@@ -438,9 +458,9 @@ function mergeRunHistory(current = [], incoming = [], maxItems = 20) {
       parseTimestamp(copy.ended_at || copy.started_at),
       copy.sources?.length || 0,
     ]
-    if (compareTuple(candidateKey, existingKey) >= 0) {
-      merged.set(copy.id, copy)
-    }
+    const selected = compareTuple(candidateKey, existingKey) >= 0 ? copy : existing
+    if (runRetentionConflict(existing, copy)) selected.retention_conflict = true
+    merged.set(copy.id, selected)
   })
 
   return [...merged.values(), ...anonymous]
@@ -457,8 +477,24 @@ function mergeErrors(current = [], incoming = [], maxItems = 50) {
     seen.add(key)
     merged.push(structuredClone(error))
   })
-  merged.sort((a, b) => parseTimestamp(a.ts) - parseTimestamp(b.ts))
-  return merged.slice(-maxItems)
+  // The Python writer retains microseconds. Sort the full list at that
+  // precision before the cap discards the oldest diagnostic records.
+  const errorTime = (error) => {
+    const fraction = typeof error.ts === "string" ? error.ts.match(/\.(\d+)/)?.[1] : undefined
+    return [parseTimestamp(error.ts), Number((fraction || "").padEnd(6, "0").slice(3, 6))]
+  }
+  merged.sort((a, b) => compareTuple(errorTime(a), errorTime(b)))
+  let newestSizeWarning = null
+  let newestSizeTime = null
+  for (const error of merged) {
+    if (error.source !== "state_size") continue
+    const time = errorTime(error)
+    if (newestSizeTime === null || compareTuple(time, newestSizeTime) > 0) {
+      newestSizeWarning = error
+      newestSizeTime = time
+    }
+  }
+  return merged.filter((error) => error.source !== "state_size" || error === newestSizeWarning).slice(-maxItems)
 }
 
 function mergeSuppressions(current = [], incoming = [], maxItems = 200) {
@@ -556,7 +592,36 @@ function mergeState(current, incoming) {
   })
 }
 
-async function readGistState({ preserveNumbers = false, includeRuntimeReport = false, includeRoute = false, includeResults = false } = {}) {
+async function readRawGistState(gist, file, gistId, { signal, forEdit }) {
+  const raw = rawGistStateReference(gist, file, gistId)
+  if (!raw) {
+    throw new Error("Gist raw state metadata does not match the configured state file")
+  }
+  if (forEdit) assertGistEditByteLimit(raw.bytes)
+  try {
+    const rawDeadline = AbortSignal.timeout(30000)
+    const response = await fetch(raw.url, {
+      cache: "no-store", credentials: "omit", redirect: "error",
+      signal: signal ? AbortSignal.any([signal, rawDeadline]) : rawDeadline,
+    })
+    if (response.status !== 200 || !response.body) throw new Error("Unavailable file")
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+    let size = 0
+    const parts = []
+    for await (const chunk of response.body) {
+      size += chunk.byteLength
+      if (size > raw.bytes) throw new Error("Unexpected file length")
+      parts.push(decoder.decode(chunk, { stream: true }))
+    }
+    if (size !== raw.bytes) throw new Error("Unexpected file length")
+    parts.push(decoder.decode())
+    return parts.join("")
+  } catch {
+    throw new Error("Gist raw state could not be read as complete UTF-8")
+  }
+}
+
+async function readGistState({ preserveNumbers = false, forEdit = false, includeRuntimeReport = false, includeRoute = false, includeResults = false, signal } = {}) {
   const gistId = configuredGistId()
   if (!gistId) {
     const state = structuredClone(DEFAULT_STATE)
@@ -566,25 +631,24 @@ async function readGistState({ preserveNumbers = false, includeRuntimeReport = f
   const res = await fetch(`https://api.github.com/gists/${gistId}`, {
     headers: gistHeaders(),
     cache: "no-store",
+    ...(signal ? { signal } : {}),
   })
   if (!res.ok) {
     const errorText = await res.text()
     throw new Error(`Failed to read state: ${res.status} ${errorText}`)
   }
   const gist = await res.json()
-  const stateFile = gist?.files?.["state.json"]
-  let content = stateFile?.content
-  if (stateFile?.truncated && stateFile?.raw_url) {
-    const rawRes = await fetch(stateFile.raw_url, {
-      headers: gistHeaders(),
-      cache: "no-store",
-    })
-    if (!rawRes.ok) {
-      const errorText = await rawRes.text()
-      throw new Error(`Failed to read raw state: ${rawRes.status} ${errorText}`)
-    }
-    content = await rawRes.text()
+  if (!completeGistInventory(gist, gistId)) {
+    throw new Error("Gist state file inventory is incomplete or does not match")
   }
+  const stateFile = gist?.files?.["state.json"]
+  if (stateFile && Object.hasOwn(stateFile, "truncated") && typeof stateFile.truncated !== "boolean") {
+    throw new Error("Gist state truncation flag is invalid")
+  }
+  if (!stateFile) throw new Error("state.json not found in Gist")
+  const content = stateFile.truncated ? await readRawGistState(gist, stateFile, gistId, { signal, forEdit: preserveNumbers || forEdit })
+    : inlineGistFileText(stateFile, "state.json")
+  if (content === null) throw new Error("Gist inline state does not match its metadata")
   if (!content) {
     throw new Error("state.json not found in Gist")
   }
@@ -596,8 +660,13 @@ async function readGistState({ preserveNumbers = false, includeRuntimeReport = f
       ...(includeRoute ? { route: routeRecordFromFiles(gist?.files) } : {}),
       ...(includeResults ? (() => { const resultsDocument = resultsDocumentFromFiles(gist?.files); return { results: resultsDocument.results, resultsDocument } })() : {}) }
   }
+  if (forEdit && !stateFile.truncated) assertGistEditByteLimit(Buffer.byteLength(content, "utf8"))
   const raw = JSON.parse(content), state = normalizeState(raw)
-  return includeRuntimeReport ? { state, runtimeReport: decodeRuntimeReportFile(gist?.files?.[RUNTIME_REPORT_FILE]), publicationInventoryKnown: publicationInventoryKnown(raw) } : state
+  return includeRuntimeReport ? {
+    state, runtimeReport: decodeRuntimeReportFile(gist?.files?.[RUNTIME_REPORT_FILE]),
+    publicationInventoryKnown: publicationInventoryKnown(raw),
+    editCapacity: { bytes: Buffer.byteLength(content, "utf8"), limit_bytes: GIST_EDIT_MAX_BYTES },
+  } : state
 }
 
 async function writeGistState(state, document) {
@@ -924,7 +993,7 @@ export function getStateBackend() {
   return configuredBackend()
 }
 
-export async function readStateStore(request) {
+export async function readStateStore(request, { forEdit = false } = {}) {
   if (previewConfigured()) return (await localCommandRequest(request, "/state")).payload.state
   if (configuredBackend() === "sqlite") {
     const db = connectDb()
@@ -935,14 +1004,14 @@ export async function readStateStore(request) {
       db.close()
     }
   }
-  return readGistState()
+  return readGistState({ forEdit })
 }
 
-export async function readStateWithRuntimeReport(request) {
+export async function readStateWithRuntimeReport(request, { signal } = {}) {
   if (previewConfigured() || configuredBackend() !== "gist") {
     return { state: await readStateStore(request), runtimeReport: null, publicationInventoryKnown: false }
   }
-  return readGistState({ includeRuntimeReport: true })
+  return readGistState({ includeRuntimeReport: true, signal })
 }
 
 export async function writeStateStore(state) {

@@ -6,7 +6,7 @@ import {
   failingWorkflows,
   isBotWorkflow,
   collectionPauseSummary,
-  recordedBotLaneStarts,
+  alertsCollectionPresentation,
   botActivityPresentation,
   postingStatePresentation,
 } from "../../lib/automation-status.js"
@@ -35,7 +35,7 @@ function dotColorForRoutine(routine) {
   return "green"
 }
 
-export function AutomationStatusStrip({ status, error, runHistory, localPreview = false }) {
+export function AutomationStatusStrip({ status, error, localPreview = false }) {
   if (localPreview === true) {
     return (
       <div className="automation-strip">
@@ -67,7 +67,8 @@ export function AutomationStatusStrip({ status, error, runHistory, localPreview 
   const failing = failingWorkflows(status)
   const pause = collectionPauseSummary(status)
   const botWorkflow = workflows.find(isBotWorkflow)
-  const starts = recordedBotLaneStarts(runHistory)
+  const saved = status.saved_bot_lanes
+  const alerts = alertsCollectionPresentation(saved, status.collection_pause)
   const activity = botActivityPresentation(botWorkflow?.current_activity)
 
   return (
@@ -154,11 +155,12 @@ export function AutomationStatusStrip({ status, error, runHistory, localPreview 
             )}
           </div>
         )}
-        <p className="automation-retained-run">
-          {starts.alerts ? `Latest saved alerts run started ${new Date(starts.alerts).toUTCString()}.` : "No saved alerts run start."}
+        <p className={alerts.overdue ? "automation-collection-overdue" : "automation-retained-run"} role="status">
+          {alerts.overdue && <strong>Alerts collection overdue. </strong>}
+          {alerts.at ? `Last saved alerts run started ${new Date(alerts.at).toUTCString()}.` : "Saved alerts run timing unavailable."}
         </p>
         <p className="automation-retained-run">
-          {starts.dueSender ? `Latest saved due-sender run started ${new Date(starts.dueSender).toUTCString()}.` : "No saved due-sender run start."}
+          {saved?.dueSender ? `Last saved due-sender run started ${new Date(saved.dueSender).toUTCString()}.` : "Saved due-sender timing unavailable."}
         </p>
       </div>
     </>

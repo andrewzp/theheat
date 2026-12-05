@@ -240,6 +240,7 @@ class TestCycloneAlerts:
             event_id="nhc_tier_al012026_12_cat4",
             review_context=ANY,
             cooldown_exempt=True,
+            candidate_source="nhc",
             # The drain always requests result_out now (billing circuit breaker).
             result_out=ANY,
         )
@@ -1139,6 +1140,7 @@ class TestCH4Alerts:
             legacy_type="ch4_milestone",
             event_id="ch4_milestone_1940ppb",
             review_context=ANY,
+            candidate_source="ch4_milestone",
             # The drain always requests result_out now (billing circuit breaker).
             result_out=ANY,
         )
@@ -2734,7 +2736,7 @@ class TestPerCycleCapCleanup:
 
 
 class TestSynthesisRecording:
-    def test_fire_in_us_records_component(self, monkeypatch):
+    def test_thermal_point_is_collected_without_a_state_synthesis_component(self, monkeypatch):
         from copy import deepcopy
         from src.state import DEFAULT_STATE
         from src import main
@@ -2751,10 +2753,13 @@ class TestSynthesisRecording:
         monkeypatch.setattr(main.open_meteo, "check_extreme_signals_for_cities",
                             lambda cities: ([], []))
 
-        main.run_alerts(bot_state)
+        run = {"id": "invented-thermal-collection", "sources": []}
+        main.run_alerts(bot_state, run)
 
-        fires = bot_state["synthesis_components"]["fires"].get("California", [])
-        assert any(f["event_id"] == fake_fire.event_id for f in fires)
+        source = next(row for row in run["sources"] if row["source"] == "firms")
+        assert source["status"] == "success"
+        assert source["observed"] == source["promoted"] == 1
+        assert bot_state["synthesis_components"]["fires"] == {}
 
 
 class TestSynthesisStage:

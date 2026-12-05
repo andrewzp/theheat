@@ -64,7 +64,7 @@ function state(drafts = []) {
   return { drafts, run_history: [run], publication_control: { retired_epochs: [] }, publish_ledger: {} }
 }
 
-function wire(saved, { failRead = false, runtimeReport = null } = {}) {
+function wire(saved, { failRead = false, runtimeReport = null, paused = false, runs = [] } = {}) {
   configure()
   const calls = []
   global.fetch = async (input, init) => {
@@ -77,9 +77,9 @@ function wire(saved, { failRead = false, runtimeReport = null } = {}) {
       if (failRead) return { ok: false, status: 503, text: async () => "invented read failure" }
       body = { files: { "state.json": { content: JSON.stringify(saved), truncated: false },
         ...(runtimeReport ? { "runtime-inventory.json": { content: JSON.stringify(runtimeReport), truncated: false } } : {}) } }
-    } else if (url.pathname.endsWith("/runs")) body = { workflow_runs: [] }
+    } else if (url.pathname.endsWith("/runs")) body = { workflow_runs: runs }
     else if (url.pathname.includes("/actions/workflows/")) body = { state: "active" }
-    else if (url.pathname.endsWith("/THEHEAT_PRODUCTION_PAUSED")) body = { value: "0" }
+    else if (url.pathname.endsWith("/THEHEAT_PRODUCTION_PAUSED")) body = { value: paused ? "1" : "0" }
     else if (url.pathname.includes("/actions/variables/")) return { ok: false, status: 404 }
     else assert.fail("Unowned request: " + url.pathname)
     return { ok: true, status: 200, json: async () => body, text: async () => JSON.stringify(body) }
@@ -101,6 +101,7 @@ async function read(saved, options) {
 // and all real local imports, with no production component substitutions.
 const require = createRequire(import.meta.url), modules = new Map()
 function component(filename) {
+  if (filename.endsWith(".json")) return require(filename)
   if (modules.has(filename)) return modules.get(filename).exports
   const module = { exports: {} }
   modules.set(filename, module)
@@ -113,6 +114,28 @@ function component(filename) {
 }
 const { AutomationStatusStrip } = component(fileURLToPath(new URL("../app/components/AutomationStrip.js", import.meta.url)))
 const html = status => renderToStaticMarkup(createElement(AutomationStatusStrip, { status }))
+
+test("the rendered strip flags overdue collection separately from a successful sender", async () => {
+  const now = Date.now()
+  const alertsAt = new Date(now - 6 * 3600_000).toISOString()
+  const senderAt = new Date(now - 60_000).toISOString()
+  const saved = { drafts: [], run_history: [
+    { mode: "auto_publish_due", started_at: senderAt },
+    { mode: "alerts", started_at: alertsAt, status: "failed" },
+  ] }
+  const runs = [{ id: 1, status: "completed", conclusion: "success", created_at: senderAt }]
+  const result = await read(saved, { runs })
+  const warning = html(result)
+  assert.match(warning, /Last recorded bot workflow: success/)
+  assert.match(warning, /role="status"><strong>Alerts collection overdue\. /)
+  assert.match(warning, /Last saved due-sender run started/)
+  assert.ok(warning.includes(new Date(alertsAt).toUTCString()))
+  assert.ok(warning.includes(new Date(senderAt).toUTCString()))
+  assert.doesNotMatch(html(await read(saved, { runs, paused: true })), /Alerts collection overdue/)
+  const unknown = html(await read(saved, { runs, failRead: true }))
+  assert.match(unknown, /Saved alerts run timing unavailable/)
+  assert.doesNotMatch(unknown, /Alerts collection overdue/)
+})
 
 test("revoked source-held policy recommendation is attention, never an automatic approval in the actual strip", async () => {
   const d = draft()

@@ -13,9 +13,171 @@ import pytest
 
 from src.data import source_product_contracts as products
 from src.data.source_registry import CONTRACTS
+from src.evaluation import global_readiness
 
 ROOT = Path(__file__).resolve().parents[1]
 BY_ID = products.legs_by_id()
+
+
+@pytest.fixture
+def reviewed_noaa_v11():
+    """Reconstruct the exact checked 83e769fd export using the shared builder."""
+    ocean = replace(
+        BY_ID["nino12_monthly_record.completed_month_departure"],
+        product_id="nino12_monthly_record.oisst_monthly_departures",
+        chain="nino12_monthly_record",
+        upstream="noaa_cpc.oisst_v2_1_monthly_nino12",
+        product="NOAA CPC OISST v2.1 monthly Niño 1+2 departures",
+        geographic_limit="Eastern Pacific off Peru and Ecuador in the NOAA Niño 1+2 region.",
+        time_limit="Previous completed month of a contiguous monthly series from January 1982.",
+        units_limit="Sea-surface temperature departures in degrees C from the 1991–2020 baseline.",
+        provenance="NOAA CPC monthly table and a retained comparison with all earlier rows in the series since 1982.",
+        request_bound="One fixed HTTPS transfer per capture or reread, with no retries or redirects and a 128 KiB response bound.",
+        disposition="Explicit nomination and manual review. Scope is the record monthly departure within this regional series.",
+    )
+    legs = [leg for leg in products.LEGS if leg.source_id not in {"nino12_monthly_record", "nws_lox_cli_cma"}]
+    catalogue = next(index for index, leg in enumerate(legs) if leg.product_id == "awc_observed.station_catalogue")
+    legs.insert(catalogue, ocean)
+    registry = tuple(row for row in CONTRACTS if row.source_id != "nws_lox_cli_cma")
+    document = products.product_contract_document(tuple(legs), registry, schema=products.OCEAN_RECORD_SCHEMA)
+    assert document["contracts_sha256"] == "bbe9bb57b551a8a5b97f3220e6c1ecfcc7bb7e8fbdb02bdac013cb644485d626"
+    return document
+
+
+def test_readiness_keeps_both_exact_v11_inventories(reviewed_noaa_v11):
+    broad = products.product_contract_document(schema=products.OCEAN_RECORD_SCHEMA)
+    assert broad["contracts_sha256"] == "847c2f1f964e027616f9965cc22710c86c72dbd03345a9b5ad21a22381a4c917"
+    envelope = {"schema_version": 1, "assessment_cutoff": "2026-12-05T16:00:00Z"}
+    components = [{"component_type": "source_products", "export": document}
+                  for document in (reviewed_noaa_v11, broad)]
+    for component in components:
+        [row] = global_readiness.assess({**envelope, "components": [component]})["components"]
+        assert row["status"] == "current"
+    report = global_readiness.assess({**envelope, "components": components})
+    assert all(row["status"] == "held" and row["reasons"] == ["revision_order_unknown"]
+               for row in report["components"])
+    facts = {row["identity"]: row["facts"] for row in report["components"]}
+    narrow_facts = facts["contracts:" + reviewed_noaa_v11["contracts_sha256"]]
+    broad_facts = facts["contracts:" + broad["contracts_sha256"]]
+    assert narrow_facts["adapters"] == 37 and broad_facts["adapters"] == 38
+    assert set(narrow_facts["product_ids"]) - set(broad_facts["product_ids"]) == {
+        "nino12_monthly_record.oisst_monthly_departures",
+    }
+    assert set(broad_facts["product_ids"]) - set(narrow_facts["product_ids"]) == {
+        "nino12_monthly_record.completed_month_departure", "nws_lox_cli_cma.completed_daily_rainfall",
+    }
+    assert "current_availability_unverified" in narrow_facts["unmet_codes"]
+
+
+def test_edited_noaa_v11_cannot_be_made_historical_by_rehashing(reviewed_noaa_v11):
+    ocean = next(row for row in reviewed_noaa_v11["products"] if row["source_id"] == "nino12_monthly_record")
+    ocean["request_bound"] = "Unlimited transfers."
+    with pytest.raises(ValueError, match="source_product_export_digest"):
+        products.decode_product_contract_document(reviewed_noaa_v11)
+    with pytest.raises(ValueError, match="source_product_inventory"):
+        products.decode_product_contract_document(_rehashed(reviewed_noaa_v11))
+
+
+def test_v13_inventory_names_the_completed_reports_without_granting_reuse():
+    previous = products.product_contract_document(schema=products.GHCN_REUSE_SCHEMA)
+    current = products.product_contract_document(schema=products.C3S_ATTRIBUTION_SCHEMA)
+    old = {row["product_id"]: row for row in previous["products"]}
+    new = {row["product_id"]: row for row in current["products"]}
+    rainfall_id = "nws_lox_cli_cma.completed_daily_rainfall"
+    ocean_id = "nino12_monthly_record.completed_month_departure"
+    streak_id = "c3s_daily_record.finalized_streak"
+    assert new.keys() - old.keys() == {rainfall_id, ocean_id, streak_id}
+    assert {key: new[key] for key in old} == old
+    added = new[rainfall_id]
+    assert added["status"] == "conditional" and added["data_kind"] == "observed_station"
+    assert added["configured_collection_rule"].startswith("Default OFF.")
+    assert set(added["health_keys"]) == {"nws_lox_cli_cma"}
+    assert all(added[field] is None for field in products.UNKNOWN_FIELDS)
+    assert added["claim_permission_granted"] is False and added["claim_permissions"] == []
+    ocean = new[ocean_id]
+    assert ocean["status"] == "conditional" and ocean["data_kind"] == "derived_index"
+    assert "manually reviewed" in ocean["configured_collection_rule"]
+    assert ocean["upstream"] == "noaa_cpc.nino12_oisst_monthly"
+    assert all(ocean[field] is None for field in products.UNKNOWN_FIELDS)
+    assert ocean["claim_permission_granted"] is False and ocean["claim_permissions"] == []
+    assert products.serving_disposition("nino12_monthly_record", status="success")["serving_product_ids"] == []
+    streak = new[streak_id]
+    assert (streak["status"], streak["data_kind"]) == ("conditional", "reanalysis")
+    assert "manual-review" in streak["configured_collection_rule"]
+    assert streak["provider_quota"] is None and streak["cost"] is None
+    assert streak["claim_permission_granted"] is False and streak["claim_permissions"] == []
+    assert products.serving_disposition("c3s_daily_record", status="success")["serving_product_ids"] == []
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+
+    # A new document cannot be disguised as an older complete inventory.
+    without_copernicus_terms = products.product_contract_document(schema=products.C3S_DAILY_SCHEMA)
+    without_copernicus_terms["schema"] = products.COMPLETED_RAINFALL_SCHEMA
+    with pytest.raises(ValueError, match="source_product_parent"):
+        products.decode_product_contract_document(_rehashed(without_copernicus_terms))
+
+
+def test_copernicus_keeps_prior_ocean_and_rainfall_inventory_byte_identical():
+    previous = products.product_contract_document(schema=products.OCEAN_RECORD_SCHEMA)
+    serialized = json.dumps(previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert hashlib.sha256(serialized.encode()).hexdigest() == (
+        "9423cd981d0745423430461fc2f83b85c6ecf6a411b3bef97de1b9cdd974c8f5"
+    )
+    assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
+
+
+def test_copernicus_documents_the_exact_daily_csv_without_changing_other_products():
+    archival = products.product_contract_document(schema=products.C3S_DAILY_SCHEMA)
+    serialized = json.dumps(archival, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert hashlib.sha256(serialized.encode()).hexdigest() == (
+        "9751b7c20ebebf9ae19dc44483c0e19c674c82bbdc5d00716eb59f23dc51bc53"
+    )
+    assert products.verify_product_contract_document(archival) == archival["contracts_sha256"]
+    old = {row["product_id"]: row for row in archival["products"]}
+    current = products.product_contract_document(schema=products.C3S_ATTRIBUTION_SCHEMA)
+    new = {row["product_id"]: row for row in current["products"]}
+    product = "c3s_daily_record.finalized_streak"
+    assert new.keys() == old.keys()
+    assert {key for key in new if new[key] != old[key]} == {product}
+    updated = new[product]
+    expected_sources = [products._C3S_PULSE_ARCHIVE, products._C3S_PULSE_DOCS, products._C3S_PULSE_LICENSE]
+    assert updated["provider_cadence"]["status"] == "documented"
+    assert updated["reuse_rights"]["status"] == "partial"
+    assert updated["reuse_rights"]["references"] == [{"url": url, "sha256": digest} for url, digest in expected_sources]
+    assert updated["reuse_rights"]["checked_at"] == products._C3S_PULSE_CHECKED_AT
+    assert "CC BY 4.0" in updated["reuse_rights"]["summary"]
+    assert {key: value for key, value in updated.items() if key not in {"provider_cadence", "reuse_rights"}} == {
+        key: value for key, value in old[product].items() if key not in {"provider_cadence", "reuse_rights"}
+    }
+    forged = replace(BY_ID[product], upstream="copernicus_c3s.era5_monthly_bulletin")
+    assert products._provider_fields(forged) == dict.fromkeys(products.UNKNOWN_FIELDS)
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+    with pytest.raises(ValueError, match="source_product_export_permission"):
+        products.decode_product_contract_document(_rehashed({**current, "schema": products.C3S_DAILY_SCHEMA}))
+
+
+def test_airport_collection_change_has_its_own_inventory_version():
+    previous = products.product_contract_document(schema="theheat.source-product-contracts/v13")
+    serialized = json.dumps(previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert hashlib.sha256(serialized.encode()).hexdigest() == (
+        "db3e6db5d5297920f5bf49e7221b652e832d890f2b953605c25edf1b8c5f8db7"
+    )
+    assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
+    current = products.product_contract_document()
+    assert current["schema"] == "theheat.source-product-contracts/v14"
+    old = {row["product_id"]: row for row in previous["products"]}
+    new = {row["product_id"]: row for row in current["products"]}
+    assert new.keys() == old.keys()
+    changed = {"awc_observed.metar_observations", "awc_observed.station_catalogue"}
+    assert {key for key in new if new[key] != old[key]} == changed
+    airport = next(row for row in CONTRACTS if row.source_id == "awc_observed")
+    for key in changed:
+        assert new[key] == {**old[key], "configured_collection_rule": airport.collection_rule}
+    assert airport.collection_rule.endswith("Scheduled and verified catch-up candidates are held.")
+    assert set(current) == set(previous)
+    assert {key for key in current if current[key] != previous[key]} == {"schema", "products", "contracts_sha256"}
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+    with pytest.raises(ValueError, match="source_product_export_row"):
+        products.decode_product_contract_document(_rehashed({**current, "schema": previous["schema"]}))
 
 
 def test_nifc_report_contract_names_its_actual_clock_and_scoped_check():
@@ -58,52 +220,19 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 37
+    assert len(CONTRACTS) == 39
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
-    # advisory, observed airport comparison and owner-supplied regional observed packets (W05) are explicit,
-    # default-absent adapters, not autonomous feeds.
+    # advisory, observed airport comparison, completed rainfall and ocean
+    # reports, and regional observations are additional configured adapters.
     assert len([row for row in CONTRACTS
                 if row.source_id not in ("official_warning", "nhc_advisory", "regional_observed",
                                          "nwps_major_forecasts", "c3s_monthly", "awc_observed",
-                                         "nino12_monthly_record")]) == 30
+                                         "nws_lox_cli_cma", "nino12_monthly_record", "c3s_daily_record")]) == 30
     for row in CONTRACTS:
         legs = [leg for leg in products.LEGS if leg.source_id == row.source_id]
         assert legs and {key for leg in legs for key in leg.health_keys} == set(row.health_keys)
         # No manufactured "unknown" product per adapter: every leg names real code.
         assert all(leg.code_refs for leg in legs)
-
-
-def test_nino12_product_export_keeps_prior_inventory_and_declares_exact_manual_scope():
-    previous = products.product_contract_document(schema="theheat.source-product-contracts/v9")
-    current = products.product_contract_document()
-    source_id = "nino12_monthly_record"
-    [added] = [row for row in current["products"] if row["source_id"] == source_id]
-    assert [row for row in current["products"] if row["source_id"] != source_id] == previous["products"]
-    assert [row for row in current["adapters"] if row["source_id"] != source_id] == previous["adapters"]
-    assert added["provider"] == "noaa_cpc" and added["data_kind"] == "derived_index"
-    assert added["status"] == "conditional" and "manually reviewed" in added["configured_collection_rule"]
-    assert added["upstream"] == "noaa_cpc.oisst_v2_1_monthly_nino12"
-    assert added["claim_permission_granted"] is False
-    assert all(added[field] is None for field in products.UNKNOWN_FIELDS)
-    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
-    assert products.serving_disposition(source_id, status="success")["serving_product_ids"] == []
-
-
-@pytest.mark.parametrize(("version", "digest"), [
-    (1, "9642145d299b8ccb3bbfb273d8bc4f773d9f15420e715e4d7663b5fb0a1f793d"),
-    (2, "8e62a0c9286a7c13ed6c1f174b4e0677c8200d9cd26f2912d581d18beff7c50d"),
-    (3, "d5819ca2cebf14d6b9b4e228068683d56fad3e630e94901ba14efd3553e25109"),
-    (4, "4259529d8814a9122aaf7f27bac65aa98e90f360053515477d7555617493ebbd"),
-    (5, "5e24fa251ef2b69fb32ade64d8c4d61c73c7f5c6652b5d80d7d17693035ab6d4"),
-    (6, "339ee401017652ea7da65a411b0f39e017518d2bbaa947e495a70a919d1cffc5"),
-    (7, "9f402cebd6afdb957255fcb88be34400e4ab72df082f1037950c35181a8eae2b"),
-    (8, "02b752db87d440de8800dbf4eb6b76171e11efee7f3d126998ea136c8cd93ea6"),
-    (9, "a14a21e435d9a868d2d66c563f5cd2b4deb38d10052b0ce660afd7fde6430403"),
-])
-def test_nino12_does_not_change_historical_product_export_identity(version, digest):
-    document = products.product_contract_document(schema=f"theheat.source-product-contracts/v{version}")
-    assert document["contracts_sha256"] == digest
-    assert products.verify_product_contract_document(document) == digest
 
 
 def test_every_code_and_restriction_reference_names_a_real_module_symbol():
@@ -184,6 +313,20 @@ def test_first_families_keep_observed_model_satellite_warning_and_discovery_dist
 def test_invalid_contracts_refuse(product_id, change, code):
     with pytest.raises(ValueError, match=f"source_product_{code}"):
         products.validate_legs(_mutated(product_id, **change))
+
+
+@pytest.mark.parametrize("schema", [products.COMPLETED_RAINFALL_SCHEMA, products.SCHEMA])
+def test_nws_warning_cannot_be_exported_as_a_station_observation(schema):
+    legs = _mutated("nws_alerts.active_alerts", data_kind="observed_station",
+                    claim_restrictions=("record_needs_qualified_history",))
+    with pytest.raises(ValueError, match="source_product_kind_provider"):
+        products.product_contract_document(legs, schema=schema)
+
+
+def test_nws_rainfall_observation_requires_its_exact_bulletin():
+    legs = _mutated("nws_lox_cli_cma.completed_daily_rainfall", upstream="nws.alerts_active")
+    with pytest.raises(ValueError, match="source_product_kind_provider"):
+        products.product_contract_document(legs)
 
 
 def test_dropping_an_adapter_or_one_of_its_health_keys_refuses():

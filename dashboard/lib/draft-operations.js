@@ -9,7 +9,7 @@ import { HOLD_MESSAGES, automaticTextHold } from "./automatic-text.js"
 import { dashboardEditorialPolicy } from "./editorial-policy.js"
 import { observedWeatherHold, OBSERVED_WEATHER_MESSAGE } from "./observed-weather.js"
 import { dashboardAutomaticPolicy } from "./publication-control.js"
-import { assertMediaCurrent, assertNino12ImageReview, assertSavedSourceTiming } from "./draft-decision-confirm.js"
+import { assertMediaCurrent, assertNino12ImageReview, assertObservationSourceTiming, assertSavedSourceTiming } from "./draft-decision-confirm.js"
 import {
   authorizeDraft,
   draftIdentity,
@@ -89,7 +89,7 @@ export function applyBulkReject(record, currentState, expected, threshold) {
 // One single-draft operation. `prepareMedia(draft, expectedMediaSha256, retainedInputSha256)` returns
 // the checked media descriptor; `now()` is the decision clock; `newPublishIntentId()` names an approval.
 export async function applyDraftAction(draft, state, { runtimeReport = null, action, body, prepareMedia,
-  now = () => new Date(), newPublishIntentId = () => globalThis.crypto.randomUUID() }) {
+  now = () => new Date(Date.now()), newPublishIntentId = () => globalThis.crypto.randomUUID() }) {
   let publishIntentId
   let autoApproveAt
   let minutes
@@ -103,11 +103,13 @@ export async function applyDraftAction(draft, state, { runtimeReport = null, act
       && observedWeatherHold(draft, editorialPolicy.policy?.flags?.observed_weather_only)) {
     fail(OBSERVED_WEATHER_MESSAGE, 409, "editorial_forecast_excluded")
   }
-  if (["review", "approve", "auto_approve"].includes(action)) assertSavedSourceTiming(draft, action)
+  if (CONFIRM_ACTIONS.includes(action)) assertSavedSourceTiming(draft, action, undefined, nowMs())
   if (action === "review" || action === "approve") assertNino12ImageReview(draft, editorialPolicy.policy)
   if (action === "attach_graphic") {
+    assertObservationSourceTiming(draft, nowMs())
     // Store-backed images also name their exact retained input (CRW packet or published asset).
     const descriptor = await prepareMedia(draft, body.expectedMediaSha256, body.retainedInputSha256 ?? null)
+    assertObservationSourceTiming(draft, nowMs())
     invalidateMediaAttachment(draft, descriptor)
   } else if (action === "remove_graphic") {
     invalidateMediaAttachment(draft, null)
@@ -177,7 +179,9 @@ export async function applyDraftAction(draft, state, { runtimeReport = null, act
     if (policy.can_auto_approve === false) fail("This draft type requires manual approval", 400, "manual_only")
     minutes = Number(delayMinutes ?? policy.recommended_delay_minutes ?? 30)
     if (!Number.isFinite(minutes) || minutes < 5 || minutes > 1440) fail("Delay must be between 5 and 1440 minutes", 400, "invalid_delay")
-    autoApproveAt = new Date(nowMs() + minutes * 60 * 1000).toISOString()
+    const scheduledFrom = nowMs(), scheduledAt = scheduledFrom + minutes * 60 * 1000
+    assertObservationSourceTiming(draft, scheduledFrom, scheduledAt)
+    autoApproveAt = new Date(scheduledAt).toISOString()
     revokeApproval(draft)
     authorizeDraft(draft, "auto", null, publication.epoch, editorialPolicy.policy)
     draft.auto_approve_at = autoApproveAt
@@ -187,7 +191,7 @@ export async function applyDraftAction(draft, state, { runtimeReport = null, act
   } else if (action === "approve") {
     assertPending(draft)
     assertReviewed(draft, editorialPolicy.policy)
-    assertMediaCurrent(draft)
+    assertMediaCurrent(draft, nowMs())
     publishIntentId = newPublishIntentId()
     revokeApproval(draft)
     authorizeDraft(draft, "manual", publishIntentId, null, editorialPolicy.policy)

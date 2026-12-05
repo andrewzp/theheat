@@ -12,6 +12,7 @@ import { buildProductHealth } from "../../../lib/product-health.js"
 import { graphicAvailabilityPayload } from "../../../lib/graphic-availability.js"
 import { buildCostEvidence } from "../../../lib/cost-evidence.js"
 import { nwsSourceTiming } from "../../../lib/nws-source-timing.js"
+import { observationWindowHold } from "../../../lib/observation-window-hold.js"
 import { recoveredPublishedRecords, recoveredRecordFor, recoveryProvenanceMap } from "../../../lib/recovery-continuity.js"
 import { projectSuppression } from "../../../lib/rejected-copy.js"
 
@@ -38,7 +39,8 @@ function pendingDrafts(state, local = null, runtimeReport = null, provenance = {
   return (state?.drafts || [])
     .filter((d) => ["pending", "approved"].includes(d.status))
     .sort((a, b) => {
-      const sourceDiff = local ? 0 : Number(nwsSourceTiming(a, now).blocked) - Number(nwsSourceTiming(b, now).blocked)
+      const sourceDiff = local ? 0 : Number(nwsSourceTiming(a, now).blocked || observationWindowHold(a, now) !== null)
+        - Number(nwsSourceTiming(b, now).blocked || observationWindowHold(b, now) !== null)
       if (sourceDiff) return sourceDiff
       const priorityA = (a.score?.total || 0) + (a.candidate_score?.total || 0) * 0.35
       const priorityB = (b.score?.total || 0) + (b.candidate_score?.total || 0) * 0.35
@@ -53,9 +55,9 @@ function pendingDrafts(state, local = null, runtimeReport = null, provenance = {
           const recovery = recoveredRecordFor(d, state, { surface: "editor", provenance })
           return recovery ? { ...localDraftProjection(d, state, local), recovery } : localDraftProjection(d, state, local)
         }
-        return { ...projectDraft(d, dashboardEditorialPolicy(state, { runtimeReport }).policy), editorial_policy: dashboardEditorialPolicy(state, { runtimeReport }), automatic_publication: dashboardAutomaticPolicy(state, { runtimeReport }), publish_blocked: hasUnresolvedPublish(d, state), tweet_id: d.tweet_id ?? null }
+        return { ...projectDraft(d, dashboardEditorialPolicy(state, { runtimeReport }).policy), local_preview: false, editorial_policy: dashboardEditorialPolicy(state, { runtimeReport }), automatic_publication: dashboardAutomaticPolicy(state, { runtimeReport }), publish_blocked: hasUnresolvedPublish(d, state), tweet_id: d.tweet_id ?? null }
       } catch (error) {
-        return { ...d, text: typeof d.text === "string" ? d.text : "[Invalid draft text]", revision_identity: null, review_status: "conflict", review_kind: null, publish_blocked: true, review_error: error.message, tweet_id: d.tweet_id ?? null }
+        return { ...d, local_preview: false, text: typeof d.text === "string" ? d.text : "[Invalid draft text]", revision_identity: null, review_status: "conflict", review_kind: null, publish_blocked: true, review_error: error.message, tweet_id: d.tweet_id ?? null }
       }
     })
 }
@@ -173,7 +175,7 @@ export async function GET(request) {
 
   try {
     const local = previewConfigured() ? (await localCommandRequest(request, "/state")).payload : null
-    const { state, runtimeReport, publicationInventoryKnown } = local ? { state: local.state, runtimeReport: null } : await readStateWithRuntimeReport()
+    const { state, runtimeReport, publicationInventoryKnown, editCapacity } = local ? { state: local.state, runtimeReport: null } : await readStateWithRuntimeReport()
     results.local_preview = !!local
     if (local) { results.candidates = local.candidates || []; results.operator_role = local.role; results.operator_subject = local.operator_subject }
     if (local) results.localCostEvidence = localCostEvidence(local.local_cost)
@@ -188,6 +190,7 @@ export async function GET(request) {
     results.config = buildRuntimeConfig(state, { runtimeReport })
     results.codeRevision = codeRevisionEvidence(state, { deployment: results.deployment, runtimeReport })
     results.productHealth = buildProductHealth(state, { runtimeReport, publicationInventoryKnown })
+    if (editCapacity) results.productHealth.state_edit_capacity = editCapacity
   } catch (error) {
     if (previewConfigured()) return previewError(error)
     results.stateError = `Failed to fetch state store: ${error.message}`

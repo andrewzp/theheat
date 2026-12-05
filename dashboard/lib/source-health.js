@@ -1,7 +1,7 @@
 import { sourceHistoryTime } from "./source-history-time.js"
 
 import { sourceContract, sourceInventory } from "./source-registry.js"
-import { coverageRow, draftStatusCounts, sourceOutcome } from "./live-content-status.js"
+import { coverageRow, draftStatusCounts, sourceCheckWindow, sourceOutcome } from "./live-content-status.js"
 import { sourceIncidents } from "./source-incidents.js"
 import { selectionTrace } from "./selection-trace.js"
 import { rainfallReadiness } from "./rainfall-readiness.js"
@@ -443,6 +443,22 @@ export function sourceDetailsAreCurrent(state, run, row, clock, sourceKey, metri
     && metrics.every(metricMatches)
 }
 
+export function rainfallRecheckContext(state, run, row, clock) {
+  if (row?.source !== "gpm_imerg") return null
+  const outcomeMetrics = ["writer_attempted", "drafted"]
+  if (row.writer_attempted !== 1) {
+    return sourceDetailsAreCurrent(state, run, row, clock, "gpm_imerg", ["observed", "promoted", ...outcomeMetrics])
+      ? { run } : null
+  }
+  // Source health is written at acquisition, before the writer and draft counts are known.
+  const samples = state?.source_health?.gpm_imerg?.runs
+  const collected = Array.isArray(samples) ? samples.at(-1) : null
+  if (!collected || !sourceDetailsAreCurrent(state, run, row, clock, "gpm_imerg")) return null
+  const conflicting = outcomeMetrics.some(key => Object.hasOwn(collected, key)
+    && collected[key] !== 0 && collected[key] !== row[key])
+  return conflicting ? null : { run, acquiredAt: collected.ts }
+}
+
 export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Date().toISOString() } = {}) {
   const durableHealth = state?.source_health && Object.keys(state.source_health).length > 0
   const history = durableHealth
@@ -464,10 +480,11 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
     }
   }
   const clock = sourceHistoryTime([], { asOf }).as_of
+  const fullHistory = Array.isArray(state?.run_history) ? state.run_history : []
   // The newest retained row per source carries its plain outcome and coverage denominators.
   const latestRows = new Map()
   const latestRuns = new Map()
-  for (const run of Array.isArray(state?.run_history) ? state.run_history : []) {
+  for (const run of fullHistory) {
     for (const row of Array.isArray(run?.sources) ? run.sources : []) if (row?.source && !latestRows.has(row.source)) {
       latestRows.set(row.source, row)
       latestRuns.set(row.source, run)
@@ -478,7 +495,9 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
     const latest = latestRows.get(source.source)
     const run = latestRuns.get(source.source)
     source.outcome = sourceOutcome(latest ?? null, rejections, {
+      checkWindow: sourceCheckWindow(fullHistory, run, clock),
       rainfallNominationCurrent: source.source !== "gpm_imerg" || sourceDetailsAreCurrent(state, run, latest, clock, "gpm_imerg"),
+      rainfallRecheck: rainfallRecheckContext(state, run, latest, clock),
       ghcnIntakeContext: source.source === "open_meteo_extreme_signals" ? {
         current: sourceDetailsAreCurrent(state, run, latest, clock, "open_meteo_extreme_signals"),
         started_at: run?.started_at, ended_at: run?.ended_at,

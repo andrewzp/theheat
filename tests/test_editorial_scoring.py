@@ -28,6 +28,15 @@ from src.editorial.scoring import (
 )
 
 
+def test_public_editorial_score_export_is_discoverable_and_unchanged():
+    from src import editorial
+    from src.editorial import EditorialScore
+    from src.editorial.scoring import EditorialScore as ScoringClass
+
+    assert "EditorialScore" in dir(editorial)
+    assert EditorialScore is ScoringClass
+
+
 class TestEditorialScoring:
     def test_old_record_scores_strongly(self):
         score = score_record_event(42.1, 39.8, 1929)

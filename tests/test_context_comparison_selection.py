@@ -328,9 +328,9 @@ def test_enabled_portfolio_receives_the_original_pool_and_keeps_its_actual_choic
     original_select = portfolio.select
     observed = []
 
-    def observe_real_selection(state, pool, *, cap, full=False):
+    def observe_real_selection(state, pool, *, cap, full=False, funnel_sink=None):
         observed.append(list(pool))
-        return original_select(state, pool, cap=cap, full=full)
+        return original_select(state, pool, cap=cap, full=full, funnel_sink=funnel_sink)
 
     monkeypatch.setenv(portfolio.FLAG, "1")
     monkeypatch.setattr(portfolio, "select", observe_real_selection)

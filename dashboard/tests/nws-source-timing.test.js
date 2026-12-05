@@ -76,3 +76,21 @@ test("unsupported families are untouched; a known NWS identity cannot hide missi
   assert.equal(nwsSourceTiming({ review_context: { two_bot: { bundle: { event_id: "nws_missing" } } } }, NOW).blocked, true)
   assert.equal(nwsSourceTiming(nwsDraft(), NaN).blocked, true)
 })
+
+test("retained rainfall report identity does not acquire a warning-review clock", () => {
+  const event_id = "nws_lox:" + "a".repeat(64)
+  const rainfall = { type: "nws_lox_gauge_rainfall", event_id,
+    review_context: { two_bot: { bundle: { event_id } } } }
+  assert.deepEqual(nwsSourceTiming(rainfall, NOW), { status: "not_applicable", blocked: false })
+  assert.equal(nwsSourceTiming({ ...nwsDraft(), event_id }, NOW).blocked, true)
+  assert.equal(nwsSourceTiming({ ...rainfall, event_id: "nws_lox:invalid" }, NOW).blocked, true)
+})
+
+test("rainfall identity cannot clear a conflicting retained warning marker", () => {
+  const event_id = "nws_lox:" + "b".repeat(64)
+  const draft = { type: "nws_lox_gauge_rainfall", event_id }
+  const bundle = { event_id, signal_kind: "nws_lox_gauge_rainfall" }
+  const rawWarning = { ...bundle, raw_signal_dump: { event_id: "nws_urn:oid:invented-warning" } }
+  assert.equal(nwsSourceTiming({ ...draft, review_context: { two_bot: { bundle: rawWarning } } }, NOW).blocked, true)
+  assert.equal(nwsSourceTiming({ ...draft, review_context: { two_bot: { bundle, signal_kind: "severe_weather" } } }, NOW).blocked, true)
+})

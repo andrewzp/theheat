@@ -98,7 +98,8 @@ test("a usable update cannot vanish without a removal-capable update", () => {
 
 test("writer rejection and other supplying legs retain precedence", () => {
   const rejected = copy("mixed")
-  rejected.suppressions = [{ source: key, stage: "critic" }]
+  const run = rejected.run_history[0]
+  rejected.suppressions = [{ source: key, stage: "critic", run_id: run.id, ts: run.ended_at }]
   assert.equal(projected(rejected).outcome.state, "writer_or_check_rejection")
   assert.match(projected(rejected).outcome.detail, /Saved GHCN intake:/)
   const supplied = copy("mixed")

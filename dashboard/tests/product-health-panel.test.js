@@ -7,6 +7,63 @@ import { buildProductHealth } from "../lib/product-health.js"
 
 function render(props) { return renderToStaticMarkup(React.createElement(ProductHealthPanel, props)) }
 
+test("operating status explains the completed collection that tried writing and saved zero drafts", () => {
+  const now = Date.parse("2026-12-01T16:10:00Z")
+  const selection = { source: "gpm_imerg", status: "success", observed: 633, promoted: 1, writer_attempted: 1, drafted: 0 }
+  const collection = { id: "invented-alerts", mode: "alerts", status: "success",
+    started_at: "2026-12-01T15:56:00Z", ended_at: "2026-12-01T16:00:00Z",
+    sources: [selection], source_count: 1, drafted_count: 0 }
+  const sender = { ...collection, id: "invented-sender", mode: "auto_publish_due",
+    started_at: "2026-12-01T16:01:00Z", ended_at: "2026-12-01T16:02:00Z" }
+  const exact = { run_id: collection.id, source: "alerts", ts: "2026-12-01T15:59:00Z", stage: "fact_check",
+    reasons: ["private rejected wording"] }
+  const match = (run_history, suppressions = [exact]) => {
+    const state = { drafts: [], publish_ledger: {}, run_history, suppressions }
+    return render({ health: buildProductHealth(state, { now }) })
+  }
+  const saved = match([sender, collection])
+  assert.match(saved, /Latest completed collection/)
+  assert.match(saved, /1 writer attempt · 0 drafts saved/)
+  assert.match(saved, /Recorded hold · factual check/)
+  assert.match(saved, /datetime="2026-12-01T15:56:00.000Z"/i)
+  assert.doesNotMatch(saved, /private rejected wording/)
+  const paused = { ...sender, id: "invented-paused", mode: "alerts", collection_paused: true,
+    sources: [], source_count: 0, drafted_count: 0 }
+  assert.match(match([paused, sender, collection]), /1 writer attempt · 0 drafts saved/)
+  assert.doesNotMatch(match([{ ...paused, sources: [selection] }, collection]), /Latest completed collection/)
+  const unrelated = [
+    { ...exact, run_id: sender.id }, { ...exact, ts: sender.started_at },
+    { ...exact, stage: "<script>untrusted stop</script>" }, { ...exact, source: "unrelated" },
+  ]
+  for (const row of unrelated) {
+    const markup = match([sender, collection], [row])
+    assert.match(markup, /1 writer attempt · 0 drafts saved/)
+    assert.doesNotMatch(markup, /Recorded hold|untrusted stop/)
+  }
+  const incomplete = { ...collection, ended_at: null }
+  assert.doesNotMatch(match([incomplete]), /1 writer attempt · 0 drafts saved/)
+  const duplicate = { ...collection, sources: [selection, { ...selection }], source_count: 2 }
+  assert.doesNotMatch(match([duplicate]), /0 drafts saved|Recorded hold/)
+  const inconsistent = { ...collection, drafted_count: 1 }
+  assert.match(match([inconsistent]), /Draft saves unavailable/)
+  assert.doesNotMatch(match([inconsistent]), /Recorded hold/)
+  const drafts = { ...collection, sources: [{ ...selection, drafted: 1 }], drafted_count: 1 }
+  assert.match(match([drafts]), /1 writer attempt · 1 draft saved/)
+  assert.doesNotMatch(match([drafts]), /Recorded hold/)
+})
+
+test("operating status links only to a dated, receipt-backed X post", () => {
+  const now = Date.parse("2026-12-01T16:10:00Z")
+  const draft = { id: "invented-approved", status: "approved", tweet_id: "10001",
+    created_at: "2026-12-01T16:00:00Z", posted_at: "2026-12-01T16:05:00Z" }
+  const markup = (drafts, publish_ledger = {}) => render({ health: buildProductHealth({ drafts, publish_ledger }, { now }) })
+  assert.doesNotMatch(markup([draft]), /x\.com\/i\/web\/status/)
+  assert.doesNotMatch(markup([], { event: { phase: "not_sent", tweet_id: "10001", confirmed_at: draft.posted_at } }), /x\.com\/i\/web\/status/)
+  assert.doesNotMatch(markup([{ ...draft, status: "posted", tweet_id: "unexpected" }]), /x\.com\/i\/web\/status/)
+  assert.match(markup([{ ...draft, status: "posted" }]),
+    /href="https:\/\/x\.com\/i\/web\/status\/10001" aria-label="Open the latest recorded X post"/)
+})
+
 test("panel explains the latest rejected draft's retained window and text hold without implying approval", () => {
   const value = buildProductHealth({ drafts: [{ id: "draft_latest", created_at: "2026-09-08T17:00:00Z",
     status: "rejected", text: "x".repeat(201), rejected_reason: "awc_source_window_elapsed" }], publish_ledger: {} },
@@ -42,6 +99,16 @@ test("missing operating evidence renders unknown instead of a zero healthy dashb
   const markup = render({})
   assert.match(markup, /Operating evidence is unavailable/)
   assert.doesNotMatch(markup, /0 waiting|0 unresolved|healthy<\/|Present/)
+})
+
+test("dashboard storage status reports the byte limit and keeps oversized evidence readable", () => {
+  const size = (bytes, limit_bytes = 8 * 1024 * 1024) => render({
+    health: { ...health, state_edit_capacity: { bytes, limit_bytes } },
+  })
+  assert.match(size(7211694), /6\.88 of 8 MiB used/)
+  assert.match(size(8 * 1024 * 1024 + 1), /Dashboard edits are blocked by the 8 MiB byte limit. Saved drafts remain viewable\./)
+  assert.doesNotMatch(size("7211694"), /Dashboard edit capacity/)
+  assert.doesNotMatch(render({ health }), /Dashboard edit capacity/)
 })
 
 test("panel exposes old queue, uncertain delivery and inactive metrics without treating missing data as zero", () => {

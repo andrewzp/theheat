@@ -62,7 +62,7 @@ test("danger wording is only advisory in the bundle-blind editor", () => {
   assert.deepEqual(notes.map(n => [n.code, n.blocking]), [["danger_wording_needs_source", false]])
 })
 
-test("a recorded copy-gate kill is a failed check in the trace, weekly review and source outcome", () => {
+test("the trace and weekly history keep a recorded copy-gate kill without attributing it to an unbound source run", () => {
   const ts = "2026-10-13T10:00:00.000Z"
   const state = { drafts: [], suppressions: [{ ts, event_id: "invented-event", source: "invented_source", stage: "copy_gate",
     reason: "source_led_opener: 'A model forecast puts'" }], run_history: [] }
@@ -72,5 +72,5 @@ test("a recorded copy-gate kill is a failed check in the trace, weekly review an
   const report = buildWeeklyReview({ state, asOf: "2026-10-14T00:00:00.000Z" })
   assert.equal(report.evidence.stage_failures.counts.copy_gate, 1)
   assert.equal(report.evidence.stage_failures.other_holds, 0)
-  assert.equal(sourceOutcome({ source: "invented_source", status: "success" }, state.suppressions).state, "writer_or_check_rejection")
+  assert.equal(sourceOutcome({ source: "invented_source", status: "success" }, state.suppressions).state, "no_event")
 })

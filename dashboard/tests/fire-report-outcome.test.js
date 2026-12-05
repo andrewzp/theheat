@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { transformSync } from "next/dist/build/swc/index.js"
-import { sourceOutcome } from "../lib/live-content-status.js"
+import { sourceCheckWindow, sourceOutcome } from "../lib/live-content-status.js"
 import { buildSourceHealthPayload } from "../lib/source-health.js"
 import { buildWeeklyReview } from "../lib/weekly-review.js"
 
@@ -40,7 +40,10 @@ test("review R1: the real weekly reader and Sources agree on current supplied re
 
 test("review R2: unavailable census keeps the existing recorded check-rejection outcome", () => {
   const missing = { ...row }; delete missing.details
-  const value = sourceOutcome(missing, [{ source: "fire_footprint", stage: "critic" }], context)
+  const run = { id: "invented-fire-run", mode: "alerts", started_at: "2026-11-18T02:00:00Z",
+    ended_at: "2026-11-18T02:04:00Z", sources: [missing] }
+  const rejection = { source: "fire_footprint", stage: "critic", run_id: run.id, ts: "2026-11-18T02:03:00Z" }
+  const value = sourceOutcome(missing, [rejection], { ...context, checkWindow: sourceCheckWindow([run], run, run.ended_at) })
   assert.equal(value.state, "writer_or_check_rejection")
   assert.match(value.detail, /unavailable or inconsistent/)
 })

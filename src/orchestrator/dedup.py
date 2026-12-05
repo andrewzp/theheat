@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from datetime import datetime, timedelta
 from src.data.places import draft_place_id
 
@@ -29,20 +30,27 @@ def _same_day_already_posted(drafts: list[dict], city: str, tweet_date: str, *, 
     return False
 
 
-def _same_day_pending_collision(
+def _same_day_pending_matches(
     drafts: list[dict], city: str, tweet_date: str, *, place_id: str = "", resolved_place_ids: tuple[str, ...] | None = None
-) -> tuple[int, dict] | None:
-    """Return (index, draft) of a pending draft matching (city, tweet_date), if any."""
+) -> Iterator[tuple[int, dict]]:
     if not city or not tweet_date:
-        return None
+        return
     for i, d in enumerate(drafts):
         if (
             _same_place(d, city, place_id, resolved_place_ids[i] if resolved_place_ids is not None else None)
             and d.get("tweet_date") == tweet_date
             and d.get("status") == "pending"
         ):
-            return i, d
-    return None
+            yield i, d
+
+
+def _same_day_pending_collision(
+    drafts: list[dict], city: str, tweet_date: str, *, place_id: str = "", resolved_place_ids: tuple[str, ...] | None = None
+) -> tuple[int, dict] | None:
+    """Return the first pending same-place/day match, if any."""
+    return next(_same_day_pending_matches(
+        drafts, city, tweet_date, place_id=place_id, resolved_place_ids=resolved_place_ids
+    ), None)
 
 
 def _posted_city_within_days(drafts: list[dict], city: str, days: int, *, place_id: str = "", at: datetime | None = None, resolved_place_ids: tuple[str, ...] | None = None) -> bool:

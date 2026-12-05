@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import timedelta
 import os
 import re
 from typing import Any
 
 from src import config
 from src.data.firms import FireEvent
-from src.editorial.revisions import accepted_writer_observation, fingerprint, text_hash
+from src.editorial.revisions import accepted_writer_observation, fingerprint, has_observed_report_delivery_record, text_hash
 from src.state_schema import BotState
 from src.two_bot import critic, fact_check, memory, request_archive, writer
 from src.two_bot.bundle_capture import BundleCapture
@@ -482,6 +483,13 @@ def generate_draft(
                 _record_kill("nino12_source", hold)
                 return None
         from src.data import coastal_observed
+        if has_observed_report_delivery_record(state, bundle.signal_kind, bundle.event_id):
+            _record_kill("publication_history", "event_has_retained_delivery_history")
+            return None
+        if bundle.signal_kind == coastal_observed.KIND:
+            if source_hold := coastal_observed.legacy_station_day_hold(bundle, state):
+                _record_kill("coastal_source", source_hold)
+                return None
         if source_hold := coastal_observed.current_bundle_hold(bundle, live=True):
             _record_kill("coastal_source", source_hold)
             return None
@@ -494,12 +502,38 @@ def generate_draft(
         if source_hold := rainfall_observed.operation_hold(bundle, state):
             _record_kill("rainfall_source", source_hold)
             return None
-        if source_hold := rainfall_observed.current_bundle_hold(bundle, live=True):
+        if source_hold := rainfall_observed.current_bundle_hold(
+            bundle, live=True, now=_utc_now, minimum_delay=timedelta(minutes=rainfall_observed.AUTO_DELAY_MINUTES),
+        ):
             _record_kill("rainfall_source", source_hold)
             return None
         from src.data.c3s_monthly import KIND as C3S_KIND, current_bundle_hold
         if bundle.signal_kind == C3S_KIND and (source_hold := current_bundle_hold(bundle, live=True)):
             _record_kill("c3s_source", source_hold)
+            return None
+
+        from src.data import c3s_daily_record
+        from src.editorial.observed_scope import explicit_report_matches
+
+        if c3s_daily_record.is_family(bundle):
+            if not explicit_report_matches(c3s_daily_record.NOMINATION):
+                _record_kill("c3s_daily_source", "c3s_daily_explicit_report_run_required")
+                return None
+            if not _critic_enabled():
+                _record_kill("c3s_daily_source", "c3s_observed_mode_and_critic_required")
+                return None
+            if source_hold := (c3s_daily_record.operation_hold(bundle.event_id, state)
+                               or c3s_daily_record.current_bundle_hold(bundle, clock=_utc_now, live=True)):
+                _record_kill("c3s_daily_source", source_hold)
+                return None
+        from src.data import nws_completed_rainfall
+        from src.editorial.publication import automatic_publication_policy
+        if nws_completed_rainfall.is_family(bundle):
+            if hold := nws_completed_rainfall.operation_hold(bundle.event_id, state):
+                _record_kill("nws_completed_rainfall_source", hold)
+                return None
+        if source_hold := nws_completed_rainfall.bundle_hold(bundle, clock=_utc_now, live=True, pending_delay=True):
+            _record_kill("nws_completed_rainfall_source", source_hold)
             return None
 
         from src.two_bot.bundle_capture import BundleCaptureError, capture_bundle
@@ -530,9 +564,43 @@ def generate_draft(
         nwps = is_nwps_forecast(bundle)
         strict_source = (nwps or monthly_nino12 or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",
-                                                   rainfall_observed.KIND})
+                                                   rainfall_observed.KIND, nws_completed_rainfall.KIND,
+                                                   c3s_daily_record.KIND})
         if nwps and (hold := forecast_source_hold(checked_bundle.payload(), live=True, clock=forecast_clock)):
             _record_kill("nwps_source", hold)
+            return None
+        if bundle.signal_kind == coastal_observed.KIND:
+            # A source reread can outlast a change in the loaded publication history.
+            if source_hold := coastal_observed.legacy_station_day_hold(bundle, state):
+                _record_kill("coastal_source", source_hold)
+                return None
+        if bundle.signal_kind in (coastal_observed.KIND, awc_observed.KIND):
+            from src.editorial.approval import autoship_on_critic_pass_enabled
+
+            if automatic_publication_policy(state)["enabled"] and autoship_on_critic_pass_enabled():
+                source = awc_observed if bundle.signal_kind == awc_observed.KIND else coastal_observed
+                if hold := source.automatic_write_window_hold(bundle, now=_utc_now):
+                    _record_kill("awc_source" if source is awc_observed else "coastal_source", hold)
+                    return None
+        if bundle.signal_kind == rainfall_observed.KIND:
+            if hold := rainfall_observed.automatic_write_window_hold(bundle, now=_utc_now):
+                _record_kill("rainfall_source", hold)
+                return None
+        if bundle.signal_kind == nws_completed_rainfall.KIND:
+            if hold := (nws_completed_rainfall.bundle_hold(bundle, clock=_utc_now, pending_delay=True)
+                        or nws_completed_rainfall.operation_hold(bundle.event_id, state)):
+                _record_kill("nws_completed_rainfall_source", hold)
+                return None
+        if bundle.signal_kind == c3s_daily_record.KIND:
+            if not explicit_report_matches(c3s_daily_record.NOMINATION):
+                _record_kill("c3s_daily_source", "c3s_daily_explicit_report_run_required")
+                return None
+            if hold := (c3s_daily_record.operation_hold(bundle.event_id, state)
+                        or c3s_daily_record.current_bundle_hold(bundle, clock=_utc_now, live=False)):
+                _record_kill("c3s_daily_source", hold)
+                return None
+        if has_observed_report_delivery_record(state, bundle.signal_kind, bundle.event_id):
+            _record_kill("publication_history", "event_has_retained_delivery_history")
             return None
         samples = 1 if strict_source else _writer_samples()
         if result_out is not None:
@@ -591,7 +659,8 @@ def generate_draft(
             if not slate_critic_result.passed:
                 print(
                     f"[two_bot.pipeline] Critic rejected {bundle.signal_kind} "
-                    f"slate: {slate_critic_result.kill_reason}"
+                    f"slate ({model_response_diagnostic(slate_critic_result.raw_response)}) "
+                    f"rejection_kind={critic.rejection_kind(slate_critic_result)}"
                 )
                 _mark_stage("critic", "kill")
                 _record_kill("critic", slate_critic_result.kill_reason or "unknown")
@@ -689,7 +758,8 @@ def generate_draft(
             if not critic_result.passed:
                 print(
                     f"[two_bot.pipeline] Critic rejected {bundle.signal_kind} "
-                    f"draft ({model_response_diagnostic(critic_result.raw_response)})"
+                    f"draft ({model_response_diagnostic(critic_result.raw_response)}) "
+                    f"rejection_kind={critic.rejection_kind(critic_result)}"
                 )
                 if result_out is not None and critic_input is not None:
                     result_out["rejected_candidate"] = capture_critic_rejection(

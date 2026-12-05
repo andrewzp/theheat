@@ -127,6 +127,69 @@ def test_scheduled_reservation_refuses_if_saved_history_no_longer_allows_collect
     assert files[state.ALERTS_CATCHUP_FILENAME] == _receipt()
 
 
+@pytest.mark.parametrize("condition", ["newer", "incomplete", "still-stale"])
+def test_receipt_readback_also_respects_latest_collection_history(gist, monkeypatch, condition):
+    original_patch = state.requests.patch
+
+    def patch_then_change_history(*args, **kwargs):
+        response = original_patch(*args, **kwargs)
+        files = gist.data["files"]
+        if condition == "incomplete":
+            files[state.STATE_FILENAME]["size"] += 1
+        else:
+            age = timedelta(minutes=20) if condition == "newer" else timedelta(hours=6)
+            files[state.STATE_FILENAME] = _saved_history(json.dumps({"run_history": [
+                {"mode": "both", "started_at": (NOW - age).isoformat()},
+            ]}))
+        return response
+
+    monkeypatch.setattr(state.requests, "patch", patch_then_change_history)
+    assert alerts_lane_catchup.main(["--reserve"]) == (0 if condition == "still-stale" else 2)
+    assert gist.calls == ["GET", "PATCH", "GET"]
+    assert gist.data["files"][state.ALERTS_CATCHUP_FILENAME] == _receipt("123", NOW.isoformat())
+
+
+def test_receipt_readback_does_not_reuse_a_superseded_raw_file(gist, monkeypatch):
+    old_url = f"https://gist.githubusercontent.com/invented/{GIST_ID}/raw/{'b' * 40}/state.json"
+    current_url = old_url.replace("b" * 40, "c" * 40)
+    old = _saved_history()["content"].encode()
+    current = json.dumps({"run_history": [
+        {"mode": "alerts", "started_at": (NOW - timedelta(minutes=20)).isoformat()},
+    ]}).encode()
+    # Identical length isolates revision identity from the existing byte count check.
+    assert len(old) == len(current)
+    gist.data["owner"] = {"login": "invented"}
+    gist.data["files"][state.STATE_FILENAME].update(truncated=True, raw_url=old_url, content="")
+
+    session = MagicMock()
+    session.__enter__.return_value = session
+    urls = []
+
+    def get(url, **kwargs):
+        urls.append(url)
+        response = requests.Response()
+        response.status_code = 200
+        response._content = {old_url: old, current_url: current}[url]
+        response._content_consumed = True
+        context = MagicMock()
+        context.__enter__.return_value = response
+        return context
+
+    session.get.side_effect = get
+    monkeypatch.setattr(state.requests, "Session", lambda: session)
+    original_patch = state.requests.patch
+
+    def patch_then_advance_revision(*args, **kwargs):
+        response = original_patch(*args, **kwargs)
+        gist.data["files"][state.STATE_FILENAME]["raw_url"] = current_url
+        return response
+
+    monkeypatch.setattr(state.requests, "patch", patch_then_advance_revision)
+    assert alerts_lane_catchup.main(["--reserve"]) == 2
+    assert gist.calls == ["GET", "PATCH", "GET"]
+    assert urls == [old_url, current_url]
+
+
 @pytest.mark.parametrize("case", ["complete", "short", "foreign"])
 def test_truncated_saved_history_requires_the_exact_raw_file_before_reserving(gist, monkeypatch, case):
     raw_url = f"https://gist.githubusercontent.com/invented/{GIST_ID}/raw/{'b' * 40}/state.json"

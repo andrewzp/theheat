@@ -1,13 +1,12 @@
 /** Read-only recorded X receipts. Never an approval, quota or live platform check. */
-import { postOutcomes, retainedInstant } from "./post-outcomes.js"
+import { canonicalReceiptId as postId, postOutcomes, retainedInstant } from "./post-outcomes.js"
 
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
 // Numeric spellings of one platform identity never become separate posts.
-const postId = value => typeof value === "string" && /^[0-9]{1,30}$/.test(value) && BigInt(value) > 0n ? BigInt(value).toString() : null
 const DAY = 86_400_000n * 1000n
 const MAX_ROWS = 10_000
 
-export function postingEvidence(rawState, { now = Date.now(), publicationInventoryKnown } = {}) {
+export function postingEvidence(rawState, { now = Date.now(), publicationInventoryKnown, strictObservationCutoff = false } = {}) {
   const clock = now instanceof Date ? now.getTime() : now
   if (!Number.isFinite(clock) || !Number.isFinite(new Date(clock).getTime())) throw new TypeError("Posting cadence requires a valid clock")
   const latest = BigInt(Math.floor(clock * 1000))
@@ -16,7 +15,7 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
   const state = object(rawState) ? rawState : {}
   // Resolve actual retained observation associations once. A supplied label or
   // caller-provided "passed" projection cannot substitute for this consumer.
-  const outcomes = postOutcomes(state, { now: clock })
+  const outcomes = postOutcomes(state, { now: clock, strictObservationCutoff })
   let known = publicationInventoryKnown !== false && Array.isArray(state.drafts) && object(state.publish_ledger)
   let truncated = false
   let invalidIds = 0, visitedRows = 0
@@ -51,12 +50,14 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
     if (!receipts.has(id)) receipts.set(id, { times: new Map(), attempts: new Set(), confirmations: new Set(), invalid: false, noncanonical: false })
     const receipt = receipts.get(id)
     if (row.tweet_id !== id) receipt.noncanonical = true
-    if (kind === "ledger" && (Object.hasOwn(row, "phase") || Object.hasOwn(row, "intent_id"))) {
+    const modernAttempt = kind === "ledger" && (Object.hasOwn(row, "phase") || Object.hasOwn(row, "intent_id"))
+    if (modernAttempt) {
       const attempt = retainedInstant(row.at, latest)
       if (attempt) receipt.attempts.add(attempt.microseconds.toString())
     }
     const value = kind === "draft" ? row.posted_at
-      : row.confirmed_at ?? (!Object.hasOwn(row, "phase") && !Object.hasOwn(row, "intent_id") ? row.at : undefined)
+      : modernAttempt ? (row.phase === "confirmed" ? row.confirmed_at : undefined)
+        : row.confirmed_at ?? row.at
     // An absent time can be supplied by another copy. An explicit bad time is
     // retained as uncertainty, never silently replaced by a later good spelling.
     if (value == null || value === "") continue
@@ -79,6 +80,10 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
   for (const post of outcomes.posts) {
     const id = postId(post.tweet_id), receipt = receipts.get(id)
     if (!receipt) continue
+    if (post.receipt_identity_conflict) {
+      receipt.attemptConflict = true
+      continue
+    }
     if (!platformEvidence.has(id)) platformEvidence.set(id, { times: new Map(), conflict: false })
     const platform = platformEvidence.get(id)
     for (const observation of post.observations) {
@@ -98,14 +103,15 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
   }
   // The established outcome reader binds exact stored ID spellings. Grouping
   // aliases prevents double-counting; it does not repair a missed association.
-  for (const receipt of receipts.values()) if (receipt.noncanonical) receipt.invalid = true
+  for (const receipt of receipts.values()) if (receipt.noncanonical || receipt.attemptConflict) receipt.invalid = true
 
-  function window(lower) {
+  function window(lower, upper = null) {
     let count = 0, unknown = 0
     for (const receipt of receipts.values()) {
       if (truncated) { unknown++; continue }
       if (receipt.invalid || !receipt.times.size) { unknown++; continue }
-      const inside = [...receipt.times.values()].map(time => time.microseconds >= lower)
+      const inside = [...receipt.times.values()].map(time =>
+        time.microseconds >= lower && (upper === null || time.microseconds < upper))
       if (inside.every(Boolean)) count++
       else if (inside.some(Boolean)) unknown++
     }
@@ -122,15 +128,19 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
   const undated = [...receipts.values()].filter(row => truncated || row.invalid || row.times.size !== 1).length
   const at = last ? last.time.microseconds % 1000n === 0n
     ? new Date(Number(last.time.microseconds / 1000n)).toISOString() : last.time.iso : null
+  const completedDays = Array.from({ length: 7 }, (_, index) => {
+    const lower = start - BigInt(7 - index) * DAY
+    return { date_utc: new Date(Number(lower / 1000n)).toISOString().slice(0, 10), ...window(lower, lower + DAY) }
+  })
   const cadence = { schema_version: 1, target_per_day: 4, date_utc: date, as_of: new Date(clock).toISOString(),
     inventory_known: known, scan_truncated: truncated, retained_receipt_count: receipts.size, invalid_id_records: invalidIds,
-    uncertain_time_receipts: undated, today: window(start), last_24h: window(latest - DAY),
+    uncertain_time_receipts: undated, today: window(start), last_24h: window(latest - DAY), completed_utc_days: completedDays,
     latest_dated_receipt: last ? { status: "recorded", tweet_id: last.tweet_id, at,
       age_hours: Number(latest - last.time.microseconds) / 3_600_000_000,
       evidence: "retained_publication_receipt", uncertain_time_receipts: undated }
       : { status: "unknown", at: null, age_hours: null, uncertain_time_receipts: undated },
     notes: ["Recorded X post IDs only; drafts, posted flags and send attempts are not posts. Supported platform creation dates take precedence; otherwise dates describe saved local confirmations. This is retained evidence, not a complete platform history or a live check.",
-      "The four-post goal does not change publication, selection or spending limits. Missing or conflicting times remain uncertain; no newest date is chosen."] }
+      "The four-post goal does not change publication, selection or spending limits. Missing or conflicting dates and conflicting receipt IDs stay uncertain."] }
   return { cadence, outcomes }
 }
 

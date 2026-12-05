@@ -14,7 +14,9 @@ from src.editorial.approval import (
     routine_airport_hold,
 )
 from src.editorial.newsworthiness import detect_impact_citation
-from src.editorial.revisions import authorize_draft, review_is_current
+from src.editorial.revisions import (
+    authorize_draft, has_observed_report_delivery_record, has_pending_delivery_evidence, review_is_current,
+)
 from src.editorial.scoring import EditorialScore
 from src.orchestrator.caps import CITY_COOLDOWN_DAYS
 from src.orchestrator.common import (
@@ -26,9 +28,9 @@ from src.orchestrator.common import (
 from src.orchestrator.dedup import (
     _posted_city_within_days,
     _same_day_already_posted,
-    _same_day_pending_collision,
+    _same_day_pending_matches,
 )
-from src.orchestrator.suppression import _record_save_rejection
+from src.orchestrator.suppression import _current_suppression_ctx, _record_downstream_suppression, _record_save_rejection
 from src.state_schema import BotState
 from src.data.places import event_identity, legacy_publication_status
 from src.data.fire_identity import legacy_history_reason
@@ -38,7 +40,7 @@ def _touch_draft(draft: dict) -> None:
     draft["updated_at"] = _utc_now_iso()
 
 
-def can_draft_candidate(bot_state: BotState, candidate) -> tuple[bool, str]:
+def can_draft_candidate(bot_state: BotState, candidate, *, after_pending_cleanup: bool = False) -> tuple[bool, str]:
     """Pre-writer deterministic gate (Phase C): would ``save_draft`` reject this
     candidate regardless of the not-yet-written copy? If so the refill loop skips
     it BEFORE the writer runs ($0 LLM). ``save_draft`` keeps the same gates as
@@ -54,7 +56,8 @@ def can_draft_candidate(bot_state: BotState, candidate) -> tuple[bool, str]:
     from src import state as _state
 
     from src.editorial.observed_scope import story_hold
-    if story_hold(getattr(candidate, "bundle", None) or {
+    bundle = getattr(candidate, "bundle", None)
+    if story_hold(bundle or {
         "type": getattr(candidate, "legacy_type", "")
     }):
         return False, "editorial_scope"
@@ -76,6 +79,13 @@ def can_draft_candidate(bot_state: BotState, candidate) -> tuple[bool, str]:
         return False, "duplicate_draft"
     if event_id and _state.is_duplicate(bot_state, event_id):
         return False, "duplicate_posted"
+    if has_observed_report_delivery_record(bot_state, getattr(candidate, "legacy_type", ""), event_id):
+        return False, "publication_history"
+
+    from src.data import coastal_observed
+    if getattr(bundle, "signal_kind", None) == coastal_observed.KIND:
+        if hold := coastal_observed.legacy_station_day_hold(bundle, bot_state):
+            return False, hold
 
     from src.editorial.format_spacing import candidate_format_hold
     if spacing := candidate_format_hold(bot_state, candidate, now=_utc_now()):
@@ -88,9 +98,16 @@ def can_draft_candidate(bot_state: BotState, candidate) -> tuple[bool, str]:
     if city and tweet_date:
         if _same_day_already_posted(drafts, city, tweet_date, place_id=place_id):
             return False, "same_day_posted"
-        collision = _same_day_pending_collision(drafts, city, tweet_date, place_id=place_id)
-        if collision:
-            _idx, other = collision
+        collisions = list(_same_day_pending_matches(drafts, city, tweet_date, place_id=place_id))
+        if any(has_pending_delivery_evidence(other, bot_state) for _, other in collisions):
+            return False, "pending_delivery_unresolved"
+        if collisions and after_pending_cleanup:
+            from src.orchestrator.triage import projected_pending_cleanup
+
+            projected = projected_pending_cleanup(bot_state, now=_utc_now())
+            collisions = list(_same_day_pending_matches(projected, city, tweet_date, place_id=place_id))
+        if collisions:
+            _, other = collisions[0]
             other_total = int((other.get("score") or {}).get("total", 0) or 0)
             if new_total <= other_total:
                 return False, "same_day_dedup"
@@ -127,6 +144,17 @@ def _maybe_defer_auto_approve_at(auto_approve_at: str) -> str:
     if parsed is None:
         return auto_approve_at
     return defer_to_engagement_window(parsed).isoformat().replace("+00:00", "Z")
+
+
+def _record_source_save_hold(
+    bot_state: BotState, event_id: str, score: EditorialScore | None, *, source: str, stage: str, reason: str,
+) -> None:
+    ctx = _current_suppression_ctx()
+    if ctx is not None and ctx["bot_state"] is bot_state and ctx.get("run_id"):
+        _record_downstream_suppression(
+            bot_state=bot_state, source=source, run_id=ctx["run_id"], event_id=event_id,
+            score=score, kill_stage=stage, kill_reason=reason, summary=None,
+        )
 
 
 def save_draft(
@@ -166,32 +194,70 @@ def save_draft(
     from src.editorial.policy import current_editorial_policy
 
     clock = _utc_now()
-    from src.data import rainfall_observed
+    if has_observed_report_delivery_record(bot_state, tweet_type, event_id):
+        return False
+    from src.data import nws_completed_rainfall, rainfall_observed
     rainfall_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text,
                       "review_context": review_context}
-    if (rainfall_observed.current_draft_hold(rainfall_draft, live=True, now=_utc_now)
-            or rainfall_observed.operation_hold(rainfall_draft, bot_state)):
+    if nws_completed_rainfall.is_draft(rainfall_draft):
+        from src.editorial.automatic_text import automatic_text_hold as source_text_hold
+
+        if nws_completed_rainfall.operation_hold(event_id, bot_state) or source_text_hold(tweet_text):
+            return False
+        if hold := (nws_completed_rainfall.draft_hold(rainfall_draft, clock=_utc_now, live=True, pending_delay=True)
+                    or nws_completed_rainfall.operation_hold(event_id, bot_state)):
+            print(f"[draft] Not saved: {hold}")
+            return False
+    if rainfall_hold := rainfall_observed.current_draft_hold(
+        rainfall_draft, live=True, now=_utc_now,
+        minimum_delay=timedelta(minutes=rainfall_observed.AUTO_DELAY_MINUTES),
+    ):
+        if rainfall_hold in (
+            *rainfall_observed.CURRENT_SOURCE_FAILURES,
+            rainfall_observed.SOURCE_WINDOW_SHORT,
+            rainfall_observed.SOURCE_WINDOW_EXPIRED,
+        ):
+            _record_source_save_hold(bot_state, event_id, score, source="gpm_imerg",
+                                     stage="rainfall_save_source", reason=rainfall_hold)
         return False
-    from src.data import awc_gust
+    if rainfall_observed.operation_hold(rainfall_draft, bot_state):
+        return False
+    from src.data import awc_gust, awc_observed
     if tweet_type == awc_gust.KIND:
         bundle = (review_context or {}).get("two_bot", {}).get("bundle", {})
         if awc_gust.operation_hold(bundle, bot_state, now=_utc_now):
             return False
-    from src.data.awc_observed import current_draft_hold as awc_draft_hold
-    if awc_draft_hold({"type": tweet_type, "event_id": event_id, "text": tweet_text,
-                       "review_context": review_context}, live=True, now=_utc_now):
+    awc_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text,
+                 "review_context": review_context}
+    if hold := awc_observed.current_draft_hold(awc_draft, live=True, now=_utc_now):
+        if tweet_type == awc_observed.KIND and hold == "awc_observation_expired":
+            _record_source_save_hold(bot_state, event_id, score, source="awc_observed",
+                                     stage="awc_save_source", reason=hold)
         return False
     if tweet_type == "coastal_observed_report":
         from src.data import coastal_observed
+        from src.editorial.coastal_copy import current_draft_hold as coastal_draft_hold
+
         coastal_draft = {"type": tweet_type, "event_id": event_id,
                          "text": tweet_text, "review_context": review_context}
-        if (coastal_observed.current_draft_hold(coastal_draft, live=True, now=_utc_now)
+        if (coastal_draft_hold(coastal_draft, live=True, now=_utc_now)
                 or coastal_observed.legacy_station_day_hold(coastal_draft, bot_state)):
             return False
     if tweet_type == "monthly_climate_report":
         from src.data.c3s_monthly import current_draft_hold
         if current_draft_hold({"type": tweet_type, "review_context": review_context}, live=True, now=clock):
             return False
+    from src.data import c3s_daily_record
+
+    daily_report = tweet_type == c3s_daily_record.KIND
+    if daily_report and c3s_daily_record.operation_hold(event_id, bot_state):
+        return False
+    if c3s_daily_record.current_draft_hold(
+            {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context},
+            clock=_utc_now, live=True, for_save=True):
+        return False
+    if daily_report and c3s_daily_record.operation_hold(event_id, bot_state):
+        return False
     if tweet_type == "river_flood":
         from src.two_bot.intern.nwps_forecast import current_nwps_forecast
 
@@ -336,6 +402,45 @@ def save_draft(
         draft["approval_mode"] = "policy_auto"
         authorize_draft(draft, "auto", publication_epoch=publication_policy["epoch"])
 
+    if tweet_type == awc_observed.KIND and "auto_approve_at" in draft:
+        due = _parse_iso_utc(draft["auto_approve_at"])
+        if due is None:
+            return False
+        clock = _utc_now()
+        if hold := awc_observed.current_draft_hold(draft, now=max(due, clock)):
+            if hold == "awc_observation_expired" and not awc_observed.current_draft_hold(draft, now=clock):
+                hold = awc_observed.SOURCE_WINDOW_SHORT
+            _record_source_save_hold(bot_state, event_id, score, source="awc_observed",
+                                     stage="awc_save_source", reason=hold)
+            return False
+    if tweet_type == rainfall_observed.KIND and "auto_approve_at" in draft:
+        due = _parse_iso_utc(draft["auto_approve_at"])
+        if due is None:
+            return False
+        clock = _utc_now()
+        if hold := rainfall_observed.current_draft_hold(draft, now=max(due, clock)):
+            if hold == rainfall_observed.SOURCE_WINDOW_EXPIRED:
+                expired_now = rainfall_observed.current_draft_hold(draft, now=clock) == hold
+                reason = hold if expired_now else rainfall_observed.SOURCE_WINDOW_SHORT
+                _record_source_save_hold(bot_state, event_id, score, source="gpm_imerg",
+                                         stage="rainfall_save_source", reason=reason)
+            return False
+    if tweet_type == "coastal_observed_report" and "auto_approve_at" in draft:
+        due = _parse_iso_utc(draft["auto_approve_at"])
+        if due is None:
+            return False
+        if hold := coastal_draft_hold(draft, now=max(due, _utc_now())):
+            _record_source_save_hold(
+                bot_state, event_id, score, source="water_levels", stage="coastal_save_source",
+                reason=coastal_observed.SOURCE_WINDOW_SHORT if hold == "coastal_source_expired" else hold,
+            )
+            return False
+    if tweet_type == nws_completed_rainfall.KIND:
+        if nws_completed_rainfall.operation_hold(event_id, bot_state):
+            return False
+        due = _parse_iso_utc(draft.get("auto_approve_at", ""))
+        if due is None or nws_completed_rainfall.draft_hold(draft, clock=lambda: max(due, _utc_now())):
+            return False
     if tweet_type == "official_warning":
         try:
             guard_warning_story(StoryBundle(**raw_bundle), candidate=tweet_text)
@@ -346,6 +451,10 @@ def save_draft(
             guard_advisory_story(StoryBundle(**raw_bundle), candidate=tweet_text)
         except (WarningHold, TypeError, ValueError, AttributeError):
             return False
+    if daily_report and c3s_daily_record.current_draft_hold(draft, clock=_utc_now, live=False, for_save=True):
+        return False
+    if has_observed_report_delivery_record(bot_state, tweet_type, event_id):
+        return False
     bot_state["drafts"] = plan.state["drafts"]
     for decision in plan.suppressions:
         _record_save_rejection(bot_state=bot_state, **decision)

@@ -8,6 +8,24 @@ import { deliveryHistoryKey } from "../../lib/delivery-history.js"
 
 const h = React.createElement
 
+export function hasLocalMediaPanel(draft) {
+  return draft?.local_preview === true
+    && ["fire", "air_quality_hazard", "severe_weather", "nws_lox_gauge_rainfall"].includes(draft.type)
+}
+
+function graphicCaption(packet) {
+  if (packet.schema_version === 2) {
+    return packet.synthetic ? "Invented radar test image" : "Published NWS radar · human label review required"
+  }
+  if (packet.graphic_binding?.template === "nws_rainfall_gauges") {
+    return packet.synthetic ? "Invented rainfall test graphic" : "Preliminary NWS rainfall at selected gauges"
+  }
+  if (packet.graphic_binding?.template === "nws_rainfall_region") {
+    return packet.synthetic ? "Invented rainfall test graphic" : "Preliminary NWS rainfall across two counties"
+  }
+  return "Invented local graphic"
+}
+
 export function EditorMediaPanel({ view, role, busy, imageUrl, imageError, confirmations, setConfirmations, reason, setReason, submit, refresh, historyDraft }) {
   const packet = view.packet, media = packet?.media
   const checks = confirmationsFor(packet, view.platform_description)
@@ -20,7 +38,7 @@ export function EditorMediaPanel({ view, role, busy, imageUrl, imageError, confi
     packet && h("figure", { className:"graphic-preview-figure" },
       imageUrl ? h("img", { src:imageUrl, alt:media.alt_text, width:media.width, height:media.height })
         : h("p", {role:"status"}, imageError || "Loading the retained graphic…"),
-      h("figcaption", null, h("strong", null, packet.schema_version === 2 ? (packet.synthetic ? "Invented radar test image" : "Published NWS radar · human label review required") : "Invented local graphic"), h("p", null, view.text),
+      h("figcaption", null, h("strong", null, graphicCaption(packet)), h("p", null, view.text),
         packet.schema_version === 2 && h(React.Fragment, null,
           h("p", null, `KTLX · ${packet.published.frame_minute_utc} · dBZ · NATIONAL WEATHER SERVICE`),
           h("p", null, packet.published.context),
@@ -101,7 +119,7 @@ export function EditorMedia({ draft, editing, updating, submitCommand }) {
     }
     return () => { control.abort(); if(url) URL.revokeObjectURL(url) }
   }, [imageIdentity, draft.operator_role, editing, updating])
-  if (!draft.local_preview || !["fire", "air_quality_hazard", "severe_weather"].includes(draft.type)) return null
+  if (!hasLocalMediaPanel(draft)) return null
   return h("section", { className:"graphic-preview", "aria-label":"Local text and graphic review", style:{ overflowWrap:"anywhere" } },
     h("h3", null, "Text and graphic"),
     editing || updating ? h("p", { role:"status" }, editing ? "Save or cancel the text edit before reviewing a graphic." : "Waiting for the local action to finish. Previous review controls are paused.")

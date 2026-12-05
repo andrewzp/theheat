@@ -36,6 +36,7 @@ from src.editorial.observed_scope import enabled, FORECAST_KINDS, MESSAGE
 # kill-switches; flag OFF is byte-for-byte the manual behavior.
 AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
     "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "satellite_precipitation_report",
+    "nws_lox_daily_rainfall_record",
     "hot10", "co2_milestone", "ch4_milestone",
     "all_time_high", "all_time_low",
     "monthly_high", "monthly_low",
@@ -50,9 +51,10 @@ AIRPORT_READER_CONTEXT_HOLDS = {
 
 def routine_airport_hold(kind: str, *, mode: str | None = None) -> str | None:
     """Apply the reader-context hold to scheduled and generic automatic selection."""
+    automatic_only = os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1"
     if (os.environ.get("GITHUB_EVENT_NAME") == "schedule"
             or os.environ.get("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP") == "true"
-            or (mode in ("alerts", "both") and os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1")):
+            or (automatic_only and (mode in ("alerts", "both") or kind == "observed_metar_gust"))):
         return AIRPORT_READER_CONTEXT_HOLDS.get(kind)
     return None
 
@@ -126,6 +128,10 @@ def recommend_approval_policy(
         return ApprovalPolicy(key="nino12_monthly_manual", mode="manual_only",
                               recommended_delay_minutes=None, can_auto_approve=False,
                               reason="Review the completed-month record and its previous NOAA series high.")
+    if tweet_type == "c3s_daily_archive_record":
+        return ApprovalPolicy(key="c3s_daily_manual", mode="manual_only",
+                              recommended_delay_minutes=None, can_auto_approve=False,
+                              reason="Review the finalized daily archive and its prior streak before manual approval.")
     if tweet_type == "coastal_observed_report":
         armed = enabled() and autoship_on_critic_pass_enabled()
         return ApprovalPolicy(key="coastal_observed_point", mode="armed_auto" if armed else "manual_only",
@@ -142,11 +148,17 @@ def recommend_approval_policy(
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
             reason="Explicitly requested comparisons need exact-point rereads and all required checks. Routine runs require additional reader context.")
     if tweet_type == "satellite_precipitation_report":
-        from src.data.rainfall_observed import settings_hold
+        from src.data.rainfall_observed import AUTO_DELAY_MINUTES, settings_hold
         armed = settings_hold() is None
         return ApprovalPolicy(key="daily_satellite_rainfall_point", mode="armed_auto" if armed else "manual_only",
-            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
+            recommended_delay_minutes=AUTO_DELAY_MINUTES if armed else None, can_auto_approve=armed,
             reason="One completed-day satellite estimate; exact product/point/window, all required checks and current-source rereads remain mandatory.")
+    if tweet_type == "nws_lox_daily_rainfall_record":
+        from src.data.nws_completed_rainfall import AUTO_DELAY_MINUTES, settings_hold
+        armed = settings_hold() is None
+        return ApprovalPolicy(key="nws_completed_rainfall_record", mode="armed_auto" if armed else "manual_only",
+            recommended_delay_minutes=AUTO_DELAY_MINUTES if armed else None, can_auto_approve=armed,
+            reason="Completed Camarillo Airport record with an exact same-date benchmark and original NWS bulletin.")
     copy_total = _candidate_total(candidate_score)
     is_strong = signal_total >= 72 and copy_total >= 72
     is_good = signal_total >= 66 and copy_total >= 68

@@ -310,6 +310,32 @@ class TestRunSentinel:
         assert report["liveness_history_available"] is False
         assert report["has_failures"] is False
 
+    def test_recent_pause_record_does_not_resolve_a_stale_collection_incident(self):
+        report = run_sentinel({}, now=NOW, run_history=[
+            {"mode": "both", "started_at": "2026-06-04T17:50:00Z", "collection_paused": True, "sources": []},
+            {"mode": "alerts", "started_at": "2026-06-04T11:00:00Z"},
+        ])
+        verdict, = report["failing"]
+        assert verdict["last_alert_at"] == "2026-06-04T11:00:00Z"
+        assert plan_health_issue_actions(report, {LIVENESS_SOURCE: 999})[0]["action"] == "update"
+
+    @pytest.mark.parametrize("conflict", [
+        {"collection_paused": "false"},
+        {"configuration_only": None},
+        {"collection_paused": True, "late_source_evidence": [{"source": "gpm_imerg"}]},
+        {"configuration_only": True, "source_count": 1},
+        {"collection_paused": True, "drafted_count": False},
+    ])
+    def test_conflicting_collection_evidence_leaves_the_incident_open(self, conflict):
+        report = run_sentinel({"gpm_imerg": _src(statuses=["failed"] * 5, last_error="401 Unauthorized")},
+                              now=NOW, run_history=[
+            {"mode": "alerts", "started_at": "2026-06-04T17:59:00Z", **conflict},
+            {"mode": "alerts", "started_at": "2026-06-04T17:58:00Z"},
+        ])
+        assert report["liveness_history_available"] is False
+        assert [(row["action"], row["source"]) for row in plan_health_issue_actions(
+            report, {LIVENESS_SOURCE: 999})] == [("create", "gpm_imerg")]
+
     def test_explicit_empty_history_differs_from_a_recent_failed_alert_run(self):
         no_runs = run_sentinel({}, now=NOW, run_history=[])
         assert no_runs["liveness_history_available"] is True

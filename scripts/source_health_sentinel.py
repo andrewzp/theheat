@@ -28,10 +28,16 @@ from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
 from typing import Any
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.alerts_lane_catchup import collection_was_skipped  # noqa: E402
 
 # How many of the last ACTIVE (non-skip) attempts decide a source's state.
 RECENT_WINDOW = 5
@@ -170,9 +176,9 @@ def _alerts_liveness_verdict(
 
     newest_alerts: datetime | None = None
     for run in run_history or []:
-        if not isinstance(run, Mapping) or run.get("configuration_only") is True:
+        if not isinstance(run, Mapping):
             continue
-        if run.get("mode") not in ("alerts", "both"):
+        if run.get("mode") not in ("alerts", "both") or collection_was_skipped(run):
             continue
         parsed = _parse_ts(run.get("started_at"), require_timezone=True)
         if parsed is None or parsed > now:
@@ -354,7 +360,12 @@ def run_sentinel(
         if isinstance(health, dict)
     ]
     history = run_history if isinstance(run_history, list) else None
-    liveness = _alerts_liveness_verdict(history, now=now, production_paused=production_paused)
+    try:
+        liveness = _alerts_liveness_verdict(history, now=now, production_paused=production_paused)
+    except ValueError:
+        # Keep the collection incident open without suppressing other sources.
+        history = None
+        liveness = _alerts_liveness_verdict(None, now=now, production_paused=production_paused)
     if liveness is not None:
         verdicts.append(liveness)
     failing = [v for v in verdicts if v["category"] == "failing"]

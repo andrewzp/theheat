@@ -124,14 +124,17 @@ for (const family of FAMILIES) {
   })
 }
 
-test("temperature comparator: the same states without a posting disclosure (its date rule runs at approval and send)", () => {
+test("temperature comparator: the same current states without a posting disclosure", t => {
   // Schema-3 previews carry no posting window; only the shape the state line reads is needed here.
   const value = { schema_version: 3, media_descriptor_sha256: "c".repeat(64) }
+  const valid_date = "2026-09-08"
+  t.mock.method(Date, "now", () => Date.parse("2026-09-09T13:00:00Z"))
   const draft = { id: "invented-temperature", type: "all_time_high", status: "pending", text: "Invented station comparison.",
+    review_context: { two_bot: { bundle: { raw_signal_dump: { evidence: { valid_date } } } } },
     revision_identity: { content_revision: 1, decision_revision: 0, text_sha256: "a".repeat(64), evidence_sha256: "b".repeat(64) } }
   const ready = { status: "ready", value, url: "blob:invented" }
   assert.equal(stateOf(draft, ready).key, "preview")
-  const attached = { ...draft, media_attachment: { kind: "gist_temperature_comparator_v1" }, media_attachment_sha256: "c".repeat(64) }
+  const attached = { ...draft, media_attachment: { kind: "gist_temperature_comparator_v1", valid_date }, media_attachment_sha256: "c".repeat(64) }
   assert.equal(stateOf({ ...attached, review_status: "media_review_required" }, ready).key, "needs_review")
   assert.equal(stateOf({ ...attached, review_status: "passed", review_kind: "delegated_media" }, ready).text,
     " Attached: reviewed together with this exact text (delegated, one manual post). ")

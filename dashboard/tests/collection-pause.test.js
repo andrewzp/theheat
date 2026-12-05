@@ -2,7 +2,9 @@ import test from "node:test"
 import assert from "node:assert/strict"
 
 import { readCollectionPause } from "../lib/automation.js"
-import { collectionPauseSummary, dotColorForWorkflow, failingWorkflows, recordedBotLaneStarts } from "../lib/automation-status.js"
+import * as automationStatus from "../lib/automation-status.js"
+
+const { collectionPauseSummary, dotColorForWorkflow, failingWorkflows, recordedBotLaneStarts } = automationStatus
 
 const bot = { name: "theheat-bot", file: "bot.yml", state: "active", last_run_conclusion: "success" }
 const configured = { status: "configured", checked_at: "2026-10-11T12:00:00.000Z", reason: null }
@@ -168,5 +170,60 @@ test("unknown lanes stay unknown with no valid retained starts", () => {
   ]
   for (const input of [history, undefined, {}]) {
     assert.deepEqual(recordedBotLaneStarts(input, now), { alerts: null, dueSender: null })
+  }
+})
+
+test("conflicting retained collection flags hold the alerts clock without hiding the sender", () => {
+  const now = Date.parse("2026-11-06T02:25:00Z")
+  const recent = { mode: "both", started_at: "2026-11-06T02:20:00Z" }
+  const older = { mode: "alerts", started_at: "2026-11-05T19:56:52Z" }
+  const sender = { mode: "auto_publish_due", started_at: "2026-11-06T02:15:00Z" }
+  for (const flags of [
+    { collection_paused: "false" },
+    { configuration_only: null },
+    { collection_paused: true, late_source_evidence: [{ source: "gpm_imerg" }] },
+    { configuration_only: true, source_count: 1 },
+    { collection_paused: true, drafted_count: false },
+  ]) {
+    const history = [{ ...recent, ...flags }, older, sender]
+    assert.deepEqual(recordedBotLaneStarts(history, now), {
+      alerts: null, dueSender: "2026-11-06T02:15:00.000Z",
+    })
+  }
+  assert.deepEqual(recordedBotLaneStarts([
+    { ...recent, collection_paused: true, sources: [], drafted_count: 0 }, older, sender,
+  ], now), {
+    alerts: "2026-11-05T19:56:52.000Z", dueSender: "2026-11-06T02:15:00.000Z",
+  })
+})
+
+test("overdue collection uses its own server clock even when a sender succeeded", () => {
+  const alerts = "2026-12-05T07:33:47.000Z"
+  const sender = "2026-12-05T12:17:00.000Z"
+  const observation = { alerts, dueSender: sender, checked_at: "2026-12-05T12:18:48Z" }
+  const unpaused = { status: "not_configured" }
+  const present = automationStatus.alertsCollectionPresentation
+  assert.equal(present(observation, unpaused).overdue, true)
+  assert.equal(present(observation, unpaused).at, alerts)
+  assert.equal(present({ ...observation, checked_at: "2026-12-05T12:18:47Z" }, unpaused).overdue, false)
+  assert.equal(present(observation, configured).overdue, false)
+  assert.equal(present(observation, { status: "unknown" }).overdue, false)
+  assert.equal(present({ ...observation, alerts: null }, unpaused).overdue, false)
+  assert.equal(present({ ...observation, checked_at: "bad" }, unpaused).at, null)
+  assert.equal(present({ ...observation, alerts: "2026-12-05T12:19:00Z" }, unpaused).at, null)
+})
+
+test("a malformed alerts start or unsupported history row leaves alerts timing unknown", () => {
+  const sender = { mode: "auto_publish_due", started_at: "2026-12-05T12:17:00Z" }
+  const older = { mode: "alerts", started_at: "2026-12-05T07:33:47Z" }
+  const checked = Date.parse("2026-12-05T12:18:48Z")
+  for (const unknown of [
+    { mode: "both", started_at: "2026-12-05T12:19:00Z" },
+    { mode: "alerts", started_at: "2026-12-05T11:00:00" },
+    { mode: "unknown_mode", started_at: "2026-12-05T11:00:00Z" },
+  ]) {
+    assert.deepEqual(recordedBotLaneStarts([sender, older, unknown], checked), {
+      alerts: null, dueSender: "2026-12-05T12:17:00.000Z",
+    })
   }
 })

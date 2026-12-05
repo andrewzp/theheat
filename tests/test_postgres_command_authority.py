@@ -95,6 +95,51 @@ def test_paired_sqlite_postgres_transitions(make_authority, tmp_path, action):
     assert [r["data"] for r in sqlite.journal()] == [r["data"] for r in postgres.journal()]
 
 
+@pytest.mark.parametrize("action", ["record_review", "approve_revision"])
+@pytest.mark.parametrize("expiring", ["source", "command"])
+def test_report_review_rolls_back_when_deadline_passes_during_terminal_write(
+        make_authority, monkeypatch, action, expiring):
+    from src.commands import hko_autumn_generation as hko, postgres_authority
+    from src.commands.schema import utc_datetime
+
+    make, _, params = make_authority
+    draft = dict(story(), type=hko.KIND)
+    store = make({"drafts": [draft]})
+    review_payload = dict(reason="Invented report reviewed", confirmed=True,
+                          expected_policy_sha256=fingerprint(current_editorial_policy()))
+    review = command(draft, "record_review", review_payload, principal=PUBLISHER)
+    command_deadline = utc_datetime(review.expires_at)
+    source_deadline = command_deadline + timedelta(minutes=1 if expiring == "command" else -1)
+    monkeypatch.setattr(hko, "verify_draft_review", lambda *args, **kwargs: source_deadline)
+    cmd = review
+    if action == "approve_revision":
+        store.accept(review, PUBLISHER, now=NOW)
+        assert store.consume(resolver, now=NOW)["status"] == "applied"
+        draft = store.read()[1]["drafts"][0]
+        cmd = command(draft, action, {"reason": "Approve the current report"}, principal=PUBLISHER)
+    emit = store._event
+    clock = NOW
+
+    def advance_after_event(connection, command_id, kind, *args):
+        nonlocal clock
+        emit(connection, command_id, kind, *args)
+        if command_id == cmd.command_id and kind == "completed":
+            clock = min(source_deadline, command_deadline)
+
+    monkeypatch.setattr(store, "_event", advance_after_event)
+    monkeypatch.setattr(postgres_authority, "_clock", lambda _: clock)
+    store.accept(cmd, PUBLISHER, now=NOW)
+    before = store.read()
+    counts = table_counts(params)
+    with pytest.raises(CommandError) as expired:
+        store.consume(resolver, command_id=cmd.command_id, now=NOW)
+    assert expired.value.code == "hko_report_review_expired"
+    assert clock == min(source_deadline, command_deadline)
+    assert store.read() == before
+    assert store.result(cmd.command_id) is None
+    assert table_counts(params) == counts
+
+
 def test_idempotency_stale_conflict_fifo_and_noop(core):
     store, initial, _, _ = core
     draft = initial["drafts"][0]

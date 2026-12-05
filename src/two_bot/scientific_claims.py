@@ -127,8 +127,12 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
     signal = bundle.signal_kind
     text = tweet.lower()
 
-    from src.data import coastal_observed
-    failures.extend(coastal_observed.claim_failures(tweet, bundle))
+    if signal == "reported_fire_incident_size":
+        from src.data.fire_footprint import staffing_claim_failures
+        failures.extend(staffing_claim_failures(tweet, bundle))
+
+    from src.editorial.coastal_copy import claim_failures as coastal_claims
+    failures.extend(coastal_claims(tweet, bundle))
     from src.data.awc_observed import claim_failures as awc_claims
     from src.data.rainfall_observed import claim_failures as rainfall_report_claims
     failures.extend(rainfall_report_claims(tweet, bundle))
@@ -144,6 +148,9 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
     failures.extend(marine_claims(tweet, bundle))
 
     from src.data.fire_evidence import fire_bundle_failures, is_thermal, temporal_claim_failures
+    from src.two_bot.evidence_contract import thermal_impact_failure
+    if impact_hold := thermal_impact_failure(bundle):
+        failures.append("thermal_source_unqualified: " + impact_hold)
     failures.extend("thermal_source_unqualified: " + reason for reason in fire_bundle_failures(bundle))
     failures.extend(temporal_claim_failures(tweet, bundle))
 

@@ -18,7 +18,7 @@ from src.data.fire_evidence import source_facts
 
 from src.two_bot.types import StoryBundle
 
-from ._shared import _climate_context_facts, _frp_tier, _round_sig
+from ._shared import _frp_tier, _round_sig
 
 
 
@@ -50,12 +50,11 @@ def build_fire_bundle(fire: FireEvent) -> StoryBundle:
         headline_metric={"label": "FRP", "value": frp_rounded, "unit": "MW"},
         current_facts=[
             *(source_facts(row) if row else []),
-            {"label": "country", "value": fire.country},
+            *([{"label": "country", "value": fire.country}] if fire.country else []),
             {"label": "nearest_region", "value": fire.nearest_city},
 
             {"label": "frp_tier", "value": tier_label},
             {"label": "frp_tier_floor_mw", "value": tier_floor},
-            *_climate_context_facts(fire.lat, fire.lon, category="fire"),
         ],
         historical_context={},
         raw_signal_dump={

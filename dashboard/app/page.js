@@ -439,7 +439,7 @@ export default function Dashboard() {
   return (
     <>
 
-      <AutomationStatusStrip status={automation} error={automationError} runHistory={runHistory} localPreview={data?.local_preview === true} />
+      <AutomationStatusStrip status={automation} error={automationError} localPreview={data?.local_preview === true} />
 
       <div className="dash">
         {data?.local_preview && (
@@ -642,7 +642,7 @@ export default function Dashboard() {
                         <span className="draft-type">{d.type}</span>
                         <span className="draft-time">{timeAgo(d.created_at)}</span>
                         <span className="workbench-pill">
-                          {d.publish_blocked ? "publication needs reconciliation" : controls.sourceHold ? "source update needed" : d.status === "approved" ? (d.local_preview ? "local intent parked" : "awaiting publication") : controls.needsReview ? "review needed" : manualReviewLabel(d) || "model checks current"}
+                          {d.publish_blocked ? "publication needs reconciliation" : controls.holdLabel || (d.status === "approved" ? (d.local_preview ? "local intent parked" : "awaiting publication") : controls.needsReview ? "review needed" : manualReviewLabel(d) || "model checks current")}
                         </span>
                       </div>
                       <div className="draft-text">{d.text}</div>

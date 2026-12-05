@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, time
+import os
 
 
 _DEAD_ZONE_START = time(5, 0)
@@ -25,3 +26,10 @@ def defer_to_engagement_window(ts: datetime) -> datetime:
             microsecond=0,
         )
     return ts_utc
+
+
+def automatic_review_time(due: datetime) -> datetime:
+    """Apply the configured engagement window to a proposed automatic review time."""
+    if os.environ.get("THEHEAT_ENGAGEMENT_WINDOW_ENABLED", "0") == "1":
+        return defer_to_engagement_window(due)
+    return due

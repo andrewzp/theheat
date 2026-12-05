@@ -31,12 +31,12 @@ def source_draft(raw, **draft_fields):
     return bind_reviewed_draft(draft, "manual", INTENT)
 
 
-def run_sender(monkeypatch, draft):
+def run_sender(monkeypatch, draft, *, clock=lambda: NOW):
     monkeypatch.setenv("THEHEAT_SENDER_TEXT_SOURCE", "state")
     monkeypatch.setenv("DRAFT_ID", draft["id"])
     monkeypatch.setenv("PUBLISH_INTENT_ID", INTENT)
     monkeypatch.delenv("TWEET_TEXT", raising=False)
-    monkeypatch.setattr(posting, "_utc_now", lambda: NOW)
+    monkeypatch.setattr(posting, "_utc_now", clock)
     state = deepcopy(DEFAULT_STATE)
     state["drafts"] = [draft]
     return posting.run_manual_tweet(state, {"id": "invented-manual-run", "sources": []})
@@ -71,6 +71,39 @@ def test_approved_noaa_copy_uses_exact_source_before_safety_and_send(external, m
         assert draft["status"] == "pending"
         assert "nino12_current_source_changed" in draft["post_error"]
         assert not approval_is_current(draft, "manual")
+
+
+@pytest.mark.parametrize("boundary", ["before_safety", "before_transport"])
+def test_noaa_month_rollover_during_final_policy_check_stops_the_next_call(external, monkeypatch, boundary):  # noqa: F811
+    _, transport = external
+    raw = archive(date(2026, 11, 1))
+    draft = source_draft(raw)
+    clock = datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
+    capture = nino12_monthly_capture.Capture(raw, utc_text(clock))
+    fetch = Mock(return_value=capture)
+    monkeypatch.setattr(nino12_monthly_capture, "capture_monthly_table", fetch)
+    expected_reads = 1 if boundary == "before_safety" else 2
+
+    def check_policy(candidate, mode):
+        nonlocal clock
+        authorized = approval_is_current(candidate, mode)
+        if fetch.call_count == expected_reads:
+            clock = datetime(2027, 1, 1, tzinfo=UTC)
+        return authorized
+
+    monkeypatch.setattr(posting, "approval_is_current", check_policy)
+    state = run_sender(monkeypatch, draft, clock=lambda: clock)
+    assert fetch.call_count == expected_reads
+    transport.assert_not_called()
+    if boundary == "before_safety":
+        posting.run_safety_pipeline.assert_not_called()
+        assert LINEAGE not in state["publish_ledger"]
+    else:
+        posting.run_safety_pipeline.assert_called_once_with(draft["text"])
+        assert state["publish_ledger"][LINEAGE]["phase"] == "not_sent"
+    assert draft["status"] == "pending"
+    assert "nino12_report_not_current" in draft["post_error"]
+    assert not approval_is_current(draft, "manual")
 
 
 def test_manual_policy_and_static_source_binding_require_exact_report(monkeypatch):

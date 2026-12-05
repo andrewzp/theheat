@@ -145,15 +145,19 @@ async function applyDraftUpdate(item, ctx) {
       // The legacy confirmation (confirmContext) against THIS read, bound to what the operator
       // confirmed at submit; it runs before the operation so a policy/epoch/source change reports
       // the same code the legacy second read reports.
-      if (CONFIRM_ACTIONS.includes(operation)) {
+      const needsConfirmation = CONFIRM_ACTIONS.includes(operation)
+      const sourceDecision = needsConfirmation || operation === "attach_graphic"
+      if (needsConfirmation) {
         confirmDraftDecision(state, { runtimeReport: ctx.runtimeReport }, { action: operation, draftId: update.draft_id,
-          checkedPolicySha: payload.checked_policy_sha256, checkedAutomaticEpoch: payload.checked_automatic_epoch })
+          checkedPolicySha: payload.checked_policy_sha256, checkedAutomaticEpoch: payload.checked_automatic_epoch,
+          now: ctx.now().getTime() })
       }
       const done = await applyDraftAction(draft, state, { runtimeReport: ctx.runtimeReport, action: operation, body: params,
-        prepareMedia: sealedMedia(media), now: () => ctx.at, newPublishIntentId: () => payload.publish_intent_id })
+        prepareMedia: sealedMedia(media), now: sourceDecision ? ctx.now : () => ctx.at,
+        newPublishIntentId: () => payload.publish_intent_id })
       nextDraft = done.draft
       // The decision stays bound to what the operator confirmed at submit.
-      if (CONFIRM_ACTIONS.includes(operation) && done.checkedPolicySha !== payload.checked_policy_sha256) throw refusal("editorial_policy_changed")
+      if (needsConfirmation && done.checkedPolicySha !== payload.checked_policy_sha256) throw refusal("editorial_policy_changed")
       if (operation === "auto_approve" && done.checkedAutomaticEpoch !== payload.checked_automatic_epoch) throw refusal("automatic_publication_paused")
     }
     assertGistEvidenceUnchanged(document, [nextDraft])
@@ -296,7 +300,7 @@ async function consumeState(items, rejectedItems, snapshot, ctx, report) {
 }
 
 function feedbackDocument(loaded) {
-  return resultsDocumentFromFiles(loaded.resultsMeta ? { [RESULTS_FILE]: loaded.resultsMeta } : {})
+  return resultsDocumentFromFiles(loaded.resultsFiles)
 }
 
 async function consumeFeedback(items, ctx, report) {
@@ -345,7 +349,7 @@ export async function consumeGistCommands(entries, { env = process.env, now = ()
   if (!marker) throw new RouteError("serialized_writer_marker_required", 503)
   configuredRouteMode(env)
   const at = now()
-  const ctx = { env, marker, at, consumedAt: at.toISOString() }
+  const ctx = { env, marker, at, now, consumedAt: at.toISOString() }
   const report = { marker, consumed_at: ctx.consumedAt, invalid: [], applied: [], refused: [], duplicates: [], reused: [], rejected: [],
     skipped: [], deferred: 0, outbox_queued: [], outbox_active: 0, state_patches: 0, feedback_patches: 0 }
   const parsed = [], rejected = []
@@ -453,15 +457,19 @@ export async function runSenderOutbox({ env = process.env, now = () => new Date(
   // process stops; only the single in-flight entry can be left `dispatching` (later: uncertain, fenced).
   // Only this serialized job writes the results file during this step, so the in-memory document is current.
   for (const id of plan.dispatch.slice(0, MAX_DISPATCHES_PER_DRAIN)) {
-    const attempt = startAttempt(document.outbox[id], now().toISOString())
+    const prior = document.outbox[id]
+    const attempt = startAttempt(prior, now().toISOString())
     document = { ...document, outbox: { ...document.outbox, [id]: attempt } }
     await persist()
     const draft = snapshot.state.drafts.find(candidate => candidate.id === attempt.draft_id)
-    const outcome = await dispatchSender(draft, attempt, { fetchImpl, token, repo })
-    document = { ...document, outbox: { ...document.outbox, [id]: { ...attempt, state: outcome.state, code: outcome.code,
-      run_id: outcome.run_id ?? null, updated_at: now().toISOString() } } }
+    const outcome = await dispatchSender(draft, attempt, { fetchImpl, token, repo, now })
+    const sentRequest = outcome.state !== "superseded"
+    const updated = sentRequest ? { ...attempt, run_id: outcome.run_id ?? null } : prior
+    document = { ...document, outbox: { ...document.outbox, [id]: { ...updated, state: outcome.state, code: outcome.code,
+      updated_at: now().toISOString() } } }
     await persist()
-    report.dispatches.push({ publish_intent_id: id, command_id: attempt.command_id, state: outcome.state, code: outcome.code })
+    if (sentRequest) report.dispatches.push({ publish_intent_id: id, command_id: attempt.command_id, state: outcome.state, code: outcome.code })
+    else report.changes.push({ publish_intent_id: id, from: prior.state, to: outcome.state, code: outcome.code })
   }
   report.deferred_dispatches = Math.max(0, plan.dispatch.length - MAX_DISPATCHES_PER_DRAIN)
   return report

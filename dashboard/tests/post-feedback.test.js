@@ -8,6 +8,9 @@ import React from "react"
 import PostFeedback from "../app/components/PostFeedback.js"
 
 const id = "b6f74042-dcc1-42e5-bc76-eab95ff9bc5a"
+const STATE_GIST = "a".repeat(32)
+const FEEDBACK_GIST = "c".repeat(32)
+const RAW_STATE = `https://gist.githubusercontent.com/fixture/${STATE_GIST}/raw/${"b".repeat(40)}/state.json`
 function fixture() {
   const draft = {id:"synthetic-post",event_id:"synthetic-event",status:"posted",publish_outcome:"confirmed",tweet_id:"1234567890",text:"Invented example: a storm closes the island’s ferry routes.",content_revision:1,posted_at:"2026-10-17T12:00:00.000Z",review_context:{source:"invented fixture only"}}
   const receipt = {...draftIdentity(draft),text:draft.text,tweet_id:draft.tweet_id,phase:"confirmed",intent_id:"10a97d68-2e51-4998-92ed-f830863f7218"}
@@ -16,17 +19,18 @@ function fixture() {
 function ballot(state = fixture()) { return {request_id:id,target:feedbackTarget(state.drafts[0],state),punch:4,clarity:5,economy:3,note:"Lead with the interruption to daily life.",own_rating:true} }
 function record(input = ballot()) {return {...input,schema_version:1,kind:"dashboard_editorial_opinion",received_at:"2026-10-18T09:00:00.000Z"}}
 function fileName(requestId = id) {return `editorial-feedback-${requestId}.json`}
-async function store(run, {state = fixture(), files = {}, publicGist = false, mode = "ok"} = {}) {
-  Object.assign(process.env,{NODE_ENV:"production",DASHBOARD_USERNAME:"editor",DASHBOARD_PASSWORD:"invented-test-only",THEHEAT_STATE_BACKEND:"gist",THEHEAT_DB_PATH:"",GIST_ID:"fixture_state",THEHEAT_FEEDBACK_GIST_ID:"fixture_feedback",GITHUB_TOKEN:"fixture_token"})
+async function store(run, {state = fixture(), files = {}, publicGist = false, mode = "ok",
+  stateMetadata = {}, feedbackMetadata = {}} = {}) {
+  Object.assign(process.env,{NODE_ENV:"production",DASHBOARD_USERNAME:"editor",DASHBOARD_PASSWORD:"invented-test-only",THEHEAT_STATE_BACKEND:"gist",THEHEAT_DB_PATH:"",GIST_ID:STATE_GIST,THEHEAT_FEEDBACK_GIST_ID:FEEDBACK_GIST,GITHUB_TOKEN:"fixture_token"})
   delete process.env.THEHEAT_LOCAL_COMMAND_URL
   const original = globalThis.fetch, calls = [], stateArchive={"state.json":{content:JSON.stringify(state)}}, archive = {...structuredClone(files)}
   globalThis.fetch = async (url, options = {}) => {
     calls.push({url,options})
-    if (url === "https://gist.githubusercontent.com/fixture/raw/state.json") return new Response(JSON.stringify(state))
-    if (url === "https://api.github.com/gists/fixture_state") {
-      assert.notEqual(options.method,"PATCH");return Response.json({public:true,files:stateArchive})
+    if (url === RAW_STATE || String(url).startsWith("https://gist.githubusercontent.com/")) return new Response(JSON.stringify(state))
+    if (url === `https://api.github.com/gists/${STATE_GIST}`) {
+      assert.notEqual(options.method,"PATCH");return Response.json({id:STATE_GIST,owner:{login:"Fixture"},public:true,files:stateArchive,...stateMetadata})
     }
-    assert.equal(url,"https://api.github.com/gists/fixture_feedback")
+    assert.equal(url,`https://api.github.com/gists/${FEEDBACK_GIST}`)
     assert.equal(options.redirect,"error")
     if (options.method === "PATCH") {
       const patch = JSON.parse(options.body)
@@ -39,7 +43,7 @@ async function store(run, {state = fixture(), files = {}, publicGist = false, mo
       if (mode === "lost_response") throw new Error("provider secret exception")
       return Response.json({})
     }
-    return Response.json({public:publicGist, files:archive})
+    return Response.json({id:FEEDBACK_GIST, public:publicGist, files:archive, ...feedbackMetadata})
   }
   try {return await run({calls,archive,state,stateArchive})} finally {globalThis.fetch = original}
 }
@@ -124,11 +128,51 @@ test("experimental command/SQLite modes never touch Gist feedback",async()=>stor
   assert.equal((await POST(request(ballot()))).status,503);assert.equal(calls.length,0)
 }))
 test("truncated state uses fixed unauthenticated GitHub raw origin only",async()=>store(async({stateArchive,calls,state})=>{
-  stateArchive["state.json"]={truncated:true,raw_url:"https://gist.githubusercontent.com/fixture/raw/state.json"}
+  stateArchive["state.json"]={filename:"state.json",truncated:true,raw_url:RAW_STATE,size:Buffer.byteLength(JSON.stringify(state))}
   assert.equal((await readPostFeedback()).posts.length,1)
   const raw=calls.find(c=>c.url.includes("gist.githubusercontent.com"));assert.equal(raw.options.headers,undefined)
   stateArchive["state.json"].raw_url="https://evil.example/private";await assert.rejects(()=>readPostFeedback());
   assert.ok(calls.every(c=>!c.url.includes("evil.example")));assert.equal(state.drafts[0].text,fixture().drafts[0].text)
+}))
+for (const [name, options] of [
+  ["state inventory", {stateMetadata:{truncated:true}}],
+  ["feedback inventory", {feedbackMetadata:{truncated:true}}],
+  ["state ID", {stateMetadata:{id:"d".repeat(32)}}],
+  ["feedback ID", {feedbackMetadata:{id:"d".repeat(32)}}],
+]) test(`an incomplete or unrelated ${name} cannot authorize a feedback write`, async () => store(async ({calls}) => {
+  await assert.rejects(savePostFeedback(ballot()), error => error.code === "feedback_store_unavailable")
+  assert.ok(calls.every(call => call.options.method !== "PATCH"))
+}, options))
+
+test("feedback refuses a short inline state and accepts exact UTF-8 bytes", async () => store(async ({calls,stateArchive}) => {
+  const entry = stateArchive["state.json"]
+  const size = Buffer.byteLength(entry.content)
+  Object.assign(entry, {filename:"state.json", truncated:false, size:size + 1})
+  await assert.rejects(savePostFeedback(ballot()), error => error.code === "feedback_store_unavailable")
+  assert.ok(calls.every(call => call.options.method !== "PATCH"))
+  entry.size = size
+  assert.equal((await savePostFeedback(ballot())).already_saved, false)
+  assert.equal(calls.filter(call => call.options.method === "PATCH").length, 1)
+}))
+
+test("feedback rejects foreign raw paths, malformed flags and short valid JSON before any write", async () => store(async ({stateArchive,calls,state}) => {
+  const metadata = {filename:"state.json",truncated:true,raw_url:RAW_STATE,size:Buffer.byteLength(JSON.stringify(state))}
+  for (const [change, rawRequests] of [
+    [{raw_url:RAW_STATE.replace(STATE_GIST,"d".repeat(32))},0],
+    [{raw_url:RAW_STATE.replace("/fixture/","/other/")},0],
+    [{truncated:"true"},0],
+    [{size:metadata.size+1},1],
+  ]) {
+    const start = calls.length
+    stateArchive["state.json"] = {...metadata,...change}
+    await assert.rejects(savePostFeedback(ballot()), error => error.code === "feedback_store_unavailable")
+    const reads = calls.slice(start)
+    assert.equal(reads.filter(call => call.url.includes("gist.githubusercontent.com")).length,rawRequests)
+    assert.ok(reads.every(call => call.options.method !== "PATCH"))
+  }
+  stateArchive["state.json"] = metadata
+  assert.equal((await savePostFeedback(ballot())).already_saved,false)
+  assert.equal(calls.filter(call => call.options.method === "PATCH").length,1)
 }))
 test("disabled local feedback renders no fake ratings or posting control",()=>{
   const html=renderToStaticMarkup(React.createElement(PostFeedback,{enabled:false}))

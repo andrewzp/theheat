@@ -25,6 +25,49 @@ test("exact receipt, descriptive copy and unavailable feedback/cost never become
  assert.equal(r.cost_context.budget_enforced,false);assert.equal(r.decision.promotion,"HOLD");assert.deepEqual(s,before)
 })
 test("explicit empty feedback is an observed supplied zero, not missing",()=>{const r=build(state(),[]);assert.equal(r.editorial_feedback.records_in_window,0);assert.equal(r.editorial_feedback.status,"supplied_records_only")})
+test("completed UTC delivery days use saved receipts and stay separate from the copy review",()=>{
+ const s=state()
+ s.drafts.push({status:"pending",id:"unposted",tweet_id:"303"})
+ s.publish_ledger.other={phase:"confirmed",tweet_id:"404",confirmed_at:"2026-10-17T09:00:00Z"}
+ const r=build(s),days=r.operational_context.publication_cadence.completed_utc_days
+ assert.equal(r.delivery.count,1)
+ assert.equal(days.length,7)
+ assert.deepEqual(days.at(-1),{date_utc:"2026-10-17",status:"recorded",minimum_count:2,uncertain_receipt_count:0,target_met:false})
+ assert.match(weeklyReviewMarkdown(r), /\| 2026-10-17 \| 2 \| No \|/)
+ delete s.publish_ledger
+ const partial=build(s)
+ assert.equal(partial.operational_context.publication_cadence.completed_utc_days.at(-1).target_met,null)
+ assert.match(weeklyReviewMarkdown(partial), /\| 2026-10-17 \| At least 1 \| Unknown \|/)
+})
+test("a disputed receipt supplies no weekly copy, opinion or daily count", () => {
+  const saved = state(), posted = saved.drafts[0], feedback = opinion(saved)
+  const primary = saved.publish_ledger[posted.event_id]
+  primary.at = "2026-10-17T11:59:00Z"
+  primary.confirmed_at = posted.posted_at
+  posted.published_revision = { ...primary, tweet_id: "1234567891" }
+  const report = build(saved, [feedback])
+  assert.equal(report.delivery.inventory_status, "partial")
+  assert.equal(report.delivery.count, 0)
+  assert.equal(report.exclusions.conflicting_receipt_ids, 2)
+  assert.equal(report.editorial_feedback.records_in_window, 0)
+  assert.deepEqual(report.evidence.post_age_outcomes.posts, [])
+  assert.deepEqual(report.operational_context.publication_cadence.completed_utc_days.at(-1), {
+    date_utc: "2026-10-17", status: "partial", minimum_count: 0, uncertain_receipt_count: 2, target_met: null,
+  })
+  assert.match(weeklyReviewMarkdown(report), /\| 2026-10-17 \| Unknown \| Unknown \|/)
+})
+test("a metric read at the exclusive review cutoff cannot redate a completed day's receipt",()=>{
+ const s=state(),tweetId=s.drafts[0].tweet_id
+ const sample={schema_version:1,tweet_id:tweetId,source:"x_api.public_metrics",
+   sampled_at:asOf,posted_at:"2026-10-16T12:00:00.000Z",post_time_basis:"x_api.created_at",
+   post_time_status:"recorded",post_age_seconds:172800,published_revision_status:"unknown",counts:{likes:0}}
+ s.tweet_metrics={[tweetId]:{samples:{invented:sample}}}
+ const recentDays=()=>build(s).operational_context.publication_cadence.completed_utc_days.slice(-2).map(row=>row.minimum_count)
+ assert.deepEqual(recentDays(),[0,1])
+ sample.sampled_at="2026-10-18T11:59:59.999999Z"
+ sample.post_age_seconds=172799.999999
+ assert.deepEqual(recentDays(),[1,0])
+})
 for(const [at,expected]of [["2026-10-11T11:59:59.999Z",0],["2026-10-11T12:00:00.000Z",1],["2026-10-18T11:59:59.999Z",1],[asOf,0],["2026-10-18T12:00:00.001Z",0],["2026-10-18T13:00:00+01:00",0],["2026-10-18T12:30:00+01:00",1],["2026-02-30T00:00:00Z",0]])test(`strict half-open weekly timestamp ${at}`,()=>{const s=state();s.drafts[0].posted_at=at;assert.equal(build(s).delivery.count,expected)})
 for(const clock of [null,"not a date","2026-10-18T12:00:00","2026-02-30T00:00:00Z",true])test("invalid/naive clock refuses",()=>assert.throws(()=>buildWeeklyReview({state:state(),asOf:clock})))
 test("unknown/changed/legacy receipts never count",()=>{for(const alter of [s=>s.drafts[0].publish_outcome="unknown",s=>s.drafts[0].text+="changed",s=>delete s.publish_ledger,s=>delete s.publish_ledger["invented-event"].text_sha256]){const s=state();alter(s);assert.equal(build(s).delivery.count,0)}})

@@ -1,3 +1,4 @@
+import { draftIdentity } from "../lib/draft-revisions.js"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync, readFileSync } from "node:fs"
@@ -31,13 +32,25 @@ test("updateDraftStore merges an edited draft into the latest gist state", async
   process.env.GIST_ID = "gist_123"
   process.env.GITHUB_TOKEN = "token_123"
 
+  const failures = Array.from({ length: 50 }, (_, i) => ({
+    source: "weather",
+    ts: `2026-11-28T10:${String(i).padStart(2, "0")}:00Z`,
+    msg: `loss ${i}`,
+  }))
+  const olderWarnings = Array.from({ length: 47 }, (_, i) => ({
+    source: "state_size",
+    ts: `2026-11-29T10:${String(i).padStart(2, "0")}:00Z`,
+    msg: `bytes ${i}`,
+  }))
+  const older = { source: "state_size", ts: "2026-11-30T10:00:00.123001Z", msg: "older" }
+  const latest = { source: "state_size", ts: "2026-11-30T10:00:00.123999Z", msg: "latest" }
   const initialState = {
     drafts: [
       { id: "draft_1", text: "Original draft", status: "pending", created_at: "2026-04-09T00:00:00Z" },
     ],
     posted_events: ["event_1"],
     run_history: [{ id: "run_1", mode: "alerts", status: "success", sources: [] }],
-    errors: [],
+    errors: [failures[49], older],
     last_hot10: { date: null, cities: [] },
     streaks: {},
     daily_tweet_count: {},
@@ -45,6 +58,7 @@ test("updateDraftStore merges an edited draft into the latest gist state", async
   }
   const latestState = {
     ...initialState,
+    errors: [...failures, ...olderWarnings, latest],
     drafts: [
       { id: "draft_1", text: "Original draft", status: "pending", created_at: "2026-04-09T00:00:00Z" },
       { id: "draft_2", text: "Fresh bot draft", status: "pending", created_at: "2026-04-09T00:05:00Z" },
@@ -115,6 +129,7 @@ test("updateDraftStore merges an edited draft into the latest gist state", async
     const written = JSON.parse(JSON.parse(patchCall.options.body).files["state.json"].content)
 
     assert.deepEqual(written.posted_events, ["event_1", "event_2"])
+    assert.deepEqual(written.errors, [...failures.slice(1), latest])
     assert.equal(written.run_history[0].id, "run_2")
     assert.equal(written.drafts.length, 2)
     assert.equal(written.drafts.find((draft) => draft.id === "draft_1").status, "approved")
@@ -134,15 +149,94 @@ test("updateDraftStore merges an edited draft into the latest gist state", async
   }
 })
 
+test("dashboard save keeps the latest warning and errors in sub-millisecond order", async (t) => {
+  const settings = {
+    THEHEAT_STATE_BACKEND: "gist",
+    THEHEAT_DB_PATH: "",
+    GIST_ID: "gist_123",
+    GITHUB_TOKEN: "invented-local-fixture",
+  }
+  for (const [key, value] of Object.entries(settings)) {
+    const previous = process.env[key]
+    process.env[key] = value
+    t.after(() => {
+      if (previous === undefined) delete process.env[key]
+      else process.env[key] = previous
+    })
+  }
+  const latest = { source: "state_size", ts: "2026-11-30T10:00:00.123999Z", msg: "latest" }
+  const failures = Array.from({ length: 50 }, (_, i) => ({
+    source: "weather",
+    ts: `2026-11-30T10:00:00.${123000 + i}Z`,
+    msg: `loss ${i}`,
+  }))
+  const input = {
+    drafts: [{ id: "draft_1", text: "Original draft", status: "pending", created_at: "2026-04-09T00:00:00Z" }],
+    errors: [latest, ...failures],
+  }
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  let saved
+  globalThis.fetch = async (_url, options = {}) => {
+    if (!options.method || options.method === "GET") return gistResponse(input)
+    assert.equal(options.method, "PATCH")
+    saved = JSON.parse(JSON.parse(options.body).files["state.json"].content)
+    return new Response("{}", { status: 200 })
+  }
+  const stateStore = await importFresh("lib/state-store.js")
+  await stateStore.updateDraftStore("draft_1", (draft) => ({ ...draft, text: "Edited draft" }))
+  assert.deepEqual(saved.errors, [...failures.slice(1), latest])
+})
+
+test("dashboard state saves preserve conflicting completion evidence for expiry checks", async (t) => {
+  const environment = {
+    THEHEAT_STATE_BACKEND: "gist", THEHEAT_DB_PATH: "", GIST_ID: "gist_123", GITHUB_TOKEN: "invented-local-fixture",
+  }
+  for (const [key, value] of Object.entries(environment)) {
+    const previous = process.env[key]
+    process.env[key] = value
+    t.after(() => {
+      if (previous === undefined) delete process.env[key]
+      else process.env[key] = previous
+    })
+  }
+  const completed = {
+    id: "conflicting_run", status: "success", mode: "alerts", started_at: "2026-11-30T10:00:00Z",
+    ended_at: "2026-11-30T10:01:00Z", sources: [{ source: "synthesis_fire_drought_heat", status: "success" }],
+  }
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  let saved
+  globalThis.fetch = async (_url, options = {}) => {
+    if (!options.method || options.method === "GET") return gistResponse(saved)
+    assert.equal(options.method, "PATCH")
+    saved = JSON.parse(JSON.parse(options.body).files["state.json"].content)
+    return new Response("{}", { status: 200 })
+  }
+  const { writeStateStore } = await importFresh("lib/state-store.js")
+  for (const conflicting of [
+    { ...completed, sources: [{ source: "synthesis_fire_drought_heat", status: "failed" }] },
+    { ...completed, collection_paused: true },
+  ]) {
+    saved = { run_history: [conflicting] }
+    await writeStateStore({ run_history: [completed] })
+    assert.deepEqual(saved.run_history, [{ ...completed, retention_conflict: true }])
+    await writeStateStore({ run_history: [completed] })
+    assert.deepEqual(saved.run_history, [{ ...completed, retention_conflict: true }])
+  }
+})
+
 test("readStateStore fetches raw gist content when state.json is truncated", async () => {
   process.env.THEHEAT_STATE_BACKEND = "gist"
   process.env.THEHEAT_DB_PATH = ""
-  process.env.GIST_ID = "gist_123"
+  const gistId = "a".repeat(32)
+  const rawUrl = `https://gist.githubusercontent.com/fixture/${gistId}/raw/${"b".repeat(40)}/state.json`
+  process.env.GIST_ID = gistId
   process.env.GITHUB_TOKEN = "token_123"
 
   const fullState = {
     drafts: [
-      { id: "draft_1", text: "Full state draft", status: "pending", created_at: "2026-05-14T00:00:00Z" },
+      { id: "draft_1", text: "Full state draft at 17 °C", status: "pending", created_at: "2026-05-14T00:00:00Z" },
     ],
     posted_events: [],
     run_history: [
@@ -161,6 +255,7 @@ test("readStateStore fetches raw gist content when state.json is truncated", asy
   }
 
   const fetchCalls = []
+  const full = JSON.stringify({ ...fullState, captured_value: "number-token" }).replace('"number-token"', "1.000e+0")
   const originalFetch = globalThis.fetch
   globalThis.fetch = async (url, options = {}) => {
     fetchCalls.push({ url: String(url), options })
@@ -170,11 +265,14 @@ test("readStateStore fetches raw gist content when state.json is truncated", asy
         status: 200,
         async json() {
           return {
+            id: gistId, owner: { login: "Fixture" },
             files: {
               "state.json": {
                 content: "{\"drafts\":[",
                 truncated: true,
-                raw_url: "https://gist.githubusercontent.com/raw/state.json",
+                raw_url: rawUrl,
+                filename: "state.json",
+                size: Buffer.byteLength(full),
               },
             },
           }
@@ -184,15 +282,7 @@ test("readStateStore fetches raw gist content when state.json is truncated", asy
         },
       }
     }
-    if (String(url) === "https://gist.githubusercontent.com/raw/state.json") {
-      return {
-        ok: true,
-        status: 200,
-        async text() {
-          return JSON.stringify(fullState)
-        },
-      }
-    }
+    if (String(url) === rawUrl) return new Response(full)
     throw new Error(`unexpected fetch ${url}`)
   }
 
@@ -200,14 +290,152 @@ test("readStateStore fetches raw gist content when state.json is truncated", asy
     const stateStore = await importFresh("lib/state-store.js")
     const loaded = await stateStore.readStateStore()
 
-    assert.equal(loaded.drafts[0].text, "Full state draft")
+    assert.equal(loaded.drafts[0].text, "Full state draft at 17 °C")
     assert.equal(loaded.run_history[0].sources[0].source, "ocean_sst")
     assert.equal(fetchCalls.length, 2)
-    assert.equal(fetchCalls[1].url, "https://gist.githubusercontent.com/raw/state.json")
-    assert.match(fetchCalls[1].options.headers.Authorization, /^token /)
+    assert.equal(fetchCalls[1].url, rawUrl)
+    assert.match(fetchCalls[0].options.headers.Authorization, /^token /)
+    assert.equal(fetchCalls[1].options.headers, undefined)
+    assert.equal(fetchCalls[1].options.credentials, "omit")
+    assert.equal(fetchCalls[1].options.redirect, "error")
+    const { document } = await stateStore.readStateGistSnapshot()
+    assert.equal(document.children.get("captured_value").raw, "1.000e+0")
+    assert.equal(fetchCalls.length, 4)
   } finally {
     globalThis.fetch = originalFetch
   }
+})
+
+test("oversized raw state stays readable and refuses editing before another raw download", async () => {
+  process.env.THEHEAT_STATE_BACKEND = "gist"
+  process.env.THEHEAT_DB_PATH = ""
+  const gistId = "c".repeat(32)
+  const rawUrl = `https://gist.githubusercontent.com/fixture/${gistId}/raw/${"b".repeat(40)}/state.json`
+  process.env.GIST_ID = gistId
+  process.env.GITHUB_TOKEN = "token_123"
+  Object.assign(process.env, { NODE_ENV: "production", DASHBOARD_USERNAME: "reviewer", DASHBOARD_PASSWORD: "fixture-password" })
+  const draft = { id: "draft_1", status: "pending", score: { total: 2 }, text: "Invented draft." }
+  const empty = JSON.stringify({ drafts: [draft], publish_ledger: {}, diagnostic_fixture: "" })
+  const limit = 8 * 1024 * 1024
+  let full = empty.replace('""', `"${"a".repeat(limit + 1 - Buffer.byteLength(empty))}"`)
+  assert.equal(Buffer.byteLength(full), limit + 1)
+  const originalFetch = globalThis.fetch, calls = []
+  globalThis.fetch = async (url, options = {}) => {
+    calls.push([String(url), options.method || "GET"])
+    if (String(url).includes("api.github.com/gists")) return Response.json({ id: gistId, owner: { login: "Fixture" },
+      files: { "state.json": { truncated: true, raw_url: rawUrl, filename: "state.json", size: Buffer.byteLength(full) } } })
+    assert.equal(String(url), rawUrl)
+    return new Response(full)
+  }
+  try {
+    const store = await importFresh("lib/state-store.js")
+    const base = `https://api.github.com/gists/${gistId}`
+    await assert.rejects(store.readStateGistSnapshot(), { code: "state_evidence_limit", status: 409 })
+    assert.deepEqual(calls, [[base, "GET"]])
+    const { POST } = await importFresh("app/api/drafts/route.js")
+    const bulk = await POST(new Request("http://localhost/api/drafts", {
+      method: "POST",
+      headers: { authorization: `Basic ${Buffer.from("reviewer:fixture-password").toString("base64")}`,
+        "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "bulk_reject_below",
+        expectedRevisions: { [draft.id]: { ...draftIdentity(draft), decision_revision: 0 } } }),
+    }))
+    assert.equal(bulk.status, 409)
+    assert.equal((await bulk.json()).code, "state_evidence_limit")
+    assert.deepEqual(calls, [[base, "GET"], [base, "GET"]])
+    const { state, editCapacity } = await store.readStateWithRuntimeReport()
+    assert.deepEqual(state.drafts.map(row => row.id), [draft.id])
+    assert.deepEqual(editCapacity, { bytes: limit + 1, limit_bytes: limit })
+    assert.deepEqual(calls.slice(-2), [[base, "GET"], [rawUrl, "GET"]])
+    full = full.replace(/a"\}$/, '"}')
+    assert.equal(Buffer.byteLength(full), limit)
+    const { document } = await store.readStateGistSnapshot()
+    assert.equal(Buffer.byteLength(document.raw), limit)
+    assert.deepEqual(calls.slice(-2), [[base, "GET"], [rawUrl, "GET"]])
+  } finally { globalThis.fetch = originalFetch }
+})
+
+test("refuses contradictory raw state before dashboard edits can write", async (t) => {
+  const gistId = "a".repeat(32)
+  const revision = "b".repeat(40)
+  const rawUrl = `https://gist.githubusercontent.com/example-owner/${gistId}/raw/${revision}/state.json`
+  const full = Buffer.from('{"drafts":[{"id":"draft_1","text":"17 °C","status":"pending"}]}')
+  process.env.THEHEAT_STATE_BACKEND = "gist"
+  process.env.THEHEAT_DB_PATH = ""
+  process.env.GIST_ID = gistId
+  process.env.GITHUB_TOKEN = "invented"
+  const { updateDraftStore } = await importFresh("lib/state-store.js")
+  for (const problem of ["foreign_id", "foreign_owner", "missing_revision", "invalid_flag", "incomplete_inventory",
+    "redirect", "partial", "short_json", "extra_bytes", "invalid_utf8"]) {
+    await t.test(problem, async (inner) => {
+      const entry = { filename: "state.json", truncated: true, size: full.length, raw_url: rawUrl }
+      const gist = { id: gistId, owner: { login: "Example-Owner" }, files: { "state.json": entry } }
+      let bytes = full, status = 200
+      if (problem === "foreign_id") gist.id = "c".repeat(32)
+      if (problem === "foreign_owner") entry.raw_url = rawUrl.replace("example-owner", "other-owner")
+      if (problem === "missing_revision") entry.raw_url = rawUrl.replace(`${revision}/`, "")
+      if (problem === "invalid_flag") entry.truncated = "true"
+      if (problem === "incomplete_inventory") gist.truncated = true
+      if (problem === "redirect") status = 302
+      if (problem === "partial") status = 206
+      if (problem === "short_json") bytes = Buffer.from('{"drafts":[]}')
+      if (problem === "extra_bytes") bytes = Buffer.concat([full, Buffer.from(" ")])
+      if (problem === "invalid_utf8") {
+        bytes = Buffer.from(full)
+        bytes[bytes.indexOf("17")] = 0xfe
+      }
+      const calls = []
+      inner.mock.method(globalThis, "fetch", async (url, options = {}) => {
+        calls.push({ url, method: options.method || "GET" })
+        return String(url).startsWith("https://api.github.com/")
+          ? Response.json(gist) : new Response(bytes, { status })
+      })
+      const edit = inner.mock.fn()
+      await assert.rejects(updateDraftStore("draft_1", edit), /raw state|truncation|inventory/i)
+      assert.equal(edit.mock.callCount(), 0)
+      assert.ok(calls.every(call => call.method === "GET"))
+      if (["foreign_id", "foreign_owner", "missing_revision", "invalid_flag", "incomplete_inventory"].includes(problem)) {
+        assert.equal(calls.length, 1)
+      }
+    })
+  }
+})
+
+test("refuses parseable short inline state before a dashboard edit", async (t) => {
+  const gistId = "a".repeat(32)
+  const content = '{"drafts":[{"id":"draft_1","text":"17 °C","status":"pending"}]}'
+  const entry = { filename: "state.json", truncated: false, size: Buffer.byteLength(content) + 1, content }
+  process.env.THEHEAT_STATE_BACKEND = "gist"
+  process.env.GIST_ID = gistId
+  process.env.GITHUB_TOKEN = "invented"
+  t.mock.method(globalThis, "fetch", async (_, options = {}) => {
+    assert.notEqual(options.method, "PATCH")
+    return Response.json({ id: gistId, files: { "state.json": entry } })
+  })
+  const { readStateStore, updateDraftStore } = await importFresh("lib/state-store.js")
+  const edit = t.mock.fn()
+  await assert.rejects(updateDraftStore("draft_1", edit), /inline state/i)
+  assert.equal(edit.mock.callCount(), 0)
+  entry.size--
+  assert.equal((await readStateStore()).drafts[0].text, "17 °C")
+})
+
+test("reads a retained legacy Gist ID and an equivalent raw filename", async (t) => {
+  const gistId = "abcde1234"
+  const url = `https://gist.githubusercontent.com:443/fixture/${gistId}/raw/${"b".repeat(40)}/%73tate.json`
+  const content = '{"drafts":[{"id":"draft_1"}]}'
+  process.env.THEHEAT_STATE_BACKEND = "gist"
+  process.env.GIST_ID = gistId
+  process.env.GITHUB_TOKEN = "invented"
+  t.mock.method(globalThis, "fetch", async (target) => {
+    if (target === url) return new Response(content)
+    assert.equal(target, `https://api.github.com/gists/${gistId}`)
+    return Response.json({ id: gistId, owner: { login: "Fixture" }, truncated: false, files: {
+      "state.json": { truncated: true, filename: "state.json", size: Buffer.byteLength(content), raw_url: url },
+    } })
+  })
+  const { readStateStore } = await importFresh("lib/state-store.js")
+  assert.equal((await readStateStore()).drafts[0].id, "draft_1")
 })
 
 test("sqlite state store preserves Python-owned metadata keys", async () => {

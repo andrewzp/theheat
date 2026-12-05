@@ -1518,6 +1518,72 @@ class TestPendingTtlSweep:
         assert bot_state["drafts"][0]["status"] == "pending"
 
 
+@pytest.mark.parametrize("kind", ["ttl", "forecast"])
+def test_pending_cleanup_preserves_possible_delivery_and_expires_known_unsent(monkeypatch, kind):
+    from datetime import UTC, datetime
+    from src.orchestrator.triage import apply_forecast_elapsed_sweep, apply_pending_ttl_sweep
+
+    monkeypatch.setenv("THEHEAT_PENDING_TTL_DAYS", "7")
+    monkeypatch.setenv("THEHEAT_FORECAST_ELAPSED_GRACE_DAYS", "1")
+    clock = datetime(2026, 12, 2, 16, tzinfo=UTC)
+    sweep = apply_pending_ttl_sweep if kind == "ttl" else apply_forecast_elapsed_sweep
+    state = _fresh_state()
+    old = {"type": "wet_bulb_extreme", "status": "pending", "created_at": "2026-11-16T09:00:00Z",
+           "tweet_date": "2026-11-17", "text": "Invented saved copy."}
+    state["drafts"] = [dict(old, id=key, event_id=f"event-{key}", **fields) for key, fields in (
+        ("unknown", {"publish_outcome": "unknown"}),
+        ("intent", {"publish_intent_id": "invented-intent"}),
+        ("legacy-ledger", {}),
+        ("receipt", {}),
+        ("trimmed-ledger", {}),
+        ("conflicting-ledger", {}),
+        ("conflict", {"revision_conflicts": [{"reason": "invented"}]}),
+        ("known-unsent", {"publish_outcome": "not_sent"}),
+        ("no-attempt", {}),
+    )]
+    state["publish_ledger"] = {
+        "legacy-ledger": {"phase": "submitted"},
+        "event-receipt": {"phase": "confirmed", "tweet_id": "123456789", "text": old["text"]},
+        "event-trimmed-ledger": {"phase": "submitted"},
+        "event-conflicting-ledger": {"phase": "not_sent", "confirmed_at": old["created_at"]},
+        "event-known-unsent": {"phase": "not_sent"},
+    }
+    state["drafts"][4]["event_id"] = " event-trimmed-ledger "
+    original = deepcopy(state)
+    assert sweep(state, now=clock) == 2
+    assert state["drafts"][:-2] == original["drafts"][:-2]
+    assert state["publish_ledger"] == original["publish_ledger"]
+    assert [row["status"] for row in state["drafts"][-2:]] == ["rejected", "rejected"]
+    assert sweep(state, now=clock) == 0
+
+
+def test_pending_ttl_compares_aware_instants_instead_of_strings(monkeypatch):
+    from datetime import UTC, datetime
+    from src.orchestrator.triage import apply_pending_ttl_sweep
+
+    monkeypatch.setenv("THEHEAT_PENDING_TTL_DAYS", "7")
+    clock = datetime(2026, 12, 2, 16, tzinfo=UTC)
+    stamps = ["2026-11-25T11:00:00-05:00", "2026-11-25T16:00:00+00:00",
+              "2026-11-25T20:59:59.999999+05:00", "2026-11-25T11:00:01-05:00",
+              "2026-11-25T15:59:59", "2026-02-30T16:00:00Z"]
+    state = {"drafts": [{"id": f"draft-{i}", "status": "pending", "created_at": stamp}
+                        for i, stamp in enumerate(stamps)]}
+    assert apply_pending_ttl_sweep(state, now=clock) == 1
+    assert [row["id"] for row in state["drafts"] if row["status"] == "rejected"] == ["draft-2"]
+
+
+def test_forecast_cleanup_requires_a_real_day_and_tracks_utc(monkeypatch):
+    from datetime import datetime
+    from src.orchestrator.triage import apply_forecast_elapsed_sweep
+
+    monkeypatch.setenv("THEHEAT_FORECAST_ELAPSED_GRACE_DAYS", "1")
+    clock = datetime.fromisoformat("2026-12-01T20:00:00-05:00")  # December 2 UTC
+    state = {"drafts": [{"id": f"draft-{i}", "status": "pending", "type": "wet_bulb_extreme", "tweet_date": day}
+                        for i, day in enumerate(("2026-11-30", "2026-12-01", "2026-02-30"))]}
+    assert apply_forecast_elapsed_sweep(state, now=clock) == 1
+    assert [row["id"] for row in state["drafts"] if row["status"] == "rejected"] == ["draft-0"]
+
+
 class TestForecastElapsedSweep:
     """Sibling of the TTL sweep, keyed on tweet_date instead of created_at.
 

@@ -193,8 +193,10 @@ def _reconcile(args, evidence) -> int:
     written = [write_private_file_exclusive(output_dir, "reconciliation.json", data),
                write_private_file_exclusive(output_dir, "reconciliation.md", markdown)]
     identity = report["inputs"]["identity_reconciliation"]
-    degraded = bool(rejected) or any(a.status != "complete" for a in archives) or bool(
-        report["supplied_billing"]["quarantined"]) or identity["status"] != "consistent"
+    degraded = (bool(rejected) or any(a.status != "complete" for a in archives)
+                or bool(report["supplied_billing"]["quarantined"])
+                or bool(report["reconciliation"]["conflicting_matches"])
+                or identity["status"] != "consistent")
     _emit({"status": "completed_with_gaps" if degraded else "completed",
            "report_sha256": report["report_sha256"],
            "written": ["new" if w else "identical_existing" for w in written],

@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto"
 import manifest from "./graphic-runtime-manifest.json" with { type: "json" }
 import { draftIdentity, fingerprint } from "./draft-revisions.js"
+import { GIST_TEMPERATURE_KIND } from "./temperature-media-timing.js"
 
-export const GIST_TEMPERATURE_KIND = "gist_temperature_comparator_v1"
+export { GIST_TEMPERATURE_KIND }
 const SHA = /^[a-f0-9]{64}$/
 const keys = ["schema_version", "kind", "bundle_sha256", "source_revision_sha256", "baseline_revision_sha256", "station_id", "valid_date", "renderer", "png_sha256", "alt_text", "alt_sha256"]
 // Schema 2: canonical host-independent PNG bytes; the codec source replaces the zlib version.

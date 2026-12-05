@@ -20,6 +20,7 @@ from tests.test_nwps_retained_preview import saved_capture  # noqa: F401
 PROFILES = json.loads((ROOT / "dashboard/lib/delivered-renderer-profiles.json").read_text())
 CANVAS = "src/media/gist_hazard_media.py"
 REVISIONS = "src/editorial/revisions.py"
+GRAPHIC_CONTRACT = "src/media/evidence_graphic.py"
 MANIFEST = json.loads((ROOT / "dashboard/lib/graphic-runtime-manifest.json").read_text())
 
 
@@ -45,7 +46,8 @@ def set_receipt(state, draft, at):
 
 
 @pytest.mark.parametrize("change", [
-    "pins", "mixed_profiles", "codec", "png", "alt", "source", "receipt", "conflicting_receipt", "conflicting_phase", "draft_receipt_conflict",
+    "pins", "mixed_profiles", "graphic_contract", "codec", "png", "alt", "source", "receipt",
+    "conflicting_receipt", "conflicting_phase", "draft_receipt_conflict",
 ])
 def test_confirmation_never_grants_an_unverified_older_recipe(change):
     state = saved_state("pm25")
@@ -60,6 +62,8 @@ def test_confirmation_never_grants_an_unverified_older_recipe(change):
     elif change == "mixed_profiles":
         assert pins[REVISIONS] != PROFILES["current"][REVISIONS]
         pins[REVISIONS] = PROFILES["current"][REVISIONS]
+    elif change == "graphic_contract":
+        pins[GRAPHIC_CONTRACT] = "a" * 64
     elif change == "codec":
         pins["src/media/canonical_png.py"] = "a" * 64
     elif change == "png":
@@ -124,9 +128,12 @@ assert.equal(validRiverMediaShape(value.media_descriptor,manifest),false);
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("recipe", ["34ceddf0", "fc249318"])
-def test_previous_pm25_recipe_is_reproducible_for_inspection_only(tmp_path, recipe):
-    state = saved_state("pm25")
+@pytest.mark.parametrize(("family", "recipe"), [
+    ("pm25", "34ceddf0"), ("pm25", "fc249318"), ("pm25", "83e769fd"), ("pm25", "40a181f0"),
+    ("pm25", "0abd93e5"), ("c3s", "644581ac"), ("coastal", "0364c6c6"), ("imerg", "56e6161a"),
+])
+def test_previous_recipe_is_reproducible_for_inspection_only(tmp_path, family, recipe):
+    state = saved_state(family)
     draft = state["drafts"][0]
     bundle = draft["review_context"]["two_bot"]["bundle"]
     _, active = render(state, draft)
@@ -134,9 +141,16 @@ def test_previous_pm25_recipe_is_reproducible_for_inspection_only(tmp_path, reci
     pins = prior["renderer"]["files"]
     profile = next(item for item in PROFILES["profiles"] if item["commit"] == recipe)
     pins.update({path: value for path, value in profile["files"].items() if path in pins})
+    if recipe in {"40a181f0", "0abd93e5", "644581ac"}:
+        # These shared renderer hashes came from the original Git commits,
+        # independently of whether a compatibility row lists them.
+        pins.update({
+            "src/media/gist_hazard_media.py": "dfef20a5795316e0dca94fc6a1e96ae93a7338a0cf6c6de2cd102c2ab8bc252a",
+            "src/media/gist_media.py": "9a1182fee61580d4891dac0c2ade316f7971c6a3951289959aadbb83b27b8714",
+        })
     assert prior != active["media_descriptor"]
     draft["media_attachment"] = prior
-    set_receipt(state, draft, CLOCKS["pm25"][0])
+    set_receipt(state, draft, CLOCKS[family][0])
     before = deepcopy(state)
     request, rendered = render(state, draft, delivered=True)
     assert rendered["media_descriptor"] == prior
@@ -147,7 +161,7 @@ def test_previous_pm25_recipe_is_reproducible_for_inspection_only(tmp_path, reci
     with pytest.raises(MediaWithheld, match="render profile changed"):
         gist_media.validate_descriptor(prior, bundle)
 
-    output = tmp_path / "pm25-receipt.json"
+    output = tmp_path / f"{family}-receipt.json"
     output.write_text(json.dumps({"request": request, "rendered": rendered}))
     code = """
 import fs from "node:fs"; import assert from "node:assert/strict";

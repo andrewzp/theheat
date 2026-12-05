@@ -135,6 +135,7 @@ test("a changed saved source invalidates the stale review before scheduling", as
 // ---------------------------------------------------------------- E3/E4/F3 projections
 import { coverageRow, draftStatusCounts, sourceOutcome } from "../lib/live-content-status.js"
 import { buildSourceHealthPayload } from "../lib/source-health.js"
+import { buildWeeklyReview } from "../lib/weekly-review.js"
 
 const RETAINED_RUN = { started_at: "2026-10-30T01:07:00Z", sources: [
   { source: "gpm_imerg", status: "failed", error: "EARTHDATA_TOKEN expired 2026-08-22T15:18:07Z", details: { rainfall_opportunity: { primary_gate: "credential_expired" } } },
@@ -144,6 +145,41 @@ const RETAINED_RUN = { started_at: "2026-10-30T01:07:00Z", sources: [
   { source: "gdacs", status: "degraded", observed: 264, promoted: 0 },
   { source: "newsworthiness", status: "failed", error: "HTTPError" },
 ] }
+
+test("Sources and the weekly review bind a failed check to the same completed source attempt", () => {
+  const asOf = "2026-12-03T11:00:00Z"
+  const source = "coastal_observed"
+  const empty = { source, status: "success", observed: 12, promoted: 0, writer_attempted: 0, drafted: 0 }
+  const tried = { ...empty, promoted: 1, writer_attempted: 1 }
+  const run = { id: "invented-current-collection", mode: "alerts", started_at: "2026-12-03T10:00:00Z",
+    ended_at: "2026-12-03T10:04:00Z", sources: [tried] }
+  const exact = { source, run_id: run.id, ts: "2026-12-03T10:03:00Z", stage: "fact_check", event_id: "invented-current" }
+  function read(suppressions, history = [run]) {
+    const state = { drafts: [], publish_ledger: {}, run_history: history, suppressions }
+    const health = buildSourceHealthPayload(state, { asOf }).sources.find(row => row.source === source)
+    const weekly = buildWeeklyReview({ state, asOf }).evidence
+    return [health.outcome.state, weekly.source_outcomes.rows[0].state, weekly.stage_failures.counts.fact_check]
+  }
+  assert.deepEqual(read([exact]), ["writer_or_check_rejection", "writer_or_check_rejection", 1])
+  const earlier = { ...exact, run_id: "invented-previous-collection", ts: "2026-12-03T09:03:00Z" }
+  assert.deepEqual(read([earlier], [{ ...run, sources: [empty] }]), ["no_event", "no_event", 1])
+  const legacy = { ...exact }
+  delete legacy.run_id
+  for (const rejection of [{ ...exact, run_id: "invented-other-run" }, legacy,
+    { ...exact, ts: "2026-12-03T10:05:00Z" }, { ...exact, ts: "2026-12-03T09:59:59Z" }]) {
+    assert.deepEqual(read([rejection]), ["supplying", "supplying", 1])
+  }
+  const duplicate = { ...run, started_at: "2026-12-03T08:00:00Z", ended_at: "2026-12-03T08:01:00Z" }
+  assert.deepEqual(read([exact], [run, duplicate]), ["supplying", "supplying", 1])
+  assert.deepEqual(read([exact], [{ ...run, sources: [tried, { ...tried }] }]), ["supplying", "supplying", 1])
+  const incomplete = { ...run }
+  delete incomplete.ended_at
+  assert.deepEqual(read([exact], [incomplete]), ["supplying", "supplying", 1])
+  const future = { ...run, ended_at: "2026-12-03T11:01:00Z" }
+  const state = { drafts: [], run_history: [future], suppressions: [exact] }
+  assert.equal(buildSourceHealthPayload(state, { asOf }).sources.find(row => row.source === source).outcome.state, "supplying")
+  assert.equal(buildWeeklyReview({ state, asOf }).evidence.source_outcomes.status, "unavailable")
+})
 
 test("each retained source row becomes one plain outcome with a concrete next action", () => {
   const by = Object.fromEntries(RETAINED_RUN.sources.map(row => [row.source, sourceOutcome(row)]))
@@ -155,8 +191,8 @@ test("each retained source row becomes one plain outcome with a concrete next ac
   assert.equal(by.air_quality.state, "supplying")
   assert.equal(by.gdacs.state, "no_event")
   assert.equal(by.newsworthiness.state, "unavailable")
-  const rejected = sourceOutcome({ source: "air_quality", status: "success", promoted: 0 }, [{ source: "air_quality", stage: "critic" }])
-  assert.equal(rejected.state, "writer_or_check_rejection")
+  const unbound = sourceOutcome({ source: "air_quality", status: "success", promoted: 0 }, [{ source: "air_quality", stage: "critic" }])
+  assert.equal(unbound.state, "no_event")
   assert.equal(sourceOutcome({ source: "x", status: "success", note: "candidate_budget_config_invalid" }).state, "selector_or_budget_hold")
   assert.equal(sourceOutcome(null).state, "unknown")
 })

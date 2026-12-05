@@ -4,11 +4,12 @@ GOLDEN maps each case to (decoded RGB SHA256, canonical PNG SHA256, PNG bytes). 
 RGB digests equal the .46 renderer's decoded pixels (8c064ee, Pillow 12.2.0, FreeType
 2.14.3); canonical serialization changed only the compressed bytes. Any host with the
 same Pillow/FreeType rasterization must reproduce every PNG digest exactly.
+The Copernicus comparison uses the same profile with its own newly drawn pixels.
 """
 from src.media.temperature_graphic_adapter import story_bundle_snapshot
 from tests.ghcn_graphic_helpers import graphic_bundles
 from tests.gist_hazard_helpers import (MODIS_COORDINATES, MODIS_VALUES, SENDABLE_PM25, VARYING_PM25,
-                                       VIIRS_CATEGORIES, modis_bundle, pm25_bundle, viirs_bundle)
+                                       VIIRS_CATEGORIES, family_bundle, modis_bundle, pm25_bundle, viirs_bundle)
 
 DATELINE = [(-17.5, 179.4), (-16.8, -179.2)]
 
@@ -18,6 +19,7 @@ def _temperature(direction, tier):
 
 
 CASES = {
+    "c3s-daily-comparison": ("hazard", lambda: family_bundle("c3s"), False),
     **{f"temperature-{d}-{t}": ("temperature", _temperature(d, t), False)
        for d in ("high", "low") for t in ("all_time", "monthly", "calendar")},
     "temperature-high-all_time-SYNTHETIC": ("temperature", _temperature("high", "all_time"), True),
@@ -38,6 +40,8 @@ CASES = {
 }
 
 GOLDEN = {
+    "c3s-daily-comparison": ("600b2216e0ed2aa902b87dd28aaa62186900110e1fdc8ecd6a534cab63179cc5",
+        "da5c32de25cdc2ad012715093ba9ce00a39ea82c3259558e5024b2a08a9353fd", 181354),
     "temperature-high-all_time": ("1a46dcc34ffc6dce3bb92abb1c44236326e946fabf9d671b0c237d93e07b2680",
         "14c3f9b5a035d7bac20fc10103ebef60da2144f0ac47b6ade37f248cc9b46869", 227168),
     "temperature-high-monthly": ("bc798c63354c2dd467adf16539a6efc121911990259e4ba0d5a7805daa6d2177",

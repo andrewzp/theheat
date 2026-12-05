@@ -47,6 +47,44 @@ def test_later_cooldown_refusal_cannot_remove_weaker_pending_draft():
     assert not any(s["kill_stage"] == "same_day_superseded" for s in result.suppressions)
 
 
+@pytest.mark.parametrize("witness", ["unknown", "legacy_receipt", "bound_intent", "known_unsent"])
+def test_same_day_replacement_preserves_possible_delivery(witness):
+    old = old_rows()[0]
+    state = {"drafts": [old], "publish_ledger": {}}
+    if witness == "unknown":
+        old["publish_outcome"] = "unknown"
+    elif witness == "legacy_receipt":
+        state["publish_ledger"][old["id"]] = {"phase": "confirmed", "tweet_id": "899"}
+    elif witness == "bound_intent":
+        old["approval_binding"] = {"publish_intent_id": "invented-possible-delivery"}
+    else:
+        state["publish_ledger"][old["event_id"]] = {"phase": "not_sent"}
+    before = deepcopy(state)
+    result = plan(state)
+    assert state == before
+    if witness == "known_unsent":
+        assert result.draft is not None
+        assert result.changed_ids == (old["id"], "synthetic-new-draft")
+        assert result.state["publish_ledger"] == before["publish_ledger"]
+    else:
+        assert result.reason == "pending_delivery_unresolved"
+        assert result.draft is None and result.state == before and result.changed_ids == ()
+        assert not any(row["kill_stage"] == "same_day_superseded" for row in result.suppressions)
+
+
+@pytest.mark.parametrize("unknown_first", [False, True])
+def test_multiple_same_day_rows_hold_any_unresolved_delivery(unknown_first):
+    unsent = old_rows()[0]
+    uncertain = {**unsent, "id": "other-pending", "event_id": "other-pending-event"}
+    drafts = [uncertain, unsent] if unknown_first else [unsent, uncertain]
+    state = {"drafts": drafts, "publish_ledger": {uncertain["id"]: {"phase": "unknown"}}}
+    before = deepcopy(state)
+    result = plan(state)
+    assert result.reason == "pending_delivery_unresolved"
+    assert result.draft is None and result.changed_ids == ()
+    assert result.state == state == before
+
+
 def test_wrapper_preserves_weaker_draft_after_cooldown_refusal(monkeypatch, inactive_suppression_context):
     state = {"drafts": old_rows()}
     before = deepcopy(state)

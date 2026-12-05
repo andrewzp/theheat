@@ -73,6 +73,22 @@ test("collection selection keeps the newer combined run ahead of alerts and skip
   assert.equal(latestCollectionRun([{ sources: [{ source: "load_cities" }] }, oldSourceRun]), oldSourceRun)
 })
 
+test("the Pipeline and selection trace skip a paused receipt and hold a conflicting receipt", () => {
+  const actual = { id: "collected", mode: "alerts", started_at: "2026-12-01T03:00:00Z",
+    sources: [{ source: "gpm_imerg", status: "success" }] }
+  const skipped = { id: "paused", mode: "both", started_at: "2026-12-01T06:30:00Z",
+    collection_paused: true, sources: [], source_count: 0, drafted_count: 0 }
+  assert.equal(latestCollectionRun([skipped, actual]), actual)
+  assert.equal(selectionTrace({ run_history: [skipped, actual] }).collection_run.id, actual.id)
+  for (const conflict of [
+    { collection_paused: "true" }, { sources: actual.sources }, { failure_count: 1 },
+  ]) {
+    const history = [{ ...skipped, ...conflict }, actual]
+    assert.equal(latestCollectionRun(history), null)
+    assert.equal(selectionTrace({ run_history: history }).collection_run, null)
+  }
+})
+
 test("run volumes exclude workflow metadata and keep missing counts distinct from zero", () => {
   const input = { drafted_count: 0, sources: [
     { source: "load_cities", observed: 633, promoted: 633 },

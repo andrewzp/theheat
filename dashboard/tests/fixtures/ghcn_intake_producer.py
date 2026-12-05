@@ -49,7 +49,7 @@ def forbidden(*args, **kwargs):
     raise AssertionError("Uninvented network operation refused")
 
 
-def produce(case="mixed", provider="ghcn", *, current_snapshot=None):
+def produce(case="mixed", provider="ghcn", *, current_snapshot=None, log_lines=None):
     assert case in CASES and provider in {"ghcn", "both_global"}
     assert current_snapshot in {None, "only", "missing"}
     baseline, current = archive(case, baseline=True), archive(case)
@@ -80,9 +80,10 @@ def produce(case="mixed", provider="ghcn", *, current_snapshot=None):
                "THEHEAT_TRIAGE_ENABLED": "1", "THEHEAT_CONCURRENT_SOURCES": "0"}
         if current_snapshot:
             env["THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT"] = "1"
+        capture_log = log_lines.append if log_lines is not None else None
         with patch.dict(os.environ, env), freeze_time(NOW), patch("requests.get", replies.get), \
              patch.object(socket.socket, "connect", forbidden), patch.object(socket, "create_connection", forbidden), \
-             patch.object(socket, "getaddrinfo", forbidden), patch("builtins.print"):
+             patch.object(socket, "getaddrinfo", forbidden), patch("builtins.print", side_effect=capture_log):
             run_extreme_signals(state, run, [], {}, {})
     assert state["drafts"] == [], "A source-only fixture never writes a draft or sends"
     assert len(run["sources"]) == 1

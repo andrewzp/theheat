@@ -3,6 +3,7 @@
 // color/banner logic without a JSX loader.
 
 import { reportTimestamp } from "./runtime-report.js"
+import { collectionMarker } from "./collection-history.js"
 
 export function postingStatePresentation(summary) {
   const unavailable = { status: "unavailable" }
@@ -110,19 +111,48 @@ export function isBotWorkflow(wf) {
   return wf?.name === "theheat-bot" && wf?.file === "bot.yml"
 }
 
+// These modes and the age threshold mirror scripts/alerts_lane_catchup.py.
+const ALERT_MODES = new Set(["alerts", "both"])
+const BOT_RUN_MODES = new Set([...ALERT_MODES, "leaderboard", "manual_tweet", "auto_publish_due", "observed_report", "metar_report"])
+const ALERTS_HISTORY_MAX_AGE_MS = 285 * 60_000
+
 export function recordedBotLaneStarts(runHistory, now = Date.now()) {
   let alerts = -Infinity
   let dueSender = -Infinity
+  let alertsConflict = false
   for (const run of Array.isArray(runHistory) ? runHistory : []) {
-    if (run?.configuration_only === true || run?.collection_paused === true) continue
-    const started = reportTimestamp(run?.started_at)
+    if (!BOT_RUN_MODES.has(run?.mode)) {
+      alertsConflict = true
+      continue
+    }
+    const alertMode = ALERT_MODES.has(run.mode)
+    const started = reportTimestamp(run.started_at)
+    if (alertMode) {
+      const marker = collectionMarker(run)
+      if (marker === "conflict" || !Number.isFinite(started) || started > now) alertsConflict = true
+      if (marker !== "actual") continue
+    } else if (run?.configuration_only === true || run?.collection_paused === true) {
+      continue
+    }
     if (!Number.isFinite(started) || started > now) continue
-    if (run.mode === "alerts" || run.mode === "both") alerts = Math.max(alerts, started)
+    if (alertMode) alerts = Math.max(alerts, started)
     if (run.mode === "auto_publish_due") dueSender = Math.max(dueSender, started)
   }
   return {
-    alerts: Number.isFinite(alerts) ? new Date(alerts).toISOString() : null,
+    alerts: Number.isFinite(alerts) && !alertsConflict ? new Date(alerts).toISOString() : null,
     dueSender: Number.isFinite(dueSender) ? new Date(dueSender).toISOString() : null,
+  }
+}
+
+export function alertsCollectionPresentation(saved, collectionPause) {
+  const checked = reportTimestamp(saved?.checked_at)
+  const start = reportTimestamp(saved?.alerts)
+  if (!Number.isFinite(checked) || !Number.isFinite(start) || start > checked) {
+    return { at: null, overdue: false }
+  }
+  return {
+    at: new Date(start).toISOString(),
+    overdue: collectionPause?.status === "not_configured" && checked - start > ALERTS_HISTORY_MAX_AGE_MS,
   }
 }
 

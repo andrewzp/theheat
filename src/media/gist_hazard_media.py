@@ -24,7 +24,7 @@ import unicodedata
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont, features, __version__ as pillow_version
 
-from src.data import air_quality_contract, fire_source_contract
+from src.data import air_quality_contract, c3s_daily_record, coastal_observed, fire_source_contract, rainfall_grid
 from src.data.temperature_evidence import FORECAST_PRODUCT as HOT10_PRODUCT
 from src.editorial import hot10_contract
 from src.editorial.revisions import fingerprint
@@ -33,6 +33,9 @@ from src.media import air_quality_graphic_adapter as pm25_adapter, canonical_png
 from src.media import hot10_graphic_adapter as hot10_adapter, viirs_map_graphic_adapter as viirs_adapter
 from src.media import awc_graphic_adapter as awc_adapter
 from src.media import nino12_graphic_adapter as nino12
+from src.media import c3s_daily_graphic_adapter as c3s
+from src.media import coastal_graphic_adapter as coastal_adapter
+from src.media import imerg_graphic_adapter as imerg_adapter
 from src.media.temperature_graphic_adapter import _StoredBundle
 
 # Schema 2 / renderer 2: canonical PNG bytes (canonical_png.py) replace the host
@@ -45,6 +48,9 @@ VIIRS = "gist_viirs_locator_v1"
 HOT10 = "gist_hot10_bulletin_v1"
 AWC = "gist_awc_observed_pair_v1"
 NINO12 = nino12.MEDIA_KIND
+C3S_DAILY = "gist_c3s_daily_record_v1"
+COASTAL = "gist_coastal_gauge_v1"
+IMERG = "gist_imerg_daily_cell_v1"
 MAX_DESCRIPTOR_BYTES = 16_384
 MAX_PNG_BYTES = 750_000
 # Existing conservative house limit, both Unicode scalars and UTF-8 bytes. This
@@ -58,12 +64,41 @@ SHA = re.compile(r"[a-f0-9]{64}\Z")
 # Kind -> its one template, adapter versions, delivery derivation and every file
 # whose bytes affect rendering, descriptions or source selection.
 FAMILIES = {
+    IMERG: dict(
+        template=imerg_adapter.TEMPLATE, template_version=imerg_adapter.TEMPLATE_VERSION,
+        adapter_version=imerg_adapter.ADAPTER_VERSION, derivation="imerg_cell_delivery_v1",
+        signal_kind=rainfall_grid.KIND, products=(rainfall_grid.SCHEMA,),
+        files=("src/media/gist_media.py", "src/media/gist_hazard_media.py", "src/media/canonical_png.py", FONT,
+               "src/media/evidence_graphic.py", "src/media/imerg_graphic_adapter.py",
+               "src/media/fire_map_graphic_adapter.py", "src/media/maps/ne_110m_land_v4_1_0.json",
+               "src/media/maps/manifest.json", "src/data/rainfall_grid.py", "src/data/rainfall_supply.py",
+               "src/data/places.py", "src/data/registry/country_names.json",
+               "src/data/registry/geography/imerg_country_tiles_v1.json", "src/data/json_evidence.py",
+               "src/two_bot/types.py", "src/editorial/revisions.py"),
+    ),
+    COASTAL: dict(
+        template=coastal_adapter.TEMPLATE, template_version=coastal_adapter.TEMPLATE_VERSION,
+        adapter_version=coastal_adapter.ADAPTER_VERSION, derivation="coastal_pair_delivery_v1",
+        signal_kind=coastal_observed.KIND, products=(coastal_observed.SCHEMA,),
+        files=("src/media/gist_media.py", "src/media/gist_hazard_media.py", "src/media/canonical_png.py", FONT,
+               "src/media/evidence_graphic.py", "src/media/coastal_graphic_adapter.py",
+               "src/data/coastal_observed.py", "src/data/water_levels.py", "src/two_bot/types.py",
+               "src/editorial/revisions.py"),
+    ),
     NINO12: dict(
         template=nino12.TEMPLATE, template_version=nino12.TEMPLATE_VERSION,
         adapter_version=nino12.ADAPTER_VERSION, derivation="nino12_monthly_record_delivery_v1",
         signal_kind=nino12.KIND, products=("noaa_cpc_oisst_v2_1_monthly_nino12",),
         files=("src/media/gist_media.py", "src/media/gist_hazard_media.py", "src/media/canonical_png.py", FONT,
                "src/data/nino12_monthly_contract.py", "src/media/nino12_graphic_adapter.py", "src/editorial/revisions.py"),
+    ),
+    C3S_DAILY: dict(
+        template=c3s.TEMPLATE, template_version=c3s.TEMPLATE_VERSION,
+        adapter_version=c3s.ADAPTER_VERSION, derivation=c3s.DERIVATION,
+        signal_kind=c3s_daily_record.KIND, products=(c3s_daily_record.PRODUCT,),
+        files=("src/media/gist_media.py", "src/media/gist_hazard_media.py", "src/media/canonical_png.py", FONT,
+               "src/media/evidence_graphic.py", "src/media/c3s_daily_graphic_adapter.py", "src/data/c3s_daily_record.py",
+               "src/data/c3s_monthly.py", "src/editorial/revisions.py"),
     ),
     AWC: dict(
         template=awc_adapter.TEMPLATE, template_version=awc_adapter.TEMPLATE_VERSION,
@@ -119,12 +154,19 @@ FAMILIES = {
     ),
 }
 # Bundle signals this module owns; any other signal keeps the temperature path.
-SIGNALS = frozenset({"air_quality_hazard", "fire", "hot10", "observed_metar_contrast", nino12.KIND})
+SIGNALS = frozenset({"air_quality_hazard", "fire", "hot10", "observed_metar_contrast", nino12.KIND,
+                     c3s_daily_record.KIND, coastal_observed.KIND, rainfall_grid.KIND})
 KINDS = frozenset(FAMILIES)
 _TOP_KEYS = frozenset({"schema_version", "kind", "template", "template_version", "adapter_version",
                        "synthetic", "source", "renderer", "image", "description"})
 _SOURCE_KEYS = {
+    IMERG: frozenset({"bundle_sha256", "evidence_sha256", "source_product", "source_sha256", "window_sha256",
+                      "source_date", "accumulation_start", "accumulation_end"}),
+    COASTAL: frozenset({"bundle_sha256", "evidence_sha256", "source_product", "source_sha256",
+                        "observed_at", "retrieved_at"}),
     NINO12: frozenset({"bundle_sha256", "evidence_sha256", "source_product", "table_sha256", "captured_at"}),
+    C3S_DAILY: frozenset({"bundle_sha256", "evidence_sha256", "source_product", "finding_sha256",
+                          "response_sha256", "issued_at", "retrieved_at"}),
     AWC: frozenset({"bundle_sha256", "evidence_sha256", "source_product", "source_sha256",
                     "points_sha256", "observed_at", "retrieved_at"}),
     PM25: frozenset({"bundle_sha256", "evidence_sha256", "source_product", "window_sha256",
@@ -159,6 +201,8 @@ def _digest(raw):
 
 
 def _resource(path):
+    if path == "src/data/registry/geography/imerg_country_tiles_v1.json":
+        return rainfall_grid._table_bytes()
     # Resolve under the real package (src.media/src.data): in the sealed runtime ZIP,
     # resource folders such as fonts/ and maps/ are not importable packages.
     if path == "src/data/registry/country_names.json":
@@ -198,21 +242,31 @@ def family_for(bundle):
     """
     signal = _bundle_signal(bundle)
     product = None
-    if signal in ("fire", "hot10"):
+    requires_product = signal in ("fire", "hot10", coastal_observed.KIND, rainfall_grid.KIND)
+    if requires_product:
         try:
             raw = bundle["raw_signal_dump"]
-            product = raw["acquisition_provenance"]["source_product"] if signal == "fire" else raw["source_product"]
+            if signal in (coastal_observed.KIND, rainfall_grid.KIND):
+                product = raw["report_schema"]
+            else:
+                product = raw["acquisition_provenance"]["source_product"] if signal == "fire" else raw["source_product"]
         except (KeyError, TypeError):
             return None
     for kind, family in FAMILIES.items():
-        if signal == family["signal_kind"] and (signal not in ("fire", "hot10") or product in family["products"]):
+        if signal == family["signal_kind"] and (not requires_product or product in family["products"]):
             return kind
     return None
 
 
 def _spec(kind, bundle, synthetic):
+    if kind == IMERG:
+        return imerg_adapter.graphic_spec(bundle, synthetic=synthetic)
+    if kind == COASTAL:
+        return coastal_adapter.graphic_spec(bundle, synthetic=synthetic)
     if kind == NINO12:
         return nino12.direct_graphic_spec(bundle, synthetic=synthetic)
+    if kind == C3S_DAILY:
+        return c3s.graphic_spec(bundle, synthetic=synthetic)
     if kind == AWC:
         return awc_adapter.awc_graphic_spec(bundle, expected_bundle_sha256=fingerprint(bundle), synthetic=synthetic)
     if kind == PM25:
@@ -234,10 +288,28 @@ def _spec(kind, bundle, synthetic):
 
 
 def _source_fields(kind, bundle, evidence_sha256):
+    if kind == IMERG:
+        raw = bundle["raw_signal_dump"]
+        source, window = raw["evidence"], raw["rainfall_window"]
+        return {"bundle_sha256": fingerprint(bundle), "evidence_sha256": evidence_sha256,
+                "source_product": source["schema"], "source_sha256": fingerprint(source),
+                "window_sha256": fingerprint(window), "source_date": source["source_date"],
+                "accumulation_start": window["accumulation_start"], "accumulation_end": window["accumulation_end"]}
+    if kind == COASTAL:
+        source = bundle["raw_signal_dump"]["evidence"]
+        return {"bundle_sha256": fingerprint(bundle), "evidence_sha256": evidence_sha256,
+                "source_product": coastal_observed.SCHEMA, "source_sha256": fingerprint(source),
+                "observed_at": source["valid_time"], "retrieved_at": source["retrieved_at"]}
     if kind == NINO12:
         source = bundle["raw_signal_dump"]["evidence"]
         return {"bundle_sha256": fingerprint(bundle), "evidence_sha256": evidence_sha256,
                 **{key: source[key] for key in ("source_product", "table_sha256", "captured_at")}}
+    if kind == C3S_DAILY:
+        raw = bundle["raw_signal_dump"]
+        finding = raw["finding"]
+        return {"bundle_sha256": fingerprint(bundle), "evidence_sha256": evidence_sha256,
+                "source_product": raw["source_product"], "finding_sha256": fingerprint(finding),
+                **{key: finding[key] for key in ("response_sha256", "issued_at", "retrieved_at")}}
     if kind == AWC:
         source = bundle["raw_signal_dump"]["evidence"]
         return {"bundle_sha256": fingerprint(bundle), "evidence_sha256": evidence_sha256,
@@ -369,10 +441,14 @@ def _hot10_delivery(evidence):
     )
 
 
-def delivery_text(kind, evidence):
+def delivery_text(kind, evidence, *, prior_c3s=False):
     """Versioned deterministic source projection; refuses rather than shortens."""
     _require(kind in FAMILIES, "media_unsupported", "unsupported attachment")
-    text = (nino12.alt_text(evidence) if kind == NINO12 else awc_adapter.delivery_text(evidence) if kind == AWC else
+    text = (nino12.alt_text(evidence) if kind == NINO12
+            else c3s.description(evidence, prior=prior_c3s) if kind == C3S_DAILY else
+            awc_adapter.delivery_text(evidence) if kind == AWC else
+            coastal_adapter.delivery_text(evidence) if kind == COASTAL else
+            imerg_adapter.delivery_text(evidence) if kind == IMERG else
             _pm25_delivery(evidence) if kind == PM25 else _hot10_delivery(evidence) if kind == HOT10
             else _map_delivery(evidence))
     try:
@@ -505,6 +581,40 @@ def _render_nino12(evidence):
     canvas.text((left, 1194), "Monthly series from January 1982", size=45, fill=INK)
     canvas.text((left, 1301), nino12.SOURCE_LABEL, size=44, fill=INK)
     canvas.text((left, 1407), f"Table saved {evidence['captured_at'][:10]} UTC", size=42, fill=MUTED)
+    return canvas.png()
+
+
+def _render_c3s_daily(evidence, *, prior=False):
+    canvas = _Canvas("#10141b")
+    left, right = 66, 1120
+    canvas.text((left, 138), c3s.TITLE, size=58, fill=INK)
+    canvas.text((left, 239), "Global · finalized ERA5 estimates", size=46, fill=MUTED)
+    canvas.text((left, 371), "Days >2°C above the 1850–1900 average", size=44, fill=INK)
+    step = (evidence["days"] + 5) // 6
+    for tick in range(7):
+        x = left + (right - left) * tick // 6
+        for top in (640, 967):
+            canvas.draw.line((x, top, x, top + 82), fill="#35404e", width=2)
+        canvas.text((x, 1184), str(tick * step), size=42, fill=MUTED, anchor="ms",
+                    maxwidth=140)
+    for y, key, previous, label, color in (
+        (535, "days", False, "New longest streak", "#ffb270"),
+        (862, "previous_days", True, "Previous longest", "#60dfca"),
+    ):
+        days = evidence[key]
+        number = f"{days} day" if days == 1 else f"{days} days"
+        canvas.text((left, y), label, size=50, fill=INK)
+        canvas.text((right, y), number, size=42, fill=color, anchor="rs")
+        canvas.text((left, y + 77), c3s.period(evidence, previous), size=42, fill=MUTED)
+        end = left + (right - left) * days // (6 * step)
+        canvas.draw.rectangle((left, y + 115, end, y + 181), fill=color)
+    if prior:
+        canvas.text((left, 1328), "Finalized daily archive since 1940", size=45, fill=INK)
+        canvas.text((left, 1410), "Source · Copernicus C3S / ECMWF", size=43, fill=MUTED)
+    else:
+        canvas.text((left, 1298), "Finalized daily archive since 1940", size=45, fill=INK)
+        canvas.text((left, 1373), "Data · Copernicus C3S / ECMWF", size=43, fill=MUTED)
+        canvas.text((left, 1445), "TheHeat analysis · CC BY 4.0", size=42, fill=MUTED)
     return canvas.png()
 
 
@@ -838,8 +948,18 @@ def _render_hot10(evidence):
 
 def prepare_media(bundle, *, synthetic=False):
     """No fetching: qualify the full retained source with its own adapter, then render."""
+    return _prepare_media(bundle, synthetic=synthetic)
+
+
+def prepare_prior_c3s_media(bundle):
+    """Rebuild the prior Copernicus recipe for receipt-bound inspection."""
+    return _prepare_media(bundle, synthetic=False, prior_c3s=True)
+
+
+def _prepare_media(bundle, *, synthetic, prior_c3s=False):
     kind = family_for(bundle)
     _require(kind is not None, "media_unsupported", "unsupported source for a post image")
+    _require(not prior_c3s or kind == C3S_DAILY, "media_unsupported", "prior chart requires a Copernicus streak")
     _require(type(synthetic) is bool, "media_unsupported", "synthetic status must be explicit")
     try:
         spec = _spec(kind, bundle, synthetic)
@@ -849,31 +969,50 @@ def prepare_media(bundle, *, synthetic=False):
         raise MediaWithheld("media_source_unqualified", str(exc)[:200] or "unqualified source") from exc
     template, evidence = spec["template"], spec["evidence"]
     _require(template == FAMILIES[kind]["template"], "media_unsupported", "unexpected template")
-    png = (_render_nino12(evidence) if kind == NINO12 else _render_awc(evidence) if kind == AWC else _render_pm25(evidence) if kind == PM25
-           else _render_hot10(evidence) if kind == HOT10 else _render_map(evidence))
-    full = (nino12.alt_text(evidence) if kind == NINO12 else awc_adapter.full_description(evidence) if kind == AWC else
+    if kind == IMERG:
+        canvas = _Canvas("#0a1421")
+        imerg_adapter.draw_cell(canvas, evidence)
+        png = canvas.png()
+    elif kind == COASTAL:
+        canvas = _Canvas("#0a1421")
+        coastal_adapter.draw_pair(canvas, evidence)
+        png = canvas.png()
+    else:
+        png = (_render_nino12(evidence) if kind == NINO12
+               else _render_c3s_daily(evidence, prior=prior_c3s) if kind == C3S_DAILY else
+               _render_awc(evidence) if kind == AWC else _render_pm25(evidence) if kind == PM25
+               else _render_hot10(evidence) if kind == HOT10 else _render_map(evidence))
+    full = (nino12.alt_text(evidence) if kind == NINO12
+            else c3s.description(evidence, prior=prior_c3s) if kind == C3S_DAILY else
+            awc_adapter.full_description(evidence) if kind == AWC else
+            coastal_adapter.full_description(evidence) if kind == COASTAL else
+            imerg_adapter.full_description(evidence) if kind == IMERG else
             hot10_adapter.full_description(evidence) if kind == HOT10 else build_alt_text(template, evidence))
     full_raw = _text_identity(full, "media_description_unicode")
     _require(0 < len(full_raw) <= MAX_FULL_DESCRIPTION_BYTES, "media_description_too_long", "full description bound")
-    delivery = delivery_text(kind, evidence)
+    delivery = delivery_text(kind, evidence, prior_c3s=prior_c3s)
     delivery_raw = delivery.encode("utf-8")
     family = FAMILIES[kind]
     descriptor = {
         "schema_version": SCHEMA_VERSION, "kind": kind, "template": template,
-        "template_version": family["template_version"], "adapter_version": family["adapter_version"],
+        "template_version": c3s.PRIOR_TEMPLATE_VERSION if prior_c3s else family["template_version"],
+        "adapter_version": c3s.PRIOR_ADAPTER_VERSION if prior_c3s else family["adapter_version"],
         "synthetic": synthetic, "source": _source_fields(kind, bundle, fingerprint(nino12.source_context(evidence))
                                                         if kind == NINO12 else spec["expected_evidence_sha256"]),
         "renderer": renderer_identity(kind),
         "image": {"mime_type": "image/png", "png_sha256": _digest(png), "byte_count": len(png),
                   "width": WIDTH, "height": HEIGHT, "mode": "RGB"},
-        "description": {"derivation": family["derivation"], "delivery_text": delivery,
+        "description": {"derivation": c3s.PRIOR_DERIVATION if prior_c3s else family["derivation"], "delivery_text": delivery,
                         "delivery_sha256": _digest(delivery_raw), "delivery_scalars": len(delivery),
                         "delivery_bytes": len(delivery_raw), "full_sha256": _digest(full_raw),
                         "full_bytes": len(full_raw)},
     }
-    if not synthetic:
+    if not synthetic and not prior_c3s:
         validate_descriptor(descriptor, bundle)
-    title = nino12.TITLE if kind == NINO12 else awc_adapter.TITLE if kind == AWC else hot10_adapter.TITLE if kind == HOT10 else chart_title(template, evidence)
+    title = (nino12.TITLE if kind == NINO12 else c3s.TITLE if kind == C3S_DAILY else
+             awc_adapter.TITLE if kind == AWC else coastal_adapter.TITLE if kind == COASTAL else
+             imerg_adapter.TITLE if kind == IMERG else hot10_adapter.TITLE if kind == HOT10 else
+             chart_title(template, evidence))
     return {"kind": kind, "descriptor": descriptor, "png": png, "title": title,
             "delivery_text": delivery, "full_text": full, "scope": evidence["scope"]}
 
@@ -915,7 +1054,8 @@ def validate_descriptor(value, bundle):
     _require(source["source_product"] in family["products"], "media_source_changed", "source product changed")
     try:
         evidence_sha256 = (fingerprint(nino12.source_context(nino12.direct_graphic_spec(bundle)["evidence"]))
-                           if kind == NINO12 else source["evidence_sha256"])
+                           if kind == NINO12 else _spec(kind, bundle, False)["expected_evidence_sha256"]
+                           if kind in (COASTAL, IMERG) else source["evidence_sha256"])
         expected = _source_fields(kind, bundle, evidence_sha256)
     except (KeyError, TypeError, AttributeError, ValueError, UnicodeError, OverflowError, RecursionError):
         raise MediaWithheld("media_source_changed", "retained source missing or changed") from None
@@ -942,6 +1082,8 @@ def validate_descriptor(value, bundle):
              "media_descriptor_invalid", "invalid description identity")
     text = description["delivery_text"]
     _require(type(text) is str, "media_descriptor_invalid", "invalid description")
+    _require(kind != C3S_DAILY or text.endswith(c3s.ATTRIBUTION), "media_description_changed",
+             "Copernicus data attribution is missing; preview and review again")
     raw = _text_identity(text, "media_description_unicode")
     _require(0 < len(text) <= MAX_DELIVERY and len(raw) <= MAX_DELIVERY
              and description["delivery_scalars"] == len(text) and description["delivery_bytes"] == len(raw)
@@ -965,8 +1107,34 @@ def currentness(kind, bundle, now=None):
     Not a provider-certified expiry. A new render or review never refreshes source time.
     """
     current = _aware_now(now)
+    if kind == IMERG:
+        try:
+            end = datetime.fromisoformat(bundle["when"].replace("Z", "+00:00"))
+            if end > current:
+                return ("media_source_future", "the IMERG accumulation window has not ended")
+            rainfall_grid.validate_bundle(bundle, now=current)
+        except rainfall_grid.GridHeld as exc:
+            if str(exc) == "rainfall_completed_window_expired":
+                return ("media_source_stale", "the IMERG accumulation window ended more than 36 hours ago")
+            return ("media_source_unqualified", "the retained IMERG cell is not qualified")
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            return ("media_source_unqualified", "the retained IMERG cell is not qualified")
+        return None
+    if kind == COASTAL:
+        try:
+            evidence = coastal_adapter.graphic_spec(bundle)["evidence"]["context"]
+            observed = coastal_observed._time(evidence["observed_at"])
+            if coastal_observed._time(evidence["retrieved_at"]) > current:
+                return ("media_source_future", "the retained gauge capture is in the future")
+            if current - observed > coastal_observed.MAX_AGE:
+                return ("media_source_stale", "the saved coastal observation is older than six hours")
+        except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+            return ("media_source_unqualified", "the retained gauge comparison is not qualified")
+        return None
     if kind == NINO12:
         return nino12.currentness(bundle, current)
+    if kind == C3S_DAILY:
+        return c3s.currentness(bundle, current)
     if kind == AWC:
         from src.data import awc_observed
         try:
@@ -1049,6 +1217,11 @@ def media_for_draft(draft, *, now=None):
     if attached["kind"] == NINO12:
         _require(nino12.caption_matches(draft, bundle), "media_source_changed",
                  "tweet text does not match the NOAA table comparison")
+    if attached["kind"] == C3S_DAILY and c3s_daily_record.copy_hold(draft.get("text", ""), bundle, now=_aware_now(now)):
+        raise MediaWithheld("media_source_changed", "the caption no longer matches this archive comparison")
+    if attached["kind"] == COASTAL:
+        _require(coastal_adapter.text_matches(draft.get("text"), bundle["headline_metric"]["value"]),
+                 "media_render_mismatch", "tweet text does not match the gauge difference on the chart")
     prepared = prepare_media(bundle)
     _require(prepared["descriptor"] == attached, "media_render_mismatch",
              "image, description or render profile changed; preview and review again")

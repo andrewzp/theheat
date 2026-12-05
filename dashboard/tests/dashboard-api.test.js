@@ -83,6 +83,9 @@ test(`dashboard GET exposes a bounded latest rejected disposition (${sendHold}) 
     }))
     assert.equal(response.status, 200)
     const body = await response.json(), view = body.productHealth.latest_saved_draft
+    assert.deepEqual(body.productHealth.state_edit_capacity, {
+      bytes: Buffer.byteLength(JSON.stringify(state)), limit_bytes: 8 * 1024 * 1024,
+    })
     assert.equal(view.id, "draft_latest")
     assert.equal(view.disposition, "rejected")
     assert.equal(view.rejection, "awc_source_window_elapsed")

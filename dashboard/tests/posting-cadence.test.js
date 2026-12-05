@@ -3,10 +3,11 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { postingCadence } from "../lib/posting-cadence.js"
+import { postingCadence, postingEvidence } from "../lib/posting-cadence.js"
 import { buildProductHealth } from "../lib/product-health.js"
 import { ProductHealthPanel } from "../app/components/ProductHealthPanel.js"
 import { readStateWithRuntimeReport } from "../lib/state-store.js"
+import { draftIdentity } from "../lib/draft-revisions.js"
 import { importFresh } from "./helpers/import-fresh.js"
 
 const now = Date.parse("2026-11-24T12:00:00Z")
@@ -49,6 +50,121 @@ test("draft, published revision and nested confirmed receipt copies count once i
   data.drafts.reverse()
   data.publish_ledger = Object.fromEntries(Object.entries(data.publish_ledger).reverse())
   assert.equal(read(data).today.minimum_count, 2)
+})
+
+test("disagreeing X IDs for a single recorded attempt cannot meet the daily target", () => {
+  const a = { phase: "confirmed", intent_id: "one-attempt", content_revision: 1,
+    text_sha256: "a".repeat(64), evidence_sha256: "b".repeat(64),
+    tweet_id: "10001", at: "2026-11-24T11:44:00Z", confirmed_at: "2026-11-24T11:45:00Z" }
+  const b = { ...a, tweet_id: "10002", at: "2026-11-24T06:44:00-05:00" }
+  const healthy = [draft("10003"), draft("10004"), draft("10005")]
+  for (const [first, second] of [[a, b], [b, a]]) {
+    // A posted-state copy and saved platform-date sample cannot choose a local attempt winner.
+    const data = withSamples(state([...healthy, draft("10001")], {
+      event: { ...first, attempt_conflicts: [second] },
+    }), { earlier: sample() })
+    const before = structuredClone(data)
+    const { cadence, outcomes } = postingEvidence(data, { now })
+    assert.deepEqual(cadence.today, {
+      status: "partial", minimum_count: 3, uncertain_receipt_count: 2, target_met: null,
+    })
+    assert.equal(cadence.latest_dated_receipt.tweet_id, "10003")
+    assert.deepEqual(outcomes.posts.filter(row => row.receipt_identity_conflict).map(row => row.tweet_id),
+      ["10001", "10002"])
+    assert.ok(outcomes.posts.filter(row => row.receipt_identity_conflict).every(row => row.revision_status === "conflict"))
+    const html = renderToStaticMarkup(React.createElement(ProductHealthPanel, { health: buildProductHealth(data, { now }) }))
+    assert.match(html, /2 post IDs have uncertain receipts or dates/)
+    assert.deepEqual(data, before)
+  }
+  const duplicate = state(healthy, { event: { ...a, attempt_conflicts: [structuredClone(a)] } })
+  assert.equal(read(duplicate).today.minimum_count, 4)
+  const separate = state(healthy, { event: { ...a, attempt_conflicts: [{ ...b, intent_id: "other-attempt" }] } })
+  assert.equal(read(separate).today.minimum_count, 5)
+  const later = state(healthy, { event: { ...a, attempt_conflicts: [{ ...b, at: "2026-11-24T11:44:30Z" }] } })
+  assert.equal(read(later).today.minimum_count, 5)
+})
+
+test("legacy revision zero keeps competing IDs for the same attempt uncertain", () => {
+  const first = { phase: "confirmed", intent_id: "legacy-attempt", content_revision: 0,
+    text_sha256: "a".repeat(64), evidence_sha256: "b".repeat(64),
+    tweet_id: "10001", at: "2026-11-24T11:44:00Z", confirmed_at: "2026-11-24T11:45:00Z" }
+  const clean = [draft("10003"), draft("10004"), draft("10005")]
+  const data = state(clean, { event: { ...first, attempt_conflicts: [{ ...first, tweet_id: "10002" }] } })
+  assert.deepEqual(read(data).today, {
+    status: "partial", minimum_count: 3, uncertain_receipt_count: 2, target_met: null,
+  })
+})
+
+test("the strict metrics cutoff still includes receipt conflicts at the reporting instant", () => {
+  const current = new Date(now).toISOString()
+  const first = { phase: "confirmed", intent_id: "boundary-attempt", content_revision: 1,
+    text_sha256: "a".repeat(64), evidence_sha256: "b".repeat(64),
+    tweet_id: "10001", at: current, confirmed_at: current }
+  const data = state([draft("10003"), draft("10004")], {
+    event: { ...first, attempt_conflicts: [{ ...first, tweet_id: "10002" }] },
+  })
+  const strict = postingCadence(data, { now, strictObservationCutoff: true })
+  assert.deepEqual(strict.today, {
+    status: "partial", minimum_count: 2, uncertain_receipt_count: 2, target_met: null,
+  })
+  assert.deepEqual(strict.today, read(data).today)
+})
+
+test("a draft and its exact ledger receipt cannot claim two different posts", () => {
+  const posted = { ...draft("10001"), event_id: "event", type: "global_flood",
+    text: "Invented source-bound flood report.", content_revision: 1 }
+  const matching = { ...draftIdentity(posted), phase: "confirmed", tweet_id: posted.tweet_id,
+    text: posted.text, intent_id: "intent", at: "2026-11-24T10:59:00Z", confirmed_at: posted.posted_at }
+  const healthy = [draft("10003"), draft("10004"), draft("10005")]
+  assert.equal(read(state([...healthy, posted], { event: matching })).today.minimum_count, 4)
+  const conflict = withSamples(state([...healthy, posted], { event: { ...matching, tweet_id: "10002" } }),
+    { earlier: sample() })
+  const { cadence, outcomes } = postingEvidence(conflict, { now })
+  assert.deepEqual(cadence.today, { status: "partial", minimum_count: 3, uncertain_receipt_count: 2, target_met: null })
+  assert.equal(cadence.latest_dated_receipt.tweet_id, "10003")
+  assert.deepEqual(outcomes.posts.filter(row => row.receipt_identity_conflict).map(row => row.tweet_id), ["10001", "10002"])
+  const historical = postingCadence(conflict, { now: Date.parse("2026-11-25T12:00:00Z") }).completed_utc_days.at(-1)
+  assert.deepEqual(historical, { date_utc: "2026-11-24", ...cadence.today })
+  const olderRevision = { ...matching, ...draftIdentity({ ...posted, content_revision: 0 }), tweet_id: "10002" }
+  const separate = postingEvidence(state([posted], { event: olderRevision }), { now })
+  assert.equal(separate.cadence.today.minimum_count, 2)
+  assert.equal(separate.outcomes.posts.some(row => row.receipt_identity_conflict), false)
+})
+
+test("a conflicting confirmation embedded in the draft also holds both IDs", () => {
+  const posted = { ...draft("10001"), event_id: "event", type: "global_flood",
+    text: "Invented source report.", content_revision: 1 }
+  posted.published_revision = { ...draftIdentity(posted), phase: "confirmed", tweet_id: "10002",
+    intent_id: "one", at: "2026-11-24T10:59:00Z", confirmed_at: posted.posted_at }
+  const { cadence, outcomes } = postingEvidence(state([posted]), { now })
+  assert.equal(cadence.today.minimum_count, 0)
+  assert.equal(cadence.today.uncertain_receipt_count, 2)
+  assert.equal(outcomes.posts.every(row => row.receipt_identity_conflict), true)
+})
+
+test("independent exact confirmations can establish two attempts of the same revision", () => {
+  const posted = { ...draft("10001"), event_id: "event", type: "global_flood",
+    text: "Invented source report.", content_revision: 1 }
+  const first = { ...draftIdentity(posted), phase: "confirmed", tweet_id: posted.tweet_id, intent_id: "first",
+    at: "2026-11-24T10:59:00Z", confirmed_at: posted.posted_at }
+  const second = { ...first, tweet_id: "10002", intent_id: "second",
+    at: "2026-11-24T11:05:00Z", confirmed_at: "2026-11-24T11:06:00Z" }
+  posted.published_revision = first
+  assert.equal(read(state([posted], { event:second })).today.minimum_count, 2)
+  assert.equal(read(state([posted], { event: { ...second, intent_id:"first", at:first.at } })).today.minimum_count, 0)
+})
+
+test("a nested invalid ID cannot cancel a matching positive receipt", () => {
+  const posted = { ...draft("10001"), event_id: "event", type: "global_flood",
+    text: "Invented source report.", content_revision: 1 }
+  const first = { ...draftIdentity(posted), phase: "confirmed", tweet_id: posted.tweet_id, intent_id: "one",
+    at: "2026-11-24T10:59:00Z", confirmed_at: posted.posted_at }
+  const { cadence, outcomes } = postingEvidence(state([posted], {
+    event: { ...first, attempt_conflicts: [{ ...first, tweet_id:"0" }] },
+  }), { now })
+  assert.equal(cadence.today.minimum_count, 1)
+  assert.equal(cadence.inventory_known, false)
+  assert.equal(outcomes.posts.find(post => post.tweet_id === posted.tweet_id).receipt_identity_conflict, undefined)
 })
 
 test("a later send attempt without a publication time never creates a fresh post milestone", () => {
@@ -108,6 +224,38 @@ test("an undated copy can use a genuine confirmation, while unknown attempt date
   delete a.publish_ledger.event.confirmed_at; a.publish_ledger.event.at = "2026-11-24T11:00:00Z"; a.publish_ledger.event.phase = "unknown"
   assert.equal(read(a).today.minimum_count, 0)
   assert.equal(read(a).today.uncertain_receipt_count, 1)
+})
+
+test("an unresolved attempt cannot use a stray confirmation timestamp to meet the goal", () => {
+  const dated = [draft("10002"), draft("10003"), draft("10004")]
+  for (const fields of [{ phase: "unknown" }, { phase: "submitted" }, { intent_id: "invented-intent" }]) {
+    const ledger = { event: { ...fields, tweet_id: "10001", confirmed_at: "2026-11-24T11:00:00Z" } }
+    const withoutReceipt = read(state(dated, ledger))
+    assert.equal(withoutReceipt.today.minimum_count, 3)
+    assert.equal(withoutReceipt.today.uncertain_receipt_count, 1)
+    assert.equal(withoutReceipt.today.target_met, null)
+    assert.equal(read(state([...dated, draft()], ledger)).today.target_met, true)
+  }
+})
+
+test("the last seven completed UTC days keep their own counts and uncertain boundaries", () => {
+  const result = read(state([
+    draft("10001", "2026-11-17T00:00:00Z"),
+    draft("10002", "2026-11-16T23:59:59.999999Z"),
+    draft("10003", "2026-11-23T23:59:59.999999Z"),
+    draft("10004", "2026-11-24T01:00:00+01:00"),
+    draft("10005", "2026-11-22T23:59:59.999999Z"),
+    draft("10005", "2026-11-23T00:00:00Z"),
+    ...Array.from({ length: 4 }, (_, i) => draft(String(10010 + i), "2026-11-21T14:00:00Z")),
+  ]))
+  const days = result.completed_utc_days
+  assert.deepEqual(days.map(day => day.date_utc), [
+    "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20", "2026-11-21", "2026-11-22", "2026-11-23",
+  ])
+  assert.deepEqual(days.map(day => day.minimum_count), [1, 0, 0, 0, 4, 0, 1])
+  assert.deepEqual(days.map(day => day.target_met), [false, false, false, false, true, null, null])
+  assert.deepEqual(days.map(day => day.uncertain_receipt_count), [0, 0, 0, 0, 0, 1, 1])
+  assert.equal(result.today.minimum_count, 1)
 })
 
 test("invalid IDs and contradictory not-sent records cannot inflate counts or erase confirmed children", () => {
@@ -181,7 +329,7 @@ test("an older dated receipt beside an undated ID is described as dated evidence
   assert.equal(health.publication_cadence.today.target_met, null)
   assert.equal(health.publication_cadence.uncertain_time_receipts, 1)
   const html = renderToStaticMarkup(React.createElement(ProductHealthPanel, { health }))
-  assert.match(html, /1 post IDs have missing or conflicting times/)
+  assert.match(html, /1 post ID has an uncertain receipt or date/)
 })
 
 test("bounded malformed and cyclic conflict trees withhold inventory certainty", () => {
@@ -313,6 +461,8 @@ test("the actual panel displays the goal and supported counts without changing p
   const html = renderToStaticMarkup(React.createElement(ProductHealthPanel, { health }))
   assert.match(html, /Goal: 4 per day/)
   assert.match(html, /Today \(UTC\): 1 · Last 24 hours: 2/)
+  assert.match(html, /Last seven completed UTC days/)
+  assert.match(html, /datetime="2026-11-23">2026-11-23<\/time> · 1 · Below goal/i)
   assert.match(html, /Drafts and send attempts are not posts/)
   assert.deepEqual(input, before)
   const unknown = renderToStaticMarkup(React.createElement(ProductHealthPanel, { health: buildProductHealth({}, { now }) }))

@@ -207,17 +207,22 @@ def execute(authority: Any, plan_value: dict, items: list[tuple[str, bytes]], *,
     origin = plan_value.get("origin", "import")
     if origin not in ORIGINS:
         raise CommandError("invalid_import_origin", "Imports retain import or restore history only")
-    planned = {row["import_id"]: row for row in plan_value["items"]}
+    rows = plan_value.get("items")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_ITEMS:
+        raise CommandError("import_plan_changed", "Supply 1 to 200 reviewed snapshot items")
+    planned = {row["import_id"]: row for row in rows}
+    if len(planned) != len(rows):
+        raise CommandError("import_plan_changed", "Each planned item needs its own durable identity")
     supplied = dict(items)
-    if set(supplied) != set(planned):
+    if len(supplied) != len(items) or supplied.keys() != planned.keys():
         raise CommandError("import_items_changed", "Supplied items differ from the reviewed plan")
     outcomes = []
-    for import_id in [row["import_id"] for row in plan_value["items"]]:
+    for import_id, row in planned.items():
         raw = supplied[import_id]
-        if hashlib.sha256(raw).hexdigest() != planned[import_id]["source_sha256"]:
+        if hashlib.sha256(raw).hexdigest() != row["source_sha256"]:
             raise CommandError("import_source_changed", "An item's bytes changed after planning; nothing further is imported")
         try:
-            required = planned[import_id]["sidecars"]
+            required = row["sidecars"]
             if not isinstance(required, list) or len(required) > MAX_SIDECARS:
                 raise ValueError("invalid_sidecars")
             for sidecar in required:
@@ -226,7 +231,7 @@ def execute(authority: Any, plan_value: dict, items: list[tuple[str, bytes]], *,
         except (OSError, FileBoundaryError, ValueError, KeyError, TypeError):
             raise CommandError("import_sidecar_changed", "A required sidecar is missing or changed; nothing further is imported") from None
         prior = _existing(authority, import_id) if origin == "import" else _existing(authority, import_id, origin)
-        if prior is not None and prior["artifact_sha256"] != planned[import_id]["source_sha256"]:
+        if prior is not None and prior["artifact_sha256"] != row["source_sha256"]:
             raise CommandError("import_receipt_collision", "This identity already holds different history")
         report = (authority.import_snapshot(raw, import_id=import_id, now=now) if origin == "import"
                   else authority.import_snapshot(raw, import_id=import_id, now=now, origin=origin))

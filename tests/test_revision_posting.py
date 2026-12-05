@@ -12,6 +12,7 @@ pytestmark = pytest.mark.usefixtures("automatic_publication_release")
 from src.editorial.revisions import (
     authorize_draft,
     draft_identity,
+    fingerprint,
     initialize_revision,
     has_unresolved_publish,
     invalidate_text,
@@ -204,6 +205,53 @@ def test_unavailable_required_safety_blocks_real_posting_paths(external, monkeyp
     assert not state["publish_ledger"]
     assert draft["status"] == "pending" and not draft.get("approval_binding")
     assert "safety_" in draft["post_error"] and "auto_approve_at" not in draft
+
+
+@pytest.mark.parametrize("mode", ["manual", "auto"])
+def test_final_safety_usage_joins_exact_revision_and_receipt(external, monkeypatch, mode):
+    from google import genai
+    from src.two_bot import usage_ledger
+    from src.voice import safety
+
+    monkeypatch.setattr(usage_ledger, "_BUFFER", [])
+    monkeypatch.setattr(safety, "_SAFETY_CACHE", safety.OrderedDict())
+    monkeypatch.setattr(safety, "GEMINI_API_KEY", "synthetic-key")
+    generate = MagicMock(return_value=SimpleNamespace(
+        text="NO", candidates=[SimpleNamespace(finish_reason="STOP")],
+        usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=1),
+    ))
+    monkeypatch.setattr(genai, "Client", MagicMock(return_value=SimpleNamespace(
+        models=SimpleNamespace(generate_content=generate))))
+    monkeypatch.setattr(posting, "run_safety_pipeline", safety.run_safety_pipeline)
+    external[1].return_value = {"id": "900"}
+    draft = _draft(mode)
+    state = _state(draft)
+    if mode == "manual":
+        monkeypatch.setenv("DRAFT_ID", draft["id"])
+        monkeypatch.setenv("TWEET_TEXT", draft["text"])
+        monkeypatch.setenv("PUBLISH_INTENT_ID", draft["publish_intent_id"])
+        posting.run_manual_tweet(state)
+    else:
+        posting.process_due_drafts(state)
+    external[1].assert_called_once()
+    receipt = state["publish_ledger"][draft["event_id"]]
+    assert receipt["phase"] == "confirmed" and receipt["tweet_id"] == "900"
+    assert usage_ledger.drain_into_state(state) == 1
+    [row] = state["llm_usage_observations"]["observations"]
+    assert row["stage"] == "safety"
+    assert row["attribution"] == {
+        "schema_version": 1, "status": "joined_operation", "operation": "publish",
+        "path": "manual" if mode == "manual" else "ordinary", "attempt": None, "event_id": None,
+        "publication_sha256": fingerprint([
+            draft["event_id"], receipt["intent_id"], receipt["content_revision"],
+            receipt["text_sha256"], receipt["evidence_sha256"],
+        ]),
+    }
+    assert generate.call_count == 1
+    # Subsequent safety work on this process cannot inherit the publishing identity.
+    assert safety.check_llm("A separate ground observer reported a reading.") == (True, None)
+    [next_row] = usage_ledger._BUFFER
+    assert "publication_sha256" not in next_row["usage_observation"]["attribution"]
 
 
 @pytest.mark.parametrize("change", ["text", "evidence", "fact_check", "approval", "conflict", "revision"])

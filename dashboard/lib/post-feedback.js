@@ -2,6 +2,7 @@ import { bindingMatches, draftIdentity, fingerprint, textHash } from "./draft-re
 import { parseGistDocument } from "./lossless-gist.js"
 import { postOutcomes } from "./post-outcomes.js"
 import { activeRouteActivation, assertDirectGistWrite, RESULTS_FILE, routeEffective, routeRecordFromFiles } from "./gist-write-route.js"
+import { completeGistInventory, inlineGistFileText, rawGistStateReference } from "./gist-state-inventory.js"
 
 const PREFIX = "editorial-feedback-"
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -146,7 +147,7 @@ async function github(path, options = {}, storage = "feedback") {
   } catch { storeFailure(stage, "request_failed") }
 }
 
-async function boundedText(response, limit, stage) {
+async function boundedText(response, limit, stage, expectedBytes = null) {
   if (!response.body) storeFailure(stage, "response_unreadable")
   const reader = response.body.getReader(), chunks = []
   let size = 0, timer
@@ -159,7 +160,8 @@ async function boundedText(response, limit, stage) {
       if (size > limit) fail("feedback_store_unavailable")
       chunks.push(Buffer.from(value))
     }
-    return new TextDecoder("utf-8", {fatal:true}).decode(Buffer.concat(chunks))
+    if (expectedBytes !== null && size !== expectedBytes) fail("feedback_store_unavailable")
+    return new TextDecoder("utf-8", {fatal:true, ignoreBOM:expectedBytes !== null}).decode(Buffer.concat(chunks))
   } catch { storeFailure(stage, "response_unreadable") }
   finally {clearTimeout(timer); void reader.cancel().catch(() => {})}
 }
@@ -172,7 +174,7 @@ async function load(requestId = null) {
   catch (error) { if (error instanceof FeedbackError) throw error; storeFailure("feedback_archive", "invalid_json") }
   // Opinions belong only in the separately configured secret feedback Gist. Never
   // follow raw feedback URLs or expose the provider's response/error body.
-  if (!object(gist) || !object(gist.files)) storeFailure("feedback_archive", "invalid_document")
+  if (!completeGistInventory(gist, process.env.THEHEAT_FEEDBACK_GIST_ID)) storeFailure("feedback_archive", "invalid_document")
   if (gist.public !== false) storeFailure("feedback_archive", "not_private")
   const names = Object.keys(gist.files).filter(name => name.startsWith(PREFIX))
   // The write threshold is admission, not a transactional ceiling. Concurrent
@@ -188,26 +190,31 @@ async function load(requestId = null) {
   let stateGist
   try {stateGist = JSON.parse(await boundedText(stateResponse, 16 * 1024 * 1024, "production_state_metadata"))}
   catch (error) { if (error instanceof FeedbackError) throw error; storeFailure("production_state_metadata", "invalid_json") }
-  if (!object(stateGist) || !object(stateGist.files)) storeFailure("production_state_metadata", "invalid_document")
+  if (!completeGistInventory(stateGist, process.env.GIST_ID)) storeFailure("production_state_metadata", "invalid_document")
   const file = stateGist.files?.["state.json"]
   if (!file) storeFailure("production_state_metadata", "missing_state_file")
-  let content = file.content
-  if (file.truncated) {
-    // Same fixed GitHub origin as the existing state reader, never arbitrary URLs.
-    let raw
-    try { raw = new URL(file.raw_url) } catch { storeFailure("production_state_raw", "invalid_raw_origin") }
-    if (raw.protocol !== "https:" || raw.hostname !== "gist.githubusercontent.com" || raw.username || raw.password || raw.port) storeFailure("production_state_raw", "invalid_raw_origin")
+  if (!object(file) || (Object.hasOwn(file, "truncated") && typeof file.truncated !== "boolean")) {
+    storeFailure("production_state_metadata", "invalid_document")
+  }
+  let content
+  if (!file.truncated) {
+    content = inlineGistFileText(file, "state.json")
+    if (content === null) storeFailure("production_state_metadata", "invalid_document")
+  } else {
+    const raw = rawGistStateReference(stateGist, file, process.env.GIST_ID)
+    if (!raw) storeFailure("production_state_raw", "invalid_raw_origin")
+    if (raw.bytes > 8 * 1024 * 1024) storeFailure("production_state_raw", "response_unreadable")
     let response
-    try { response = await fetch(raw.href, {cache:"no-store", redirect:"error", signal:AbortSignal.timeout(8000)}) } catch { storeFailure("production_state_raw", "request_failed") }
-    if (!response.ok) storeFailure("production_state_raw", "http_error", response.status)
-    content = await boundedText(response, 8 * 1024 * 1024, "production_state_raw")
+    try { response = await fetch(raw.url, {cache:"no-store", credentials:"omit", redirect:"error", signal:AbortSignal.timeout(8000)}) } catch { storeFailure("production_state_raw", "request_failed") }
+    if (response.status !== 200) storeFailure("production_state_raw", "http_error", response.status)
+    content = await boundedText(response, raw.bytes, "production_state_raw", raw.bytes)
   }
   let state
   try { state = parseGistDocument(content).value } catch { storeFailure("production_state_document", "invalid_document") }
   if (!object(state) || !Array.isArray(state.drafts)) storeFailure("production_state_document", "invalid_document")
   // P00c: the route record rides the same state read; command results live in this feedback Gist.
   return { state, records, recordCount:names.length, route:routeRecordFromFiles(stateGist.files),
-    resultsMeta:Object.hasOwn(gist.files, RESULTS_FILE) ? gist.files[RESULTS_FILE] : null }
+    resultsFiles:Object.hasOwn(gist.files, RESULTS_FILE) ? { [RESULTS_FILE]:gist.files[RESULTS_FILE] } : {} }
 }
 
 // P00c consumer reuse: the exact store reads used by the legacy writer.

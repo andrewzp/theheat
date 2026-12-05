@@ -4,6 +4,8 @@ import { buildRuntimeConfig } from "./runtime-inventory.js"
 import { isSourceAttempt } from "./source-registry.js"
 import { automaticTextHold, HOLD_MESSAGES } from "./automatic-text.js"
 import { postingEvidence } from "./posting-cadence.js"
+import { latestCollectionRun } from "./collection-history.js"
+import { isRunCheckRejection, sourceCheckWindow } from "./live-content-status.js"
 
 const HOUR = 3600000
 const DAY = 24 * HOUR
@@ -16,6 +18,38 @@ const identifier = (value) => typeof value === "string" && value.trim() ? value.
 const draftInventoryKnown = (state) => Array.isArray(state.drafts) && state.drafts.every(object)
 const validAttempt = (row) => object(row) && (row.attempt_conflicts == null || (Array.isArray(row.attempt_conflicts) && row.attempt_conflicts.every(validAttempt)))
 const ledgerInventoryKnown = (state) => object(state.publish_ledger) && Object.values(state.publish_ledger).every(validAttempt)
+
+function latestCollectionOutcome(state, now) {
+  const history = Array.isArray(state.run_history) ? state.run_history : []
+  const run = latestCollectionRun(history)
+  const window = sourceCheckWindow(history, run, new Date(now).toISOString())
+  if (!window || !["success", "partial_failure", "failed", "skipped"].includes(run.status)) return null
+  const outcome = { at: new Date(window.start).toISOString(), writer_attempts: null, drafts_saved: null, check_stages: [] }
+  const sources = window.sources
+  if (sources.length === 0 || run.source_count !== sources.length
+      || !sources.every(row => object(row) && identifier(row.source))
+      || new Set(sources.map(row => row.source)).size !== sources.length) return outcome
+
+  const sum = (selected, field) => {
+    if (selected.length === 0 || !selected.every(row => count(row[field]) !== null)) return null
+    return count(selected.reduce((total, row) => total + row[field], 0))
+  }
+  const weather = sources.filter(row => isSourceAttempt(row.source))
+  outcome.writer_attempts = sum(weather, "writer_attempted")
+  const drafted = sum(sources, "drafted")
+  if (drafted === run.drafted_count) outcome.drafts_saved = drafted
+
+  if (outcome.writer_attempts > 0 && outcome.drafts_saved === 0) {
+    const scope = new Set(weather.map(row => row.source))
+    // The writer also records checks against the collection mode (for example
+    // "alerts"). These explain the collection, never an individual source.
+    if (typeof run.mode === "string") scope.add(run.mode)
+    outcome.check_stages = [...new Set(rows(state.suppressions)
+      .filter(item => scope.has(item.source) && isRunCheckRejection(item, window))
+      .map(item => item.stage))].sort()
+  }
+  return outcome
+}
 
 // Date.parse normalizes invalid calendar dates. Reject those, ambiguous local
 // clocks and future rows instead of making corrupt telemetry look recent.
@@ -269,16 +303,19 @@ function metricsHealth(state, posts, sources, now) {
 }
 
 /** A read-only evidence projection. Workflow success and generation memory are not product outcomes. */
-export function buildProductHealth(rawState, { now = Date.now(), runtimeReport = null, publicationInventoryKnown } = {}) {
+export function buildProductHealth(rawState, {
+  now = Date.now(), runtimeReport = null, publicationInventoryKnown, strictObservationCutoff = false,
+} = {}) {
   const clock = now instanceof Date ? now.getTime() : now
   if (!Number.isFinite(clock) || !Number.isFinite(new Date(clock).getTime())) throw new TypeError("Product health requires a valid clock")
   const state = object(rawState) ? rawState : {}
   const drafts = rows(state.drafts)
   const sources = sourceRows(state, clock)
   const posts = receiptPosts(state, drafts, clock)
-  const { cadence, outcomes } = postingEvidence(state, { now: clock, publicationInventoryKnown })
+  const { cadence, outcomes } = postingEvidence(state, { now: clock, publicationInventoryKnown, strictObservationCutoff })
   return {
     generated_at: new Date(clock).toISOString(),
+    latest_collection_outcome: latestCollectionOutcome(state, clock),
     latest_saved_draft: latestSavedDraft(drafts, state, clock),
     milestones: {
       source_observed: milestone(sources.filter((row) => isSourceAttempt(row.source) && count(row.observed) > 0).map((row) => ({ time: row.time, source: row.source, observed: row.observed, reported_status: row.status ?? null, evidence: row.evidence, timestamp_precision: row.timestamp_precision ?? "source" })), clock),

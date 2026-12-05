@@ -1,11 +1,11 @@
 """Importance-vector portfolio selection over the ordinary triage slate (W08.3/08.4).
 
 Default off: ``THEHEAT_PORTFOLIO_SELECTION`` must be exactly ``"1"``. Off, the drain
-calls ``triage.select_survivors`` exactly as before. On, the same slate is ranked by
-``report_supply.rank`` (the existing ``editorial.portfolio`` planner) within the same
-cap, and the existing per-category, pending-type and country caps still apply to the
-chosen rows. Ranking is a decision over retained qualified evidence, never a paid
-opinion stage.
+calls ``triage.select_survivors`` exactly as before. On, rows whose pending type
+is already full are held before ``report_supply.rank`` chooses within the same
+allowance. The existing per-category, pending-type and country caps still
+apply to the chosen rows. Ranking is a decision over retained qualified evidence,
+never a paid opinion stage.
 
 * Importance dimensions come only from retained bundle/review fields. A dimension
   with no supporting field stays absent (``None``), never zero; an incomplete vector
@@ -90,6 +90,17 @@ def evidence_for(candidate: Any) -> dict[str, Any]:
     return evidence
 
 
+def _angle_order(angle: tuple[dict[str, Any], Any]) -> str:
+    row, candidate = angle
+    return _sha({
+        "plan_row": row,
+        "review_context": candidate.review_context,
+        "score": candidate.score.as_dict(),
+        "draft_fields": [candidate.legacy_type, candidate.city, candidate.tweet_date,
+                         candidate.cooldown_exempt, candidate.draft_metadata],
+    })
+
+
 def _rows(pool: Sequence[Any]) -> tuple[list[dict[str, Any]], list[Any]]:
     unique = list({id(candidate): candidate for candidate in pool}.values())  # a copy is selected once
     def group(candidate: Any) -> str:
@@ -100,24 +111,33 @@ def _rows(pool: Sequence[Any]) -> tuple[list[dict[str, Any]], list[Any]]:
         episode = (getattr(candidate, "review_context", None) or {}).get("physical_episode") or {}
         revisions.setdefault(group(candidate), []).append(str(episode.get("source_revision") or candidate.event_id))
     rows: list[dict[str, Any]] = []
-    seen: dict[tuple[Any, ...], int] = {}
+    by_handle: dict[tuple[Any, ...], list[tuple[dict[str, Any], Any]]] = {}
     for candidate in unique:
         handle = (candidate.event_id, candidate.source, candidate.created_at)
-        seen[handle] = seen.get(handle, 0) + 1  # order-independent handle; equal copies stay distinct
         bundle: Any = getattr(candidate, "bundle", None)
         payload = bundle.to_dict() if hasattr(bundle, "to_dict") else repr(bundle)
         episode = (getattr(candidate, "review_context", None) or {}).get("physical_episode") or {}
         country = str(getattr(bundle, "country", "") or "").strip()
-        rows.append({
+        row: dict[str, Any] = {
             "binding": {"event_group_id": group(candidate) or "unidentified",
                         "event_revision_sha256": _sha(sorted(revisions[group(candidate)])),
-                        "opportunity_id": _sha([*handle, seen[handle]]),
                         "bundle_sha256": _sha(payload), "policy_sha256": POLICY_SHA256},
             "hazard": str(episode.get("hazard") or getattr(bundle, "signal_kind", "") or candidate.legacy_type
                           or "unknown")[:80],
             "regions": (country[:120],) if country else (),
             "evidence": evidence_for(candidate), "source_status": "qualified",
-        })
+        }
+        rows.append(row)
+        by_handle.setdefault(handle, []).append((row, candidate))
+
+    # Distinct angles can share a source, event and enqueue time. Assign their
+    # ordinals by retained content before ranking, keeping the row/object order
+    # for the caller and a distinct slot for each equivalent object.
+    for handle, angles in by_handle.items():
+        if len(angles) > 1:
+            angles.sort(key=_angle_order)
+        for ordinal, (row, _) in enumerate(angles, start=1):
+            row["binding"]["opportunity_id"] = _sha([*handle, ordinal])
     return rows, unique
 
 
@@ -132,19 +152,48 @@ def plan(pool: Sequence[Any], *, allowance: int) -> dict[str, Any]:
     return {**result, "candidates": ids}
 
 
-def select(bot_state: Any, pool: list, *, cap: int | None, full: bool = False) -> list:
+def select(bot_state: Any, pool: list, *, cap: int | None, full: bool = False, funnel_sink: dict | None = None) -> list:
     """Portfolio order within the cap (``full`` = the refill drain's whole ordered slate)."""
+    from src.editorial.portfolio import MAX_CANDIDATES
+    from src.orchestrator import funnel as _funnel
     from src.orchestrator import triage as _triage
     from src.orchestrator.suppression import _current_suppression_ctx, _record_downstream_suppression
 
     if not pool:
         return []
+    # Apply the planner's original slate bound before dropping unavailable
+    # types. Both entry points count repeated references to one row once.
+    unique = list({id(candidate): candidate for candidate in pool}.values())
+    if len(unique) > MAX_CANDIDATES:
+        raise PortfolioRankingFailed("portfolio_ranking_failed:portfolio_candidates_invalid")
     allowance = len(pool) if full or cap is None else cap
-    result = plan(pool, allowance=allowance)
+    pending_cap = _triage._pending_type_cap()
+    pending_counts: dict[str, int] = {}
+    available = []
+    pending_held = []
+    for candidate in unique:
+        kind = getattr(candidate, "legacy_type", "")
+        if kind and kind not in pending_counts:
+            pending_counts[kind] = _triage._pending_count_for_type(bot_state, kind)
+        if kind and pending_counts[kind] >= pending_cap:
+            pending_held.append(candidate)
+        else:
+            available.append(candidate)
+
+    result = plan(available, allowance=allowance)
     if result["status"] != "planned":
         raise PortfolioRankingFailed(f"portfolio_ranking_failed:{result.get('reason', 'unknown')}")
     by_id = result["candidates"]
     chosen = [by_id[candidate_id] for candidate_id in result["selected"]]
+    chosen_events = {candidate.event_id for candidate in chosen}
+    for candidate in pending_held:
+        _triage._record_triage_suppression(
+            bot_state, candidate, cap=_triage._per_category_cap(),
+            global_cap=allowance, reason="pending_type_cap",
+        )
+        if (funnel_sink is not None and candidate.event_id not in chosen_events
+                and candidate.event_id not in funnel_sink.get("_slate_terminal", {})):
+            _funnel.record_slate_terminal(funnel_sink, candidate.event_id, "triage_cap")
     run_id = (_current_suppression_ctx() or {}).get("run_id")
     for candidate_id, candidate in by_id.items():
         disposition = result["dispositions"].get(candidate_id)

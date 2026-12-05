@@ -15,7 +15,7 @@ import { operatorReferencesForDisplay } from "../../lib/operator-claim-reference
 import { GraphicPreview } from "./GraphicPreview.js"
 import { DeliveredGraphics } from "./DeliveredGraphics.js"
 import { GIST_POST_IMAGE_KINDS } from "../../lib/graphic-preview.js"
-import { EditorMedia } from "./EditorMedia.js"
+import { EditorMedia, hasLocalMediaPanel } from "./EditorMedia.js"
 import { CopyNotes } from "./CopyNotes.js"
 import RecoveredRecord, { recoveryLabel } from "./RecoveredRecord.js"
 import { formatDuration, timeAgo } from "../../lib/format.js"
@@ -29,8 +29,6 @@ import {
   findDraftSourceRun,
   policySummary,
 } from "./shared.js"
-
-const hasLocalMediaPanel = draft => draft?.local_preview && ["fire", "air_quality_hazard", "severe_weather"].includes(draft.type)
 
 export function DraftWorkbench({
   drafts,
@@ -176,7 +174,7 @@ export function DraftWorkbench({
                 <div className="queue-text">{clipText(draft.text, 118)}</div>
                 <div className="queue-meta">
                   <span>{timeAgo(draft.created_at)}</span>
-                  <span>{recoveryLabel(draft.recovery) || (draft.publish_blocked ? "publication needs reconciliation" : draftReviewControls(draft).sourceHold ? "source update needed" : draft.review_status === "media_review_required" ? (hasLocalMediaPanel(draft) ? "Text and graphic status" : "graphic review needed") : draft.review_status === "policy_unverified" ? "editorial policy unverified" : draft.review_status !== "passed" ? "review needed" : draft.status === "approved" ? (draft.local_preview ? "local intent parked" : "awaiting publication") : manualReviewLabel(draft) || policySummary(draft))}</span>
+                  <span>{recoveryLabel(draft.recovery) || (draft.publish_blocked ? "publication needs reconciliation" : draftReviewControls(draft).holdLabel || (draft.review_status === "media_review_required" ? (hasLocalMediaPanel(draft) ? "Text and graphic status" : "graphic review needed") : draft.review_status === "policy_unverified" ? "editorial policy unverified" : draft.review_status !== "passed" ? "review needed" : draft.status === "approved" ? (draft.local_preview ? "local intent parked" : "awaiting publication") : manualReviewLabel(draft) || policySummary(draft)))}</span>
                 </div>
               </button>
             ))}
@@ -196,7 +194,7 @@ export function DraftWorkbench({
 
                 <div className="draft-status-row">
                   <span className="workbench-pill">
-                    {recoveryLabel(recovery) || (selectedDraft.publish_blocked ? "publication needs reconciliation" : controls.sourceHold ? "source update needed" : selectedDraft.review_status === "media_review_required" ? (hasLocalMediaPanel(selectedDraft) ? "Text and graphic status" : "graphic review needed") : selectedDraft.review_status === "policy_unverified" ? "editorial policy unverified" : controls.conflict ? "conflicting versions" : controls.needsReview ? "review needed" : selectedDraft.status === "approved" ? (selectedDraft.local_preview ? "local intent parked" : "awaiting publication") : manualReviewLabel(selectedDraft) || "model checks current")}
+                    {recoveryLabel(recovery) || (selectedDraft.publish_blocked ? "publication needs reconciliation" : controls.holdLabel || (selectedDraft.review_status === "media_review_required" ? (hasLocalMediaPanel(selectedDraft) ? "Text and graphic status" : "graphic review needed") : selectedDraft.review_status === "policy_unverified" ? "editorial policy unverified" : controls.conflict ? "conflicting versions" : controls.needsReview ? "review needed" : selectedDraft.status === "approved" ? (selectedDraft.local_preview ? "local intent parked" : "awaiting publication") : manualReviewLabel(selectedDraft) || "model checks current"))}
                   </span>
                   <span className="workbench-pill">
                     signal {selectedDraft.score?.total ?? "—"}
@@ -245,6 +243,20 @@ export function DraftWorkbench({
                       {draftTextLength(editText)}/280
                     </div>
                     <CopyNotes id={`${editorId}-copy`} text={editText} live />
+                    {controls.copyOptions.length > 0 && (
+                      <div className="draft-actions" role="group" aria-label="Copernicus wording">
+                        {controls.copyOptions.map(text => (
+                          <button key={text} type="button" className="btn sm btn-ghost" disabled={!!pendingCommand || text === editText}
+                            onClick={() => {
+                              setEditText(text)
+                              setReferenceEdit({ key: referenceEditKey, text, items: [] })
+                              editor.current?.focus()
+                            }}>
+                            Use “{text.split(" ").slice(0, 2).join(" ")}…”
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>

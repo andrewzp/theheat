@@ -68,6 +68,31 @@ def test_ordinary_bot_merge_keeps_drafts_from_the_bound_raw_state(store):
     assert retained["id"] == "existing" and retained["text"] == "Observed 17 °C"
 
 
+@pytest.mark.parametrize("defect", ["short_inline", "foreign_id", "wrong_filename"])
+def test_contradictory_inline_metadata_cannot_reach_an_ordinary_patch(store, defect):
+    metadata, _response, calls, _session = store
+    entry = metadata["files"]["state.json"]
+    entry.update(truncated=False, content=PAYLOAD.decode())
+    if defect == "short_inline":
+        entry["content"] = '{"drafts":[],"publish_ledger":{}}'
+    elif defect == "foreign_id":
+        metadata["id"] = "c" * 32
+    else:
+        entry["filename"] = "other.json"
+    assert not state.write_state(state._fresh_state())
+    assert len(calls) == 1
+    state.requests.patch.assert_not_called()
+
+
+def test_matching_inline_byte_count_preserves_the_saved_draft(store):
+    metadata, _response, calls, _session = store
+    metadata["files"]["state.json"].update(truncated=False, content=PAYLOAD.decode())
+    assert state.write_state(state._fresh_state())
+    assert len(calls) == 1
+    written = state.requests.patch.call_args.kwargs["json"]["files"]["state.json"]["content"]
+    assert json.loads(written)["drafts"][0]["text"] == "Observed 17 °C"
+
+
 def test_legacy_gist_id_and_equivalent_raw_filename_still_read(store, monkeypatch):
     metadata, _response, calls, _session = store
     short_id = "abcde1234"

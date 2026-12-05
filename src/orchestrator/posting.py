@@ -3,6 +3,7 @@
 from __future__ import annotations
 from collections import Counter
 from datetime import UTC
+from src.data import c3s_daily_record
 from src.data.fire_identity import legacy_history_reason
 from src.data.places import has_unregistered_identity, legacy_publication_status, requires_identity_review
 
@@ -35,6 +36,13 @@ from src.editorial.revisions import (
 _DEFAULT_MIN_TWEET_SPACING_MIN = 15
 
 
+def _current_manual_report(draft, *, live):
+    from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
+
+    return (nino12_draft_hold(draft, live=live, clock=_utc_now)
+            or c3s_daily_record.current_draft_hold(draft, live=live, clock=_utc_now))
+
+
 def _current_nws_source(draft, *, live, bot_state=None):
     # The supplied-warning seam has no implicit URL lookup. Without its owner's
     # independently current input this family stops before paid safety/transport.
@@ -42,8 +50,8 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.warning_runtime import current_warning_source
     from src.two_bot.intern.nwps_forecast import current_nwps_forecast
     from src.data.c3s_monthly import current_draft_hold
-    from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
-    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication
+    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication, nws_completed_rainfall
+    from src.editorial.coastal_copy import current_draft_hold as coastal_draft_hold
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
         return calendar_hold
@@ -55,13 +63,14 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or _current_air_quality_source(draft, live=live) or _current_warning_auto_source(draft)
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
             or current_draft_hold(draft, live=live, now=_utc_now())
-            or nino12_draft_hold(draft, live=live, clock=_utc_now)
-            or coastal_observed.current_draft_hold(draft, live=live, now=_utc_now)
+            or _current_manual_report(draft, live=live)
+            or coastal_draft_hold(draft, live=live, now=_utc_now)
             or coastal_observed.legacy_station_day_hold(draft, bot_state)
             or awc_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or _gust_operation_hold(draft, bot_state)
             or rainfall_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or rainfall_observed.operation_hold(draft, bot_state)
+            or nws_completed_rainfall.send_hold(draft, bot_state, clock=_utc_now, live=live)
             or ghcn_publication.current_draft_hold(draft, live=live, now=_utc_now)
             or _current_calendar_automatic(draft, bot_state))
 
@@ -165,6 +174,8 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "observed_metar_contrast": "Observed airport report",
                                        "observed_metar_gust": "Observed airport gust",
+                                       "nws_lox_daily_rainfall_record": "NWS completed daily rainfall report",
+                                       c3s_daily_record.KIND: "Copernicus daily record",
                                        "nino12_monthly_sst_record": "NOAA monthly ocean record"}
     source = "GHCN station record" if reason.startswith("ghcn_") else source_names.get(draft.get("type"), "NWS warning")
     draft["post_error"] = f"{source} needs fresh source review: {reason}"
@@ -193,6 +204,15 @@ def _autoship_freshness_anchor(draft: dict):
     ]
     review = draft.get("review_context")
     bundle = review.get("two_bot", {}).get("bundle") if isinstance(review, dict) else None
+    if draft.get("type") == "nws_lox_daily_rainfall_record":
+        if not isinstance(bundle, dict):
+            return datetime.min.replace(tzinfo=UTC)
+        try:
+            issued = _parse_iso_utc(bundle["raw_signal_dump"]["evidence"]["issue_time"])
+            created = anchors[0]
+            return min(issued, created) if issued and created else datetime.min.replace(tzinfo=UTC)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return datetime.min.replace(tzinfo=UTC)
     if draft.get("type") == "monthly_climate_report":
         # A completed-month finding is retrospective by design. Its actual
         # measurement period stays in bundle.when; queue age and independently
@@ -268,6 +288,29 @@ def _publish_event_id(draft: dict, *, ensure: bool = True) -> str:
 
 def _publish_intent_id(draft: dict, event_id: str) -> str:
     return str(draft.get("publish_intent_id") or draft.get("id") or event_id)
+
+
+def _check_publication_safety(draft: dict, text: str, path: str) -> tuple[bool, str | None]:
+    """Observe the final check against the identity the sender will use."""
+    from src.two_bot.call_inventory import operation_scope
+
+    # Use the already-validated binding. Accounting must never replace safety,
+    # and a mismatched text must never borrow the approved revision's identity.
+    if text != draft["text"]:
+        return run_safety_pipeline(text)
+    binding = draft["approval_binding"]
+    event_id = _publish_event_id(draft, ensure=False)
+    intent = _publish_intent_id(draft, event_id)
+    if len(event_id) > 256 or len(intent) > 256:
+        return run_safety_pipeline(text)
+    try:
+        identity = fingerprint([
+            event_id, intent, binding["content_revision"], binding["text_sha256"], binding["evidence_sha256"],
+        ])
+    except (ValueError, TypeError):
+        return run_safety_pipeline(text)
+    with operation_scope("publish", path, publication_sha256=identity):
+        return run_safety_pipeline(text)
 
 
 def _publish_ledger(bot_state: BotState) -> dict:
@@ -556,6 +599,12 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         draft.pop("autoship_attempted", None)
         _demote_autoship_to_manual(draft, "Automatic publication authority changed before transport; nothing sent")
         return "failed"
+    if source_hold := _current_manual_report(snapshot, live=False):
+        row["phase"] = "not_sent"
+        draft["publish_outcome"] = "not_sent"
+        draft.pop("autoship_attempted", None)
+        _hold_nws_draft(draft, source_hold)
+        return "failed"
     with outbox_outcome.recording() as stage_report:
         try:
             result = post_tweet(tweet_text, media_png=media_png, alt_text=alt_text)
@@ -705,21 +754,22 @@ def run_manual_tweet(bot_state: BotState, current_run: dict | None = None) -> Bo
         return bot_state
 
     source_hold = _current_nws_source(draft, live=True, bot_state=bot_state)
+    if not source_hold:
+        if not approval_is_current(draft, "manual"):
+            _record_source_run(current_run, bot_state, "manual_publish", manual_start,
+                               status="failed", observed=1, error="Editorial policy changed before final safety")
+            return bot_state
+        source_hold = _current_manual_report(draft, live=False)
     if source_hold:
         _hold_nws_draft(draft, source_hold)
         _record_source_run(current_run, bot_state, "manual_publish", manual_start,
                            status="failed", observed=1, error=draft["post_error"])
         return bot_state
-    if not approval_is_current(draft, "manual"):
-        _record_source_run(current_run, bot_state, "manual_publish", manual_start,
-                           status="failed", observed=1, error="Editorial policy changed before final safety")
-        return bot_state
-
     from src.editorial.official_warning import WarningHold
     from src.editorial.warning_runtime import warning_final_safety_scope
     try:
         with warning_final_safety_scope(draft):
-            passed, safety_reason = run_safety_pipeline(tweet_text)
+            passed, safety_reason = _check_publication_safety(draft, tweet_text, "manual")
     except WarningHold as exc:
         _hold_nws_draft(draft, exc.code)
         _record_source_run(current_run, bot_state, "manual_publish", manual_start,
@@ -795,6 +845,18 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
         _log_automatic_outcome(policy_hold=1)
         return bot_state
     now = _utc_now()
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and os.environ.get("GITHUB_REF") == "refs/heads/main":
+        from src.orchestrator import triage
+
+        for source, sweep in (
+            ("coastal", triage.apply_coastal_expired_auto_pending_sweep),
+            ("rainfall", triage.apply_rainfall_expired_auto_pending_sweep),
+        ):
+            try:
+                if expired := sweep(bot_state, now=now):
+                    print(f"[posting] {source} source-window sweep rejected {expired} draft(s)")
+            except Exception:
+                print(f"[posting] {source} source-window sweep unavailable (continuing)")
     due_drafts = []
     waiting = unscheduled = 0
     for draft in bot_state.get("drafts", []):
@@ -969,7 +1031,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
                 continue
 
         # Safety check before auto-posting (same gate as manual path)
-        passed, reason = run_safety_pipeline(draft["text"])
+        passed, reason = _check_publication_safety(draft, draft["text"], "ordinary")
         if not passed:
             revoke_approval(draft)
             draft["status"] = "pending"

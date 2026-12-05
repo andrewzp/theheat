@@ -50,6 +50,18 @@ def identifier(value):
     return value
 
 
+def _head_lock_id(lineage_id: str) -> int:
+    lock = int(digest(identifier(lineage_id))[:16], 16)
+    return lock if lock < 2**63 else lock - 2**64
+
+
+def hold_current_report_heads(connection, *lineage_ids: str) -> None:
+    """Fence current-source use in the caller's transaction without waiting behind a correction."""
+    for lock in sorted({_head_lock_id(lineage_id) for lineage_id in lineage_ids}):
+        acquired = connection.execute("SELECT pg_try_advisory_xact_lock_shared(%s)", (lock,)).fetchone()
+        require(acquired == (True,), "report_head_busy")
+
+
 def fixed(value, keys):
     require(type(value) is dict and set(value) == set(keys.split()))
     return value
@@ -146,9 +158,13 @@ class RetainedReportSession:
         p._snapshot(value)
         return self.repository.record(ARTIFACT, digest(value), value)
 
-    def read_artifact(self, artifact_id):
+    def read_artifact(self, artifact_id, *, _connection=None):
         self._validate()
-        receipt, value = self.repository.read(ARTIFACT, sha(artifact_id))
+        sha(artifact_id)
+        if _connection is None:
+            receipt, value = self.repository.read(ARTIFACT, artifact_id)
+        else:
+            receipt, value = self.repository._read(_connection, ARTIFACT, artifact_id)
         fixed(value, "schema_version sha256 byte_count content_base64 metadata")
         require(type(value["schema_version"]) is int and value["schema_version"] == 1)
         require(receipt.canonical_sha256 == artifact_id == digest(value), "report_artifact_changed")
@@ -303,7 +319,7 @@ class RetainedReportSession:
         require(expected_sha is None or receipt.canonical_sha256 == sha(expected_sha), "report_head_changed")
         return receipt, self.document(wrapper["document"])
 
-    def retain_revision(self, value, *, expected_head, operation_id):
+    def retain_revision(self, value, *, expected_head, operation_id, _connection=None):
         self._validate()
         from uuid import UUID
         require(type(operation_id) is str and str(UUID(operation_id)) == operation_id)
@@ -322,24 +338,31 @@ class RetainedReportSession:
             _, stored = self.repository._read(c, OPERATION, key)
             require(stored["payload"] == payload, "report_operation_conflict")
             return stored["result"]
+
+        def record(c):
+            self.repository._validate(c)
+            c.execute("SELECT pg_advisory_xact_lock(%s)", (_head_lock_id(lineage),))
+            result = prior(c)
+            if result is not None:
+                return result
+            head = self._head(c, lineage)
+            require((head[0].canonical_sha256 if head else None) == expected_head, "report_head_changed")
+            sequence = head[1]["sequence"]+1 if head else 1
+            require(sequence <= MAX_REVISIONS, "report_revision_bound")
+            encoded, fields = p._snapshot(dict(sequence=sequence, document=document))
+            receipt = self.repository._record(c, REVISION, self._prefix(lineage)+f'{sequence:010d}', encoded, fields)
+            result = dict(lineage_id=lineage, report_sha256=receipt.canonical_sha256, sequence=sequence)
+            encoded, fields = p._snapshot(dict(payload=payload, result=result))
+            self.repository._record(c, OPERATION, key, encoded, fields)
+            return result
+
+        if _connection is not None:
+            # The trusted intake caller owns commit and recovery for its
+            # report revision and related index entries together.
+            return record(_connection)
         try:
             with self.repository._connection(writing=True) as c:
-                self.repository._validate(c)
-                lock = int(digest(lineage)[:16], 16)
-                c.execute("SELECT pg_advisory_xact_lock(%s)", (lock if lock < 2**63 else lock-2**64,))
-                result = prior(c)
-                if result is not None:
-                    return result
-                head = self._head(c, lineage)
-                require((head[0].canonical_sha256 if head else None) == expected_head, "report_head_changed")
-                sequence = head[1]["sequence"]+1 if head else 1
-                require(sequence <= MAX_REVISIONS, "report_revision_bound")
-                encoded, fields = p._snapshot(dict(sequence=sequence, document=document))
-                receipt = self.repository._record(c, REVISION, self._prefix(lineage)+f'{sequence:010d}', encoded, fields)
-                result = dict(lineage_id=lineage, report_sha256=receipt.canonical_sha256, sequence=sequence)
-                encoded, fields = p._snapshot(dict(payload=payload, result=result))
-                self.repository._record(c, OPERATION, key, encoded, fields)
-            return result
+                return record(c)
         except p.ProjectionError as exc:
             if str(exc) != "write_outcome_unknown":
                 raise

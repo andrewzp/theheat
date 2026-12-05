@@ -8,6 +8,11 @@ import { createGraphicPreviewController, firePreviewSourceStatus, graphicRequest
   temperaturePreviewSourceStatus } from "../../lib/graphic-preview.js"
 import { LANE_TEXT, draftGraphicRequirement } from "../../lib/graphic-availability.js"
 import { textGraphicAgreement } from "../../lib/text-graphic-agreement.js"
+import { c3sDailyReview } from "../../lib/c3s-daily-source-timing.js"
+import { COASTAL_TEMPLATE, isCoastalGauge } from "../../lib/coastal-graphic.js"
+import { IMERG_TEMPLATE, isImergCell } from "../../lib/imerg-graphic.js"
+import { observationWindowHold } from "../../lib/observation-window-hold.js"
+import { temperatureMediaTiming } from "../../lib/temperature-media-timing.js"
 
 const h = React.createElement
 
@@ -101,6 +106,12 @@ export function GraphicPreviewFigure({ value, url, originalURL = null }) {
     ? `${context.observed_at.slice(0, 16).replace("T", " ")} UTC · two observed airport reports`
     : context.kind === NINO12_TEMPLATE
     ? `Monthly archive · NOAA table saved ${context.captured_at.slice(0, 10)} UTC`
+    : context.kind === "c3s_daily_record_bars"
+    ? `${context.finding.first_day} to ${context.finding.last_day} · finalized daily estimates`
+    : context.kind === IMERG_TEMPLATE
+    ? `24 hours on ${context.source_date} UTC · one 0.1° grid cell`
+    : context.kind === COASTAL_TEMPLATE
+    ? `${context.observed_at.slice(0, 16).replace("T", " ")} UTC · ${context.station}`
     : context.kind === "nwps_forecast_points"
     ? `Gauge ${context.gauge} · forecast issued ${context.issued_at} · ${context.point_count} supplied points in feet`
     : context.kind === "crw_product_day"
@@ -118,6 +129,9 @@ export function GraphicPreviewFigure({ value, url, originalURL = null }) {
       h("p", { className: "graphic-kind" }, context.kind === "hot10_bulletin" ? "Forecast departure table (sampled cities)"
         : context.kind === "awc_airport_pair" ? "Observed airport temperature comparison (two points, not a global ranking)"
         : context.kind === NINO12_TEMPLATE ? "Monthly ocean-temperature comparison"
+        : context.kind === "c3s_daily_record_bars" ? "Global daily heat-streak comparison"
+        : context.kind === IMERG_TEMPLATE ? "Satellite precipitation estimate for one cell"
+        : context.kind === COASTAL_TEMPLATE ? "Observed gauge and same-time predicted tide"
         : context.kind === "crw_product_day" ? "Satellite-analysis anomaly chart (sampled cells, not a continuous surface)"
         : context.kind === "nwps_forecast_points" ? "Saved river-stage forecast"
         : context.kind === "pm25_forecast_day" ? "Model forecast chart"
@@ -132,6 +146,9 @@ export function GraphicPreviewFigure({ value, url, originalURL = null }) {
           h("li", { key: point.station_id },
             `Airport ${"AB"[index]}: ${point.airport}, ${point.country} (${point.station_id}), ${String(point.temperature_c).replace("-", "−")}°C`))),
         h("p", null, `Source captured ${context.retrieved_at}. Colour identifies airports, not hazard categories.`)),
+      context.kind === IMERG_TEMPLATE && h("p", null, `UTC window ${context.accumulation_start} to ${context.accumulation_end}. The outline shows where the cell is.`),
+      context.kind === COASTAL_TEMPLATE && h("p", null,
+        `${context.observed_m.toFixed(3)} m gauge (${context.quality}) · ${context.predicted_m.toFixed(3)} m predicted tide · ${context.difference_m.toFixed(3)} m above prediction.`),
       h(PostingWindow, { window: value.posting_window }),
       h("div", { className: "graphic-full-description" }, h("strong", null, "Image description sent to X"), h("p", null, value.delivery_text)),
       h("details", null, h("summary", null, "Expanded source details (not sent)"), h("p", { style: { whiteSpace: "pre-wrap" } }, value.expanded_description))))
@@ -184,7 +201,8 @@ export function MediaControls({ draft, preview, reviewConfirmed, onConfirm, onAc
   const matching = ready && typeof attached === "string" && /^[a-f0-9]{64}$/.test(attached) && attached === mediaSha
   const mutable = ["pending", "approved"].includes(draft.status) && !draft.publish_blocked
     && draft.review_status !== "conflict" && !draft.revision_conflicts?.length
-  const canReview = matching && mutable && draft.status === "pending"
+  const canAttach = mutable && (draft.local_preview || !observationWindowHold(draft))
+  const canReview = matching && canAttach && draft.status === "pending" && !c3sDailyReview(draft).blocked
     && /^[a-f0-9]{64}$/.test(draft.editorial_policy?.policy_sha256 ?? "")
   const expectedRevision = draft.revision_identity
   return h("div", { className: "temperature-media-controls" },
@@ -193,11 +211,11 @@ export function MediaControls({ draft, preview, reviewConfirmed, onConfirm, onAc
         : matching ? (delivery ? "This image and its X image description are attached to the saved draft."
         : "This image and description are attached to the saved draft.")
         : "Build the current preview to inspect the attached image and description."),
-      ready && !matching && !held && h("button", { type: "button", className: "btn sm", disabled: !mutable || !onAction,
+      ready && !matching && !held && h("button", { type: "button", className: "btn sm", disabled: !canAttach || !onAction,
         onClick: () => onAction?.("attach_graphic", { expectedRevision, expectedMediaSha256: mediaSha, ...retained }) }, "Replace attached graphic"),
       h("button", { type: "button", className: "btn sm", disabled: !mutable || !onAction,
         onClick: () => onAction?.("remove_graphic", { expectedRevision }) }, "Remove graphic"))
-      : ready && h("button", { type: "button", className: "btn sm", disabled: !mutable || !onAction,
+      : ready && h("button", { type: "button", className: "btn sm", disabled: !canAttach || !onAction,
         onClick: () => onAction?.("attach_graphic", { expectedRevision, expectedMediaSha256: mediaSha, ...retained }) }, "Attach graphic"),
     canReview && h("div", { className: "workbench-panel", "aria-label": "Review text and attached graphic" },
       h("h3", null, "Review this text and graphic"),
@@ -242,7 +260,18 @@ export function graphicState({ draft, preview, present, matching, held = false }
   const window = preview.status === "ready" ? preview.value?.posting_window : null
   const expired = window?.status === "unavailable"
   const reason = expired ? String(window.reason).replace(/\.$/, "") : ""
+  const observationHold = draft.local_preview ? null : observationWindowHold(draft)
+  if (observationHold?.code === "rainfall_source_review_required")
+    return { key: "rainfall_source_held", label: "Current rainfall source required.",
+      detail: "You can inspect the saved map and its evidence. Approval requires a current source." }
+  if (observationHold?.code === "coastal_source_review_required")
+    return { key: "coastal_source_held", label: "Current gauge reading required.",
+      detail: "You can inspect the saved comparison and its evidence. Approval requires a current gauge reading." }
   if (held) return { key: "held", label: "Held:", detail: "this attachment cannot be reviewed or posted here; remove it to continue with text only." }
+  const temperature = !draft.local_preview ? temperatureMediaTiming(draft) : null
+  if (temperature)
+    return { key: "temperature_source_held", label: "Temperature graphic held.",
+      detail: `${temperature.message}. Remove the graphic to continue with text only.` }
   if (present && preview.status === "error")
     return { key: "attached_unavailable", label: "Graphic unavailable:", detail: "see the reason above. The attached image cannot be approved; remove it to post the text alone." }
   if (present && matching && expired)
@@ -319,6 +348,9 @@ function SavedPreview({ request, family, fireSource, draft, onAction, storeFamil
       ? "Build a chart from the saved PM2.5 model forecast. No new source fetch or AI generation."
       : family === "nino12" ? "Compare the new and previous monthly records in the saved NOAA table."
       : family === "awc" ? "Build a colour comparison of the two saved airport observations. No new source fetch or AI generation."
+      : family === "c3sDaily" ? "Compare the new and previous heat streaks using the saved finalized ERA5 periods."
+      : family === "imerg" ? "Map the location and daily precipitation estimate of the saved IMERG cell."
+      : family === "coastal" ? "Compare the saved gauge reading with the tide predicted for the same time."
       : family === "hot10" ? "Build the ten-row table from the saved qualified Hot 10 bulletin. No new source fetch, re-ranking or AI generation."
       : family === "temperature" ? "Compare the saved observed station reading with its qualified archive samples. No new source fetch or AI generation."
       : draft.type === "river_flood" ? "Build the river forecast chart from the source packet saved for this draft."
@@ -352,6 +384,9 @@ function postImageFamily(draft) {
   const store = storeFamilyFor(draft)
   if (store) return store
   if (draft?.type === "observed_metar_contrast") return "awc"
+  if (draft?.type === "c3s_daily_archive_record") return "c3sDaily"
+  if (isImergCell(draft?.review_context?.two_bot?.bundle)) return "imerg"
+  if (isCoastalGauge(draft?.review_context?.two_bot?.bundle)) return "coastal"
   if (isTemperaturePreviewType(draft?.type)) return "temperature"
   if (draft?.type === "air_quality_hazard") return "pm25"
   if (draft?.type === "fire" && ["modis", "viirs"].includes(firePreviewSourceStatus(draft))) return firePreviewSourceStatus(draft)
@@ -391,10 +426,11 @@ export function GraphicPreview({ draft, editing = false, updating = false, onAct
   const request = family === "temperature" ? temperaturePNGRequest(draft, manifest)
     : family ? mediaPNGRequest(draft, manifest) : graphicRequest(draft, manifest)
   const sourceMissing = family === "temperature" ? temperatureSource !== "ghcn" : missingWindow || fireSource === "missing" || fireSource === "unsupported"
+  const observationHeld = !draft.local_preview && observationWindowHold(draft)
   return h("section", { className: "graphic-preview", "aria-label": "Saved-source graphic preview" },
     h("h3", null, "Saved-source preview"),
     family && h(GraphicRequirement, { family, draft, mediaStore }),
-    h("p", { className: "graphic-preview-note" }, family
+    h("p", { className: "graphic-preview-note" }, observationHeld ? "Inspect the saved source evidence and any available preview." : family
       ? `${present || draft.media_attachment_sha256 ? "A graphic is attached; review its current preview below." : "Preview only; not attached or approved."} Build the saved-source image, attach it, then review the text and graphic together.`
       : "Preview only; not attached or approved."),
     updating ? h("p", null, "Updating this draft. Build a new preview after it finishes.")

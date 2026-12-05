@@ -26,6 +26,7 @@ from src.orchestrator.sources.marine import run_ocean
 from src.orchestrator.sources.methane import run_methane
 from src.orchestrator.sources.nifc import run_fire_footprint
 from src.orchestrator.sources.nws_alerts import run_nws_alerts
+from src.orchestrator.sources.nws_completed_rainfall import run_nws_completed_rainfall
 from src.orchestrator.sources.nsidc_snow import run_nsidc_snow
 from src.orchestrator.sources.ocean_sst import run_ocean_sst
 from src.orchestrator.sources.ocean_sst_anomaly import run_ocean_sst_anomaly
@@ -260,6 +261,7 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
     # above; finalize freezes the complete funnel onto current_run AFTER the
     # cycle-cap prune, so cycle_cap reclassification is included.
     pending_callbacks: list = []
+    SourceRunner("nws_lox_cli_cma", lambda bs, run: run_nws_completed_rainfall(bs, run)).run(bot_state, current_run)
     from src.orchestrator.sources.nhc_advisory import configured as nhc_advisory_configured, run_nhc_advisory_source
     if nhc_advisory_configured():
         # Explicit opt-in only; its owner/budget is installed by the CLI command.

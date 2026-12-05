@@ -17,10 +17,12 @@ Per-country cap: THEHEAT_PER_COUNTRY_CAP env var. Default 0 = DISABLED
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Callable, Iterator
 import csv
 import os
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from src.data import open_meteo
@@ -317,7 +319,7 @@ def apply_awc_expired_pending_sweep(bot_state: Any, *, now: datetime | None = No
     Keep all content/history and any publication uncertainty for the operator.
     """
     from src.data import awc_observed as awc
-    from src.editorial.revisions import has_unresolved_publish, revoke_approval
+    from src.editorial.revisions import revoke_approval
 
     clock = now if now is not None else datetime.now(UTC)
     if not isinstance(clock, datetime) or clock.utcoffset() != timedelta(0):
@@ -327,8 +329,8 @@ def apply_awc_expired_pending_sweep(bot_state: Any, *, now: datetime | None = No
     if not isinstance(ledger, dict):
         return 0
     retired = 0
-    for draft in bot_state.get("drafts", []) or []:
-        if not isinstance(draft, dict) or draft.get("status") != "pending" or draft.get("type") not in (awc.KIND, "observed_metar_gust"):
+    for draft in _pending_cleanup_candidates(bot_state):
+        if draft.get("type") not in (awc.KIND, "observed_metar_gust"):
             continue
         try:
             if (not isinstance(draft.get("id"), str) or not draft["id"]
@@ -338,8 +340,7 @@ def apply_awc_expired_pending_sweep(bot_state: Any, *, now: datetime | None = No
                         "publish_outcome", "autoship_attempted", "last_publish_attempt_at",
                         "tweet_id", "posted_at", "published_revision", "publication_observations",
                         "attempt_conflicts", "revision_conflicts",
-                    ))
-                    or has_unresolved_publish(draft, bot_state)):
+                    ))):
                 continue
             context = draft.get("review_context")
             two = context.get("two_bot") if isinstance(context, dict) else None
@@ -370,12 +371,135 @@ def apply_awc_expired_pending_sweep(bot_state: Any, *, now: datetime | None = No
     return retired
 
 
+def _pending_cleanup_candidates(bot_state: Any) -> Iterator[dict]:
+    from src.editorial.revisions import has_pending_delivery_evidence
+
+    drafts = bot_state.get("drafts", [])
+    if not isinstance(drafts, list):
+        return
+
+    for draft in drafts:
+        if (isinstance(draft, dict) and draft.get("status") == "pending"
+                and not has_pending_delivery_evidence(draft, bot_state)):
+            yield draft
+
+
+def apply_rainfall_expired_auto_pending_sweep(bot_state: Any, *, now: datetime | None = None) -> int:
+    """Retire an intact, unsent automatic estimate after its source day expires."""
+    from src.data import rainfall_observed as rain
+
+    def expired(bundle: dict, draft: dict, clock: datetime) -> bool:
+        created = rain._time(draft["created_at"])
+        requested = rain._time(draft["auto_approve_requested_at"])
+        authorized = rain._time(draft["approval_binding"]["authorized_at"])
+        due = rain._time(draft["auto_approve_at"])
+        end = rain._time(bundle["when"])
+        if not (created <= requested <= authorized <= due <= clock
+                and due - end <= rain.MAX_AGE < clock - end):
+            return False
+        # Reopen the saved source binding at its original review window.
+        rain.validate_bundle(bundle, now=created)
+        return not rain.legacy_point_day_hold(bundle, bot_state)
+
+    return _sweep_expired_auto_pending(
+        bot_state, rain.KIND, "rainfall_source_window_elapsed", rain.settings_hold() is None, expired, now=now,
+    )
+
+
+def apply_coastal_expired_auto_pending_sweep(bot_state: Any, *, now: datetime | None = None) -> int:
+    """Retire an intact, unsent automatic gauge report after its sample window."""
+    from src.data import coastal_observed as coast
+    from src.editorial.approval import autoship_on_critic_pass_enabled
+
+    def expired(bundle: dict, draft: dict, clock: datetime) -> bool:
+        captured = coast._time(bundle["raw_signal_dump"]["evidence"]["retrieved_at"])
+        created = coast._time(draft["created_at"])
+        requested = coast._time(draft["auto_approve_requested_at"])
+        authorized = coast._time(draft["approval_binding"]["authorized_at"])
+        due = coast._time(draft["auto_approve_at"])
+        target = coast._time(bundle["when"])
+        if not (captured <= created <= requested <= authorized <= due <= clock
+                and due - target <= coast.MAX_AGE < clock - target):
+            return False
+        coast.validate_bundle(bundle, now=captured)
+        return not coast.legacy_station_day_hold(bundle, bot_state)
+
+    return _sweep_expired_auto_pending(
+        bot_state, coast.KIND, "coastal_source_window_elapsed",
+        coast.enabled() and autoship_on_critic_pass_enabled(), expired, now=now,
+    )
+
+
+def _sweep_expired_auto_pending(
+    bot_state: Any, kind: str, reason: str, enabled: bool,
+    source_window_elapsed: Callable[[dict, dict, datetime], bool], *, now: datetime | None,
+) -> int:
+    from src.editorial.publication import automatic_publication_policy
+    from src.editorial.revisions import approval_is_current, revoke_approval
+
+    clock = now if now is not None else datetime.now(UTC)
+    if not isinstance(clock, datetime) or clock.utcoffset() != timedelta(0):
+        raise ValueError("Expiry requires an aware UTC clock")
+    if not enabled or os.environ.get("THEHEAT_PRODUCTION_PAUSED") == "1":
+        return 0
+    active_policy = automatic_publication_policy(bot_state)
+    if not active_policy["enabled"]:
+        return 0
+    ledger, posted = bot_state.get("publish_ledger", {}), bot_state.get("posted_events", [])
+    drafts = bot_state.get("drafts", [])
+    if not isinstance(ledger, dict) or not isinstance(posted, list) or not isinstance(drafts, list):
+        return 0
+    # Match the sender's trimmed identities, including references stored under
+    # an alternate spelling of the same draft or event key.
+    identities: Counter[str] = Counter()
+    for row in drafts:
+        if isinstance(row, dict):
+            identities.update({key.strip() for key in (row.get("event_id"), row.get("id")) if isinstance(key, str)})
+    delivery_ids = {key.strip() for keys in (ledger, posted) for key in keys if isinstance(key, str)}
+    retired = 0
+    for draft in _pending_cleanup_candidates(bot_state):
+        if draft.get("type") != kind:
+            continue
+        try:
+            event, draft_id = draft["event_id"], draft["id"]
+            if not isinstance(event, str) or not event.strip() or not isinstance(draft_id, str) or not draft_id.strip():
+                continue
+            event_key, draft_key = event.strip(), draft_id.strip()
+            if (identities[event_key] != 1 or identities[draft_key] != 1
+                    or event_key in delivery_ids or draft_key in delivery_ids
+                    or any(field in draft for field in (
+                        "publish_intent_id", "publish_requested_at", "approved_at", "publish_outcome",
+                        "autoship_attempted", "last_publish_attempt_at", "post_error", "tweet_id", "posted_at",
+                        "published_revision", "publication_observations", "attempt_conflicts", "revision_conflicts",
+                    ))):
+                continue
+            approval, policy = draft.get("approval_binding"), draft.get("approval_policy")
+            if (not isinstance(approval, dict) or approval.get("mode") != "auto"
+                    or "publish_intent_id" in approval or approval.get("publication_epoch") != active_policy["epoch"]
+                    or draft.get("approval_mode") != "auto" or draft.get("autoship_on_critic_pass") is not True
+                    or not isinstance(policy, dict) or policy.get("mode") != "armed_auto"
+                    or policy.get("can_auto_approve") is not True
+                    or not approval_is_current(draft, "auto", policy=approval.get("editorial_policy"))):
+                continue
+            bundle = draft["review_context"]["two_bot"]["bundle"]
+            if (bundle["event_id"] != event or bundle["signal_kind"] != kind
+                    or not source_window_elapsed(bundle, draft, clock)):
+                continue
+            revoke_approval(draft)
+            draft.update(status="rejected", rejected_reason=reason,
+                         rejected_at=clock.isoformat().replace("+00:00", "Z"))
+            retired += 1
+        except (KeyError, TypeError, ValueError, OverflowError, UnicodeError):
+            continue
+    return retired
+
+
 def apply_pending_ttl_sweep(
     bot_state: Any,
     *,
     now: datetime | None = None,
 ) -> int:
-    """Reject pending drafts older than the configured TTL.
+    """Reject definitely unsent pending drafts older than the configured TTL.
 
     Old drafts become structurally stale — their underlying data has drifted,
     the queue stops reflecting current reality, and they crowd out fresh
@@ -386,27 +510,24 @@ def apply_pending_ttl_sweep(
     Mutates ``bot_state["drafts"]`` in place. Returns the count of drafts
     newly rejected this call.
     """
-    if now is None:
-        now = datetime.now(UTC)
-    now_iso = now.isoformat().replace("+00:00", "Z")
-    drafts = bot_state.get("drafts", []) or []
+    now = now if now is not None else datetime.now(UTC)
+    if now.utcoffset() is None:
+        return 0
+    clock = now.astimezone(UTC)
+    now_iso = clock.isoformat().replace("+00:00", "Z")
     rejected_count = 0
-    for d in drafts:
-        if not isinstance(d, dict):
-            continue
-        if d.get("status") != "pending":
-            continue
+    for d in _pending_cleanup_candidates(bot_state):
         created_at = d.get("created_at")
         if not isinstance(created_at, str) or not created_at:
+            continue
+        try:
+            created = datetime.fromisoformat(created_at)
+        except (ValueError, OverflowError):
             continue
         # Per-type TTL: slow continuous signals (coral/DHW) get a longer window
         # than fast point-in-time records, so the cutoff is computed per draft.
         ttl_days = _pending_ttl_days_for(d.get("type") or "")
-        cutoff_iso = (now - timedelta(days=ttl_days)).isoformat().replace("+00:00", "Z")
-        # ISO-8601 strings (with trailing Z) sort lexicographically =
-        # chronologically. Safer than datetime parsing — no failure mode
-        # if the field has unexpected formatting.
-        if created_at >= cutoff_iso:
+        if created.utcoffset() is None or created >= clock - timedelta(days=ttl_days):
             continue
         d["status"] = "rejected"
         d["rejected_reason"] = f"staleness_ttl_{ttl_days}d"
@@ -470,15 +591,15 @@ def apply_forecast_elapsed_sweep(
     Recoverable — the operator can re-approve from the rejected pile.
     Mutates in place; returns the count newly rejected.
     """
-    if now is None:
-        now = datetime.now(UTC)
+    now = now if now is not None else datetime.now(UTC)
+    if now.utcoffset() is None:
+        return 0
+    clock = now.astimezone(UTC)
     grace = _forecast_elapsed_grace_days()
-    cutoff = (now - timedelta(days=grace)).date().isoformat()
-    now_iso = now.isoformat().replace("+00:00", "Z")
+    cutoff = (clock - timedelta(days=grace)).date()
+    now_iso = clock.isoformat().replace("+00:00", "Z")
     rejected = 0
-    for d in bot_state.get("drafts", []) or []:
-        if not isinstance(d, dict) or d.get("status") != "pending":
-            continue
+    for d in _pending_cleanup_candidates(bot_state):
         dtype = str(d.get("type") or "")
         if dtype not in FORECAST_TENSE_TYPES:
             continue
@@ -487,15 +608,31 @@ def apply_forecast_elapsed_sweep(
         tweet_date = d.get("tweet_date")
         if not isinstance(tweet_date, str) or not tweet_date:
             continue
-        # ISO dates compare lexicographically; strictly BEFORE the cutoff
-        # date means the grace day has fully passed.
-        if tweet_date >= cutoff:
+        try:
+            forecast_day = date.fromisoformat(tweet_date)
+        except ValueError:
+            continue
+        if forecast_day.isoformat() != tweet_date or forecast_day >= cutoff:
             continue
         d["status"] = "rejected"
         d["rejected_reason"] = f"forecast_elapsed_{tweet_date}"
         d["rejected_at"] = now_iso
         rejected += 1
     return rejected
+
+
+def projected_pending_cleanup(bot_state: Any, *, now: datetime) -> list[dict]:
+    """Project the normal sweeps for admission without changing saved state."""
+    # The sweeps only change top-level draft fields. They retain the actual
+    # ledger and posted history for the shared delivery check.
+    drafts = [dict(row) for row in bot_state.get("drafts", [])]
+    shadow = {**bot_state, "drafts": drafts}
+    for sweep in (apply_awc_expired_pending_sweep, apply_pending_ttl_sweep, apply_forecast_elapsed_sweep):
+        try:
+            sweep(shadow, now=now)
+        except (ValueError, TypeError, OverflowError):
+            continue
+    return drafts
 
 
 def _utc_now_iso() -> str:
@@ -509,6 +646,8 @@ def _record_triage_suppression(
     cap: int,
     global_cap: int,
     reason: str,
+    retained_rows: list[dict] | None = None,
+    selection_at: str | None = None,
 ) -> None:
     """Record a triage-cap suppression in the bot_state suppression ledger.
 
@@ -520,7 +659,7 @@ def _record_triage_suppression(
     country this cycle". All pin the relevant numeric limit into the
     reasons string for at-a-glance triage.
     """
-    ts = _utc_now_iso()
+    ts = selection_at if selection_at is not None else _utc_now_iso()
     rand = secrets.token_hex(4)
     score = candidate.score
     score_total = int(getattr(score, "total", 0) or 0)
@@ -557,14 +696,38 @@ def _record_triage_suppression(
     }
     # Shared with suppression.py's writers (codex r2 P2): the cap trim
     # replaces the list object, so unsynchronized appends can drop rows.
-    with _SUPPRESSIONS_LOCK:
-        suppressions = bot_state.setdefault("suppressions", [])
-        suppressions.append(row)
-        if len(suppressions) > MAX_SUPPRESSIONS:
-            bot_state["suppressions"] = suppressions[-MAX_SUPPRESSIONS:]
+    if retained_rows is not None:
+        retained_rows.append(row)
+    else:
+        with _SUPPRESSIONS_LOCK:
+            suppressions = bot_state.setdefault("suppressions", [])
+            suppressions.append(row)
+            if len(suppressions) > MAX_SUPPRESSIONS:
+                bot_state["suppressions"] = suppressions[-MAX_SUPPRESSIONS:]
     from src.orchestrator import funnel as _funnel
 
     _funnel.record_kill(bot_state, "triage_cap")
+
+
+def _record_deferred_spills(
+    bot_state: Any, spills: list[tuple["TriageCandidateBundle", str]], *,
+    prior_tail_id: str | None, global_cap: int, selection_at: str,
+) -> None:
+    if not spills:
+        return
+    rows: list[dict] = []
+    cap = _per_category_cap()
+    for candidate, reason in spills:
+        _record_triage_suppression(bot_state, candidate, cap=cap, global_cap=global_cap, reason=reason,
+                                  retained_rows=rows, selection_at=selection_at)
+    with _SUPPRESSIONS_LOCK:
+        retained = bot_state.setdefault("suppressions", [])
+        # Caps describe the selection even when the dispatch result settles
+        # which candidates to record. Keep that order in the list and on
+        # reload, where the saved state sorts by timestamp.
+        # A missing anchor means the old prefix already aged out of the cap.
+        index = next((i + 1 for i, row in enumerate(retained) if prior_tail_id and row.get("id") == prior_tail_id), 0)
+        bot_state["suppressions"] = (retained[:index] + rows + retained[index:])[-MAX_SUPPRESSIONS:]
 
 
 def select_survivors(
@@ -573,6 +736,7 @@ def select_survivors(
     *,
     global_cap: int = MAX_DRAFTS_PER_CYCLE,
     refill: bool = False,
+    deferred_spills: list[tuple["TriageCandidateBundle", str]] | None = None,
 ) -> "list[TriageCandidateBundle]":
     """Rank, apply per-category cap, apply global cap. Returns survivors
     in writer-call order. Records spilled candidates as kill_stage=
@@ -590,6 +754,9 @@ def select_survivors(
     The drain's generate-and-select loop owns the stop condition and applies the
     caps SUCCESS-aware (codex must-fix #2 — caps spent on selection here would
     stop the loop reaching deeper after failed writer attempts).
+
+    With ``deferred_spills`` the caller records the final cap decisions after
+    a source recheck. The selected candidates and all cap tests are identical.
     """
     if not queue:
         return []
@@ -680,13 +847,16 @@ def select_survivors(
         if country_cap > 0 and country:
             by_country[country] = by_country.get(country, 0) + 1
 
-    for candidate, reason in spilled:
-        _record_triage_suppression(
-            bot_state,
-            candidate,
-            cap=cap,
-            global_cap=global_cap,
-            reason=reason,
-        )
+    if deferred_spills is not None:
+        deferred_spills.extend(spilled)
+    else:
+        for candidate, reason in spilled:
+            _record_triage_suppression(
+                bot_state,
+                candidate,
+                cap=cap,
+                global_cap=global_cap,
+                reason=reason,
+            )
 
     return survivors

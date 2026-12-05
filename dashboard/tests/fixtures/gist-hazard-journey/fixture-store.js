@@ -7,7 +7,7 @@ import { runtimeRun } from "../../helpers/review-policy.js"
 const key = Symbol.for("theheat.invented.gist.hazard.journey")
 const python = process.env.THEHEAT_TEST_PYTHON || "python3"
 const families = (process.env.THEHEAT_GIST_HAZARD_JOURNEY_FAMILIES || "pm25,modis,viirs,hot10").split(",")
-if (!["awc", "pm25,modis,viirs,hot10"].includes(families.join(","))) throw new Error("Unknown invented journey family scope")
+if (!["awc", "c3s", "coastal", "pm25,modis,viirs,hot10"].includes(families.join(","))) throw new Error("Unknown invented journey family scope")
 const SENTINEL = "2000-01-01T00:00:00.000Z"
 const trap = "import json,sys,socket\nsocket.socket.connect=lambda *a,**k: (_ for _ in ()).throw(AssertionError('external connection trapped'))\n"
 const fixtureCode = trap + `
@@ -18,7 +18,18 @@ value=json.load(sys.stdin)
 drafts=[]
 for family in value['families']:
     items=saved_state(family)['drafts']
-    drafts.extend(items if family == 'awc' else items[:1])
+    if family == 'c3s':
+        from src.data import c3s_daily_record as daily
+        from src.editorial import revisions
+        alternate=items[1]
+        finding=alternate['review_context']['two_bot']['bundle']['raw_signal_dump']['finding']
+        alternate['text']=daily.copy_options(finding)[1]+chr(10)+daily.LINK
+        revisions.initialize_revision(alternate)
+    if family == 'coastal':
+        from src.editorial import revisions
+        items[1]['text']=items[1]['text'].replace('2.1 m above', 'about 7 ft above')
+        revisions.initialize_revision(items[1])
+    drafts.extend(items if family in ('awc', 'c3s', 'coastal') else items[:1])
 if 'hot10' in value['families']:
     # Existing default Hot10 scope is unchanged; AWC never executes these old cases.
     mixed=saved_state('hot10', bundle=hot10_bundle(HOT10_MIXED, now=HOT10_MIXED_CAPTURE, sampled=640))['drafts'][0]

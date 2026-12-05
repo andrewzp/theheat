@@ -91,14 +91,17 @@ class CandidateBudget:
         enabled = triage_enabled(environ)
         env = os.environ if environ is None else environ
         bounded_report = env.get("THEHEAT_GPM_OBSERVED_REPORT") == "1"
+        bounded_nws = env.get("THEHEAT_NWS_COMPLETED_RAINFALL") == "1" and operation == "alerts"
         limit: int | None = None
-        if enabled or bounded_report:
+        if enabled or bounded_report or bounded_nws:
             try:
                 limit = configured_max_candidates(environ)
             except CandidateBudgetConfigError as exc:
                 return cls(operation, 0, refusal=exc.code)
             if bounded_report and limit != 1:
                 return cls(operation, 0, refusal="rainfall_report_one_candidate_required")
+            if bounded_nws and limit != 1:
+                return cls(operation, 0, refusal="nws_completed_rainfall_one_candidate_required")
         if operation == "leaderboard":
             limit = LEADERBOARD_MAX_CANDIDATES if limit is None else min(limit, LEADERBOARD_MAX_CANDIDATES)
         return cls(operation, limit)

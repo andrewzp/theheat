@@ -108,7 +108,7 @@ def runner_identity(authority, c, command_id):
     return stored[0], refs, value
 
 
-def active(authority, c, command_id, resolve, state, policy, now, *, resolved=None):
+def active(authority, c, command_id, resolve, state, policy, now, *, resolved=None, clock_now=None):
     command, refs, saved = runner_identity(authority, c, command_id)
     actor = resolve(command.actor_subject)
     refuse(actor is not None and actor.subject == command.actor_subject and actor.authentication_context == command.authentication_context, "forbidden")
@@ -117,7 +117,15 @@ def active(authority, c, command_id, resolve, state, policy, now, *, resolved=No
     _, _, context, _ = identity(value, state, policy, now=now, epoch=admission.PAUSED_EPOCH, resolved=resolved)
     refuse(saved["context"] == context and saved["reservation"] == config["reservations"]["synchronous"]
         and now < utc_datetime(saved["useful_until"]) and (state.get("publication_control") or {}).get("enabled") is not True, "generation_context_changed")
-    return command, saved, value
+    from src.commands.nws_rainfall_generation import SOURCE_KEY as NWS_KEY
+    from src.commands.hko_autumn_generation import SOURCE_KEY as HKO_KEY
+    if value["source_key"] in (NWS_KEY, HKO_KEY):
+        fresh = clock_now() if clock_now is not None else now
+        refuse(now <= fresh < min(utc_datetime(command.expires_at), utc_datetime(saved["useful_until"])),
+               "hko_report_review_expired" if value["source_key"] == HKO_KEY else "nws_generation_window_changed")
+        generation.current_reservation(c, saved["reservation"], saved["brief_id"], policy, fresh, synchronous=True)
+        now = fresh
+    return command, saved, value, now
 
 
 def attempt(c, saved):
@@ -320,7 +328,8 @@ def execute(authority, command_id, resolver, *, operation, clock, transport_fact
             if prepared is not None:
                 prepared.current(authority,c,state,version)
                 now=utc_datetime(clock())
-            command, saved, brief = active(authority, c, command_id, resolver, state, policy, now, resolved=resolved)
+            command, saved, brief, now = active(authority, c, command_id, resolver, state, policy, now, resolved=resolved,
+                                                 clock_now=lambda: utc_datetime(clock()))
             if action == "context":
                 return saved, attempt(c, saved)
             if action == "begin":

@@ -63,6 +63,39 @@ test("status: applied, refused, pending (admitted, unconsumed), unknown, admissi
   } finally { gist.restore(); restore() }
 })
 
+test("status refuses an incomplete or wrong feedback inventory before looking for artifacts", async () => {
+  const restore = routeOn()
+  const { command_id: id, digest } = sealed()
+  const content = JSON.stringify({ schema_version: 1, results: { [id]: {
+    status: "applied", code: null, digest, consumed_at: "2026-10-30T12:00:00.000Z",
+  } } })
+  const gist = installMemoryGist({ gists: { routestategist: { "state.json": "{}" },
+    routefeedbackgist: { [RESULTS_FILE]: content } }, artifacts: [
+    { id: 1, name: `theheat-command-${id}`, expired: false, created_at: new Date().toISOString() },
+  ] })
+  const memoryFetch = globalThis.fetch
+  try {
+    assert.equal((await status(id)).body.status, "applied")
+    const partial = '{"schema_version":1,"results":{}}'
+    for (const defect of [{ truncated:true }, { id:"different" }, {
+      files: { [RESULTS_FILE]: { content:partial, truncated:false, size:Buffer.byteLength(content) } },
+    }]) {
+      let artifactReads = 0
+      globalThis.fetch = async (url, options) => {
+        if (String(url).includes("/actions/artifacts")) artifactReads++
+        if (String(url).endsWith("/gists/routefeedbackgist")) {
+          return Response.json({ id:"routefeedbackgist", files:{}, ...defect })
+        }
+        return memoryFetch(url, options)
+      }
+      const observed = await status(id)
+      const code = defect.files ? "command_results_unreadable" : "command_status_unavailable"
+      assert.deepEqual(observed, { status:503, body:{ code } })
+      assert.equal(artifactReads, 0)
+    }
+  } finally { gist.restore(); restore() }
+})
+
 test("resubmission re-dispatches the exact retained bytes; expired or altered bytes are refused", async () => {
   const restore = routeOn()
   const gist = installMemoryGist({ gists: { routestategist: { "state.json": "{}", [ROUTE_FILE]: routeRecord() } } })

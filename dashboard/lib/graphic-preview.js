@@ -1,8 +1,11 @@
 // Browser-only presentation contract. Source qualification stays in Python.
 import { EDITORIAL_POLICY_MANIFEST } from "./editorial-policy-manifest.js"
 import { hasReadableGHCNMarker, readableGHCNWarrantForDisplay } from "./ghcn-readable-warrant.js"
+import { IMERG, IMERG_FAMILY, IMERG_SOURCE, IMERG_TEMPLATE } from "./imerg-graphic.js"
+import { COASTAL, COASTAL_FAMILY, COASTAL_SOURCE, COASTAL_TEMPLATE } from "./coastal-graphic.js"
 import deliveredRendererProfiles from "./delivered-renderer-profiles.json" with { type: "json" }
 import { NINO12, NINO12_FAMILY, NINO12_PRODUCT } from "./nino12-graphic.js"
+import { C3S_CHART, C3S_DELIVERED_V1 } from "./c3s-daily-source-timing.js"
 const SHA = /^[a-f0-9]{64}$/
 const isSHA = value => typeof value === "string" && SHA.test(value)
 const LIMIT = 1024 * 1024
@@ -167,6 +170,12 @@ export function temperaturePreviewSourceStatus(draft) {
 const templates = {
   nino12_monthly_comparator: { version: "nino12-monthly-bars-1", source: "NOAA CPC · monthly OISST v2.1",
     adapter: "src/media/nino12_graphic_adapter.py", context: "nino12_monthly_comparator" },
+  c3s_daily_record_bars: { version: C3S_CHART.templateVersion, source: "Copernicus Climate Change Service / ECMWF",
+    adapter: "src/media/c3s_daily_graphic_adapter.py", context: "c3s_daily_record_bars" },
+  [IMERG_TEMPLATE]: { version: IMERG_FAMILY.templateVersion, source: IMERG_SOURCE,
+    adapter: "src/media/imerg_graphic_adapter.py", context: IMERG_TEMPLATE },
+  [COASTAL_TEMPLATE]: { version: COASTAL_FAMILY.templateVersion, source: COASTAL_SOURCE,
+    adapter: "src/media/coastal_graphic_adapter.py", context: COASTAL_TEMPLATE },
   awc_airport_temperature_pair: { version: "p31-awc-airport-pair-2", source: "NOAA Aviation Weather Center",
     adapter: "src/media/awc_graphic_adapter.py", context: "awc_airport_pair" },
   nwps_river_forecast: { version: "p31-nwps-river-2", source: "NOAA/NWS National Water Prediction Service",
@@ -209,6 +218,25 @@ function utcTimestamp(value) {
 function sourceContext(value, template) {
   const context = value.source_context
   if (context?.kind !== template.context) return false
+  if (template.context === IMERG_TEMPLATE) {
+    return exactKeys(context, ["kind", "region", "source_date", "accumulation_start", "accumulation_end", "estimate_mm", "center"])
+      && text(context.region, 100) && calendarDate(context.source_date)
+      && context.accumulation_start === context.source_date + "T00:00:00Z" && utcTimestamp(context.accumulation_end)
+      && Date.parse(context.accumulation_end) - Date.parse(context.accumulation_start) === 86400000
+      && Number.isFinite(context.estimate_mm) && context.estimate_mm >= 150 && context.estimate_mm <= 1000
+      && Array.isArray(context.center) && context.center.length === 2 && context.center.every(Number.isFinite)
+      && Math.abs(context.center[0]) < 60 && Math.abs(context.center[1]) < 180
+  }
+  if (template.context === COASTAL_TEMPLATE) {
+    return exactKeys(context, ["kind", "station", "station_id", "observed_at", "retrieved_at",
+      "observed_m", "predicted_m", "difference_m", "quality"])
+      && text(context.station, 120) && /^\d{7}$/.test(context.station_id)
+      && utcTimestamp(context.observed_at) && utcTimestamp(context.retrieved_at)
+      && Date.parse(context.observed_at) <= Date.parse(context.retrieved_at)
+      && [context.observed_m, context.predicted_m, context.difference_m].every(Number.isFinite)
+      && context.difference_m > 0 && Math.abs(context.observed_m - context.predicted_m - context.difference_m) <= 0.000501
+      && ["preliminary", "verified"].includes(context.quality)
+  }
   if (template.context === "nino12_monthly_comparator") {
     const month = key => typeof context[key] === "string" && calendarDate(context[key] + "-01")
     if (!month("current_month") || !month("previous_month")) return false
@@ -222,6 +250,13 @@ function sourceContext(value, template) {
       && [context.current_departure_c, context.previous_departure_c].every(Number.isFinite)
       && context.current_departure_c > 0 && context.current_departure_c <= 15
       && -15 <= context.previous_departure_c && context.previous_departure_c < context.current_departure_c
+  }
+  if (template.context === "c3s_daily_record_bars") {
+    const finding = context.finding
+    return exactKeys(context, ["kind", "finding"])
+      && exactKeys(finding, ["first_day", "last_day", "previous_first_day", "previous_last_day", "issued_at", "retrieved_at", "response_sha256"])
+      && [finding.first_day, finding.last_day, finding.previous_first_day, finding.previous_last_day].every(calendarDate)
+      && [finding.issued_at, finding.retrieved_at].every(utcTimestamp) && isSHA(finding.response_sha256)
   }
   if (template.context === "awc_airport_pair") {
     const label = (value, max) => typeof value === "string" && value.length > 0 && value.length <= max && value.isWellFormed()
@@ -318,6 +353,12 @@ const HAZARD_FILES = ["src/media/gist_media.py", "src/media/gist_hazard_media.py
   "src/media/evidence_graphic.py", "src/media/temperature_graphic_adapter.py"]
 const HAZARD_MEDIA = {
   [NINO12]: NINO12_FAMILY,
+  gist_c3s_daily_record_v1: { template: "c3s_daily_record_bars", ...C3S_CHART,
+    files: ["src/media/gist_media.py", "src/media/gist_hazard_media.py", "src/media/canonical_png.py",
+      "src/media/fonts/DejaVuSansMono.ttf", "src/media/evidence_graphic.py", "src/media/c3s_daily_graphic_adapter.py",
+      "src/data/c3s_daily_record.py", "src/data/c3s_monthly.py", "src/editorial/revisions.py"] },
+  [COASTAL]: COASTAL_FAMILY,
+  [IMERG]: IMERG_FAMILY,
   gist_awc_observed_pair_v1: { template: "awc_airport_temperature_pair", templateVersion: "p31-awc-airport-pair-2",
     adapterVersion: "p31-awc-observed-pair-2", derivation: "awc_pair_delivery_v2",
     files: ["src/media/gist_media.py", "src/media/gist_hazard_media.py", "src/media/canonical_png.py", "src/media/fonts/DejaVuSansMono.ttf",
@@ -421,19 +462,24 @@ function postingWindow(value) {
         && typeof value.reason === "string" && value.reason.length > 0 && value.reason.length <= 200)
 }
 
-function rendererFilesMatch(saved, active, kind, delivered) {
+function rendererFilesMatch(saved, active, kind, delivered, requiredProfile = null) {
   const paths = Object.keys(active)
   if (!exactKeys(saved, paths) || !paths.every(path => isSHA(active[path]))) return false
-  if (paths.every(path => saved[path] === active[path])) return true
+  if (requiredProfile === null && paths.every(path => saved[path] === active[path])) return true
   if (!delivered) return false
-  return deliveredRendererProfiles.profiles.some(profile => profile.kinds.includes(kind) && paths.every(path => {
-    if (!Object.hasOwn(profile.files, path)) return saved[path] === active[path]
-    return active[path] === deliveredRendererProfiles.current[path] && saved[path] === profile.files[path]
-  }))
+  return deliveredRendererProfiles.profiles.some(profile => profile.kinds.includes(kind)
+    && !(kind === "gist_c3s_daily_record_v1" && requiredProfile === null && profile.commit === "a383da24")
+    && (requiredProfile === null || profile.commit === requiredProfile) && paths.every(path => {
+      if (!Object.hasOwn(profile.files, path)) return saved[path] === active[path]
+      return active[path] === deliveredRendererProfiles.current[path] && saved[path] === profile.files[path]
+    }))
 }
 
 async function validateHazardPNGResponse(value, request, manifest, delivered = false) {
-  const descriptor = value?.media_descriptor, family = HAZARD_MEDIA[value?.media_kind]
+  const descriptor = value?.media_descriptor, currentFamily = HAZARD_MEDIA[value?.media_kind]
+  const priorC3S = delivered && value?.media_kind === "gist_c3s_daily_record_v1"
+    && descriptor?.template_version === C3S_DELIVERED_V1.templateVersion
+  const family = priorC3S ? { ...currentFamily, ...C3S_DELIVERED_V1 } : currentFamily
   const template = family ? templates[family.template] : null
   const r = descriptor?.renderer, d = descriptor?.description, image = descriptor?.image, files = manifest?.identity?.files
   if (!family || !exactKeys(value, hazardKeys) || value.schema_version !== 4 || value.draft_id !== request.draft_id
@@ -460,14 +506,24 @@ async function validateHazardPNGResponse(value, request, manifest, delivered = f
       || r.png_codec !== PNG_CODEC
       // Native families pin only the sealed runtime; the store-backed CRW family may use the policy manifest.
       || !rendererFilesMatch(r.files, Object.fromEntries(family.files.map(path =>
-        [path, family.rendererVersion ? pin(files, path) : files?.[path]])), value.media_kind, delivered)
+        [path, family.rendererVersion ? pin(files, path) : files?.[path]])), value.media_kind, delivered, family.profile)
       || !exactKeys(image, ["mime_type", "png_sha256", "byte_count", "width", "height", "mode"])
       || image.png_sha256 !== value.png_sha256 || !isSHA(value.png_sha256)
       || !exactKeys(d, ["derivation", "delivery_text", "delivery_sha256", "delivery_scalars", "delivery_bytes", "full_sha256", "full_bytes"])
       || d.derivation !== family.derivation || d.delivery_text !== value.delivery_text
+      || (family.attribution && !value.delivery_text.endsWith(family.attribution))
       || d.delivery_scalars !== [...value.delivery_text].length || d.delivery_bytes !== encoder.encode(value.delivery_text).length
       || d.full_bytes !== encoder.encode(value.expanded_description).length) throw new Error("invalid preview")
   const bytes = pngBytes(value.png_base64)
+  if (value.media_kind === IMERG && (
+      descriptor.source?.evidence_sha256 !== await typedFingerprint(value.source_context)
+      || descriptor.source?.source_date !== value.source_context.source_date
+      || descriptor.source?.accumulation_start !== value.source_context.accumulation_start
+      || descriptor.source?.accumulation_end !== value.source_context.accumulation_end)) throw new Error("invalid preview")
+  if (value.media_kind === COASTAL && (
+      descriptor.source?.evidence_sha256 !== await typedFingerprint(value.source_context)
+      || descriptor.source?.observed_at !== value.source_context.observed_at
+      || descriptor.source?.retrieved_at !== value.source_context.retrieved_at)) throw new Error("invalid preview")
   if (value.media_kind === NINO12 && (
       descriptor.source?.source_product !== NINO12_PRODUCT
       || descriptor.source?.evidence_sha256 !== await typedFingerprint(value.source_context)
@@ -477,6 +533,12 @@ async function validateHazardPNGResponse(value, request, manifest, delivered = f
       descriptor.source?.points_sha256 !== await typedFingerprint(value.source_context.points)
       || descriptor.source?.observed_at !== value.source_context.observed_at
       || descriptor.source?.retrieved_at !== value.source_context.retrieved_at)) throw new Error("invalid preview")
+  if (value.media_kind === "gist_c3s_daily_record_v1") {
+    const finding = value.source_context.finding
+    if (descriptor.source?.finding_sha256 !== await typedFingerprint(finding)
+        || ["response_sha256", "issued_at", "retrieved_at"].some(key => descriptor.source?.[key] !== finding[key]))
+      throw new Error("invalid preview")
+  }
   if (bytes.length !== image.byte_count || await digestBytes(bytes) !== value.png_sha256
       || await digest(value.delivery_text) !== d.delivery_sha256 || await digest(value.expanded_description) !== d.full_sha256
       || await typedFingerprint(descriptor) !== value.media_descriptor_sha256) throw new Error("invalid preview")

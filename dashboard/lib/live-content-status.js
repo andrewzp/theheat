@@ -2,6 +2,8 @@
 // state only. Plain language for the Health tab and Workbench; nothing here fetches,
 // probes a credential or infers availability. Unknown stays unknown (null), never 0.
 import { automaticTextHold } from "./automatic-text.js"
+import { latestCollectionRun } from "./collection-history.js"
+import { reportTimestamp } from "./runtime-report.js"
 import { latestIncidentState } from "./source-incidents.js"
 
 const OUTCOMES = Object.freeze({
@@ -27,6 +29,10 @@ const OUTCOMES = Object.freeze({
   rainfall_nominations: ["Rainfall report nominations recorded", "Inspect the saved nomination dispositions; nomination and queue counts do not establish a saved draft."],
   rainfall_reports_held: ["Rainfall reports held", "Check the named saved configuration hold; no nomination result was established."],
   rainfall_grid_held: ["Inland rainfall scan held", "Inspect the scan reason; city results remain separate."],
+  rainfall_recheck_hold: ["Rainfall source recheck failed before writing", "Check the saved source-access evidence. A fresh candidate needs a successful recheck."],
+  rainfall_save_recheck_hold: ["Rainfall source recheck failed at draft save", "Check the source evidence before another writer attempt."],
+  rainfall_window_hold: ["Rainfall timing hold before writing", "Wait for a completed source day with enough time left for review and delivery."],
+  rainfall_save_window_hold: ["Rainfall timing hold at draft save", "Wait for a completed source day with enough time left for review and delivery."],
   rainfall_nominations_unavailable: ["Rainfall report nomination unavailable", "Inspect this source run's retained details; missing or inconsistent counts are not zero."],
   ghcn_intake_empty: ["No usable GHCN station-days retained", "Inspect the recorded exclusions and missing diffs; historical record qualification is a separate step."],
   ghcn_intake_unavailable: ["GHCN intake details unavailable", "Inspect a complete bound source run; missing or contradictory diagnostics cannot establish zero observations."],
@@ -646,7 +652,85 @@ function rainfallNomination(row, current) {
     + " Retained decisions, not coverage, source truth, drafts or posts." }
 }
 
-export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent = true, ghcnIntakeContext = null, fireReportCurrent = false } = {}) {
+const RAINFALL_RECHECK_REASONS = new Set(["rainfall_current_source_unavailable", "rainfall_current_source_access_refused"])
+const RAINFALL_HOLD_STAGES = new Set(["rainfall_source", "rainfall_save_source", "autoship_source"])
+const RAINFALL_REVIEW_WINDOW_REASON = "rainfall_source_insufficient_window"
+const RAINFALL_REVIEW_WINDOW_DETAIL = "A queued grid candidate did not have enough time left in its source window for the automatic review delay."
+const RAINFALL_EXPIRED_WINDOW_REASON = "rainfall_completed_window_expired"
+const RAINFALL_EXPIRED_WINDOW_DETAIL = "A queued grid candidate's source window had expired before writing."
+const RAINFALL_WINDOW_DETAILS = new Map([
+  [RAINFALL_REVIEW_WINDOW_REASON, ["rainfall_source", RAINFALL_REVIEW_WINDOW_DETAIL]],
+  [`pre-writer: ${RAINFALL_REVIEW_WINDOW_REASON}`, ["rainfall_source", RAINFALL_REVIEW_WINDOW_DETAIL]],
+  [RAINFALL_EXPIRED_WINDOW_REASON, ["rainfall_source", RAINFALL_EXPIRED_WINDOW_DETAIL]],
+  [`pre-writer: ${RAINFALL_EXPIRED_WINDOW_REASON}`, ["rainfall_source", RAINFALL_EXPIRED_WINDOW_DETAIL]],
+  ["pre-writer: autoship_source_stale", ["autoship_source", "A queued grid candidate exceeded the configured age limit for automatic publishing."]],
+])
+
+function rainfallSourceHold(row, rejections, context) {
+  const atSave = row.writer_attempted === 1
+  const run = context?.run
+  if (row.source !== "gpm_imerg" || !run || typeof run.id !== "string" || !run.id
+      || !["success", "degraded", "partial_failure"].includes(row.status)
+      || !safeCount(row.promoted) || row.promoted < 1 || (!atSave && row.writer_attempted !== 0) || row.drafted !== 0) return null
+  const start = reportTimestamp(run.started_at)
+  const end = reportTimestamp(run.ended_at)
+  const stage = atSave ? "rainfall_save_source" : "rainfall_source"
+  const relevant = rejections.filter(rejection => {
+    if (rejection?.run_id !== run.id || rejection.source !== row.source
+        || !RAINFALL_HOLD_STAGES.has(rejection.stage)
+        || typeof rejection.event_id !== "string" || !/^rain_report_imerg_cell_[0-9]+_[0-9]+_[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rejection.event_id)) return false
+    const at = reportTimestamp(rejection.ts)
+    return at >= start && at <= end
+  })
+  const eventCounts = new Map()
+  for (const { event_id: id } of relevant) eventCounts.set(id, (eventCounts.get(id) ?? 0) + 1)
+  const unique = relevant.filter(rejection => eventCounts.get(rejection.event_id) === 1)
+  const holds = unique.filter(rejection => rejection.stage === stage)
+  if (atSave && (relevant.filter(rejection => rejection.stage === stage).length !== 1
+      || holds.length !== 1 || !(reportTimestamp(holds[0].ts) >= reportTimestamp(context.acquiredAt)))) return null
+  const hold = holds.find(({ reasons }) => Array.isArray(reasons)
+    && RAINFALL_RECHECK_REASONS.has(reasons[0])
+    && ((!atSave && reasons[0] === "rainfall_current_source_unavailable") || reasons.length === 1))
+  if (hold) return { reason: hold.reasons[0], atSave }
+  if (atSave) {
+    const { reasons } = holds[0]
+    if (!Array.isArray(reasons) || reasons.length !== 1) return null
+    if (reasons[0] === RAINFALL_EXPIRED_WINDOW_REASON) {
+      return { atSave, timing: "The source window had expired at draft save." }
+    }
+    return reasons[0] === RAINFALL_REVIEW_WINDOW_REASON
+      ? { atSave, timing: "At draft save, the source window no longer allowed time for the automatic review delay." }
+      : null
+  }
+  const timing = unique.find(({ reasons, stage }) => Array.isArray(reasons)
+    && reasons.length === 1 && RAINFALL_WINDOW_DETAILS.get(reasons[0])?.[0] === stage)
+  return timing ? { timing: RAINFALL_WINDOW_DETAILS.get(timing.reasons[0])[1] } : null
+}
+
+const CHECK_REJECTION_STAGES = new Set(["writer", "safety", "fact_check", "critic", "honesty_gate", "copy_gate"])
+
+export function sourceCheckWindow(history, run, asOf) {
+  // Suppressions outlive individual collection attempts. An unbound or
+  // contradictory receipt can contribute to history but cannot explain a run.
+  if (typeof run?.id !== "string" || !run.id.trim() || !Array.isArray(run.sources)
+      || history.filter(item => item?.id === run.id).length !== 1 || latestCollectionRun([run]) !== run) return null
+  const start = reportTimestamp(run.started_at), end = reportTimestamp(run.ended_at)
+  if (!(start <= end && end <= reportTimestamp(asOf))) return null
+  return { id: run.id, start, end, sources: run.sources }
+}
+
+export function isRunCheckRejection(item, window) {
+  if (!window || item?.run_id !== window.id || !CHECK_REJECTION_STAGES.has(item.stage)) return false
+  const at = reportTimestamp(item.ts)
+  return at >= window.start && at <= window.end
+}
+
+function sourceCheckRejected(row, rejections, window) {
+  if (!window?.sources.includes(row) || window.sources.filter(item => item?.source === row.source).length !== 1) return false
+  return rejections.some(item => item?.source === row.source && isRunCheckRejection(item, window))
+}
+
+export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent = true, rainfallRecheck = null, ghcnIntakeContext = null, fireReportCurrent = false, checkWindow = null } = {}) {
   if (!row || typeof row !== "object") return outcome("unknown", row)
   if (row.source === "twitter_metrics") return twitterMetricsOutcome(row)
   const error = text(row.error), note = text(row.note), details = row.details && typeof row.details === "object" ? row.details : {}
@@ -694,7 +778,26 @@ export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent 
   const intake = ghcnIntake(row, ghcnIntakeContext)
   const fire = fireReportStatus(row, fireReportCurrent)
   const admission = [nwsAdmissionDetail(row) ?? rainfall?.detail, gridHold, intake?.detail, fire?.detail].filter(Boolean).join(" ") || null
-  if (rejections.some(r => r?.source === row.source && ["writer", "safety", "fact_check", "critic", "honesty_gate", "copy_gate"].includes(r?.stage))) {
+  const recheck = rainfallSourceHold(row, rejections, rainfallRecheck)
+  if (recheck?.timing) return outcome(recheck.atSave ? "rainfall_save_window_hold" : "rainfall_window_hold", row, [
+    recheck.timing, recheck.atSave ? "This source recorded one writer attempt and zero drafts."
+      : "This source recorded zero writer attempts and zero drafts.", admission,
+  ].filter(Boolean).join(" "))
+  if (recheck) {
+    const refused = recheck.reason === "rainfall_current_source_access_refused"
+    if (recheck.atSave) return outcome("rainfall_save_recheck_hold", row, [
+      refused ? "NASA grid access was refused during the reread required to save the draft."
+        : "The NASA grid could not be verified again at draft save.",
+      "This source recorded one writer attempt and zero drafts.", admission,
+    ].filter(Boolean).join(" "), refused ? "Check Earthdata access for the required grid reread." : null)
+    return outcome("rainfall_recheck_hold", row, [
+      refused ? "NASA grid access was refused during the reread, so the candidate was held before writing."
+        : "A queued candidate was held because the NASA grid could not be verified again before writing.",
+      "This source recorded zero writer attempts and zero drafts.",
+      admission,
+    ].filter(Boolean).join(" "), refused ? "Check Earthdata access for the required grid reread." : null)
+  }
+  if (sourceCheckRejected(row, rejections, checkWindow)) {
     return outcome("writer_or_check_rejection", row, admission)
   }
   if (fire?.state === "fire_reports_unavailable") return outcome(fire.state, row, fire.detail)

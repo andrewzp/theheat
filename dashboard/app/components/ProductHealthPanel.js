@@ -12,6 +12,8 @@ function age(hours) {
   return `${Math.floor(hours / 24)}d ago`
 }
 function setting(value) { return value === true ? "On" : value === false ? "Off" : value ?? "Unknown" }
+const mib = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 })
+const formatMiB = bytes => mib.format(bytes / (1024 * 1024))
 
 function PostingCadence({ value }) {
   if (!value) return null
@@ -23,10 +25,19 @@ function PostingCadence({ value }) {
   return h("div", { className: "runtime-note", "aria-label": "Recorded X posting cadence" },
     h("p", null, "X posts · Goal: 4 per day"),
     h("p", null, `Today (UTC): ${amount(value.today)} · Last 24 hours: ${amount(value.last_24h)}`),
+    Array.isArray(value.completed_utc_days) && value.completed_utc_days.length
+      ? h("details", null,
+        h("summary", null, "Last seven completed UTC days"),
+        h("ul", null, value.completed_utc_days.map(day => h("li", { key: day.date_utc },
+          h("time", { dateTime: day.date_utc }, day.date_utc), " · ", amount(day),
+          day.target_met === true ? " · Goal met" : day.target_met === false ? " · Below goal" : " · Goal unverified"))),
+        h("p", null, "Dates use the platform creation time when supported and the saved confirmation time otherwise."))
+      : null,
     h("p", null, "Saved X receipts only. Drafts and send attempts are not posts."),
     value.inventory_known === false ? h("p", null, "Retained publication data is incomplete.") : null,
     Number.isSafeInteger(value.uncertain_time_receipts) && value.uncertain_time_receipts > 0
-      ? h("p", null, `${value.uncertain_time_receipts} post IDs have missing or conflicting times.`) : null)
+      ? h("p", null, value.uncertain_time_receipts === 1 ? "1 post ID has an uncertain receipt or date."
+        : `${value.uncertain_time_receipts} post IDs have uncertain receipts or dates.`) : null)
 }
 
 function PublicationEvidenceNotice({ health, enabled }) {
@@ -43,12 +54,31 @@ function PublicationEvidenceNotice({ health, enabled }) {
   " Enabled settings and successful jobs do not verify a newer post. Check writing and delivery results.")
 }
 
-function Milestone({ title, value }) {
+function Milestone({ title, value, href }) {
+  const time = value?.at ? h("time", { dateTime: value.at, title: value.at }, age(value.age_hours)) : null
   return h("div", { className: "runtime-milestone" },
     h("dt", null, title),
-    h("dd", null, value?.at
-      ? h("time", { dateTime: value.at, title: value.at }, age(value.age_hours))
-      : "Unknown"))
+    h("dd", null, time && href ? h("a", { href, "aria-label": "Open the latest recorded X post" }, time) : time || "Unknown"))
+}
+
+function latestXPostLink(receipt) {
+  if (receipt?.status !== "recorded" || !Number.isFinite(Date.parse(receipt.at))
+      || typeof receipt.tweet_id !== "string" || !/^[1-9]\d{0,29}$/.test(receipt.tweet_id)) return null
+  return `https://x.com/i/web/status/${receipt.tweet_id}`
+}
+
+function CollectionOutcome({ value }) {
+  if (!value) return null
+  const labels = { writer: "writing", safety: "safety check", fact_check: "factual check",
+    critic: "editorial check", honesty_gate: "claim check", copy_gate: "copy check" }
+  const holds = value.check_stages.filter(stage => Object.hasOwn(labels, stage)).map(stage => labels[stage])
+  const amount = (number, one, many, unknown) => number == null ? unknown : `${number} ${number === 1 ? one : many}`
+  return h("p", { className: "runtime-note" },
+    "Latest completed collection · Started ",
+    h("time", { dateTime: value.at }, `${value.at.slice(0, 16).replace("T", " ")} UTC`),
+    " · ", amount(value.writer_attempts, "writer attempt", "writer attempts", "Writer attempts unavailable"),
+    " · ", amount(value.drafts_saved, "draft saved", "drafts saved", "Draft saves unavailable"),
+    holds.length ? ` · Recorded ${holds.length === 1 ? "hold" : "holds"} · ${holds.join(", ")}` : null)
 }
 
 function LatestSavedDraft({ value }) {
@@ -122,6 +152,8 @@ export function ProductHealthPanel({ health, config, deployment, codeRevision = 
   const writer = health.writer || {}
   const metrics = health.metrics || {}
   const flags = config?.flags || {}
+  const { bytes, limit_bytes: limit } = health.state_edit_capacity || {}
+  const hasCapacity = Number.isSafeInteger(bytes) && bytes > 0 && Number.isSafeInteger(limit) && limit > 0
   return h("section", { className: "card full runtime-panel", "aria-label": "Operating status" },
     h("div", { className: "runtime-heading" }, h("h2", null, "Operating status"),
       h("span", { className: "runtime-note" }, stale ? "Refresh failed · showing the last loaded evidence" : "From retained bot evidence")),
@@ -130,6 +162,9 @@ export function ProductHealthPanel({ health, config, deployment, codeRevision = 
       : flags.automatic_publication_enabled === true ? "Automatic publication was enabled in the last bot report. Approvals must match its release epoch."
         : "Automatic publication state is unverified; scheduling is unavailable until the bot reports its release policy."),
     h(PublicationEvidenceNotice, { health, enabled: flags.automatic_publication_enabled }),
+    hasCapacity ? h("p", { className: "runtime-note" }, bytes > limit
+      ? `Dashboard edits are blocked by the ${formatMiB(limit)} MiB byte limit. Saved drafts remain viewable.`
+      : `Dashboard edit capacity · ${formatMiB(bytes)} of ${formatMiB(limit)} MiB used.`) : null,
     h(PostingCadence, { value: health.publication_cadence }),
     config?.report_kind === "configuration_only" ? h("p", { className: "runtime-note" }, "Configuration refreshed only. This did not collect stories, write drafts or verify provider access.") : null,
     codeRevision ? h("p", { className: "runtime-note", "data-code-revision": codeRevision.status },
@@ -139,7 +174,9 @@ export function ProductHealthPanel({ health, config, deployment, codeRevision = 
       h(Milestone, { title: "Last nonempty source run", value: health.milestones?.source_observed }),
       h(Milestone, { title: "Last saved draft", value: health.milestones?.draft_created }),
       h(Milestone, { title: "Last current draft review", value: health.milestones?.draft_reviewed }),
-      h(Milestone, { title: "Latest dated X receipt", value: health.milestones?.post_confirmed })),
+      h(Milestone, { title: "Latest dated X receipt", value: health.milestones?.post_confirmed,
+        href: latestXPostLink(health.milestones?.post_confirmed) })),
+    h(CollectionOutcome, { value: health.latest_collection_outcome }),
     h(LatestSavedDraft, { value: health.latest_saved_draft }),
     h("div", { className: "runtime-summary" },
       h("div", null,

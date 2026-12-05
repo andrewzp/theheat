@@ -24,7 +24,7 @@ function row() {
         response_diagnostic: "response_chars=7 response_sha256=" + "a".repeat(64) } } }
 }
 
-async function apiRows(route, records, authorization = true) {
+async function apiRows(route, records, authorization = true, search = "") {
   const originalEnv = { ...process.env }, originalFetch = globalThis.fetch
   let reads = 0
   Object.assign(process.env, { NODE_ENV: "production", DASHBOARD_USERNAME: "invented-reviewer",
@@ -41,7 +41,7 @@ async function apiRows(route, records, authorization = true) {
   try {
     const { GET } = await importFresh(`app/api/${route}/route.js`)
     const headers = authorization ? { authorization: "Basic " + Buffer.from("invented-reviewer:invented-password").toString("base64") } : {}
-    const response = await GET(new Request(`http://localhost/api/${route}`, { headers }))
+    const response = await GET(new Request(`http://localhost/api/${route}${search}`, { headers }))
     const payload = response.status === 200 ? await response.json() : {}
     assert.deepEqual(state, before)
     return { status: response.status, rows: route === "dashboard" ? payload.suppressions?.suppressions : payload.suppressions, reads }
@@ -63,6 +63,17 @@ for (const route of ["dashboard", "suppressions"]) {
     assert.equal(result.rows[0].rejected_copy.bundle, undefined)
     assert.equal(result.rows[0].rejected_copy.response_diagnostic, undefined)
     assert.deepEqual(result.rows[0].rejected_candidate, record.rejected_candidate)
+  })
+  test(`${route}: a collector filter finds its rejected draft and keeps earlier operation rows separate`, async () => {
+    const legacy = row()
+    const current = { ...row(), id: "invented-current", source: "gpm_imerg", run_id: "invented-alerts-run" }
+    const records = [legacy, current]
+    const result = await apiRows(route, records, true, "?source=gpm_imerg")
+    assert.equal(result.status, 200)
+    assert.deepEqual(result.rows.map(item => item.id), [current.id])
+    assert.equal(result.rows[0].run_id, current.run_id)
+    assert.equal(result.rows[0].rejected_copy.status, "retained")
+    assert.equal(legacy.source, "alerts")
   })
   test(`${route}: unauthorized requests read no state or workflow`, async () => {
     const result = await apiRows(route, [row()], false)

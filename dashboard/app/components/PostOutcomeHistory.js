@@ -93,8 +93,12 @@ export default function PostOutcomeHistory({ outcomes }) {
         h("p", { className: "runtime-note" }, `Retained text versions for this post: ${selected.retained_text_versions ?? "unknown"}. Who edited them is not recorded here.`),
         h("p", { className: "runtime-note" }, selected.generation_usage?.status === "joined"
           ? `Generation usage joined to this post's event: ${selected.generation_usage.responses} model response(s) across ${selected.generation_usage.attempts} attempt(s) (${Object.entries(selected.generation_usage.by_stage).map(([stage, row]) => `${stage.replaceAll("_", " ")} ${row.responses}`).join(", ")}). Includes attempts that were not published; the charge is unknown.`
-          : selected.generation_usage?.status === "not_joined" ? "No retained model usage is attributed to this post. Older responses carry no attribution and the usage window is bounded, so this is not zero cost."
+          : selected.generation_usage?.status === "not_joined" ? "No generation usage matches this post in the retained response window. The charge is unknown."
             : "Generation usage for this post is unknown."),
+        selected.final_safety_usage?.status === "joined" && h("p", { className: "runtime-note" },
+          `${selected.final_safety_usage.responses} final safety model response(s) recorded for this post's exact revision. The charge is unknown.`),
+        selected.final_safety_usage?.status === "conflict" && h("p", { className: "runtime-note" },
+          "The retained records disagree about final safety usage for this post."),
         h("p", { className: "runtime-note" }, selected.coverage?.status === "recorded"
           ? `Logged coverage: ${selected.coverage.coverage_class} · ${selected.coverage.country}, ${selected.coverage.continent}. This is where the post landed, not a measure of what was missed.`
           : selected.coverage?.status === "conflict" ? "Coverage log rows for this post disagree; no class or region has been selected."

@@ -1,5 +1,5 @@
-import { readStateWithRuntimeReport } from "./state-store.js"
-import { botWorkflowActivity, selectLatestDecisiveRun } from "./automation-status.js"
+import { getStateBackend, readStateWithRuntimeReport } from "./state-store.js"
+import { botWorkflowActivity, recordedBotLaneStarts, selectLatestDecisiveRun } from "./automation-status.js"
 import { approvalIsCurrent, hasUnresolvedPublish } from "./draft-revisions.js"
 import { dashboardEditorialPolicy } from "./editorial-policy.js"
 import { dashboardAutomaticPolicy } from "./publication-control.js"
@@ -230,15 +230,20 @@ async function fetchWorkflowFull(spec) {
   }
 }
 
-async function readPostingModeSummary() {
+async function readSavedAutomationSummary() {
   try {
     const { state, runtimeReport } = await readStateWithRuntimeReport()
     const drafts = state?.drafts ?? []
+    const now = Date.now()
+    const lanes = getStateBackend() === "gist"
+      ? { ...recordedBotLaneStarts(state?.run_history, now), checked_at: new Date(now).toISOString() }
+      : null
     return {
       posting_mode_summary: summarizePostingModes(drafts),
       posting_mode_summary_basis: "policy_recommendations",
-      posting_state_summary: summarizePostingStates(state, { runtimeReport }),
+      posting_state_summary: summarizePostingStates(state, { runtimeReport, now }),
       posting_mode_error: null,
+      saved_bot_lanes: lanes,
     }
   } catch (e) {
     return {
@@ -246,16 +251,17 @@ async function readPostingModeSummary() {
       posting_mode_summary_basis: "policy_recommendations",
       posting_state_summary: null,
       posting_mode_error: e?.message || String(e),
+      saved_bot_lanes: null,
     }
   }
 }
 
 export async function getAutomationStatus() {
-  const [workflows, beacon, selfHealBeacon, postingMode, collectionPause] = await Promise.all([
+  const [workflows, beacon, selfHealBeacon, saved, collectionPause] = await Promise.all([
     Promise.all(WORKFLOWS.map(fetchWorkflowFull)),
     readRoutineBeacon().catch(() => null),
     readSelfHealBeacon().catch(() => null),
-    readPostingModeSummary(),
+    readSavedAutomationSummary(),
     readCollectionPause(),
   ])
 
@@ -277,9 +283,6 @@ export async function getAutomationStatus() {
       failing: selfHealBeacon?.failing ?? null,
       fixed: selfHealBeacon?.fixed ?? null,
     },
-    posting_mode_summary: postingMode.posting_mode_summary,
-    posting_mode_summary_basis: postingMode.posting_mode_summary_basis,
-    posting_state_summary: postingMode.posting_state_summary,
-    posting_mode_error: postingMode.posting_mode_error,
+    ...saved,
   }
 }

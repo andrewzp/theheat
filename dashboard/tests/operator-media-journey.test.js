@@ -33,11 +33,12 @@ const LONG = "Invented-unbroken-place-name-" + "w".repeat(120)
 const unavailable = "The preview is unavailable. Your draft has not changed; try again later."
 
 // Invented drafts: display fixtures only, never qualified source evidence.
-function sourceDraft(id, { product = "MODIS_NRT", related = [], raw, local = false, role = "publisher", text } = {}) {
-  const bundle = { event_id: `invented:${id}`, signal_kind: "fire", where: `${LONG} ${id}`, when: "2032-01-02",
+function sourceDraft(id, { product = "MODIS_NRT", related = [], raw, local = false, role = "publisher", text,
+  type = "fire" } = {}) {
+  const bundle = { event_id: `invented:${id}`, signal_kind: type, where: `${LONG} ${id}`, when: "2032-01-02",
     raw_signal_dump: raw ?? { source_product: product, acquisition_provenance: { source_product: product,
       acquired_at: TEMPLATES[product]?.context.acquired_at } }, related_signals: related }
-  const draft = { id, type: "fire", event_id: bundle.event_id, status: "pending", created_at: "2032-01-01T00:00:00Z",
+  const draft = { id, type, event_id: bundle.event_id, status: "pending", created_at: "2032-01-01T00:00:00Z",
     // Long but breakable tweet text: unbroken tokens stay in place/source/description fields.
     text: text ?? `Invented ${id}: saved thermal detections near an invented place. ${"This invented sentence is long, ordinary and breakable. ".repeat(4)}No physical incident claim.`,
     review_context: { source: "Invented source only", two_bot: { bundle } } }
@@ -697,6 +698,58 @@ test("mounted operator media journey with invented API replies", {
       const set = document.querySelector(".graphic-preview fieldset")
       return !!set && set.disabled && [...set.querySelectorAll("input, textarea, button")].every((control) => control.matches(":disabled"))
     })
+
+    const rain = { ...sourceDraft("rainfall", { local: true, type: "nws_lox_gauge_rainfall",
+      raw: { source_product: "invented_nws_fixture" },
+      text: "Invented rainfall: an example gauge logged 8.25 inches in 3 days, a simulated preliminary report shows." }),
+      review_status: "media_review_required" }
+    const rainAlt = "Invented notes: 8.25 inches in three days at the example gauge; preliminary total."
+    for (const width of [390, 320]) {
+      await t.test(`rainfall review opens by keyboard and a revised source holds it at ${width}px`, () =>
+        scenario(`rainfall-review-${width}`, {
+          drafts: [mediaA, rain], selected: "media-a",
+          configure: (api) => {
+            api.views.set("media-a", mediaView(mediaA))
+            const rainfall = mediaView(rain, { source_label: "Invented NWS rainfall source" }, IMAGE, 2)
+            rainfall.packet.synthetic = true
+            rainfall.packet.graphic_binding = { template: "nws_rainfall_gauges" }
+            rainfall.packet.media.alt_text = rainAlt
+            api.views.set("rainfall", rainfall)
+            for (const n of [1, 2]) api.images.set(proposal(n), { status: 200, bytes: IMAGE })
+          },
+        }, async (h) => {
+          await imageShown(h.page).waitFor()
+          const queue = h.queueItem("rainfall")
+          await queue.getByText("Text and graphic status").waitFor()
+          await queue.focus()
+          await h.page.keyboard.press("Enter")
+          await figureTitle(h.page).filter({ hasText: "Invented rainfall test graphic" }).waitFor()
+          const graphic = h.page.getByRole("img", { name: rainAlt, exact: true })
+          await graphic.waitFor()
+          await h.page.getByText("Read the full image description").focus()
+          await h.page.keyboard.press("Enter")
+          await h.page.getByText(rainAlt, { exact: true }).waitFor()
+          const focus = await reviewWithKeyboard(h)
+          assert.ok(focus.length > 1 && focus.every((row) => row.visible), JSON.stringify(focus))
+          assert.equal(await attach(h.page).isEnabled(), true)
+          const fits = () => h.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+          assert.equal(await fits(), true, "rainfall review overflows the phone viewport")
+          const ready = join(config.screens, `${width}-rainfall-review.png`)
+          await h.page.screenshot({ path: ready, fullPage: true })
+          evidence.screenshots.push(ready)
+
+          h.api.views.set("rainfall", mediaView(rain, {
+            status: "unavailable", code: "nws_generation_source_changed", packet: null, preparation: null,
+          }))
+          await h.page.getByRole("button", { name: "Refresh graphic status" }).focus()
+          await h.page.keyboard.press("Enter")
+          await h.page.getByText("Refresh the retained NWS rainfall report before reviewing this draft and graphic.").waitFor()
+          assert.equal(await graphic.count(), 0)
+          assert.equal(await h.page.getByRole("button", { name: /Prepare graphic|Attach reviewed graphic|Run fresh checks|Park approval|Publish|Send/ }).count(), 0)
+          assert.equal(await fits(), true, "rainfall hold overflows the phone viewport")
+          assert.deepEqual(await sideEffects(h.journal), [])
+        }, { width }))
+    }
 
     for (const [label, image, expected] of [["bound", { status: 200, bytes: IMAGE }, null],
       ["missing", { status: 404 }, "The retained graphic is unavailable"],

@@ -104,10 +104,13 @@ MAX_PACKET_FILES = 16
 
 def _packet_items(packet: Mapping[str, Any], candidate: Any) -> list[dict[str, Any]]:
     """Exact explicit joins; neither geographic resemblance nor report text is authority."""
+    from src.data.fire_evidence import is_thermal
     from src.editorial.hazard_episodes import project_binding, validate_projection_update, writer_statements, SCHEMA
     from src.two_bot.bundle_capture import capture_bundle
 
     bundle = candidate.bundle
+    if is_thermal(bundle) or getattr(candidate, "legacy_type", "") == "fire":
+        raise ValueError("report_thermal_incident_unbound")
     raw = bundle.raw_signal_dump or {}
     if bundle.signal_kind in {"nhc_advisory", "official_warning", "severe_weather"} or "physical_episode" in raw:
         raise ValueError("report_immutable_bundle")

@@ -396,6 +396,48 @@ def has_unresolved_publish(draft: dict, state: Mapping[str, Any]) -> bool:
     return bool(draft.get("autoship_attempted") or draft.get("last_publish_attempt_at"))
 
 
+def has_pending_delivery_evidence(draft: dict, state: Mapping[str, Any]) -> bool:
+    """Preserve evidence that an existing pending draft may have been sent."""
+    ledger, posted = state.get("publish_ledger", {}), state.get("posted_events", [])
+    if not isinstance(ledger, dict) or not isinstance(posted, list):
+        return True
+    if (draft.get("publish_outcome") not in (None, "not_sent")
+            or draft.get("tweet_id") not in (None, "")
+            or any(draft.get(field) for field in (
+                "posted_at", "published_revision", "publication_observations",
+                "publish_intent_id", "publish_requested_at", "approved_at",
+                "attempt_conflicts", "revision_conflicts",
+            ))):
+        return True
+    binding = draft.get("approval_binding")
+    if isinstance(binding, dict) and binding.get("publish_intent_id"):
+        return True
+    raw_ids = (draft.get("event_id"), draft.get("id"))
+    if any(key is not None and not isinstance(key, str) for key in raw_ids):
+        return True
+    # Legacy receipts can use either draft or event ID. The sender trims IDs.
+    identities = {key for raw in raw_ids if isinstance(raw, str) for key in (raw, raw.strip()) if key}
+    for identity in identities:
+        if identity in posted:
+            return True
+        if identity in ledger:
+            row = ledger[identity]
+            if (not isinstance(row, dict) or row.get("phase") != "not_sent"
+                    or row.get("tweet_id") not in (None, "") or row.get("confirmed_at") not in (None, "")
+                    or row.get("attempt_conflicts", []) != []):
+                return True
+    return has_unresolved_publish(draft, state)
+
+
+def has_observed_report_delivery_record(state: Mapping[str, Any], kind: str, event_id: str) -> bool:
+    """Apply the rain and gauge collectors' exact-event fence to new drafts."""
+    from src.data.coastal_observed import KIND as COASTAL
+    from src.data.rainfall_observed import KIND as RAINFALL
+
+    ledger = state.get("publish_ledger", {})
+    return kind in (COASTAL, RAINFALL) and bool(event_id) and isinstance(ledger, dict) and event_id in ledger
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 

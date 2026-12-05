@@ -27,6 +27,7 @@ from src.commands.schema import CommandError, Principal, authorize, utc_datetime
 from src.editorial.revisions import draft_identity, fingerprint, revoke_approval
 from src.editorial.policy import current_editorial_policy
 from src.media.attachment import build_media_attachment_proposal, build_media_removal_proposal
+from src.media.evidence_graphic import NWS_RAINFALL_TEMPLATES
 from src.media.joint_review import joint_media_review_status
 from src.media.review_packet import build_media_review_packet
 from src.media import platform_description as descriptions
@@ -403,6 +404,7 @@ def inputs(authority, c, draft, policy, now, *, claim=None):
            "media_source_expired")
     from src.media.evidence_graphic import MAP_TEMPLATES
     from src.media.fire_map_graphic_adapter import MapQualificationError
+    from src.commands import hko_autumn_generation as hko
     try:
         if captured["bundle"].get("signal_kind") == "severe_weather":
             from src.commands.postgres_published_media import current as radar_current
@@ -410,6 +412,35 @@ def inputs(authority, c, draft, policy, now, *, claim=None):
             label, context = "Published NWS radar · human label review required", spec["evidence"]["scope"]
         elif has_ghcn_reference(captured["bundle"]):
             spec, label, context = qualified_claim(captured["bundle"], source, claim, policy)
+        elif source["source_key"] == hko.SOURCE_KEY:
+            from src.media import hko_autumn_graphic as autumn
+            from src.two_bot.types import StoryBundle
+
+            history = hko.assert_current(authority, c, source, now)
+            refuse(captured["bundle"] == source["bundle"]
+                   and draft["review_context"].get(hko.REFERENCE_KEY)
+                   == source["save"]["review_context"][hko.REFERENCE_KEY], "hko_report_evidence_changed")
+            spec = autumn.graphic_spec(StoryBundle(**captured["bundle"]), history)
+            refuse(autumn.caption_matches(draft["text"], spec["evidence"]), "hko_autumn_copy_scope")
+            label = hko.PUBLISHER
+            context = dict(kind="hko_autumn_record", valid_date=captured["bundle"]["when"], scope=autumn.SCOPE)
+        elif source["source_key"] == "nws_lox_rrm":
+            from src.commands.nws_rainfall_generation import assert_current
+            from src.media import nws_rainfall_graphic as rainfall
+
+            raw = assert_current(authority, c, source, now, include_product=True)
+            if raw is None:
+                raise CommandError("rainfall_chart_source_unavailable", "The saved gauge report bytes are required")
+            reference = source["save"]["review_context"]["nws_retained_reports"]
+            try:
+                spec = rainfall.graphic_spec(captured["bundle"], raw, reference["gauge_name"], synthetic=False,
+                                             regional=reference.get("regional") is True)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise CommandError("rainfall_chart_source_unqualified", "The saved rain gauge cannot be charted") from exc
+            refuse(rainfall.caption_matches(draft["text"], spec["evidence"]), "rainfall_chart_text_disagrees")
+            label = rainfall.SOURCE
+            context = dict(kind="nws_reported_gauge", valid_time=spec["evidence"]["cutoff_utc"],
+                           scope=spec["evidence"]["scope"])
         else:
             spec, label, context = qualified(captured["bundle"])
         if spec["template"] in MAP_TEMPLATES:
@@ -549,7 +580,7 @@ def boundary(authority, c, state, version, command, actor, policy, now, resolve_
         refuse(type(prepared) is dict and prepared.get("command_id") == command.command_id,
                "native_preparation_required")
         refuse(prepared["checkpoint"] == fingerprint(dict(target=_identity(draft), inputs=value)), "media_preparation_obsolete")
-        if value["spec"]["template"] == "published_nws_radar":
+        if value["spec"]["template"] in NWS_RAINFALL_TEMPLATES | {"published_nws_radar", "hko_autumn_record"}:
             refuse(now >= utc_datetime(prepared["started_at"]), "media_completion_clock_regressed")
         if prepared.get("failure"):
             refuse(False, prepared["failure"])

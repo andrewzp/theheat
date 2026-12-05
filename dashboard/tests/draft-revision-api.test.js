@@ -1,3 +1,6 @@
+import { rainfallSourceTiming } from "../lib/rainfall-source-timing.js"
+import { withIMERGTiming } from "./fixtures/imerg-timing.js"
+import { draftReviewControls } from "../lib/draft-review-ui.js"
 import { policy, runtimeRun } from "./helpers/review-policy.js"
 import test from "node:test"
 import { acceptedWriterObservation, admitWriterObservation, passiveComparisonValue } from "../lib/draft-revisions.js"
@@ -33,7 +36,7 @@ function fixture(id = "draft_1") {
 
 async function withStore(drafts, run, options = {}) {
   Object.assign(process.env, { NODE_ENV: "production", DASHBOARD_USERNAME: "reviewer", DASHBOARD_PASSWORD: "secret-pass", THEHEAT_STATE_BACKEND: "gist", THEHEAT_DB_PATH: "", GIST_ID: "gist_revision_test", GITHUB_TOKEN: "token_revision_test" })
-  let state = { drafts: structuredClone(drafts), publish_ledger: options.ledger || {}, errors: [], run_history: [{ started_at: new Date().toISOString(), runtime_inventory: { editorial_policy: structuredClone(policy), schema_version: 1, captured_at: new Date().toISOString(), flags: { automatic_publication_enabled: true, automatic_publication_epoch: "offline-test-release" } } }] }
+  let state = { drafts: structuredClone(drafts), publish_ledger: options.ledger || {}, errors: [], run_history: [{ started_at: new Date(Date.now()).toISOString(), runtime_inventory: { editorial_policy: structuredClone(policy), schema_version: 1, captured_at: new Date(Date.now()).toISOString(), flags: { automatic_publication_enabled: true, automatic_publication_epoch: "offline-test-release" } } }] }
   const dispatches = []
   let writes = 0
   let reads = 0
@@ -78,6 +81,95 @@ function timedNws(now = Date.now()) {
   })
   return draft
 }
+
+const HOUR = 3600000, DAY = 24 * HOUR
+
+test("IMERG source timing holds conflicting inputs at the saved inclusive cutoff", () => {
+  const endAt = Date.parse("2026-12-01T00:00:00Z")
+  const cutoff = endAt + 36 * HOUR
+  const evidence = draft => draft.review_context.two_bot.bundle.raw_signal_dump.evidence
+  for (const point of [false, true]) {
+    const draft = withIMERGTiming(fixture("imerg-clock"), endAt, { point })
+    assert.equal(rainfallSourceTiming(draft, endAt - 1).blocked, true)
+    assert.equal(rainfallSourceTiming(draft, cutoff).blocked, false)
+    assert.equal(rainfallSourceTiming(draft, cutoff + 1).blocked, true)
+    if (point) {
+      evidence(draft).reading.source_product = "early"
+      assert.equal(rainfallSourceTiming(draft, cutoff).blocked, true)
+    } else {
+      evidence(draft).column = 3600
+      draft.event_id = draft.review_context.two_bot.bundle.event_id = "rain_report_imerg_cell_3600_720_2026-11-30"
+      assert.equal(rainfallSourceTiming(draft, cutoff).blocked, true)
+    }
+  }
+})
+
+for (const [field, value] of [["source_product", "early"], ["product_version", "V06"], ["valid_half_hours", 47]]) {
+  test(`IMERG saved product holds a conflicting ${field}`, () => {
+    const endAt = Date.parse("2026-12-01T00:00:00Z")
+    const cell = withIMERGTiming(fixture("imerg-cell"), endAt)
+    cell.review_context.two_bot.bundle.raw_signal_dump.evidence[field] = value
+    assert.equal(rainfallSourceTiming(cell, endAt).blocked, true)
+  })
+}
+
+test("IMERG saved product holds a noncanonical point identity", () => {
+  const endAt = Date.parse("2026-12-01T00:00:00Z")
+  const point = withIMERGTiming(fixture("imerg-point"), endAt, { point: true })
+  const bundle = point.review_context.two_bot.bundle
+  const id = "gpm_imerg_invented-point_2026-11-30"
+  bundle.raw_signal_dump.evidence.reading.event_id = id
+  bundle.event_id = point.event_id = `rain_report_${id}`
+  assert.equal(rainfallSourceTiming(point, endAt).blocked, true)
+})
+
+for (const point of [false, true]) test(`expired IMERG ${point ? "point" : "cell"} stays editable without review or approval`, async () => {
+  const endAt = Math.floor(Date.now() / DAY) * DAY - 2 * DAY
+  const draft = initializeRevision(withIMERGTiming(fixture("imerg-old"), endAt, { point }))
+  draft.local_preview = true
+  await withStore([draft], async ({ post, route, headers, state, writes, dispatches }) => {
+    const before = structuredClone(state())
+    for (const action of ["review", "approve", "auto_approve"]) {
+      const result = await post(request(draft, action, {
+        reviewConfirmed: true, expectedPolicySha256: fingerprint(policy), delayMinutes: 5,
+      }))
+      assert.equal(result.status, 409)
+      assert.equal(result.body.code, "rainfall_source_review_required")
+    }
+    assert.equal(writes(), 0)
+    assert.deepEqual(dispatches, [])
+    assert.deepEqual(state(), before)
+    const result = await route.GET(new Request("http://localhost/api/drafts", { headers }))
+    const [held] = (await result.json()).drafts
+    assert.equal(held.local_preview, false)
+    assert.equal(draftReviewControls(held).canEdit, true)
+    assert.equal(draftReviewControls(held).canApprove, false)
+    assert.match(draftReviewControls(held).sourceHold, /36-hour/)
+    const edited = await post(request(draft, "edit", { editedText: "Save this evidence for later inspection." }))
+    assert.equal(edited.status, 200)
+    assert.deepEqual(state().drafts[0].review_context.two_bot.bundle, before.drafts[0].review_context.two_bot.bundle)
+  })
+})
+
+test("a fresh IMERG draft can be approved but scheduling past its cutoff cannot write", async () => {
+  const endAt = Date.parse("2026-12-01T00:00:00Z")
+  const at = endAt + 36 * HOUR - 2 * 60000
+  const draft = initializeRevision(withIMERGTiming(fixture("imerg-current"), endAt))
+  const originalNow = Date.now
+  Date.now = () => at
+  try {
+    await withStore([draft], async ({ post, writes, dispatches }) => {
+      const held = await post(request(draft, "auto_approve", { delayMinutes: 5 }))
+      assert.equal(held.status, 409)
+      assert.equal(held.body.code, "rainfall_source_review_required")
+      assert.equal(writes(), 0)
+      assert.deepEqual(dispatches, [])
+      assert.equal((await post(request(draft, "approve"))).status, 200)
+      assert.equal(writes(), 1)
+      assert.equal(dispatches.length, 1)
+    })
+  } finally { Date.now = originalNow }
+})
 
 for (const action of ["review", "approve", "auto_approve"]) {
   for (const condition of ["expired", "invalid", "missing"]) {
@@ -296,11 +388,11 @@ test("known dispatch failure rolls back only its unchanged approval", async () =
     const result = await post(request(original, "approve"))
     assert.equal(result.status, 500)
     assert.equal(result.body.rollbackSkipped, false)
-    assert.equal(result.body.error, "Failed to trigger workflow: 503")
+    assert.equal(result.body.error, "Failed to trigger workflow: 422")
     assert.equal(state().drafts[0].status, "pending")
     assert.equal(state().drafts[0].approval_binding, undefined)
     assert.equal(state().drafts[0].publish_intent_id, undefined)
-  }, { dispatchStatus: 503 })
+  }, { dispatchStatus: 422 })
 })
 
 test("late dispatch failure cannot roll back a newer reviewed revision and intent", async () => {
@@ -314,7 +406,7 @@ test("late dispatch failure cannot roll back a newer reviewed revision and inten
     assert.equal(current.status, "approved")
     assert.equal(current.publish_intent_id, "new-intent")
     assert.equal(current.approval_binding.publish_intent_id, "new-intent")
-  }, { dispatchStatus: 503, onDispatch(state) {
+  }, { dispatchStatus: 422, onDispatch(state) {
     const draft = state.drafts[0]
     invalidateText(draft, "Newer editor text.")
     recordHumanReview(draft)
@@ -359,21 +451,27 @@ test("GET projects queued approvals and isolates malformed evidence", async () =
   })
 })
 
-test("a dispatch timeout preserves the exact queued approval and tells the editor its outcome is uncertain", async () => {
-  const original = fixture()
-  await withStore([original], async ({ post, state, dispatches }) => {
-    const result = await post(request(original, "approve"))
-    assert.equal(result.status, 503)
-    assert.equal(result.body.code, "dispatch_uncertain")
-    assert.match(result.body.error, /remains queued/)
-    const saved = state().drafts[0]
-    assert.equal(saved.status, "approved")
-    assert.equal(saved.publish_intent_id, dispatches[0].inputs.publish_intent_id)
-    assert.equal(saved.approval_binding.publish_intent_id, saved.publish_intent_id)
-    assert.equal((await post(request(saved, "approve"))).status, 409)
-    assert.equal(dispatches.length, 1)
-  }, { dispatchThrows: true })
-})
+for (const [failure, dispatchFailure] of [
+  ["timeout", { dispatchThrows: true }],
+  ["gateway error", { dispatchStatus: 502 }],
+  ["service unavailable", { dispatchStatus: 503 }],
+]) {
+  test(`a dispatch ${failure} preserves the exact queued approval and prevents a second request`, async () => {
+    const original = fixture()
+    await withStore([original], async ({ post, state, dispatches }) => {
+      const result = await post(request(original, "approve"))
+      assert.equal(result.status, 503)
+      assert.equal(result.body.code, "dispatch_uncertain")
+      assert.match(result.body.error, /remains queued/)
+      const saved = state().drafts[0]
+      assert.equal(saved.status, "approved")
+      assert.equal(saved.publish_intent_id, dispatches[0].inputs.publish_intent_id)
+      assert.equal(saved.approval_binding.publish_intent_id, saved.publish_intent_id)
+      assert.equal((await post(request(saved, "approve"))).status, 409)
+      assert.equal(dispatches.length, 1)
+    }, dispatchFailure)
+  })
+}
 
 test("draft editing and candidate selection use Unicode code points consistently", async () => {
   for (const action of ["edit", "select_candidate"]) {
@@ -547,4 +645,43 @@ for (const field of ['raw', 'key', 'type', 'source_bundle', 'old_angle']) test(`
     else if (field === 'source_bundle') two.bundle = { changed: true }
     else two.angle_chosen = 'changed_ordinary_angle'
   } })
+})
+
+test("IMERG expiry after legacy approval is saved prevents dispatch and safely rolls back", async () => {
+  const endAt = Date.parse("2026-12-01T00:00:00Z"), cutoff = endAt + 36 * HOUR
+  let now = cutoff - 5
+  const originalNow = Date.now
+  Date.now = () => now
+  try {
+    const draft = initializeRevision(withIMERGTiming(fixture("imerg-after-approval"), endAt))
+    await withStore([draft], async ({ post, state, dispatches, writes }) => {
+      const result = await post(request(draft, "approve"))
+      assert.equal(result.status, 409)
+      assert.equal(result.body.code, "rainfall_source_review_required")
+      assert.equal(result.body.rollbackSkipped, false)
+      assert.equal(state().drafts[0].status, "pending")
+      assert.equal(state().drafts[0].publish_intent_id, undefined)
+      assert.equal(writes(), 2)
+      assert.deepEqual(dispatches, [])
+    }, { onWrite: (_state, count) => { if (count === 1) now = cutoff + 1 } })
+  } finally { Date.now = originalNow }
+})
+
+
+test("both draft lists rank a current IMERG story ahead of a higher scoring expired estimate", async () => {
+  const dayEnd = Math.floor(Date.now() / DAY) * DAY
+  const current = withIMERGTiming(fixture("imerg-current-queue"), dayEnd)
+  const stale = withIMERGTiming(fixture("imerg-stale-queue"), dayEnd - 2 * DAY)
+  current.score = { total: 50 }
+  stale.score = { total: 100 }
+  await withStore([stale, current], async ({ route, headers, state, writes, dispatches }) => {
+    const before = structuredClone(state())
+    const list = await route.GET(new Request("http://localhost/api/drafts", { headers }))
+    const dashboard = await (await importFresh("app/api/dashboard/route.js")).GET(new Request("http://localhost/api/dashboard", { headers }))
+    const both = [(await list.json()).drafts, (await dashboard.json()).drafts.drafts]
+    for (const entries of both) assert.deepEqual(entries.map(draft => draft.id), [current.id, stale.id])
+    assert.deepEqual(state(), before)
+    assert.equal(writes(), 0)
+    assert.deepEqual(dispatches, [])
+  })
 })

@@ -16,7 +16,8 @@ from urllib.parse import urlparse
 from src.editorial.revisions import fingerprint
 
 TEMPLATE_VERSION = "p31-preview-3-mobile"
-TEMPLATES = frozenset({"temperature_comparator", "temperature_trajectory", "crw_regional_anomaly", "pm25_forecast_day", "modis_thermal_detections", "modis_thermal_detection_map", "viirs_thermal_detection_map", "nwps_river_forecast"})
+NWS_RAINFALL_TEMPLATES = frozenset({"nws_rainfall_gauges", "nws_rainfall_region"})
+TEMPLATES = frozenset({"temperature_comparator", "temperature_trajectory", "crw_regional_anomaly", "pm25_forecast_day", "modis_thermal_detections", "modis_thermal_detection_map", "viirs_thermal_detection_map", "nwps_river_forecast", "hko_autumn_record"}) | NWS_RAINFALL_TEMPLATES
 MAP_TEMPLATES = frozenset({"modis_thermal_detection_map", "viirs_thermal_detection_map"})
 VARIABLE_LABELS = {"daily_maximum_temperature": "Daily maximum temperature",
                    "daily_minimum_temperature": "Daily minimum temperature"}
@@ -24,6 +25,15 @@ WIDTH, HEIGHT = 1200, 1500
 
 
 def template_version(template):
+    if template == "hko_autumn_record":
+        from src.media.hko_autumn_graphic import TEMPLATE_VERSION as version
+        return version
+    if template == "nws_rainfall_region":
+        from src.media.nws_rainfall_graphic import REGIONAL_TEMPLATE_VERSION
+        return REGIONAL_TEMPLATE_VERSION
+    if template == "nws_rainfall_gauges":
+        from src.media.nws_rainfall_graphic import TEMPLATE_VERSION as version
+        return version
     if template == "nwps_river_forecast":
         from src.media.nwps_graphic_adapter import TEMPLATE_VERSION as version
         return version
@@ -48,6 +58,10 @@ def template_version(template):
 
 
 def adapter_filename(template):
+    if template == "hko_autumn_record":
+        return "hko_autumn_graphic.py"
+    if template in NWS_RAINFALL_TEMPLATES:
+        return "nws_rainfall_graphic.py"
     if template == "nwps_river_forecast":
         return "nwps_graphic_adapter.py"
     if template == "viirs_thermal_detection_map":
@@ -145,6 +159,12 @@ def validate_graphic(template, evidence, *, expected_evidence_sha256):
         raise ValueError("Graphic evidence differs from the expected review binding")
     if type(evidence.get("synthetic")) is not bool:
         raise ValueError("Synthetic status must be explicit")
+    if template == "hko_autumn_record":
+        from src.media.hko_autumn_graphic import validate as validate_autumn
+        return validate_autumn(evidence)
+    if template in NWS_RAINFALL_TEMPLATES:
+        from src.media.nws_rainfall_graphic import validate
+        return validate(evidence, regional=template == "nws_rainfall_region")
     if template == "nwps_river_forecast":
         from src.media.nwps_graphic_adapter import validate_nwps_adapter_binding
         return validate_nwps_adapter_binding(evidence)
@@ -245,6 +265,15 @@ def validate_graphic(template, evidence, *, expected_evidence_sha256):
 
 
 def chart_title(template, evidence):
+    if template == "hko_autumn_record":
+        from src.media.hko_autumn_graphic import TITLE as hko_title
+        return hko_title
+    if template == "nws_rainfall_region":
+        from src.media.nws_rainfall_graphic import REGIONAL_TITLE
+        return REGIONAL_TITLE
+    if template == "nws_rainfall_gauges":
+        from src.media.nws_rainfall_graphic import TITLE
+        return TITLE
     if template == "nwps_river_forecast":
         return "River flood forecast"
     if template in MAP_TEMPLATES:
@@ -262,6 +291,12 @@ def chart_title(template, evidence):
 
 
 def build_alt_text(template, evidence):
+    if template == "hko_autumn_record":
+        from src.media.hko_autumn_graphic import alt_text as hko_alt_text
+        return hko_alt_text(evidence)
+    if template in NWS_RAINFALL_TEMPLATES:
+        from src.media.nws_rainfall_graphic import alt_text
+        return alt_text(evidence)
     if template == "nwps_river_forecast":
         from src.media.nwps_graphic_adapter import nwps_alt_text
         return nwps_alt_text(evidence)

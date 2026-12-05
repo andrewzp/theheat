@@ -122,15 +122,77 @@ def test_real_ordinary_modes_check_save_and_send_once(monkeypatch, world, concur
     assert transport.x_posts == [TEXT]
 
 
-@pytest.mark.parametrize(("automatic_only", "disabled"), [
-    (False, None), (False, "THEHEAT_AUTOSHIP_ON_CRITIC_PASS"), (False, "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED"),
-    (True, None),
-])
+@pytest.mark.parametrize("outcome", ["not_sent", "unknown"])
+def test_ordinary_rainfall_reuses_only_a_definitely_unsent_pending_slot(monkeypatch, world, outcome):
+    transport, state, _, called, _, _ = world
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_PENDING_TYPE_CAP", "1")
+    monkeypatch.setenv("THEHEAT_PENDING_TTL_DAYS", "7")
+    old = {
+        "id": "invented-older-rainfall",
+        "event_id": "invented-older-cell",
+        "type": report.KIND,
+        "status": "pending",
+        "created_at": (NOW - timedelta(days=8)).isoformat(),
+        "publish_outcome": outcome,
+    }
+    state["drafts"] = [deepcopy(old)]
+    assert collect(world) is state
+    if outcome == "unknown":
+        assert state["drafts"] == [old]
+        assert called == [] and transport.x_posts == []
+        return
+    retired, draft = state["drafts"]
+    assert retired["id"] == old["id"] and retired["status"] == "rejected"
+    assert called == ["writer", "safety", "fact_check", "critic"]
+    assert draft["type"] == report.KIND and draft["approval_binding"]["mode"] == "auto"
+    send(monkeypatch, world)
+    assert draft["status"] == "posted" and transport.x_posts == [TEXT]
+
+
+@pytest.mark.parametrize("history", [None, "ledger", "ledger-alias", "posted-alias", "draft-alias"])
+def test_point_report_expiry_preserves_all_source_evidence(world, history):
+    from src.orchestrator.triage import apply_rainfall_expired_auto_pending_sweep
+
+    transport, state, _run, called, _stages, _module = world
+    collect(world)
+    [draft] = state["drafts"]
+    bundle = draft["review_context"]["two_bot"]["bundle"]
+    reading = bundle["raw_signal_dump"]["evidence"]["reading"]
+    legacy = reading["event_id"]
+    if history == "ledger":
+        state["publish_ledger"][legacy] = {"phase": "unknown"}
+    elif history == "ledger-alias":
+        state["publish_ledger"][f" {legacy} "] = {"phase": "unknown"}
+    elif history == "posted-alias":
+        state["posted_events"].append(f" {legacy.replace('gpm_imerg_', 'gpm_precip_record_', 1)} ")
+    elif history == "draft-alias":
+        state["drafts"].append({"id": "legacy-point", "event_id": f" {legacy} ", "status": "pending"})
+    before, calls = deepcopy(state), list(transport.calls)
+    checks = list(called)
+    assert apply_rainfall_expired_auto_pending_sweep(state, now=NOW + timedelta(days=1)) == int(history is None)
+    if history is not None:
+        assert state == before
+    else:
+        original, = before["drafts"]
+        assert draft["status"] == "rejected"
+        assert draft["rejected_reason"] == "rainfall_source_window_elapsed"
+        assert draft["review_context"] == original["review_context"] and draft["text"] == original["text"]
+        assert draft["review_binding"] == original["review_binding"] and "approval_binding" not in draft
+        assert draft["decision_revision"] == original["decision_revision"] + 1
+    assert transport.calls == calls and called == checks and transport.x_posts == []
+
+
+@pytest.mark.parametrize("trigger", ["scheduled", "verified-catchup", "automatic-only"])
+@pytest.mark.parametrize("disabled", [None, "THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED"])
 @pytest.mark.parametrize("profile", ["gust", "contrast"])
-def test_bare_airport_report_leaves_the_writer_attempt_for_observed_rainfall(
-        monkeypatch, world, automatic_only, disabled, profile):
+def test_bare_airport_report_leaves_the_automatic_writer_attempt_for_observed_rainfall(
+    monkeypatch, world, trigger, disabled, profile,
+):
     from src.data import awc_gust as gust, awc_observed as awc
     from src.orchestrator.sources.awc_observed import run_awc_observed
+    from src.two_bot import multisignal
     from tests import test_awc_gust as gust_fixture
     from tests import test_awc_observed_automatic as contrast_fixture
 
@@ -153,9 +215,19 @@ def test_bare_airport_report_leaves_the_writer_attempt_for_observed_rainfall(
     monkeypatch.setenv(awc.ENABLE_FLAG, "1" if profile == "contrast" else "0")
     monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
-    if automatic_only:
+    monkeypatch.setenv("THEHEAT_MULTISIGNAL_CONTEXT", "1")
+    enrichment_batches = []
+    attach = multisignal.attach_related_signals
+
+    def capture_enrichment(queue):
+        enrichment_batches.append([candidate.legacy_type for candidate in queue])
+        return attach(queue)
+
+    monkeypatch.setattr(multisignal, "attach_related_signals", capture_enrichment)
+    if trigger != "scheduled":
         monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
         monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "1")
+    monkeypatch.setenv("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP", "true" if trigger == "verified-catchup" else "false")
     if disabled:
         monkeypatch.setenv(disabled, "0")
     assert collect(world) is state
@@ -165,9 +237,13 @@ def test_bare_airport_report_leaves_the_writer_attempt_for_observed_rainfall(
     holds = airport["details"].get("editorial_holds", [airport["details"].get("editorial_hold")])
     assert holds == [f"awc_{profile}_reader_context_unavailable"]
     assert len(airport_transport.awc_calls) == 2
+    kind = gust.KIND if profile == "gust" else awc.KIND
+    assert all(kind not in batch for batch in enrichment_batches)
     if disabled:
         assert called == [] and state["drafts"] == [] and transport.x_posts == []
         return
+    # Point rainfall has its own source-bound context and never enters this pass.
+    assert enrichment_batches == [[]]
     assert called == ["writer", "safety", "fact_check", "critic"]
     draft, = state["drafts"]
     assert draft["type"] == report.KIND and draft["approval_binding"]["mode"] == "auto"

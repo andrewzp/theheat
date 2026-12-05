@@ -105,6 +105,33 @@ def test_bot_state_refusal_codes(gist, monkeypatch, capsys, files, env, code):
     assert f"write refused: {code}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("defect", ["null", "filename", "size", "truncation"])
+def test_present_invalid_route_metadata_never_allows_any_python_write(gist, monkeypatch, capsys, defect):
+    fake = gist(_state_files())
+    content = ROUTE_ON.replace('"serialized"', '"legacy"')
+    meta = {"filename": gist_route.ROUTE_FILENAME, "content": content, "truncated": False,
+            "size": len(content.encode("utf-8"))}
+    if defect == "filename":
+        meta["filename"] = "other.json"
+    elif defect == "size":
+        meta["size"] += 1
+    elif defect == "truncation":
+        meta["truncated"] = None
+
+    def get(*args, **kwargs):
+        response = fake.get(*args, **kwargs)
+        data = response.json()
+        data["files"][gist_route.ROUTE_FILENAME] = None if defect == "null" else meta
+        response._content = json.dumps(data).encode()
+        return response
+
+    monkeypatch.setattr(requests, "get", get)
+    assert state.write_state({"drafts": []}) is False
+    assert world_cache.write_cache({}) is False
+    assert fake.gets == 2 and fake.patches == []
+    assert capsys.readouterr().out.count("write refused: gist_write_route_unreadable") == 2
+
+
 # ---- bot_run_final_save / draft_save / metrics / publish_intent -------------------------------
 
 def test_bot_run_refuses_outside_the_group_before_dispatch_read_or_patch(gist, monkeypatch, capsys):

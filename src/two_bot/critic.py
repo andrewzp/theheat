@@ -28,7 +28,7 @@ from datetime import UTC, datetime
 
 from src.config import CRITIC_MODEL
 from src.state_schema import BotState
-from src.two_bot.json_utils import json_default as _json_default, loads_model_json, model_response_diagnostic, ModelJSONIntegrityError
+from src.two_bot.json_utils import json_default as _json_default, loads_model_json, model_bundle_view, model_response_diagnostic, ModelJSONIntegrityError
 from src.two_bot.prompts.critic_prompt import (
     CRITIC_SLATE_USER_PROMPT_TEMPLATE,
     CRITIC_SYSTEM_PROMPT,
@@ -47,6 +47,25 @@ from src.two_bot.types import CriticResult, StoryBundle
 # a clean critic-stage kill. Fail-closed on exhaustion (the critic is a
 # gate; block on uncertainty).
 JSON_PARSE_RETRY_BUDGET = 1
+_UNUSABLE_OUTPUT = "(json-parse retry exhausted)"
+_REJECTION_KINDS = frozenset({
+    "unsupported_claim", "misleading_scope", "stale_or_wrong_time", "missing_qualifier",
+    "weak_signal", "redundant_event", "unnecessary_prose",
+})
+
+
+def rejection_kind(result: CriticResult) -> str:
+    """Return only a public-safe label for a nonpassing result.
+
+    A category reports the critic's classification. Its explanation and the
+    draft stay in the private rejection packet.
+    """
+    if result.raw_response == _UNUSABLE_OUTPUT:
+        return "unusable_output"
+    if result.verdict == "REVISE":
+        return "revision_requested"
+    kind = (result.kill_reason or "").partition(":")[0].strip()
+    return kind if kind in _REJECTION_KINDS else "unclassified"
 
 
 def _expired_unsent_airport(draft: dict, state: BotState, now: datetime) -> bool:
@@ -338,7 +357,7 @@ def prepare_request(
     if candidate_drafts is None:
         user_prompt = CRITIC_USER_PROMPT_TEMPLATE.format(
             draft_text=draft_text,
-            bundle_json=json.dumps(bundle.to_dict(), sort_keys=True, default=_json_default),
+            bundle_json=json.dumps(model_bundle_view(bundle), sort_keys=True, default=_json_default),
             pending_count=len(pending_today),
             pending_drafts_block=_format_pending_block(pending_today),
             shipped_count=len(shipped_recent),
@@ -353,7 +372,7 @@ def prepare_request(
         user_prompt = CRITIC_SLATE_USER_PROMPT_TEMPLATE.format(
             candidate_count=len(candidate_drafts),
             candidate_drafts_block=_format_candidate_drafts_block(candidate_drafts),
-            bundle_json=json.dumps(bundle.to_dict(), sort_keys=True, default=_json_default),
+            bundle_json=json.dumps(model_bundle_view(bundle), sort_keys=True, default=_json_default),
             pending_count=len(pending_today),
             pending_drafts_block=_format_pending_block(pending_today),
             shipped_count=len(shipped_recent),
@@ -461,7 +480,7 @@ def critic_review(
         except ModelJSONIntegrityError as exc:
             return CriticResult(
                 passed=False, kill_reason=f"Critic output integrity rejected: {exc}",
-                raw_response="(json-parse retry exhausted)",
+                raw_response=_UNUSABLE_OUTPUT,
             )
         except ValueError as exc:
             last_parse_error = str(exc)
@@ -476,7 +495,7 @@ def critic_review(
             f"critic returned invalid JSON across "
             f"{JSON_PARSE_RETRY_BUDGET + 1} attempts: {last_parse_error}"
         ),
-        raw_response="(json-parse retry exhausted)",
+        raw_response=_UNUSABLE_OUTPUT,
     )
 
 
@@ -521,7 +540,7 @@ def critic_select_slate(
         except ModelJSONIntegrityError as exc:
             return CriticResult(
                 passed=False, kill_reason=f"Critic output integrity rejected: {exc}",
-                raw_response="(json-parse retry exhausted)", verdict="KILL",
+                raw_response=_UNUSABLE_OUTPUT, verdict="KILL",
             )
         except ValueError as exc:
             last_parse_error = str(exc)
@@ -532,6 +551,6 @@ def critic_select_slate(
             f"critic returned invalid JSON across "
             f"{JSON_PARSE_RETRY_BUDGET + 1} attempts: {last_parse_error}"
         ),
-        raw_response="(json-parse retry exhausted)",
+        raw_response=_UNUSABLE_OUTPUT,
         verdict="KILL",
     )

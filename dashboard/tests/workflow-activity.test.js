@@ -19,7 +19,7 @@ afterEach(() => {
   }
 })
 
-function wire(rows, { failed = false, malformed = false } = {}) {
+function wire(rows, { failed = false, malformed = false, history = [], stateFailed = false } = {}) {
   process.env.GITHUB_TOKEN = "invented-no-access"
   process.env.GIST_ID = "invented-activity-state"
   process.env.STATE_BACKEND = process.env.THEHEAT_STATE_BACKEND = "gist"
@@ -42,12 +42,40 @@ function wire(rows, { failed = false, malformed = false } = {}) {
     else if (url.pathname.endsWith("/THEHEAT_PRODUCTION_PAUSED")) body = { value: "0" }
     else if (url.pathname.includes("/actions/variables/")) return { ok: false, status: 404 }
     else if (url.pathname === "/gists/invented-activity-state") {
-      body = { files: { "state.json": { content: JSON.stringify({ drafts: [] }), truncated: false } } }
+      if (stateFailed) return { ok: false, status: 503, text: async () => "invented outage" }
+      body = { files: { "state.json": { content: JSON.stringify({ drafts: [], run_history: history }), truncated: false } } }
     } else assert.fail("Unowned HTTP request")
     return { ok: true, status: 200, json: async () => body }
   }
   return calls
 }
+
+test("one saved-state read identifies the last collector and sender without conflating them", async () => {
+  const now = Date.now()
+  const alerts = new Date(now - 6 * 3600000).toISOString()
+  const sender = new Date(now - 3 * 60000).toISOString()
+  const history = [
+    { mode: "auto_publish_due", started_at: sender },
+    { mode: "both", started_at: sender, configuration_only: true },
+    { mode: "alerts", started_at: alerts, status: "failed" },
+  ]
+  const calls = wire([{ ...run(7, "completed"), conclusion: "success", created_at: sender }], { history })
+  const { getAutomationStatus } = await importFresh("lib/automation.js")
+  const result = await getAutomationStatus()
+  assert.equal(dotColorForWorkflow(result.workflows[0]), "green")
+  assert.equal(result.saved_bot_lanes.alerts, alerts)
+  assert.equal(result.saved_bot_lanes.dueSender, sender)
+  assert.ok(Date.parse(result.saved_bot_lanes.checked_at) >= now)
+  assert.equal(calls.filter((url) => url.pathname.startsWith("/gists/")).length, 1)
+})
+
+test("a state read failure leaves both saved lanes unverified even when GitHub reports success", async () => {
+  wire([{ ...run(7, "completed"), conclusion: "success" }], { stateFailed: true })
+  const { getAutomationStatus } = await importFresh("lib/automation.js")
+  const result = await getAutomationStatus()
+  assert.equal(result.saved_bot_lanes, null)
+  assert.equal(dotColorForWorkflow(result.workflows[0]), "green")
+})
 
 test("actual automation read exposes queued AND running without masking the last failure or adding reads", async () => {
   const rows = [{ ...run(7, "completed"), conclusion: "failure", created_at: "2020-01-01T10:00:00Z" },

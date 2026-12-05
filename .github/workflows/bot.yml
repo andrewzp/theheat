@@ -44,7 +44,7 @@ on:
         required: false
         type: string
       report_month:
-        description: 'Observed report only: previous completed month, YYYY-MM or nino12:YYYY-MM (NOAA draft only)'
+        description: 'Observed report only: YYYY-MM, nino12:YYYY-MM, or latest-daily-record (draft only)'
         required: false
         type: string
       tweet_text:
@@ -590,6 +590,7 @@ jobs:
           THEHEAT_AWC_OBSERVED_CONTRAST: ${{ vars.THEHEAT_AWC_OBSERVED_CONTRAST || '0' }}
           THEHEAT_AWC_OBSERVED_GUST: ${{ vars.THEHEAT_AWC_OBSERVED_GUST || '0' }}
           THEHEAT_GPM_OBSERVED_REPORT: ${{ vars.THEHEAT_GPM_OBSERVED_REPORT || '0' }}
+          THEHEAT_NWS_COMPLETED_RAINFALL: ${{ vars.THEHEAT_NWS_COMPLETED_RAINFALL || '0' }}
           THEHEAT_POST_COLLECTION_SENDER: ${{ vars.THEHEAT_POST_COLLECTION_SENDER || '0' }}
           THEHEAT_OBSERVED_REPORT_MONTH: ${{ inputs.report_month }}
           # Source-bound automatic forecasts are separate opt-ins; text only.

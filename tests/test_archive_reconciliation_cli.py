@@ -7,6 +7,7 @@ The report is reproduced byte-identically under one explicit clock.
 from __future__ import annotations
 
 import hashlib
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,8 @@ import sys
 
 import pytest
 
+from src.evaluation import operator_diagnosis
+from src.two_bot.request_archive_replay import load_archive
 from tests.test_archive_usage import d2_accepted_script, d2_rejected_script, d2_uncertain_script
 from tests.test_request_archive_sdk import FIXTURE, journey_env, private_root, run_journey
 
@@ -126,6 +129,46 @@ def test_conflicting_documents_are_quarantined_and_reported_as_gaps(workspace):
     report = json.loads((out / "reconciliation.json").read_bytes())
     assert report["supplied_billing"]["quarantined"][0]["reason"] == "conflicting_document_identity"
     assert summary["matches"] == 0  # The conflicting statement cannot support any match.
+
+
+def test_competing_billing_lines_are_reported_as_gaps_in_the_cli(workspace):
+    archives, copies, tmp_path = workspace
+    itemized = json.loads(copies["billing-anthropic-itemized-invented.json"].read_bytes())
+    original = next(item for item in itemized["items"] if item["item_id"] == "inv-item-accepted-writer")
+    second = copies["billing-anthropic-itemized-invented.json"].with_name("competing-line.json")
+    itemized["document"] = {"id": "INVENTED-competing-statement"}
+    itemized["items"] = [{**original, "item_id": "inv-item-other-claim", "amount": "0.035"}]
+    second.write_text(json.dumps(itemized), encoding="utf-8")
+    os.chmod(second, 0o600)
+    out = private_root(tmp_path, "competing-report")
+    code, summary, _ = cli(*reconcile_args(archives, copies, out, "--billing", str(second)))
+    assert code == 1 and summary["status"] == "completed_with_gaps"
+    assert summary["matches"] == 1 and summary["conflicting_matches"] == 2
+    report = json.loads((out / "reconciliation.json").read_bytes())
+    assert [m["item_id"] for m in report["reconciliation"]["matches"]] == ["inv-item-rejected-writer"]
+    assert {c["item_id"] for c in report["reconciliation"]["conflicting_matches"]} == {
+        "inv-item-accepted-writer", "inv-item-other-claim"}
+    [scope] = [row for row in report["supplied_billing"]["billed_totals_by_scope"]
+               if row["account"] == "acct-invented-0001"]
+    assert scope["incomplete"] and scope["net"] is None and scope["quarantined_item_count"] == 2
+    assert report["totals_reliable"] is False
+    assert "Conflicting matches: 2" in (out / "reconciliation.md").read_text()
+
+    verified_archives = [load_archive(path) for path in archives]
+    as_of = datetime.fromisoformat(AS_OF)
+    components, usable = operator_diagnosis.verify_components(
+        archives=verified_archives, reconciliation=report, copy_private=None, copy_import=None,
+        readers=None, state=None, as_of=as_of,
+    )
+    diagnosis = operator_diagnosis.diagnose(archives=verified_archives, components=components,
+                                            usable=usable, as_of=as_of, input_files=[])
+    spend = diagnosis["overview"]["spend"]
+    assert spend["status"] == "verified" and spend["totals_reliable"] is False
+    assert spend["actual_cost_known"] is False
+    assert {"code": "conflicting_match", "count": 2} in spend["discrepancies"]
+    assert scope in spend["billed_totals"]
+    [generation] = [row for row in diagnosis["generations"] if row["scope_id"] == verified_archives[0].scope_id]
+    assert [attempt["billing"] for call in generation["writer_calls"] for attempt in call["attempts"]] == ["conflict"]
 
 
 def test_inspect_verifies_identity_and_export_renders_private_markdown(workspace):

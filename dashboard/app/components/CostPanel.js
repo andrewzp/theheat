@@ -115,7 +115,9 @@ export function OperationCosts({rows}) {
           note(`May call: ${row.may_call.map(c => `${label(c.stage)}${c.pricing === "unknown" ? " (unpriced)" : ""}`).join(", ") || "none declared"}.`),
           row.candidate_attempts ? note(`Candidate attempts: ${count(row.candidate_attempts.used)} of ${row.candidate_attempts.limit === null ? "no operation limit" : count(row.candidate_attempts.limit)} used · ${count(row.candidate_attempts.returned_unstarted)} returned unstarted${row.candidate_attempts.refused ? " · configuration refused" : ""}.`) : null,
           row.allowances.length ? h("dl", {className: "runtime-settings cost-counts"}, row.allowances.map(a => h(Metric, {key: a.stage, title: `${label(a.stage)} allowance`},
-            `${count(a.reserved)} of ${count(a.limit)} reserved · ${count(a.physical_attempts)} physical attempts · ${count(a.refused_before_egress)} refused before sending${a.exact_cache_hits ? ` · ${count(a.exact_cache_hits)} exact cached results reused (no request)` : ""}`))) : null,
+            `${count(a.reserved)} of ${count(a.limit)} reserved · ${count(a.physical_attempts)} physical attempts · ${count(a.refused_before_egress)} refused before sending`
+            + (a.exact_cache_hits ? ` · ${count(a.exact_cache_hits)} exact cached results reused (no request)` : "")
+            + (a.outcomes.malformed ? ` · ${count(a.outcomes.malformed)} malformed output${a.outcomes.malformed === 1 ? "" : "s"}` : "")))) : null,
           h("dl", {className: "runtime-settings cost-counts"},
             h(Metric, {title: "Returned"}, count(outcomes.returned)),
             h(Metric, {title: "Interrupted (outcome unknown)"}, count(outcomes.dispatched)),

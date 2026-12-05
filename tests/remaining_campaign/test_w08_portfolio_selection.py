@@ -8,6 +8,7 @@ apply; missing dimensions stay absent; a ranking failure buys no writer.
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 import json
 from typing import cast
 
@@ -15,7 +16,7 @@ import pytest
 
 from src.editorial import report_supply
 from src.editorial.scoring._shared import EditorialScore
-from src.orchestrator import common, portfolio_selection, triage
+from src.orchestrator import common, funnel, portfolio_selection, triage
 from src.state import DEFAULT_STATE
 from src.state_schema import BotState
 from src.two_bot.types import StoryBundle, TriageCandidateBundle
@@ -26,7 +27,7 @@ IMPACT = {"claim": "Invented: 40 homes evacuated in Ficta.", "value": 40, "sourc
 
 
 def candidate(event_id, *, total=80, kind="flood", country="FX", complete=True, created="2026-10-29T06:00:00Z",
-              places=2, rp=30.0, days=4.0):
+              places=2, rp=30.0, days=4.0, legacy_type="global_disaster"):
     raw = {"evidence_type": "official_event_report", "source_name": "Invented portfolio report"}
     if complete:
         raw.update(return_period_years=rp, duration_days=days)
@@ -44,7 +45,7 @@ def candidate(event_id, *, total=80, kind="flood", country="FX", complete=True, 
     score = EditorialScore(category=kind, severity=80, novelty=80, timeliness=80, confidence=80, shareability=80,
                            sensitivity=0, total=total, threshold=60, reasons=[])
     return TriageCandidateBundle(bundle=bundle, score=score, event_id=event_id, source="gdacs", review_context=review,
-                                 city="", tweet_date="2026-10-29", cooldown_exempt=False, legacy_type="global_disaster",
+                                 city="", tweet_date="2026-10-29", cooldown_exempt=False, legacy_type=legacy_type,
                                  created_at=created)
 
 
@@ -62,18 +63,21 @@ def drain(monkeypatch):
     monkeypatch.delenv("THEHEAT_MAX_DRAFTS_PER_CYCLE", raising=False)
     monkeypatch.delenv(portfolio_selection.FLAG, raising=False)
 
-    def run(queue):
+    def run(queue, *, drafts=(), funnel_sink=None, dispatched_bundles=None):
         state: dict = deepcopy(dict(DEFAULT_STATE))
         state["_triage_queue"] = queue
+        state["drafts"] = [dict(draft) for draft in drafts]
         written: list[str] = []
 
         def fake_try(bundle, bot_state, score, **kwargs):
             written.append(bundle.event_id)
+            if dispatched_bundles is not None:
+                dispatched_bundles.append(bundle)
             return True
 
         monkeypatch.setattr(common, "_try_two_bot_draft", fake_try)
         current_run = {"id": "invented-run-w08", "sources": []}
-        common._drain_and_write_triage_queue(cast(BotState, state), current_run)
+        common._drain_and_write_triage_queue(cast(BotState, state), current_run, funnel_sink=funnel_sink)
         return written, state, current_run
     run.patch = monkeypatch  # type: ignore[attr-defined]
     return run
@@ -100,6 +104,56 @@ def test_flag_on_ranks_complete_vectors_within_the_same_cap(drain):
     # The loudest legacy score has no rarity/impact/persistence evidence: absent, not a low score.
     assert misses["loud-incomplete"].startswith("assessment_incomplete; absent dimensions: impact, rarity")
     assert set(misses) | set(written) == {c.event_id for c in slate()}
+
+
+@pytest.mark.parametrize("refill", [False, True])
+@pytest.mark.parametrize("same_episode", [False, True])
+def test_pending_type_capacity_cannot_consume_the_only_portfolio_choice(drain, refill, same_episode):
+    drain.patch.setenv(portfolio_selection.FLAG, "1")
+    drain.patch.setenv("THEHEAT_MAX_DRAFTS_PER_CYCLE", "1")
+    drain.patch.setenv("THEHEAT_PENDING_TYPE_CAP", "1")
+    drain.patch.setenv("THEHEAT_REFILL_ENABLED", str(int(refill)))
+    capped = candidate("strong-but-capped", rp=200.0, days=10.0, places=12)
+    eligible = candidate("qualified-and-open", rp=10.0, days=2.0, legacy_type="observed_flood_fixture")
+    if same_episode:
+        eligible.review_context["physical_episode"]["episode_id"] = capped.review_context["physical_episode"]["episode_id"]
+    plan = portfolio_selection.plan([eligible, capped], allowance=1)
+    assert [plan["candidates"][key].event_id for key in plan["selected"]] == [capped.event_id]
+    pending = {"id": "already-pending", "status": "pending", "type": capped.legacy_type}
+
+    report_sink = funnel.new_funnel()
+    written, state, _ = drain([eligible, capped], drafts=[pending], funnel_sink=report_sink)
+
+    assert written == [eligible.event_id]
+    assert state["drafts"] == [pending]
+    held = [row for row in state["suppressions"] if row["event_id"] == capped.event_id]
+    assert len(held) == 1
+    assert held[0]["stage"] == "triage_cap" and held[0]["reasons"] == ["pending_type_cap=1"]
+    assert report_sink["_slate_terminal"] == {capped.event_id: "triage_cap", eligible.event_id: "drafted"}
+    assert not any(row["event_id"] == eligible.event_id for row in state["suppressions"])
+
+
+def test_pending_holds_do_not_relax_the_existing_input_pool_bound(drain):
+    drain.patch.setenv(portfolio_selection.FLAG, "1")
+    drain.patch.setenv("THEHEAT_PENDING_TYPE_CAP", "1")
+    capped = [candidate(f"c{i:03d}") for i in range(129)]
+    pending = {"id": "already-pending", "status": "pending", "type": capped[0].legacy_type}
+    written, state, current_run = drain(capped, drafts=[pending])
+    assert written == [] and state["drafts"] == [pending]
+    assert any(row.get("error") == "portfolio_ranking_failed:portfolio_candidates_invalid"
+               for row in current_run["sources"])
+
+
+def test_every_pending_type_full_reports_the_cap_without_dispatching(drain):
+    drain.patch.setenv(portfolio_selection.FLAG, "1")
+    drain.patch.setenv("THEHEAT_PENDING_TYPE_CAP", "1")
+    capped = candidate("capped")
+    pending = {"id": "already-pending", "status": "pending", "type": capped.legacy_type}
+    written, state, _ = drain([capped], drafts=[pending])
+    assert written == [] and state["drafts"] == [pending]
+    assert [(row["event_id"], row["reasons"]) for row in state["suppressions"]] == [
+        (capped.event_id, ["pending_type_cap=1"]),
+    ]
 
 
 def test_missing_dimensions_stay_absent_and_there_is_no_regional_quota(drain):
@@ -143,6 +197,59 @@ def test_plan_is_deterministic_and_reports_no_quota(drain):
     assert chosen[0] == chosen[1] and first["quota"] is None
     assert json.dumps(first["missing_dimensions"], sort_keys=True) == json.dumps(second["missing_dimensions"],
                                                                                  sort_keys=True)
+
+
+def test_same_episode_angles_keep_their_identities_and_writer_choice_on_reorder(drain):
+    drain.patch.setenv(portfolio_selection.FLAG, "1")
+    drain.patch.setenv("THEHEAT_REFILL_ENABLED", "1")
+    drain.patch.setenv("THEHEAT_MAX_DRAFTS_PER_CYCLE", "1")
+    first = candidate("same-flood")
+    second = replace(first, bundle=replace(first.bundle, where="Ficta north"))
+    peer = candidate("another-flood", rp=6.0)
+    ordered = [first, peer, second]
+    reordered = [second, first, peer]
+
+    original = portfolio_selection.plan(ordered, allowance=1)
+    shuffled = portfolio_selection.plan(reordered, allowance=1)
+    assert original["selected"] == shuffled["selected"]
+    assert original["plan_sha256"] == shuffled["plan_sha256"]
+    assert original["dispositions"] == shuffled["dispositions"]
+    assert {key: row.bundle.where for key, row in original["candidates"].items()} == {
+        key: row.bundle.where for key, row in shuffled["candidates"].items()
+    }
+    assert "same_event_alternative" in original["dispositions"].values()
+
+    selected = original["candidates"][original["selected"][0]].bundle
+    for queue in (ordered, reordered):
+        dispatched = []
+        written, _, _ = drain(queue, dispatched_bundles=dispatched)
+        assert written == [first.event_id]
+        assert dispatched == [selected]
+
+
+def test_same_bundle_with_different_retained_review_keeps_distinct_stable_angles():
+    first = candidate("same-flood")
+    second = replace(first, review_context=deepcopy(first.review_context))
+    second.review_context["physical_episode"]["material"]["places"][0] = "Elsewhere"
+    assert portfolio_selection.evidence_for(first) == portfolio_selection.evidence_for(second)
+    original = portfolio_selection.plan([first, second], allowance=1)
+    shuffled = portfolio_selection.plan([second, first], allowance=1)
+
+    assert original["plan_sha256"] == shuffled["plan_sha256"]
+    assert {key: row.review_context for key, row in original["candidates"].items()} == {
+        key: row.review_context for key, row in shuffled["candidates"].items()
+    }
+    assert len(original["candidates"]) == 2
+
+
+def test_equivalent_distinct_candidates_keep_two_angles_but_repeated_references_count_once():
+    first = candidate("same-flood")
+    second = deepcopy(first)
+    original = portfolio_selection.plan([first, first, second], allowance=1)
+    shuffled = portfolio_selection.plan([second, first, first], allowance=1)
+    assert original["plan_sha256"] == shuffled["plan_sha256"]
+    assert len(original["candidates"]) == 2
+    assert sorted(original["dispositions"].values()) == ["same_event_alternative", "selected"]
 
 
 def test_portfolio_packets_really_clear_the_existing_evidence_contract():

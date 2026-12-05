@@ -5,13 +5,20 @@ const object = value => value !== null && typeof value === "object" && !Array.is
 const text = (value, maximum) => typeof value === "string" && value.trim().length > 0 && value.length <= maximum
   && new TextDecoder().decode(new TextEncoder().encode(value)) === value
 const optional = (value, maximum) => value == null || value === "" || text(value, maximum)
+const warningEventId = value => typeof value === "string" && value.startsWith("nws_")
+  && !/^nws_lox:[a-f0-9]{64}$/.test(value)
 
 export function nwsWarningForDisplay(draft) {
-  const bundle = draft?.review_context?.two_bot?.bundle
+  const savedReview = draft?.review_context?.two_bot
+  const bundle = savedReview?.bundle
   const raw = bundle?.raw_signal_dump
   const saved = raw?.source_evidence
-  const isNws = draft?.type === "severe_weather" || (typeof draft?.event_id === "string" && draft.event_id.startsWith("nws_"))
-    || bundle?.signal_kind === "severe_weather" || saved?.source_url === FEED
+  // Legacy warnings can have only an event identity. The exact RRM report
+  // namespace has its own observation and review controls.
+  const isNws = draft?.type === "severe_weather" || warningEventId(draft?.event_id)
+    || warningEventId(bundle?.event_id) || warningEventId(raw?.event_id)
+    || bundle?.signal_kind === "severe_weather" || savedReview?.signal_kind === "severe_weather"
+    || saved?.source_url === FEED
   if (!isNws) return { status: "unsupported" }
   if (saved == null) return { status: "missing" }
   const unreadable = { status: "unreadable" }
