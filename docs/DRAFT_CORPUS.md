@@ -11,6 +11,106 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-06 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 6 13:55Z, `_state_rev` 3700,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~72h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** one draft since the Dec 5 pull, and it auto-posted inside ~90s. Five alert runs
+(Dec 5 17:07Z, 20:28Z; Dec 6 01:38Z, 10:37Z, 13:18Z), one writer attempt each. The first four went to a
+satellite rain cell and were killed; the fifth drafted the pair that posted.
+Posted (ungraded):
+- Sarh/Mirny `observed_metar_contrast`, Dec 6 13:22Z (tweet `2129567191486149031`, score 80): "Sarh Arpt, Chad:
+  37°C; Mirny Arpt, Russia: −40°C—a 77°C airport gap at 13:00 UTC, 6 Dec." First post since Stanley (Dec 4
+  17:31Z), ~44h.
+
+Killed before pending, with writer text. One event, `rain_report_imerg_cell_1231_849_2026-12-04` (Brazil,
+165.2 mm, `satellite_precipitation_report`, score 81), three texts in three runs:
+- Dec 5 20:30Z, critic `weak_signal`: "Brazil: a NASA IMERG satellite estimate put water-equivalent
+  precipitation at ~165 mm (6.5 in) in one grid cell near (-5.05, -56.85) over the 24 hours of 4 Dec UTC."
+- Dec 6 01:40Z, fact-check `rainfall_point_scope_required` (local deterministic check): "Brazil (near 5°S,
+  57°W): ~165 mm (6.5 in) water-equivalent precipitation estimated in one IMERG satellite grid cell over 24
+  hours on 4 Dec (NASA IMERG Late)."
+- Dec 6 10:40Z, fact-check `incomplete_claim_extraction` (uncovered span "NASA IMERG"): "Brazil (near -5.05°N,
+  -56.85°W): NASA IMERG satellite estimate put water-equivalent precipitation at ~165 mm (6.5 in) in one grid
+  cell on 4 Dec, a 24-hour estimate."
+- The Dec 5 17:07Z run also shows one writer attempt killed at the critic. Its row has rolled out of the
+  100-row suppression log (oldest row now Dec 5 20:29Z), so no text and no confirmed event.
+
+Held without writer text:
+- Three METAR pairs, `triage_cap` (`global_cap=1`), each behind the rain cell: Teresina/Mirny (Dec 5 20:29Z),
+  Mirny/Alice Springs (Dec 6 01:40Z), Yakutsk/Newman (Dec 6 10:40Z). The last is the same pair as the pending
+  Dec 3 draft, back as a new candidate while the old one sits in the queue.
+- Two Peru rain cells (score 81), `triage_cap`, in each of three runs.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: Brown Duck (88, Dec 6 01:39Z), Mauna Loa (85, twice).
+- Warm anomalies at or over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`): Ash Grove,
+  Champaign, Shabbona, Cole Camp (10:38Z); Des Moines ×2, Necedah, Aberdeen (78), Washington ×2, Columbia
+  (13:19Z). Sixteen rows across four runs by the funnel counts. This reason isn't in the earlier entries. A
+  further ~20 anomalies sat one to four points under the gate (+8 to +10.7°C from normal), and two `record`
+  candidates at 68 and 71 against 72. Place names and the +10°C departures read as a warm spell over the US
+  Midwest; none of it reached the writer.
+- `editorial_scope`: 20 forecast dust / air-quality rows (Dec 6 10:40Z). `automatic_policy`: FIRMS fire rows
+  (11, 9, 9). Score-gate: 2 fire_footprint (63/72).
+- No cyclone and no coastal candidate in the log.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** four runs in a row spent their one writer slot on the same Brazilian grid cell, and it
+died four times at three different gates. The cell outscores the METAR pair by a point (81 to 80), so under
+`global_cap=1` the pair waited three runs. By the last retry the rain was two days old. The three surviving
+texts give the location three ways: "(-5.05, -56.85)", "5°S, 57°W", "-5.05°N, -56.85°W". The third is wrong as
+written (a negative latitude north, a negative longitude west). When the slot finally went to the pair, the
+feed got the card again.
+
+### Observed (not graded)
+**Sarh/Mirny (posted)** — the card. "Arpt" ×2, unspaced dash against the reading (5/5 texts since Nov 30). At
+77°C it is the widest posted gap since the Nov 28 form settled (71, 73, 75, 77), and the sentence carries it no
+differently from 71. Mirny is the cold half for the second time in ~51h (Dec 4 10:19Z, Dec 6 13:22Z), and of
+two capped candidates in between. Russian Far East cold half: 9/9 posted pairs (Yakutsk ×6, Magadan, Mirny
+×2). The warm half is African this time; Sarh was the warm half of the Nov 18 Sarh/Yakutsk draft.
+
+**Brazil rain cell (killed ×3)** — same faults as the Madagascar texts on Dec 2. Coordinates in copy on all
+three; product name in copy on all three ("NASA IMERG", "IMERG satellite grid cell", "NASA IMERG Late");
+"water-equivalent precipitation" for rain at 5°S. The bundle leaves little room: `map_region` is "Brazil",
+phase is "Not established by this estimate", scope is "One 0.1-degree grid cell", and the local check
+(`rainfall_point_scope_required`) insists the point scope is stated. So the writer has a country and a pair of
+coordinates to place 165 mm with. The decimal/sign form is the part the writer controls. 5 texts on record for
+the type (2 Madagascar, 3 Brazil), none past the checks.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~72h (created Dec 3 15:05Z), strict stale, 2nd cycle past the line. Its "14:30
+  UTC, 3 Dec" reading is three days old; Mirny/Kalgoorlie (Dec 4) and Sarh/Mirny (Dec 6) have both posted
+  since. Bot TTL ~Dec 10.
+
+### Patterns
+1. **P_metar_card +1 (15 cycles, observational).** Card on the one new pair text; "Arpt" ×2; unspaced dash
+   5/5. No gust text this cycle.
+2. **P_event_sat +1 (16 cycles, observational, weak).** Mirny twice in ~51h, which the proposed 2-per-7d
+   station cap allows (it is now at the cap). Yakutsk/Newman came back as a candidate with its Dec 3 draft
+   still pending; it was capped, not deduped. The rain cell is the same event retried four runs, though none
+   reached pending.
+3. **New: P_sat_rain.** Satellite rain copy prints raw coordinates and the product name. 2nd cycle with text
+   (Dec 2, Dec 6), 5 killed texts from 2 events. Added to the plan at the bottom of the active list.
+4. **P_close not counted.** No graded draft. Last Dec 3.
+5. **P_coastal_lead not seen.** No coastal candidate. 3rd cycle without a coastal text; absence of
+   opportunity, not a fix.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: reject the Yakutsk/Newman draft from the dashboard. Third ask; ~72h old and the write path here is
+  still 403.
+- Operator: the Brazil cell held the writer slot for four runs and blocked a pair each time. Whether a killed
+  event should be retried on the next run is a code question this routine doesn't touch. Logging only.
+- Operator: `bundle_capture_too_large` stopped every anomaly that cleared the score gate on Dec 6 (11 rows in
+  the two daytime runs). If the Midwest warm spell was worth a post, that is where it went. Logging only.
+- Operator: `absolute_extreme` still has no arming route (88, 85, 85 this cycle).
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist PATCH 403, now worded "Gist writes are not permitted through this proxy"; staleness write
+  skipped. State gist 7.48 MB at Dec 6 13:22Z, the highest logged, with the size warning on every run.
+
+---
+
 ## 2026-12-05 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 5 10:34Z, `_state_rev` 3678,
