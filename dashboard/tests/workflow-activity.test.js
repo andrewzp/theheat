@@ -19,7 +19,8 @@ afterEach(() => {
   }
 })
 
-function wire(rows, { failed = false, malformed = false, history = [], stateFailed = false } = {}) {
+function wire(rows, { failed = false, malformed = false, sentinelRows = rows, history = [],
+  stateFailed = false, paused = "0", onStateRead } = {}) {
   process.env.GITHUB_TOKEN = "invented-no-access"
   process.env.GIST_ID = "invented-activity-state"
   process.env.STATE_BACKEND = process.env.THEHEAT_STATE_BACKEND = "gist"
@@ -37,12 +38,17 @@ function wire(rows, { failed = false, malformed = false, history = [], stateFail
       assert.equal(url.searchParams.get("exclude_pull_requests"), "true")
       assert.equal(url.searchParams.get("per_page"), "10")
       if (failed) return { ok: false, status: 503 }
-      body = { workflow_runs: malformed ? "invalid" : rows }
+      const selected = url.pathname.endsWith("/source-health-sentinel.yml/runs") ? sentinelRows : rows
+      body = { workflow_runs: malformed ? "invalid" : selected }
     } else if (url.pathname.includes("/actions/workflows/")) body = { state: "active" }
-    else if (url.pathname.endsWith("/THEHEAT_PRODUCTION_PAUSED")) body = { value: "0" }
+    else if (url.pathname.endsWith("/THEHEAT_PRODUCTION_PAUSED")) {
+      if (paused === null) return { ok: false, status: 404 }
+      body = { value: paused }
+    }
     else if (url.pathname.includes("/actions/variables/")) return { ok: false, status: 404 }
     else if (url.pathname === "/gists/invented-activity-state") {
       if (stateFailed) return { ok: false, status: 503, text: async () => "invented outage" }
+      onStateRead?.()
       body = { files: { "state.json": { content: JSON.stringify({ drafts: [], run_history: history }), truncated: false } } }
     } else assert.fail("Unowned HTTP request")
     return { ok: true, status: 200, json: async () => body }
@@ -75,6 +81,62 @@ test("a state read failure leaves both saved lanes unverified even when GitHub r
   const result = await getAutomationStatus()
   assert.equal(result.saved_bot_lanes, null)
   assert.equal(dotColorForWorkflow(result.workflows[0]), "green")
+})
+
+// December 5 collection and next registration clocks from the recorded longest
+// gap. Other timestamps and status rows model what the reader can see around it.
+const GAP_START = "2026-12-05T07:33:47.366Z"
+const OVERDUE = "2026-12-05T12:18:47.366Z"
+const NEXT_REGISTRATION = "2026-12-05T17:06:58Z"
+const sample = (id, created_at, status = "completed") => ({ ...run(id, status), created_at,
+  conclusion: status === "completed" ? "success" : null })
+const savedCollector = { mode: "both", started_at: GAP_START }
+const oldSender = sample(2, "2026-12-05T11:00:00Z")
+const oldSentinel = sample(3, "2026-12-05T10:55:00Z")
+
+for (const { name, expected, botRows = [oldSender], sentinelRows = [oldSentinel],
+  paused, checked = "2026-12-05T15:30:00Z", history = [savedCollector] } of [
+  { name: "a green sender before the deadline", expected: "registration_gap" },
+  { name: "new registration after the deadline", expected: "registered_since_overdue",
+    checked: "2026-12-05T17:08:00Z", botRows: [sample(4, NEXT_REGISTRATION), oldSender] },
+  { name: "queued recovery", expected: "reported_activity",
+    sentinelRows: [sample(5, "2026-12-05T15:29:00Z", "queued")] },
+  { name: "a missing recovery window", expected: "activity_unavailable", sentinelRows: [] },
+  { name: "an unavailable pause setting", expected: "activity_unavailable", paused: null },
+  { name: "an untrusted terminal row", expected: "activity_unavailable",
+    sentinelRows: [{ ...oldSentinel, event: "push" }] },
+  { name: "a terminal row with a future time", expected: "activity_unavailable",
+    sentinelRows: [sample(6, "2026-12-05T15:30:01Z")] },
+  { name: "a configured pause", expected: null, paused: "1" },
+  { name: "the exact threshold", expected: null, checked: OVERDUE },
+  { name: "conflicting saved history", expected: null,
+    history: [savedCollector, { mode: "alerts", started_at: "2026-12-05T15:10:00Z",
+      collection_paused: true, drafted_count: 1 }] },
+]) {
+  test(`ordinary collection gap: ${name}`, async () => {
+    const calls = wire(botRows, { sentinelRows, paused, history: [
+      { mode: "auto_publish_due", started_at: oldSender.created_at }, ...history,
+    ] })
+    const { getAutomationStatus } = await importFresh("lib/automation.js")
+    const result = await getAutomationStatus({ now: () => Date.parse(checked) })
+    assert.equal(result.collection_recovery?.status ?? null, expected)
+    if (expected) {
+      assert.equal(result.collection_recovery.last_collection_at, GAP_START)
+      assert.equal(result.collection_recovery.overdue_since, OVERDUE)
+      assert.equal(result.collection_recovery.checked_at, new Date(checked).toISOString())
+      assert.equal(dotColorForWorkflow(result.workflows[0]), "green")
+    }
+    assert.equal(calls.filter(url => url.pathname.endsWith("/runs")).length, 5)
+    assert.equal(calls.filter(url => url.pathname.startsWith("/gists/")).length, 1)
+    assert.ok(result.workflows.every(row => !Object.hasOwn(row, "recovery_window")))
+  })
+}
+
+test("a saved-state request begun before the cutoff cannot establish an overdue incident", async () => {
+  let clock = Date.parse(OVERDUE) - 1
+  wire([oldSender], { history: [savedCollector], onStateRead: () => { clock += 2 } })
+  const { getAutomationStatus } = await importFresh("lib/automation.js")
+  assert.equal((await getAutomationStatus({ now: () => clock })).collection_recovery, null)
 })
 
 test("actual automation read exposes queued AND running without masking the last failure or adding reads", async () => {

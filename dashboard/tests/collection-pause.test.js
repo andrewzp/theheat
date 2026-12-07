@@ -199,18 +199,28 @@ test("conflicting retained collection flags hold the alerts clock without hiding
 
 test("overdue collection uses its own server clock even when a sender succeeded", () => {
   const alerts = "2026-12-05T07:33:47.000Z"
-  const sender = "2026-12-05T12:17:00.000Z"
-  const observation = { alerts, dueSender: sender, checked_at: "2026-12-05T12:18:48Z" }
+  const now = Date.parse("2026-12-05T12:18:48Z")
+  const observation = { last_at: alerts, checked_at: now }
   const unpaused = { status: "not_configured" }
-  const present = automationStatus.alertsCollectionPresentation
-  assert.equal(present(observation, unpaused).overdue, true)
-  assert.equal(present(observation, unpaused).at, alerts)
-  assert.equal(present({ ...observation, checked_at: "2026-12-05T12:18:47Z" }, unpaused).overdue, false)
-  assert.equal(present(observation, configured).overdue, false)
-  assert.equal(present(observation, { status: "unknown" }).overdue, false)
-  assert.equal(present({ ...observation, alerts: null }, unpaused).overdue, false)
-  assert.equal(present({ ...observation, checked_at: "bad" }, unpaused).at, null)
-  assert.equal(present({ ...observation, alerts: "2026-12-05T12:19:00Z" }, unpaused).at, null)
+  const workflows = ["bot.yml", "source-health-sentinel.yml"].map(file => ({
+    file, state: "active", recovery_window: { last_at: Date.parse("2026-12-05T12:17:00Z"), checked_at: now },
+  }))
+  const present = (history, pause, rows = workflows) => automationStatus.collectionRecoverySummary(history, pause, rows, now)
+  const status = present(observation, unpaused)
+  assert.equal(status.status, "registration_gap")
+  assert.equal(status.last_collection_at, alerts)
+  assert.equal(present({ ...observation, checked_at: now - 1000 }, unpaused), null)
+  assert.equal(present(observation, configured), null)
+  assert.equal(present(observation, { status: "unknown" }).status, "activity_unavailable")
+  assert.equal(present({ ...observation, last_at: null }, unpaused), null)
+  assert.equal(present({ ...observation, checked_at: "bad" }, unpaused), null)
+  assert.equal(present({ ...observation, last_at: "2026-12-05T12:19:00Z" }, unpaused), null)
+  assert.equal(present(observation, unpaused, workflows.map(row => ({
+    ...row, recovery_window: { ...row.recovery_window, checked_at: now - 120_000 },
+  }))).status, "activity_unavailable")
+  const message = automationStatus.collectionRecoveryMessage
+  assert.match(message(status, alerts), /registered before/)
+  assert.equal(message(status, "2026-12-05T12:19:00Z"), null)
 })
 
 test("a malformed alerts start or unsupported history row leaves alerts timing unknown", () => {

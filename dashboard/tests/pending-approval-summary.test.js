@@ -113,7 +113,7 @@ function component(filename) {
   return module.exports
 }
 const { AutomationStatusStrip } = component(fileURLToPath(new URL("../app/components/AutomationStrip.js", import.meta.url)))
-const html = status => renderToStaticMarkup(createElement(AutomationStatusStrip, { status }))
+const html = (status, runHistory) => renderToStaticMarkup(createElement(AutomationStatusStrip, { status, runHistory }))
 
 test("the rendered strip flags overdue collection separately from a successful sender", async () => {
   const now = Date.now()
@@ -123,18 +123,37 @@ test("the rendered strip flags overdue collection separately from a successful s
     { mode: "auto_publish_due", started_at: senderAt },
     { mode: "alerts", started_at: alertsAt, status: "failed" },
   ] }
-  const runs = [{ id: 1, status: "completed", conclusion: "success", created_at: senderAt }]
+  const runs = [{ id: 1, status: "completed", conclusion: "success", created_at: senderAt,
+    head_branch: "main", event: "schedule", head_sha: "a".repeat(40) }]
   const result = await read(saved, { runs })
   const warning = html(result)
   assert.match(warning, /Last recorded bot workflow: success/)
-  assert.match(warning, /role="status"><strong>Alerts collection overdue\. /)
+  assert.match(warning, /role="status"><strong>Weather collection is overdue\. GitHub reports newer workflow runs\./)
   assert.match(warning, /Last saved due-sender run started/)
   assert.ok(warning.includes(new Date(alertsAt).toUTCString()))
   assert.ok(warning.includes(new Date(senderAt).toUTCString()))
-  assert.doesNotMatch(html(await read(saved, { runs, paused: true })), /Alerts collection overdue/)
-  const unknown = html(await read(saved, { runs, failRead: true }))
+  assert.doesNotMatch(html(await read(saved, { runs, paused: true })), /Weather collection is overdue/)
+  const failedRead = await read(saved, { runs, failRead: true })
+  const unknown = html(failedRead)
   assert.match(unknown, /Saved alerts run timing unavailable/)
-  assert.doesNotMatch(unknown, /Alerts collection overdue/)
+  assert.doesNotMatch(unknown, /Weather collection is overdue/)
+  const fallback = html(failedRead, saved.run_history)
+  assert.match(fallback, /Last saved alerts run started/)
+  assert.ok(fallback.includes(new Date(alertsAt).toUTCString()))
+  assert.doesNotMatch(fallback, /Weather collection is overdue/)
+
+  const recentAt = new Date(now - 10_000).toISOString()
+  assert.match(html(result, [{ mode: "auto_publish_due", started_at: recentAt }, ...saved.run_history]),
+    /Weather collection is overdue/)
+  const caughtUp = html(result, [{ mode: "both", started_at: recentAt }, ...saved.run_history])
+  assert.doesNotMatch(caughtUp, /Weather collection is overdue/)
+  assert.ok(caughtUp.includes(new Date(recentAt).toUTCString()))
+
+  const conflicting = await read({ ...saved, run_history: [
+    { mode: "both", started_at: recentAt, collection_paused: true, drafted_count: 1 }, ...saved.run_history,
+  ] }, { runs })
+  assert.match(html(conflicting, saved.run_history), /Saved alerts run timing unavailable/)
+  assert.doesNotMatch(html(conflicting, saved.run_history), /Weather collection is overdue/)
 })
 
 test("revoked source-held policy recommendation is attention, never an automatic approval in the actual strip", async () => {

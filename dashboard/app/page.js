@@ -439,7 +439,8 @@ export default function Dashboard() {
   return (
     <>
 
-      <AutomationStatusStrip status={automation} error={automationError} localPreview={data?.local_preview === true} />
+      <AutomationStatusStrip status={automation} error={automationError}
+        runHistory={data?.stateBackend === "gist" ? runHistory : null} localPreview={data?.local_preview === true} />
 
       <div className="dash">
         {data?.local_preview && (

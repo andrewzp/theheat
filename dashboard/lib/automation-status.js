@@ -115,6 +115,7 @@ export function isBotWorkflow(wf) {
 const ALERT_MODES = new Set(["alerts", "both"])
 const BOT_RUN_MODES = new Set([...ALERT_MODES, "leaderboard", "manual_tweet", "auto_publish_due", "observed_report", "metar_report"])
 const ALERTS_HISTORY_MAX_AGE_MS = 285 * 60_000
+const RECOVERY_SNAPSHOT_MAX_AGE_MS = 60_000
 
 export function recordedBotLaneStarts(runHistory, now = Date.now()) {
   let alerts = -Infinity
@@ -144,16 +145,54 @@ export function recordedBotLaneStarts(runHistory, now = Date.now()) {
   }
 }
 
-export function alertsCollectionPresentation(saved, collectionPause) {
-  const checked = reportTimestamp(saved?.checked_at)
-  const start = reportTimestamp(saved?.alerts)
-  if (!Number.isFinite(checked) || !Number.isFinite(start) || start > checked) {
-    return { at: null, overdue: false }
+export function recoveryRegistrationWindow(runs, options, activity) {
+  const view = activity ?? botWorkflowActivity(runs, options)
+  if (view.status === "unavailable" || !runs.length) return null
+  // Even a skipped or cancelled run supplies registration evidence. Validate
+  // its identity and clock as strictly as the active runs.
+  let last = -Infinity
+  for (const run of runs) {
+    const at = reportTimestamp(run.created_at)
+    if (run.head_branch !== options.branch || !["schedule", "workflow_dispatch"].includes(run.event)
+        || typeof run.head_sha !== "string" || !/^[a-f0-9]{40}$/.test(run.head_sha)
+        || !Number.isFinite(at) || at > options.now) return null
+    last = Math.max(last, at)
   }
-  return {
-    at: new Date(start).toISOString(),
-    overdue: collectionPause?.status === "not_configured" && checked - start > ALERTS_HISTORY_MAX_AGE_MS,
+  return { last_at: last, activity_reported: view.runs.length > 0 }
+}
+
+export function collectionRecoverySummary(collection, pause, workflows, now) {
+  const last = reportTimestamp(collection?.last_at)
+  if (!Number.isFinite(last) || !Number.isFinite(now) || pause?.status === "configured") return null
+  const overdue = last + ALERTS_HISTORY_MAX_AGE_MS
+  // A read started before the cutoff cannot age into evidence of a gap.
+  const fresh = at => Number.isFinite(at) && at > overdue && at >= now - RECOVERY_SNAPSHOT_MAX_AGE_MS && at <= now
+  if (!fresh(collection.checked_at)) return null
+  const windows = ["bot.yml", "source-health-sentinel.yml"].map(file => {
+    const workflow = workflows.find(row => row.file === file)
+    return workflow?.state === "active" && !workflow.error ? workflow.recovery_window : null
+  })
+  let status = "activity_unavailable"
+  if (pause?.status === "not_configured" && windows.every(window => fresh(window?.checked_at))) {
+    if (windows.some(window => window.activity_reported)) status = "reported_activity"
+    else if (windows.some(window => window.last_at > overdue)) status = "registered_since_overdue"
+    else status = "registration_gap"
   }
+  return { status, last_collection_at: collection.last_at, overdue_since: new Date(overdue).toISOString(),
+    checked_at: new Date(now).toISOString() }
+}
+
+const RECOVERY_MESSAGES = Object.freeze({
+  registration_gap: "Weather collection is overdue. The latest bot and recovery runs reported by GitHub registered before it became overdue.",
+  registered_since_overdue: "Weather collection is overdue. GitHub reports newer workflow runs. The saved collection time has yet to advance.",
+  reported_activity: "Weather collection is overdue. GitHub reports bot or recovery workflow activity.",
+  activity_unavailable: "Weather collection is overdue in saved history. Current recovery activity could not be verified.",
+})
+
+export function collectionRecoveryMessage(summary, displayedStart) {
+  const basis = reportTimestamp(summary?.last_collection_at)
+  if (!Number.isFinite(basis) || reportTimestamp(displayedStart) > basis) return null
+  return Object.hasOwn(RECOVERY_MESSAGES, summary?.status) ? RECOVERY_MESSAGES[summary.status] : null
 }
 
 export function collectionPauseSummary(status) {

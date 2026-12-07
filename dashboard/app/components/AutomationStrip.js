@@ -6,7 +6,8 @@ import {
   failingWorkflows,
   isBotWorkflow,
   collectionPauseSummary,
-  alertsCollectionPresentation,
+  collectionRecoveryMessage,
+  recordedBotLaneStarts,
   botActivityPresentation,
   postingStatePresentation,
 } from "../../lib/automation-status.js"
@@ -35,7 +36,7 @@ function dotColorForRoutine(routine) {
   return "green"
 }
 
-export function AutomationStatusStrip({ status, error, localPreview = false }) {
+export function AutomationStatusStrip({ status, error, runHistory, localPreview = false }) {
   if (localPreview === true) {
     return (
       <div className="automation-strip">
@@ -68,7 +69,14 @@ export function AutomationStatusStrip({ status, error, localPreview = false }) {
   const pause = collectionPauseSummary(status)
   const botWorkflow = workflows.find(isBotWorkflow)
   const saved = status.saved_bot_lanes
-  const alerts = alertsCollectionPresentation(saved, status.collection_pause)
+  const displayed = recordedBotLaneStarts(runHistory)
+  // Fall back only when the separate Automation read failed. A successful
+  // strict read with a null lane may have seen conflicting history.
+  const latest = (lane) => !saved || Date.parse(displayed[lane]) > Date.parse(saved[lane])
+    ? displayed[lane] : saved[lane]
+  const alerts = latest("alerts")
+  const sender = latest("dueSender")
+  const overdue = collectionRecoveryMessage(status.collection_recovery, alerts)
   const activity = botActivityPresentation(botWorkflow?.current_activity)
 
   return (
@@ -155,12 +163,12 @@ export function AutomationStatusStrip({ status, error, localPreview = false }) {
             )}
           </div>
         )}
-        <p className={alerts.overdue ? "automation-collection-overdue" : "automation-retained-run"} role="status">
-          {alerts.overdue && <strong>Alerts collection overdue. </strong>}
-          {alerts.at ? `Last saved alerts run started ${new Date(alerts.at).toUTCString()}.` : "Saved alerts run timing unavailable."}
+        {overdue && <p className="automation-collection-overdue" role="status"><strong>{overdue}</strong></p>}
+        <p className="automation-retained-run">
+          {alerts ? `Last saved alerts run started ${new Date(alerts).toUTCString()}.` : "Saved alerts run timing unavailable."}
         </p>
         <p className="automation-retained-run">
-          {saved?.dueSender ? `Last saved due-sender run started ${new Date(saved.dueSender).toUTCString()}.` : "Saved due-sender timing unavailable."}
+          {sender ? `Last saved due-sender run started ${new Date(sender).toUTCString()}.` : "Saved due-sender timing unavailable."}
         </p>
       </div>
     </>

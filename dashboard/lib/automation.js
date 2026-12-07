@@ -1,5 +1,7 @@
 import { getStateBackend, readStateWithRuntimeReport } from "./state-store.js"
-import { botWorkflowActivity, recordedBotLaneStarts, selectLatestDecisiveRun } from "./automation-status.js"
+import { botWorkflowActivity, collectionRecoverySummary, recordedBotLaneStarts, recoveryRegistrationWindow,
+  selectLatestDecisiveRun } from "./automation-status.js"
+import { previewConfigured } from "./draft-command-client.js"
 import { approvalIsCurrent, hasUnresolvedPublish } from "./draft-revisions.js"
 import { dashboardEditorialPolicy } from "./editorial-policy.js"
 import { dashboardAutomaticPolicy } from "./publication-control.js"
@@ -9,6 +11,8 @@ const DEFAULT_PRODUCTION_BRANCH = "main"
 const ROUTINE_BEACON_VARIABLE = "ROUTINE_BEACON"
 const SELFHEAL_BEACON_VARIABLE = "SELFHEAL_BEACON"
 const COLLECTION_PAUSE_VARIABLE = "THEHEAT_PRODUCTION_PAUSED"
+const WORKFLOW_READ_TIMEOUT_MS = 4000
+const AUTOMATION_STATE_READ_TIMEOUT_MS = 8000
 
 // Kept in lockstep with scripts/workflow_health.py MONITORED_WORKFLOWS — both
 // monitor the same five scheduled workflows.
@@ -33,6 +37,10 @@ function ghHeaders() {
   }
 }
 
+function readWorkflowMetadata(url) {
+  return fetch(url, { headers: ghHeaders(), cache: "no-store", signal: AbortSignal.timeout(WORKFLOW_READ_TIMEOUT_MS) })
+}
+
 function repo() {
   return process.env.THEHEAT_REPO || "andrewzp/theheat"
 }
@@ -46,7 +54,7 @@ export async function fetchWorkflowState(file) {
     throw new Error("GITHUB_TOKEN not configured")
   }
   const url = `https://api.github.com/repos/${repo()}/actions/workflows/${file}`
-  const res = await fetch(url, { headers: ghHeaders() })
+  const res = await readWorkflowMetadata(url)
   if (!res.ok) {
     throw new Error(`fetchWorkflowState(${file}) failed: ${res.status}`)
   }
@@ -54,7 +62,7 @@ export async function fetchWorkflowState(file) {
   return { state: data.state, updated_at: data.updated_at }
 }
 
-async function fetchWorkflowRunSnapshot(file) {
+async function fetchWorkflowRunSnapshot(file, now = Date.now) {
   if (!process.env.GITHUB_TOKEN) {
     throw new Error("GITHUB_TOKEN not configured")
   }
@@ -67,21 +75,24 @@ async function fetchWorkflowRunSnapshot(file) {
     exclude_pull_requests: "true",
   })
   const url = `https://api.github.com/repos/${repo()}/actions/workflows/${file}/runs?${params.toString()}`
-  const res = await fetch(url, { headers: ghHeaders() })
+  const requestedAt = now()
+  const res = await readWorkflowMetadata(url)
   if (!res.ok) {
     throw new Error(`fetchWorkflowLastRun(${file}) failed: ${res.status}`)
   }
   const data = await res.json()
   const runs = data.workflow_runs
   if (!Array.isArray(runs)) throw new Error("Workflow run response invalid")
-  const currentActivity = file === "bot.yml"
-    ? { ...botWorkflowActivity(runs, { repository: repo(), branch: productionBranch() }),
-      checked_at: new Date().toISOString() }
-    : null
-  if (runs.length === 0) return { lastRun: null, currentActivity }
+  const options = { repository: repo(), branch: productionBranch(), now: now() }
+  const activity = file === "bot.yml" ? botWorkflowActivity(runs, options) : null
+  const currentActivity = activity ? { ...activity, checked_at: new Date(options.now).toISOString() } : null
+  const window = file === "bot.yml" || file === "source-health-sentinel.yml"
+    ? recoveryRegistrationWindow(runs, options, activity) : null
+  const recoveryWindow = window ? { ...window, checked_at: requestedAt } : null
+  if (runs.length === 0) return { lastRun: null, currentActivity, recoveryWindow }
   const decisive = selectLatestDecisiveRun(runs)
   const r = decisive || runs[0]
-  return { currentActivity, lastRun: {
+  return { currentActivity, recoveryWindow, lastRun: {
     id: r.id,
     status: r.status,
     // null when no decisive run in the window → dot renders gray, not green.
@@ -97,7 +108,7 @@ export async function fetchWorkflowLastRun(file) {
 async function readBeaconVariable(name, label) {
   if (!process.env.GITHUB_TOKEN) return null
   const url = `https://api.github.com/repos/${repo()}/actions/variables/${name}`
-  const res = await fetch(url, { headers: ghHeaders() })
+  const res = await readWorkflowMetadata(url)
   if (res.status === 404) return null
   if (!res.ok) {
     throw new Error(`${label}: variable read failed: ${res.status}`)
@@ -129,7 +140,7 @@ export async function readSelfHealBeacon() {
 export async function readCollectionPause() {
   const unknown = (reason) => ({ status: "unknown", checked_at: null, reason })
   if (!process.env.GITHUB_TOKEN) return unknown("missing_credentials")
-  const signal = AbortSignal.timeout(4000)
+  const signal = AbortSignal.timeout(WORKFLOW_READ_TIMEOUT_MS)
   try {
     const url = `https://api.github.com/repos/${repo()}/actions/variables/${COLLECTION_PAUSE_VARIABLE}`
     const response = await fetch(url, { headers: ghHeaders(), cache: "no-store", signal })
@@ -200,10 +211,11 @@ export function summarizePostingStates(state, { runtimeReport = null, now = Date
   } catch { return unavailable }
 }
 
-async function fetchWorkflowFull(spec) {
+async function fetchWorkflowFull(spec, now) {
   let workflowState = null
   let lastRun = null
   let currentActivity = null
+  let recoveryWindow = null
   let error = null
   try {
     workflowState = await fetchWorkflowState(spec.file)
@@ -211,9 +223,10 @@ async function fetchWorkflowFull(spec) {
     error = e.message
   }
   try {
-    const snapshot = await fetchWorkflowRunSnapshot(spec.file)
+    const snapshot = await fetchWorkflowRunSnapshot(spec.file, now)
     lastRun = snapshot.lastRun
     currentActivity = snapshot.currentActivity
+    recoveryWindow = snapshot.recoveryWindow
   } catch (e) {
     error = error || e.message
   }
@@ -226,24 +239,29 @@ async function fetchWorkflowFull(spec) {
     ...(spec.file === "bot.yml" ? { current_activity: currentActivity ?? {
       status: "unavailable", window_size: null, runs: [], checked_at: null,
     } } : {}),
+    recovery_window: recoveryWindow,
     error,
   }
 }
 
-async function readSavedAutomationSummary() {
+async function readSavedAutomationSummary(now) {
+  const requestedAt = now()
   try {
-    const { state, runtimeReport } = await readStateWithRuntimeReport()
+    const { state, runtimeReport } = await readStateWithRuntimeReport(undefined, {
+      signal: AbortSignal.timeout(AUTOMATION_STATE_READ_TIMEOUT_MS),
+    })
     const drafts = state?.drafts ?? []
-    const now = Date.now()
-    const lanes = getStateBackend() === "gist"
-      ? { ...recordedBotLaneStarts(state?.run_history, now), checked_at: new Date(now).toISOString() }
+    const observedAt = now()
+    const lanes = !previewConfigured() && getStateBackend() === "gist"
+      ? { ...recordedBotLaneStarts(state?.run_history, observedAt), checked_at: new Date(observedAt).toISOString() }
       : null
     return {
       posting_mode_summary: summarizePostingModes(drafts),
       posting_mode_summary_basis: "policy_recommendations",
-      posting_state_summary: summarizePostingStates(state, { runtimeReport, now }),
+      posting_state_summary: summarizePostingStates(state, { runtimeReport, now: observedAt }),
       posting_mode_error: null,
       saved_bot_lanes: lanes,
+      collection_start: lanes ? { last_at: lanes.alerts, checked_at: requestedAt } : null,
     }
   } catch (e) {
     return {
@@ -252,22 +270,24 @@ async function readSavedAutomationSummary() {
       posting_state_summary: null,
       posting_mode_error: e?.message || String(e),
       saved_bot_lanes: null,
+      collection_start: null,
     }
   }
 }
 
-export async function getAutomationStatus() {
-  const [workflows, beacon, selfHealBeacon, saved, collectionPause] = await Promise.all([
-    Promise.all(WORKFLOWS.map(fetchWorkflowFull)),
+export async function getAutomationStatus({ now = Date.now } = {}) {
+  const [workflows, beacon, selfHealBeacon, { collection_start, ...saved }, collectionPause] = await Promise.all([
+    Promise.all(WORKFLOWS.map(spec => fetchWorkflowFull(spec, now))),
     readRoutineBeacon().catch(() => null),
     readSelfHealBeacon().catch(() => null),
-    readSavedAutomationSummary(),
+    readSavedAutomationSummary(now),
     readCollectionPause(),
   ])
 
   return {
-    workflows,
+    workflows: workflows.map(({ recovery_window, ...workflow }) => workflow),
     collection_pause: collectionPause,
+    collection_recovery: collectionRecoverySummary(collection_start, collectionPause, workflows, now()),
     dashboard_generation_pause: process.env.THEHEAT_PRODUCTION_PAUSED === "1",
     routine: {
       name: ROUTINE.name,
