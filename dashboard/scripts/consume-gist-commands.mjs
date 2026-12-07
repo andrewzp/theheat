@@ -45,18 +45,21 @@ let scan = null
 try { scan = JSON.parse(readFileSync(path.join(inbox, "scan.json"), "utf8")) } catch { scan = null }
 const repo = process.env.GITHUB_REPOSITORY || "andrewzp/theheat"
 const token = process.env.GH_DISPATCH_TOKEN
-let report
+let report, consumptionFailure
 try {
   report = await consumeGistCommands(entries)
 } catch (error) {
-  writeFileSync(reportPath, JSON.stringify({ status: "failed", code: codeOf(error) }) + "\n")
-  console.error(`[gist-consumer] failed: ${codeOf(error)}`)
-  process.exit(2)
+  consumptionFailure = codeOf(error)
+  if (consumptionFailure !== "state_evidence_limit") {
+    writeFileSync(reportPath, JSON.stringify({ status: "failed", code: consumptionFailure }) + "\n")
+    console.error(`[gist-consumer] failed: ${consumptionFailure}`)
+    process.exit(2)
+  }
 }
 let exit = 0
 // Only when the results file holds a non-terminal sender entry (read in the consume step above).
 let outbox = { status: "idle", changes: [], dispatches: [] }
-if (report.outbox_active > 0) {
+if (report?.outbox_active > 0) {
   try { outbox = await runSenderOutbox({ token, repo }) } catch (error) { outbox = { status: "failed", code: codeOf(error) }; exit = 3 }
 }
 if ((outbox.dispatches || []).some(row => row.state !== "dispatched")) exit = 3
@@ -74,6 +77,13 @@ try {
     { discovery: scan?.discovery_cursor })
 }
 catch (error) { settled = { status: "failed", code: codeOf(error) }; exit = 3 }
+if (consumptionFailure) {
+  // A capacity hold leaves new work queued even when older receipts can
+  // be acknowledged. Sender work requires a full editor-sized snapshot.
+  writeFileSync(reportPath, JSON.stringify({ status: "failed", code: consumptionFailure, acknowledged, settled, scan }) + "\n")
+  console.error(`[gist-consumer] failed: ${consumptionFailure}`)
+  process.exit(2)
+}
 // Configuration that leaves commands pending (no/other seal key, legacy writer credential) is visible.
 // Every skip leaves a command unconsumed (configuration, capacity): always visible, never silent.
 const VISIBLE_SKIPS = ["command_seal_key_missing", "command_seal_key_invalid", "command_seal_key_unknown", "route_writer_credential_legacy",

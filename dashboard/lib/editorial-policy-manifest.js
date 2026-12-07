@@ -44,7 +44,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "dashboard/lib/runtime-inventory.js": "f830344e61efc5f05908f44fc523e40de5256d094ceb41cdbd627934b4091321",
     "dashboard/lib/runtime-report.js": "bd1b84fa6f874ae831f348554fc54cc4af9aee396aebc8d85fd0cbc83e89b9d9",
     "dashboard/lib/saved-claim-evidence.js": "4ae8ac7b809fdf97bdcc1af489cdf63188d3276256f871bab5feffcfd98bf5ec",
-    "dashboard/lib/state-store.js": "0dc4d45b3ba8d41102b7f11217b0ff536611daa845313b823e6ba55beafac9cc",
+    "dashboard/lib/state-store.js": "164cec4bc262dfefe8e4b8cc1177a535004a7667e87a5ec3a91b35b472956831",
     "dashboard/lib/temperature-media-timing.js": "00d8c9fb5e595bfe0cf0436a5fa330c2715d90679a9868345e02a385c674e191",
     "data/cities.csv": "f44979e72a1023ba77555264a961ef64db53bff686655acb8cce28b88542f5f8",
     "data/country_codes.json": "563fd9c963633bb169c88bac593ec0ccb4694e31ae0613e37d31d1c07e276a9d",
@@ -353,5 +353,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "53168d44105a20f3645c855f02fde2d0a541494daf75004e2df00d66952de3ad"
+  "source_sha256": "6f6cda665192abba7f811aacc434b04d55b2794922e04d0899d255a4ce65094a"
 }

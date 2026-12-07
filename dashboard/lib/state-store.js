@@ -10,7 +10,7 @@ import { completeGistInventory, inlineGistFileText, rawGistStateReference } from
 import { STATE_DEFAULTS, METADATA_JSON_KEYS, DRAFT_RETENTION } from "./state-contract.js"
 import { decisionRevision, draftIdentity, fingerprint, mergePassiveMaps, passiveComparisonValue, normalizePassiveSnapshots } from "./draft-revisions.js"
 import { decideReconciliation } from "./delivery-reconciliation.js"
-import { activeRouteActivation, assertDirectGistWrite, resultsDocumentFromFiles, routeEffective, routeRecordFromFiles, RouteError } from "./gist-write-route.js"
+import { activeRouteActivation, assertDirectGistWrite, CODE_GENERATION, resultsDocumentFromFiles, routeEffective, routeRecordFromFiles, RouteError } from "./gist-write-route.js"
 
 // Durable fields are generated from Python; this legacy dashboard-only queue
 // remains readable for older local fixtures, but the Python bot no longer uses it.
@@ -621,7 +621,8 @@ async function readRawGistState(gist, file, gistId, { signal, forEdit }) {
   }
 }
 
-async function readGistState({ preserveNumbers = false, forEdit = false, includeRuntimeReport = false, includeRoute = false, includeResults = false, signal } = {}) {
+async function readGistState({ preserveNumbers = false, forEdit = false, includeRuntimeReport = false, includeRoute = false,
+  includeResults = false, resultsWhenOversized = false, signal } = {}) {
   const gistId = configuredGistId()
   if (!gistId) {
     const state = structuredClone(DEFAULT_STATE)
@@ -646,8 +647,19 @@ async function readGistState({ preserveNumbers = false, forEdit = false, include
     throw new Error("Gist state truncation flag is invalid")
   }
   if (!stateFile) throw new Error("state.json not found in Gist")
-  const content = stateFile.truncated ? await readRawGistState(gist, stateFile, gistId, { signal, forEdit: preserveNumbers || forEdit })
-    : inlineGistFileText(stateFile, "state.json")
+  let content = stateFile.truncated ? null : inlineGistFileText(stateFile, "state.json")
+  if (resultsWhenOversized) {
+    const size = stateFile.truncated ? rawGistStateReference(gist, stateFile, gistId)?.bytes
+      : content !== null ? Buffer.byteLength(content, "utf8") : 0
+    if (size > GIST_EDIT_MAX_BYTES) {
+      // Durable receipts share this Gist revision. Their cleanup needs no
+      // state decode and cannot authorize a state edit or sender dispatch.
+      return { route: routeRecordFromFiles(gist.files), resultsDocument: resultsDocumentFromFiles(gist.files) }
+    }
+  }
+  if (stateFile.truncated) {
+    content = await readRawGistState(gist, stateFile, gistId, { signal, forEdit: preserveNumbers || forEdit })
+  }
   if (content === null) throw new Error("Gist inline state does not match its metadata")
   if (!content) {
     throw new Error("state.json not found in Gist")
@@ -691,6 +703,13 @@ export async function patchStateGistFiles(files) {
 // P00c consumer read: one GET with exact numbers, runtime report, route record and results.
 export async function readStateGistSnapshot() {
   return readGistState({ preserveNumbers: true, includeRuntimeReport: true, includeRoute: true, includeResults: true })
+}
+
+export async function readStateGistResults() {
+  const { route, resultsDocument } = await readGistState({ preserveNumbers: true, includeRoute: true, includeResults: true,
+    resultsWhenOversized: true })
+  if (route && CODE_GENERATION < route.generation) throw new RouteError("stale_writer_generation")
+  return resultsDocument
 }
 
 // Model a persisted write followed by a re-read, so each queued command sees exactly the

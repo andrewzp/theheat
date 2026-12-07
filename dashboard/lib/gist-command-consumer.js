@@ -20,7 +20,7 @@ import { confirmDraftDecision } from "./draft-decision-confirm.js"
 import { validGistMedia } from "./gist-media.js"
 import { applyEpisodeCommand } from "./hazard-episodes.js"
 import { applyBulkReject, applyDraftAction, assertExpected, bulkRejectSelected, CONFIRM_ACTIONS, OPERATION_PARAMS, validIdentity } from "./draft-operations.js"
-import { draftMutationSnapshot, mergeDraftIntoState, numericIdentitySha256, patchStateGistFiles, readStateGistSnapshot,
+import { draftMutationSnapshot, mergeDraftIntoState, numericIdentitySha256, patchStateGistFiles, readStateGistResults, readStateGistSnapshot,
   reconciliationNumericSha256, reconciliationSnapshot, reparseGistState, revisionConflict } from "./state-store.js"
 import { feedbackFilename, feedbackInputOf, loadFeedbackStores, patchFeedbackGist, planFeedbackSave } from "./post-feedback.js"
 import { CODE_GENERATION, configuredRouteMode, FEEDBACK_ACTIONS, parseCommandRaw, ROUTE_CONTROL_ACTIONS, producerGenerationCode, RESULTS_FILE, ROUTE_FILE,
@@ -513,12 +513,15 @@ export async function recordSettledRuns(settled, { now = () => new Date(), disco
     files["gist-command-discovery.json"] = { content: JSON.stringify(discovery) }
   }
   if (count) {
-    const document0 = (await readStateGistSnapshot()).resultsDocument
+    const document0 = await readStateGistResults()
     const cutoff = now().getTime() - SETTLED_RUNS_RETENTION_MS
     const merged = Object.entries({ ...document0.settled, ...settled })
       .filter(([, created]) => !(Date.parse(created) < cutoff))
       .sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, MAX_SETTLED_RUNS)
     files[RESULTS_FILE] = { content: resultsFileContent({ ...document0, settled: Object.fromEntries(merged) }) }
+  } else if (Object.keys(files).length) {
+    // A discovery-only PATCH is still performed by the active writer.
+    await readStateGistResults()
   }
   if (Object.keys(files).length) await patchStateGistFiles(files)
   return { recorded: count }
@@ -530,23 +533,31 @@ export async function recordSettledRuns(settled, { now = () => new Date(), disco
 export function acknowledgeable(entries, { stateDocument, feedbackDocument: feedback = { results: {}, rejected: {} } }) {
   const out = []
   for (const entry of entries) {
-    const id = entry.admission?.command_id, digest = entry.admission?.digest
-    if (!Number.isSafeInteger(entry.artifact_id) || typeof id !== "string" || typeof digest !== "string") continue
-    // The admission receipt names the form: route control is settled only in its own namespace.
-    const row = ROUTE_CONTROL_ACTIONS.has(entry.admission.action) ? stateDocument.control?.[id] : (stateDocument.results[id] ?? feedback.results[id])
-    if (row) out.push({ artifact_id: entry.artifact_id, command_id: id, reason: row.digest === digest ? "result_persisted" : "command_id_reused" })
-    else if (stateDocument.rejected[digest]) out.push({ artifact_id: entry.artifact_id, command_id: id, reason: "envelope_rejected" })
+    const id = entry.admission?.command_id, digest = entry.admission?.digest, action = entry.admission?.action
+    if (!Number.isSafeInteger(entry.artifact_id) || typeof id !== "string" || typeof digest !== "string" || !HEX.test(digest)) continue
+    // Match the consumer's namespaces. A state receipt cannot settle a
+    // feedback command that happens to have the same ID.
+    const row = ROUTE_CONTROL_ACTIONS.has(action) ? stateDocument.control?.[id]
+      : FEEDBACK_ACTIONS.has(action) ? feedback.results[id]
+      : action === "draft_update" || action === "reconcile_delivery" ? stateDocument.results[id] : undefined
+    if (["applied", "refused"].includes(row?.status) && typeof row.digest === "string" && HEX.test(row.digest)) {
+      out.push({ artifact_id: entry.artifact_id, command_id: id, reason: row.digest === digest ? "result_persisted" : "command_id_reused" })
+    } else {
+      const rejection = stateDocument.rejected[digest]
+      if (typeof rejection?.code === "string" && CODE.test(rejection.code)) {
+        out.push({ artifact_id: entry.artifact_id, command_id: id, reason: "envelope_rejected" })
+      }
+    }
   }
   return out
 }
 
 export async function acknowledgeArtifacts(entries, { fetchImpl = globalThis.fetch, token, repo, readFeedback = true }) {
-  const stateDocument = (await readStateGistSnapshot()).resultsDocument
+  const stateDocument = await readStateGistResults()
   let feedback = { results: {}, rejected: {} }
-  if (readFeedback) { try { feedback = feedbackDocument(await loadFeedbackStores(null)) } catch { feedback = null } }
-  const candidates = acknowledgeable(entries, { stateDocument, feedbackDocument: feedback ?? { results: {}, rejected: {} } })
-    // Without a readable feedback Gist, only state-recorded artifacts are acknowledged.
-    .filter(row => feedback || stateDocument.results[row.command_id] || stateDocument.control?.[row.command_id] || row.reason === "envelope_rejected")
+  // An unreadable feedback Gist leaves its own command artifacts queued.
+  if (readFeedback) { try { feedback = feedbackDocument(await loadFeedbackStores(null)) } catch { /* no feedback receipts */ } }
+  const candidates = acknowledgeable(entries, { stateDocument, feedbackDocument: feedback })
   const deleted = [], failed = []
   for (const row of candidates) {
     try {
