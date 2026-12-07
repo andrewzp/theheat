@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "257c06755732b05a1589228fae592d9907034280dabcb6a3ae897fb800a28315",
+    "archive_sha256": "3275d3574abe7b8b34edd0259511bb1810786ad08d595aaf8dc14955a90e993e",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -51,7 +51,7 @@
       "src/data/places.py": "c66be0181393620b640f0354d2c7379e427aeacf4c80689b190489022bf2a870",
       "src/data/rainfall_grid.py": "b4698e08e469c04401fe93aae42186c680565f306059cdf29f4ded5b09b2544e",
       "src/data/rainfall_observed.py": "fc87086423060952da628b1ec5ac31a1f9c324f08cf7191fe47328c46d69b4fe",
-      "src/data/rainfall_supply.py": "ca68b5078f504437894fc19bffcdcf07e6b7b066f2649f640ea90f24458cde46",
+      "src/data/rainfall_supply.py": "4ba868dc6b8d24d79b42fff41b4f605e547962c611ba324df6665d60efbd3937",
       "src/data/registry/cities.csv": "f44979e72a1023ba77555264a961ef64db53bff686655acb8cce28b88542f5f8",
       "src/data/registry/country_codes.json": "563fd9c963633bb169c88bac593ec0ccb4694e31ae0613e37d31d1c07e276a9d",
       "src/data/registry/country_names.json": "b2597ac1145b8d764bd9f783c765bbfbfb2d14af7a92e9f483ada7b8353cdc4f",
@@ -121,7 +121,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "d00de7de081e890de2e7062edd17db0066c67cb032d8ca29850dd7f3f10cb9b8",
+    "policy_source_sha256": "66d4b378ab9ba53216a85c088e26990fbdf719496bb9bf1c73953d3ab23a0ab0",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -132,5 +132,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "2d6484b977190c374fdc7f231a056faeb3ae3c9e9351a2a9af304df7ff7f6f05"
+  "runtime_sha256": "3b71cb9f22437b800161458a624f366ca4d8840c7cb7ebaec57ddbe09a2c40ab"
 }

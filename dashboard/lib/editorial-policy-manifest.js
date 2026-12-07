@@ -156,7 +156,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/rainfall_grid.py": "b4698e08e469c04401fe93aae42186c680565f306059cdf29f4ded5b09b2544e",
     "src/data/rainfall_grid_scan.py": "01e7a36faaae7bf527cf54f30ad0a7c35b1005a3a8de55c0ec275f1f6d4e9197",
     "src/data/rainfall_observed.py": "fc87086423060952da628b1ec5ac31a1f9c324f08cf7191fe47328c46d69b4fe",
-    "src/data/rainfall_supply.py": "ca68b5078f504437894fc19bffcdcf07e6b7b066f2649f640ea90f24458cde46",
+    "src/data/rainfall_supply.py": "4ba868dc6b8d24d79b42fff41b4f605e547962c611ba324df6665d60efbd3937",
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "8468d2c22b4386bf1c430f2b05d643a3c67cc1210e51dcb84014b2de4b7ed208",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
@@ -170,7 +170,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/editorial/delegated_media_review.py": "9f8c0c1b73854b856b833a3bf93cb2222ede1b6c7043422723b45e37307bbeec",
     "src/editorial/draft_admission.py": "1dfa2b1dbba6f33f6d3b2874241ce09063e4190568a018af5aac087c0aec6a3a",
     "src/editorial/format_spacing.py": "466731916377f1cd3d0fbcac4ad8e1245df8176566681833dcb81904726bb7f7",
-    "src/editorial/hazard_episodes.py": "b2fe8d2a11b640aedd9926b2ff9567e10ef25c44c95cc2cfa3165c6d02fd21c9",
+    "src/editorial/hazard_episodes.py": "b6625dc93f31a6b2dd8408e9134cfcda439eac79e4c0797fe359aa63c546b72f",
     "src/editorial/hot10_contract.py": "68dbb3c9081af24c7869ede677659a530a701a7270606307b122624a706fa534",
     "src/editorial/marine_evidence.py": "d6c9bb8c7ca12133eefa9ddf6283977c7a86da65ef50869d686c352263c1099d",
     "src/editorial/newsworthiness.py": "173260a8c5eb98e0084a8411545143d84e8ea9802a79c067a53246e76fadb5dd",
@@ -353,5 +353,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "d00de7de081e890de2e7062edd17db0066c67cb032d8ca29850dd7f3f10cb9b8"
+  "source_sha256": "66d4b378ab9ba53216a85c088e26990fbdf719496bb9bf1c73953d3ab23a0ab0"
 }

@@ -229,6 +229,14 @@ def test_retained_report_producer_reaches_ordinary_drain_writer_and_removal_hold
     ("unsupported_summary", None),
     ("wrong_claim", "report_claim_join_mismatch"),
     ("wrong_reference", "report_join_unavailable"),
+    ("missing_places", "report_join_unavailable"),
+    ("invalid_dates", "report_join_unavailable"),
+    ("reversed_window", "report_join_unavailable"),
+    ("mixed_precision", "report_join_unavailable"),
+    ("legacy_no_observation", "report_join_unavailable"),
+    ("changed_observation", "report_join_unavailable"),
+    ("changed_claim_window", "report_join_unavailable"),
+    ("rejoin_legacy_and_withdraw", "report_join_unavailable"),
     ("removed", "report_join_unavailable"),
 ])
 def test_actual_report_consumer_keeps_claim_identity_and_holds(tmp_path, monkeypatch, change, reason):
@@ -246,8 +254,20 @@ def test_actual_report_consumer_keeps_claim_identity_and_holds(tmp_path, monkeyp
     episode = hazard_episodes.assign(ledger, {"hazard": "flood", "issuer": "gdacs", "source_event_id": "target"})
     claim = {"claim_id": "c1", "text": doc["claims"][0]["quote"], "attribution": "Ficta Civil Protection",
              "claim_kind": "flood_occurring", "place_id": "pl-ficta", "window": ["2026-10-28", "2026-10-29"]}
+    observation = {"place_id": "pl-ficta", "window": list(claim["window"]), "evidence_type": "official_flood_report"}
+    if change == "missing_places":
+        del claim["place_id"], observation["place_id"]
+    elif change == "invalid_dates":
+        claim["window"] = observation["window"] = ["2026-02-30", "2026-03-02"]
+    elif change == "reversed_window":
+        claim["window"] = ["2026-10-26", "2026-10-31"]
+        observation["window"] = ["2026-10-29", "2026-10-28"]
+    elif change == "mixed_precision":
+        observation["window"] = ["2026-10-28T06:00:00Z", "2026-10-28T12:00:00Z"]
+    elif change == "wrong_claim":
+        claim["claim_id"] = "different-claim"
     join = hazard_episodes.join_report(ledger, report_sha256=doc["report_sha256"], claim=claim,
-        observation={"place_id": "pl-ficta", "window": claim["window"], "evidence_type": "official_flood_report"},
+        observation=observation,
         episode_id=episode["episode_id"], actor="invented-editor")
     packet = {"target_event_id": row.event_id, "bundle_sha256": hashlib.sha256(
         capture_bundle(row.bundle).serialized.encode()).hexdigest(), "report": doc,
@@ -262,12 +282,43 @@ def test_actual_report_consumer_keeps_claim_identity_and_holds(tmp_path, monkeyp
         doc["claims"][0]["original_language"] = "pt"
     elif change == "unsupported_summary":
         doc["claims"][0]["summary"] = "Invented deaths everywhere"
-    elif change == "wrong_claim":
-        join["claim"]["claim_id"] = "different-claim"
     elif change == "wrong_reference":
         join["report_sha256"] = "d" * 64
-    else:
+    elif change == "legacy_no_observation":
+        join.pop("observation", None)
+    elif change == "changed_observation":
+        join["observation"] = {**observation, "window": ["2026-10-27", "2026-10-29"]}
+    elif change == "changed_claim_window":
+        join["claim"]["window"] = ["2026-10-27", "2026-10-29"]
+    elif change == "rejoin_legacy_and_withdraw":
+        legacy = deepcopy(join)
+        legacy.pop("observation", None)
+        legacy["join_id"] = hazard_episodes._sha([doc["report_sha256"], claim, observation, episode["episode_id"]])[:24]
+        ledger["report_joins"] = [legacy]
+
+        def renew():
+            return hazard_episodes.join_report(ledger, report_sha256=doc["report_sha256"], claim=claim,
+                observation=observation, episode_id=episode["episode_id"], actor="invented-editor")
+
+        renewed = renew()
+        packet["join_ids"] = [renewed["join_id"]]
+        (tmp_path / "report.json").write_text(json.dumps(packet))
+        newsworthiness.attach_human_impact([row], [])
+        assert row.bundle.human_impact[0]["value"] == claim["text"]
+        hazard_episodes.remove_join(ledger, renewed["join_id"], actor="invented-editor")
+        (tmp_path / "report.json").write_text(json.dumps(packet))
+        newsworthiness.attach_human_impact([row], [])
+        assert row.bundle.human_impact == []
+        assert renewed["join_id"] != legacy["join_id"] and not legacy["removed"]
+        before = deepcopy(ledger)
+        assert renew()["removed"] and ledger == before
+    elif change == "removed":
         hazard_episodes.remove_join(ledger, join["join_id"], actor="invented-editor")
+    if change in {"legacy_no_observation", "changed_observation", "changed_claim_window"}:
+        snapshot = deepcopy(ledger)
+        [projected] = hazard_episodes.project_binding(ledger, episode["episode_id"])["report_joins"]
+        assert (projected["status"], projected["reason"]) == ("report_claim_only", "observation_scope_unverified")
+        assert ledger == snapshot
     (tmp_path / "report.json").write_text(json.dumps(packet))
     newsworthiness.attach_human_impact([row], [])
     if reason:

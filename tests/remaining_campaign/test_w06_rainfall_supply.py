@@ -309,6 +309,15 @@ def test_physical_evidence_types_corroborate_only_their_own_claims():
                                    "value": 60})["reason"] == "conflict_visible"
 
 
+@pytest.mark.parametrize("measured", [None, "not recorded", float("nan"), True])
+def test_numeric_join_requires_a_finite_measured_quantity(measured):
+    window = ["2026-10-28T00:00:00Z", "2026-10-29T00:00:00Z"]
+    claim = {"claim_kind": "heavy_rain_amount", "place_id": "ux2", "window": window,
+             "value": 100, "direction": "at_least"}
+    observed = {"evidence_type": "gauge_observed", "place_id": "ux2", "window": window, "value": measured}
+    assert rs.corroboration(claim, observed) == {"corroborates": False, "reason": "value_unverified"}
+
+
 def test_readiness_rows_come_from_retained_scan_details(tmp_path):
     scan = rs.scan_regions(["r1", "r2"], lambda r: {"outcome": "qualified"} if r == "r1" else
                            {"outcome": "access_hold", "hold": "granules_unavailable"},
