@@ -11,6 +11,96 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-07 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 7 07:58Z, `_state_rev` 3717,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~96h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** nothing was drafted or posted since the Dec 6 pull. Five alert runs (Dec 6
+19:25Z, 20:29Z, 22:45Z; Dec 7 03:48Z, 07:55Z). The first three made no writer attempt. The last two made one
+each, both on The Battery, both killed at fact-check. No METAR pair reached triage: `awc_observed` shows
+observed 1, promoted 0 on all five runs. Last post is still Sarh/Mirny (Dec 6 13:22Z), ~26h at this pull.
+
+Killed before pending, with writer text. One event, `coastal_report_8518750_2026-12-07` (The Battery, NY,
+`coastal_observed_report`, score 63 against 60), two texts in two runs:
+- Dec 7 03:50Z, fact-check `incomplete_claim_extraction` (uncovered span "NOAA"; the checker's own verdict was
+  `passed: true`, no failures): "The Battery, NY gauge (NOAA preliminary): 0.95 m above MLLW at 03:42 UTC,
+  7 Dec — 0.62 m (2 ft) above the predicted tide."
+- Dec 7 07:56Z, fact-check `BUNDLE_FACT` on "0.63 m" plus the same uncovered "NOAA": "The Battery, NY gauge
+  (NOAA preliminary): 1.219 m above MLLW at 07:48 UTC, 7 Dec — 0.63 m (2 ft) above the predicted tide." The
+  checker's reason: "The bundle states the difference is 0.629 m, which rounds to 0.63 m, but the tweet's
+  presentation of the difference combined with the exact rounding requires precise arithmetic check". It
+  agrees with the number and fails it.
+
+Held without writer text:
+- **Arctic sea-ice record, `evidence_contract`, score 89 against 60.** `sea_ice_record_arctic_2026-12-05`:
+  extent 10.105 million km², `record_type: lowest`, scope `satellite_archive_lowest`, previous 10.415 (2016).
+  Held in both Dec 7 runs (03:49Z, 07:56Z) on `missing_provenance (raw_signal_dump)`: "An event ID or place
+  name is not a source or source-record identity". The bundle's `source_leg` is null. First sea-ice candidate
+  in this corpus, and the highest score in the log.
+- Baltimore, MD coastal (62), `triage_cap` (`global_cap=1`), Dec 7 07:56Z, behind The Battery.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: Mauna Loa (85, 86; four rows), Burnside Lake (83,
+  twice).
+- Warm anomalies at or over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`), 12 rows across
+  three runs: Stillwater ×2, Des Moines ×2, Necedah, Versailles, Bowling Green, and now Manitoba (Portage
+  Southport 77, Carman ×2, Morden, Winnipeg The Forks). A further 21 anomalies sat one to four points under
+  the gate. Two `record` candidates at 62 and 67 against 72. The warm spell logged Dec 6 has moved north of
+  the border; still none of it reaches the writer.
+- `automatic_policy`: 51 FIRMS fire rows. Score-gate: 2 fire_footprint (63/72).
+- No cyclone and no satellite-rain candidate in the log. The Brazil cell is gone.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the strongest signal of the cycle never got a sentence. An Arctic extent 0.31 million km²
+under the previous low is the kind of elite signal the voice is built for (extreme data as the violation, calm
+register as the punchline), and it stopped at a provenance field. Meanwhile the two writer slots that were
+spent went to a 0.6 m tide residual in New York, written in the frame that has now been killed four times
+running on the same word.
+
+### Observed (not graded)
+**The Battery (killed ×2)** — Baltimore's frame, both times: "gauge (NOAA preliminary): X m above MLLW at
+HH:MM UTC, D Mon — Y m (Z ft) above the predicted tide." 9/9 coastal texts lead with the datum reading. The
+second prints "1.219 m", the raw three-decimal `observed_m` (as Seattle did Dec 3: "1.906 m"); the first rounds
+0.947 to "0.95 m". So gauge precision varies run to run on the same station four hours apart. Residuals are
+two decimals both times (0.619 → "0.62", 0.629 → "0.63"), and "2 ft" is right for once (2.03, 2.06 ft). "NOAA"
+is the uncovered span on both, as on LA (Dec 2) and Seattle (Dec 3): four coastal kills in a row carry it. The
+last coastal text to post was Seattle on Nov 30.
+
+**Arctic sea ice (held, no text)** — nothing to assess for voice. Logged because it is the first of its type
+and outscored everything that did reach the writer by 26 points.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~96h (created Dec 3 15:05Z), strict stale, 3rd cycle past the line. Its "14:30
+  UTC, 3 Dec" reading is four days old. Bot TTL ~Dec 10.
+
+### Patterns
+1. **P_coastal_lead +1 (6 cycles, observational).** Two killed texts, both datum-lead, both with "MLLW" and
+   "NOAA" in copy; one with a three-decimal gauge height. 9/9. Back after three cycles without a coastal text.
+2. **P_metar_card not seen.** No pair or gust text this cycle. Last Dec 6. 1st cycle unseen; absence of
+   opportunity (no pair promoted), not a fix.
+3. **P_event_sat +1 (17 cycles, observational, weak).** The Battery retried on consecutive runs and killed
+   both times, as the Brazil cell was on Dec 5–6. No station repeats in posted copy, because nothing posted.
+4. **P_sat_rain not seen.** No satellite-rain candidate. Last Dec 6. 1st cycle unseen.
+5. **P_close not counted.** No graded draft. Last Dec 3.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: the Arctic sea-ice record is held at `evidence_contract` because the bundle has no source identity
+  (`source_leg: null`). That is a code/bundle fix, outside this routine. Logging only, but it is the one item
+  here with a clock on it.
+- Operator: reject the Yakutsk/Newman draft from the dashboard. Fourth ask; ~96h old and the write path here is
+  still 403.
+- Operator: every coastal text since Dec 2 has died on "NOAA" as an uncovered span (4/4). The P_coastal_lead
+  fix moves the attribution out of the claim sentence; until something changes the type cannot post.
+- Operator: `bundle_capture_too_large` held all 12 anomaly rows that cleared the score gate (2nd cycle).
+- Operator: `absolute_extreme` still has no arming route (86, 85, 83 this cycle).
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped. State
+  gist 7.58 MB at Dec 7 07:56Z, the highest logged, with the size warning on every run.
+
+---
+
 ## 2026-12-06 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 6 13:55Z, `_state_rev` 3700,
