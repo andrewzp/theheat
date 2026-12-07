@@ -10,12 +10,13 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.workflow_clock import install_clocked_python
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/source-health-sentinel.yml"
@@ -62,7 +63,7 @@ def _run_step(workflow, tmp_path: Path, state: Path, *, active: str = "0", list_
     assert step["if"] == "steps.catchup-ready.outputs.eligible == 'true'"
     bindir = tmp_path / "bin"
     bindir.mkdir()
-    (bindir / "python").symlink_to(sys.executable)
+    install_clocked_python(bindir)
     calls = tmp_path / "gh-calls"
     gh = bindir / "gh"
     gh.write_text(

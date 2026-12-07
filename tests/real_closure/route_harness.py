@@ -25,6 +25,7 @@ import shutil
 import subprocess
 import sys
 from typing import Any
+from tests.workflow_clock import clocked_python, current_clock_metadata
 
 ROOT = Path(__file__).resolve().parents[2]
 DASHBOARD = ROOT / "dashboard"
@@ -80,8 +81,12 @@ def fixture_state(count: int = 2) -> dict:
 
 
 def base_env() -> dict[str, str]:
-    return {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", "/tmp"),
-            "LC_ALL": "C", "TZ": "UTC", **ADMISSION_KIDS}
+    env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": os.environ.get("HOME", "/tmp"),
+           "LC_ALL": "C", "TZ": "UTC", **ADMISSION_KIDS}
+    if os.environ.get("THEHEAT_TIME_TRAVEL_DAYS"):
+        preload = (DASHBOARD / "tests/helpers/route-fixture-clock.mjs").as_uri()
+        env.update(NODE_OPTIONS=f"--import {preload}", THEHEAT_ROUTE_TEST_CLOCK=json.dumps(current_clock_metadata()))
+    return env
 
 
 def root_env() -> dict[str, str]:
@@ -135,7 +140,7 @@ def admit_all(root: Path, *, inboxes: list[Path] | None = None) -> list[dict]:
         base = inboxes[index] if inboxes else root / "inbox"
         out_dir = base / f"run{index:04d}"
         env = base_env() | {"THEHEAT_COMMAND_INPUT": item["body"]["inputs"]["command"]}
-        done = subprocess.run([sys.executable, "-m", "src.commands.gist_commands", "admit", "--out", str(out_dir)],
+        done = subprocess.run(clocked_python("-m", "src.commands.gist_commands", "admit", "--out", str(out_dir)),
                               cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
         assert done.returncode == 0, done.stderr
         result = json.loads(done.stdout)
