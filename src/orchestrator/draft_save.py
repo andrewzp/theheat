@@ -15,7 +15,7 @@ from src.editorial.approval import (
 )
 from src.editorial.newsworthiness import detect_impact_citation
 from src.editorial.revisions import (
-    authorize_draft, has_observed_report_delivery_record, has_pending_delivery_evidence, review_is_current,
+    authorize_draft, has_pending_delivery_evidence, review_is_current,
 )
 from src.editorial.scoring import EditorialScore
 from src.orchestrator.caps import CITY_COOLDOWN_DAYS
@@ -28,7 +28,7 @@ from src.orchestrator.common import (
 from src.orchestrator.dedup import (
     _posted_city_within_days,
     _same_day_already_posted,
-    _same_day_pending_matches,
+    _same_day_pending_matches, observed_report_delivery_held,
 )
 from src.orchestrator.suppression import _current_suppression_ctx, _record_downstream_suppression, _record_save_rejection
 from src.state_schema import BotState
@@ -79,7 +79,7 @@ def can_draft_candidate(bot_state: BotState, candidate, *, after_pending_cleanup
         return False, "duplicate_draft"
     if event_id and _state.is_duplicate(bot_state, event_id):
         return False, "duplicate_posted"
-    if has_observed_report_delivery_record(bot_state, getattr(candidate, "legacy_type", ""), event_id):
+    if observed_report_delivery_held(bot_state, getattr(candidate, "legacy_type", ""), event_id):
         return False, "publication_history"
 
     from src.data import coastal_observed, rainfall_observed
@@ -197,7 +197,7 @@ def save_draft(
     from src.editorial.policy import current_editorial_policy
 
     clock = _utc_now()
-    if has_observed_report_delivery_record(bot_state, tweet_type, event_id):
+    if observed_report_delivery_held(bot_state, tweet_type, event_id):
         return False
     from src.data import nws_completed_rainfall, rainfall_observed
     rainfall_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text,
@@ -456,7 +456,7 @@ def save_draft(
             return False
     if daily_report and c3s_daily_record.current_draft_hold(draft, clock=_utc_now, live=False, for_save=True):
         return False
-    if has_observed_report_delivery_record(bot_state, tweet_type, event_id):
+    if observed_report_delivery_held(bot_state, tweet_type, event_id):
         return False
     bot_state["drafts"] = plan.state["drafts"]
     for decision in plan.suppressions:

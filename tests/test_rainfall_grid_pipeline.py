@@ -819,12 +819,14 @@ def test_coastal_history_known_before_ranking_leaves_the_writer_slot_available(
 
 
 @pytest.mark.parametrize("first", ["gpm_imerg", "water_levels"])
-@pytest.mark.parametrize(("phase", "arrival"), [
-    ("unknown", "before_ranking"), ("not_sent", "before_ranking"),
-    ("unknown", "source_reread"), ("unknown", "save_reread"),
+@pytest.mark.parametrize(("phase", "arrival", "history"), [
+    ("unknown", "before_ranking", "ledger"), ("not_sent", "before_ranking", "ledger"),
+    ("unknown", "source_reread", "ledger"), ("unknown", "save_reread", "ledger"),
+    ("unknown", "before_ranking", "padded-ledger"), ("unknown", "source_reread", "padded-ledger"),
+    ("unknown", "save_reread", "padded-ledger"), ("confirmed", "before_ranking", "padded-posted"),
 ])
 def test_exact_delivery_record_holds_before_a_rainfall_or_coastal_writer(
-    monkeypatch, ordinary_grid_world, first, phase, arrival,
+    monkeypatch, ordinary_grid_world, first, phase, arrival, history,
 ):
     from dataclasses import replace
 
@@ -837,7 +839,10 @@ def test_exact_delivery_record_holds_before_a_rainfall_or_coastal_writer(
 
     def retain_delivery():
         [event] = nominated
-        state["publish_ledger"][event] = evidence
+        if history == "padded-posted":
+            state["posted_events"].append(" " + event + " ")
+        else:
+            state["publish_ledger"][event if history == "ledger" else " " + event + " "] = evidence
 
     name = "run_gpm_imerg" if first == "gpm_imerg" else "run_water_levels"
     original = getattr(module, name)
@@ -869,7 +874,10 @@ def test_exact_delivery_record_holds_before_a_rainfall_or_coastal_writer(
     assert sources["water_levels"]["promoted"] == sources["gpm_imerg"]["promoted"] == 1
     assert held["writer_attempted"] == int(arrival == "save_reread")
     assert held["drafted"] == 0
-    assert state["publish_ledger"][held_event] == {"phase": phase}
+    if history == "padded-posted":
+        assert " " + held_event + " " in state["posted_events"]
+    else:
+        assert state["publish_ledger"][held_event if history == "ledger" else " " + held_event + " "] == evidence
     assert not transport.x_posts and transport.gist_patches == 0
     if arrival == "save_reread":
         assert models.stages() == ["writer", "safety", "fact_check", "critic"] and state["drafts"] == []
@@ -886,7 +894,10 @@ def test_exact_delivery_record_holds_before_a_rainfall_or_coastal_writer(
     assert draft["event_id"] != held_event
     send(monkeypatch, ordinary_grid_world)
     assert draft["status"] == "posted" and transport.x_posts == [draft["text"]]
-    assert state["publish_ledger"][held_event] == {"phase": phase}
+    if history == "padded-posted":
+        assert " " + held_event + " " in state["posted_events"]
+    else:
+        assert state["publish_ledger"][held_event if history == "ledger" else " " + held_event + " "] == evidence
 
 
 @pytest.mark.parametrize("concurrent", [False, True])

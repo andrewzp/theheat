@@ -2,11 +2,31 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from datetime import datetime, timedelta
+from typing import Any
 from src.data.places import draft_place_id
 
 from src.orchestrator.common import _parse_iso_utc, _utc_now
+
+
+
+def observed_report_delivery_held(state: Mapping[str, Any], kind: str, event_id: str) -> bool:
+    """Match the source event to retained delivery evidence before paying to write."""
+    from src.data.coastal_observed import KIND as COASTAL
+    from src.data.rainfall_observed import KIND as RAINFALL
+    from src.editorial.revisions import has_observed_report_delivery_record
+
+    if kind not in (COASTAL, RAINFALL) or not isinstance(event_id, str) or not (identity := event_id.strip()):
+        return False
+    if has_observed_report_delivery_record(state, kind, identity):
+        return True
+    ledger = state.get("publish_ledger", {})
+    posted = state.get("posted_events", [])
+    histories = (ledger if isinstance(ledger, dict) else (), posted if isinstance(posted, list) else ())
+    # The existing sender recognizes legacy whitespace aliases. A matching
+    # key is delivery evidence even when its draft has left retention.
+    return any(isinstance(key, str) and key.strip() == identity for keys in histories for key in keys)
 
 
 def _same_place(draft: dict, city: str, place_id: str, resolved_place_id: str | None) -> bool:

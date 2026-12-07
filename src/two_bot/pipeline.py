@@ -12,7 +12,7 @@ from typing import Any
 
 from src import config
 from src.data.firms import FireEvent
-from src.editorial.revisions import accepted_writer_observation, fingerprint, has_observed_report_delivery_record, text_hash
+from src.editorial.revisions import accepted_writer_observation, fingerprint, text_hash
 from src.state_schema import BotState
 from src.two_bot import critic, fact_check, memory, request_archive, writer
 from src.two_bot.bundle_capture import BundleCapture
@@ -487,6 +487,7 @@ def generate_draft(
             return None
         from src.editorial import nino12_monthly_story as nino12
         from src.orchestrator.common import _utc_now
+        from src.orchestrator.dedup import observed_report_delivery_held
 
         monthly_nino12 = nino12.is_nino12(bundle)
         if monthly_nino12:
@@ -503,7 +504,7 @@ def generate_draft(
                 _record_kill("nino12_source", hold)
                 return None
         from src.data import coastal_observed
-        if has_observed_report_delivery_record(state, bundle.signal_kind, bundle.event_id):
+        if observed_report_delivery_held(state, bundle.signal_kind, bundle.event_id):
             _record_kill("publication_history", "event_has_retained_delivery_history")
             return None
         if bundle.signal_kind == coastal_observed.KIND:
@@ -620,7 +621,7 @@ def generate_draft(
                         or c3s_daily_record.current_bundle_hold(bundle, clock=_utc_now, live=False)):
                 _record_kill("c3s_daily_source", hold)
                 return None
-        if has_observed_report_delivery_record(state, bundle.signal_kind, bundle.event_id):
+        if observed_report_delivery_held(state, bundle.signal_kind, bundle.event_id):
             _record_kill("publication_history", "event_has_retained_delivery_history")
             return None
         samples = 1 if strict_source else _writer_samples()

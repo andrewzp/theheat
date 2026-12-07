@@ -235,8 +235,8 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/common.py": "ffa903d78a86aca43fbde030a49e332a578d13287e667ac297f17c934b39c598",
     "src/orchestrator/cyclone_episodes.py": "92a9fc41d5b1bdc67ed0e210243825d354c5f3579b1f0b885a12f0e78bbcdf0e",
     "src/orchestrator/cyclones.py": "389c6441db0839763b6a9cd42146f75e3ab14d1179125d60a9c368eb1e03697d",
-    "src/orchestrator/dedup.py": "e8f1d6f8f151d679df2d9d762fc7de0976c9696dd4311a1073efb55a12aaafd7",
-    "src/orchestrator/draft_save.py": "aad0c2829c4784351d9059e8a6b293487723acbdf491828ea95d6d4ca6408305",
+    "src/orchestrator/dedup.py": "6c916690218c3e25ffca68ea7fc4df9d5c503e1291f9f3ee61c58ea2190013ea",
+    "src/orchestrator/draft_save.py": "7e309db5267d1f4f62b2126e9761013948087982210aa25d92d3da544af956ec",
     "src/orchestrator/fire_episodes.py": "5908990bc93dc5b7810101be6138765a29a60b0e735aef338cb869bc6cebf6a1",
     "src/orchestrator/ghcn_source_result_client.py": "d30d22b50ffd270f647187e11fc8b17fe7f7dff28368e492b1d86fc0131cf1cd",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
@@ -333,7 +333,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/json_utils.py": "f29e09dcfaee2001469bbaaaf9a820dfd71cac975a4806914e7a2ae4313d087e",
     "src/two_bot/memory.py": "e21d81280e972adf6d5499b0220291b6da2ab585a1b43e96c03c2a6fb4e3aee1",
     "src/two_bot/multisignal.py": "6faa78ed3c5d94b4bb9305e12f4a61d370e212fddee47190b15997b52fbb243e",
-    "src/two_bot/pipeline.py": "ffaaf86b952a849133c50fc33f334b19f78f2b91460be903ee70e4497a5d2ba1",
+    "src/two_bot/pipeline.py": "5390241370136e5c6a38455b0308540e86ac99d9e89180de0b4abc346cc12941",
     "src/two_bot/prompts/__init__.py": "b08ec3ae2e477637b1fa3aa7f04935b7744b5ea7548bb384965e20ade7fabd2b",
     "src/two_bot/prompts/critic_prompt.py": "a6993c558cd459c549f5a707aa51e034e4bd2b458c9dd8ccd180041303760439",
     "src/two_bot/prompts/fact_check_prompt.py": "620cf3218d6314466fb6ba80fcfa728df96b1475a57d6a149dadf0652c69ed67",
@@ -353,5 +353,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "4486d951a03812dfff2aac7b465f9b2abd1297d4ab84b6524166dbf863faddfb"
+  "source_sha256": "53168d44105a20f3645c855f02fde2d0a541494daf75004e2df00d66952de3ad"
 }
