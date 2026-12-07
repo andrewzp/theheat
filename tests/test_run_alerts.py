@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
+
 from src.editorial.scoring._shared import EditorialScore
 from src.state import DEFAULT_STATE
 from src.two_bot.types import StoryBundle, TriageCandidateBundle
@@ -61,14 +63,25 @@ def _candidate(
     )
 
 
-def test_run_alerts_drafted_count_comes_from_drain_only(monkeypatch, capsys):
+@pytest.mark.parametrize("case,counts", [
+    ("empty", "queued=0 slots_used=0 pre_writer_returns=0 writer_dispatches=0 check_dispatches=0 drafts=0"),
+    ("held", "queued=1 slots_used=0 pre_writer_returns=1 writer_dispatches=0 check_dispatches=0 drafts=0"),
+    ("checked", "queued=1 slots_used=1 pre_writer_returns=0 writer_dispatches=1 check_dispatches=1 drafts=0"),
+    ("saved", "queued=1 slots_used=1 pre_writer_returns=0 writer_dispatches=1 check_dispatches=0 drafts=1"),
+    ("truncated", "queued=1 slots_used=1 pre_writer_returns=0 writer_dispatches=unknown check_dispatches=unknown drafts=0"),
+])
+def test_run_alerts_drafted_count_comes_from_drain_only(monkeypatch, capsys, case, counts):
     """Source runner return values must not inflate the final saved count."""
     import importlib
+
+    from src.two_bot.trial_budget import provider_call
 
     alerts_mod = importlib.import_module("src.orchestrator.run_alerts")
 
     monkeypatch.setattr(alerts_mod.open_meteo, "load_cities", lambda: [])
     monkeypatch.setattr(alerts_mod, "cities_to_state_map", lambda cities: {})
+    if case == "truncated":
+        monkeypatch.setattr("src.two_bot.call_inventory.MAX_JOIN_ROWS", 1)
 
     for name in (
         "run_extreme_signals",
@@ -101,20 +114,41 @@ def test_run_alerts_drafted_count_comes_from_drain_only(monkeypatch, capsys):
     ):
         monkeypatch.setattr(alerts_mod, name, lambda *args, **kwargs: 1)
 
-    monkeypatch.setattr(
-        alerts_mod,
-        "_drain_and_write_triage_queue",
-        lambda *args, **kwargs: 2,
-    )
+    def supply_fixture(state, *_):
+        if case != "empty":
+            state["_triage_queue"] = [_candidate(event_id="private editorial fixture")]
+        return 5  # Source return values do not count as drafts.
+
+    def drain(state, *_, candidate_budget, **_kwargs):
+        candidates = state.pop("_triage_queue", [])
+        if not candidates:
+            return 0
+        key = candidate_budget.key_for(candidates[0])
+        assert candidate_budget.reserve(key)
+        if case in {"checked", "saved", "truncated"}:
+            provider_call("writer", "anthropic", {"model": "private model fixture"}, lambda **_: "fixture")
+        if case in {"checked", "truncated"}:
+            provider_call("critic", "google", {"model": "private model fixture"}, lambda **_: "fixture")
+        candidate_budget.settle(key, writer_started=(case != "held"))
+        return int(case == "saved")
+
+    monkeypatch.setattr(alerts_mod, "run_gpm_imerg", supply_fixture)
+    monkeypatch.setattr(alerts_mod, "_drain_and_write_triage_queue", drain)
     monkeypatch.setattr(
         alerts_mod,
         "_prune_weakest_cycle_drafts",
         lambda bot_state, drafts_before, current_run, drafted, **kwargs: drafted,
     )
 
-    alerts_mod.run_alerts(_fresh_state(), current_run={"sources": []})
+    run = {"sources": []}
+    alerts_mod.run_alerts(_fresh_state(), current_run=run)
 
-    assert "[alerts] Done. Saved 2 drafts." in capsys.readouterr().out
+    output = capsys.readouterr().out
+    assert f"[alerts] Done. Saved {int(case == 'saved')} drafts." in output
+    assert [line for line in output.splitlines() if line.startswith("[alerts] Draft flow:")] == [f"[alerts] Draft flow: {counts}"]
+    assert "private editorial fixture" not in output and "private model fixture" not in output
+    operation = next(row for row in run["operation_costs"] if row["operation"] == "alerts")
+    assert operation["candidate_attempts"]["used"] == int(case in {"checked", "saved", "truncated"})
 
 
 def test_source_run_gets_drafted_credit_after_drain(monkeypatch):

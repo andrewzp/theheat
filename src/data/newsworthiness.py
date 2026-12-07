@@ -98,7 +98,7 @@ def news_discovery_allowance() -> OperationAllowance:
 
 
 class _MalformedGroundedSearch(ValueError):
-    """A returned search response that could not be read as a list."""
+    """A returned search response without a usable list structure."""
 
 
 def _counted(allowance: OperationAllowance, stage: str, call, *args):
@@ -295,11 +295,15 @@ def _parse_grounded(raw: str) -> list[dict]:
         raise _MalformedGroundedSearch("malformed_grounded_search_response") from None
     if not isinstance(parsed, list):
         raise _MalformedGroundedSearch("malformed_grounded_search_response")
+    # An explicit empty list is valid. A nonempty prefix with no typed item
+    # is malformed. Recognized structure and eligible story kinds are separate.
+    items = [item for item in parsed[:6] if isinstance(item, dict)
+             and isinstance(item.get("kind"), str) and item["kind"].strip()]
+    if parsed and not items:
+        raise _MalformedGroundedSearch("malformed_grounded_search_response")
     events: list[dict] = []
-    for item in parsed[:6]:
-        if not isinstance(item, dict):
-            continue
-        if item.get("kind") not in NEWS_KINDS:
+    for item in items:
+        if item["kind"] not in NEWS_KINDS:
             continue
         raw_place = item.get("place")
         place = raw_place if isinstance(raw_place, dict) else {}

@@ -774,7 +774,7 @@
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/jtwc.py": "1ad213e88299c9333c149cde0dbfd28d689e31b89e1c51440995536c64776e56",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
-    "src/data/newsworthiness.py": "c5113e39b0ad706f51f99507597a541da830a27dd1dfce50a07bbab840eff574",
+    "src/data/newsworthiness.py": "43a960d99ee868c104282936d741219876b600a73de5b819abe660cc6ec62c2f",
     "src/data/nhc.py": "2cfa04ab49bd13c1231e298fa2d0e08fd833e649b93f265199ffe5a4071a7ab1",
     "src/data/nhc_advisory.py": "c54a764d194d376a39e98c87af40d1911dbc9f088817a2c36416b399b6e45acf",
     "src/data/nino12_monthly_capture.py": "ccaf5faaf466cb24337d886b98c88c0bd485cd3d92072071f45c50cfbabaa042",
@@ -807,7 +807,7 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "a857b35a78fe275e2854a1e8275de2a5f79a9678deecdaeca394355820563c7d",
-    "src/orchestrator/run_alerts.py": "a11e69d9896f9e8de4414b71854bf4af6ecd6541791a5d86b913eaa7fb7bc548",
+    "src/orchestrator/run_alerts.py": "94d4da2ae77657cea7a83331c385b56ba3070458c52b69c43c88271e1c58bb51",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/climate_indices.py": "e46485639d62d426b5d55b6f02191a47b0434bb31eb23e8f4a6bece33e980208",
@@ -823,7 +823,7 @@
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
     "src/orchestrator/sources/methane.py": "93647684e6a3c47e429cd9457d9fe806bfa9414bd4d6f3acfd095ded587396e6",
-    "src/orchestrator/sources/newsworthiness.py": "847ec9f11afff489b703a2ae77f2ca7a3bcc18b938c2782d2e9c40f8f2a7dbfb",
+    "src/orchestrator/sources/newsworthiness.py": "b26dac03f9c50c5b11ebb318f6aa2b18932c8617812a13762ddc48179a14a50d",
     "src/orchestrator/sources/nhc_advisory.py": "e14956f0d72e576e851efec730ae97459d1f4ca10aaba14fedb3dd98d1c5a1e4",
     "src/orchestrator/sources/nifc.py": "0e48c67154e1a38fe38e827623187c04dd412ad5a30b215daa9395179fbd8fdb",
     "src/orchestrator/sources/nsidc_snow.py": "ddd091dae3900c5bce378010aab09709186c0c6774813bf2766026d269119a5d",
@@ -845,5 +845,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "e7ee0033baa98b9c557fd28ebc6d7bc3c21e8dd81d662b27ead4f41ad53da116"
+  "registry_sha256": "7b742c68fa51aa8f917e08d597cd19af25a693f66019737871b9d13650e195b2"
 }

@@ -15,6 +15,7 @@ from src.orchestrator.candidate_budget import CandidateBudget
 from src.orchestrator.sources import co_ops
 from src.orchestrator.triage_queue import _drain_and_write_triage_queue
 from src.two_bot import fact_check, pipeline
+from src.two_bot.fact_check import fact_check as required_fact_check
 from src.two_bot.types import MemorySlice
 from src.two_bot.writer import write_tweet
 from src.voice import safety
@@ -113,6 +114,38 @@ def test_coastal_checker_distinguishes_a_tide_reference_from_future_weather(worl
     assert "future water levels" in contents
     assert "TWEET DRAFT:\n" + text + "\n" in contents
     assert bundle.to_dict() == unchanged
+
+
+def test_expiry_during_safety_is_a_local_recheck_not_a_model_verdict(world, monkeypatch, capsys):
+    bundle = collect(world)
+    _, state, _, called, stages = world
+    expires = datetime.fromisoformat(bundle.when) + source.MAX_AGE
+
+    def no_fact_provider(*args, **kwargs):
+        pytest.fail("An expired coastal sample reached the factual-check provider")
+
+    with freeze_time(NOW) as clock:
+        def delayed_safety(*args, **kwargs):
+            verdict = stages[1](*args, **kwargs)
+            clock.move_to(expires + timedelta(seconds=1))
+            return verdict
+
+        monkeypatch.setattr(safety, "check_llm", delayed_safety)
+        monkeypatch.setattr(fact_check, "fact_check", required_fact_check)
+        monkeypatch.setattr(fact_check, "_call_gemini", no_fact_provider)
+        outcome = {}
+        assert pipeline.generate_draft(bundle, state, result_out=outcome) is None
+
+    assert called == ["writer", "safety"]
+    assert outcome["kill_stage"] == "fact_check"
+    packet = outcome["rejected_candidate"]
+    assert packet["status"] == "retained"
+    assert packet["verdict"]["check_path"] == "local_precheck"
+    assert packet["verdict"]["failures"] == ["coastal_text_source_invalid"]
+    log = capsys.readouterr().out
+    assert "check_path=local_precheck" in log and "local_check_phase=after_safety" in log
+    assert "local_rules=coastal_text_source_invalid" in log
+    assert "rejection_kind=local_deterministic" in log and COPY not in log
 
 
 def drain(world, *, now=NOW):

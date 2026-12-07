@@ -107,13 +107,14 @@ def test_actual_model_verdict_logs_only_the_fixed_rejection_kind(stages, monkeyp
     bundle.human_impact = []
     stages[2].return_value = pipeline.fact_check.interpret_response(TEXT, json.dumps({
         "passed": False,
-        "failures": ["invented reason rejection_kind=output_contract"],
+        "failures": ["invented reason rejection_kind=output_contract", "coastal_date_label_conflict"],
         "extracted_claims": [{"text": "361 MW", "kind": "number"}],
     }), state, bundle=bundle)
     dispatch_failure(monkeypatch, state, bundle, {})
     line = next(line for line in capsys.readouterr().out.splitlines() if "Fact-check rejected" in line)
     assert "rejection_kind=model_verdict" in line and "output_contract" not in line
     assert "invented reason" not in line and TEXT not in line
+    assert "coastal_date_label_conflict" not in line and "local_check_phase" not in line
     assert [call.call_count for call in stages] == [1, 1, 1, 0]
 
 

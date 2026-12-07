@@ -278,6 +278,7 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
     # included); a later independent operation starts with its own.
     from src.orchestrator.candidate_budget import CandidateBudget
     from src.two_bot.call_inventory import operation_cost_row, operation_scope, record_operation_cost
+    queued_count = len(cast(dict, bot_state).get("_triage_queue", []))
     alerts_budget = CandidateBudget.for_operation("alerts")
     with warning_context, operation_scope("alerts") as cost_join:
         try:
@@ -287,8 +288,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
             )
         finally:
             # Persisted with the run, so an interrupted request survives a reload.
-            record_operation_cost(current_run, operation_cost_row(
-                "alerts", join=cost_join, candidate_budget=alerts_budget))
+            selection_cost = operation_cost_row("alerts", join=cost_join, candidate_budget=alerts_budget)
+            record_operation_cost(current_run, selection_cost)
 
     pruned_event_ids: set = set()
     drafted = _prune_weakest_cycle_drafts(
@@ -308,5 +309,20 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
     # gate, including this unfinished run when both mode also visits Hot 10.
     from src.orchestrator.hot10 import _run_twitter_metrics
     _run_twitter_metrics(bot_state, current_run)
+
+    # Public workflow logs need only operation-local counts to distinguish
+    # empty selection, pre-writer refusal and checked drafts that did not survive.
+    # Counts cover the recorded operation window; cached checks need no dispatch.
+    # A truncated join cannot prove stage totals.
+    requests = selection_cost["requests"]
+    stages = requests["by_stage"]
+    writer_dispatches: int | str = "unknown"
+    check_dispatches: int | str = "unknown"
+    if not requests["truncated"]:
+        writer_dispatches = stages.get("writer", {}).get("requests", 0)
+        check_dispatches = sum(stages.get(name, {}).get("requests", 0) for name in ("safety", "fact_check", "critic"))
+    print(f"[alerts] Draft flow: queued={queued_count} slots_used={alerts_budget.attempts} "
+          f"pre_writer_returns={alerts_budget.refused_before_writer} writer_dispatches={writer_dispatches} "
+          f"check_dispatches={check_dispatches} drafts={drafted}")
     print(f"[alerts] Done. Saved {drafted} drafts.")
     return bot_state
