@@ -86,8 +86,9 @@ def projection(authority, *, now):
     rows = []
     for ref in config["current_reports"]:
         try:
-            receipt, document = session.read_current(ref["lineage_id"], ref["report_sha256"])
+            receipt, document, sources = session.read_current_with_excerpt_sources(ref["lineage_id"], ref["report_sha256"])
             row = review_projection(receipt, document)
+            row["excerpt_sources"] = sources
             row["episode_reference"] = frozen(ref["episode_reference"])
             row["expected_policy_sha256"] = digest(current_editorial_policy())
             with authority.projections._connection() as c:

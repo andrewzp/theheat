@@ -152,6 +152,42 @@ def test_review_status_needs_trusted_actual_decision_not_caller_label(repository
     assert claim["source_review"]["status"] == "pending"
 
 
+@pytest.mark.parametrize(("source", "original_source", "link"), [
+    ("https://example.test/measurements", None, True),
+    ("https://example.test/rank", "https://example.test/rank", True),
+    ("https://example.test/rank", "https://example.test/wrong", False),
+    ("http://example.test/legacy", None, False),
+    (None, None, False),
+])
+def test_report_review_binds_links_to_retained_excerpts(repository, source, original_source, link):
+    repo = repository[1]
+    session, document, _ = report_fixture(repo)
+    claim = document["claims"][0]
+    anchor = claim["anchors"][0]
+    metadata = meta(source_url=source)
+    if original_source:
+        original = b"<p>Invented agency bulletin</p>"
+        original_receipt = session.retain_artifact(original, declared_sha256=hashlib.sha256(original).hexdigest(),
+            metadata=meta(media_type="text/html", source_url=original_source))
+        metadata.update(original_artifact_id=original_receipt.snapshot_id,
+                        extraction=dict(method="fixture", version="1", section="rank"))
+        document["artifact_refs"].append(original_receipt.snapshot_id)
+    excerpt = session.retain_artifact(anchor["text"].encode(), declared_sha256=anchor["content_sha256"],
+                                      metadata=metadata)
+    document["artifact_refs"].remove(anchor["artifact_id"])
+    document["artifact_refs"].append(excerpt.snapshot_id)
+    anchor["artifact_id"] = excerpt.snapshot_id
+    head = session.retain_revision(document, expected_head=None, operation_id=str(uuid4()))["report_sha256"]
+    authority, _ = authority_fixture(repo, head)
+
+    row, = domain.projection(authority, now=NOW)["reports"]
+    assert row["report_sha256"] == head
+    assert row["excerpt_sources"] == ({excerpt.snapshot_id: source} if link else {})
+    assert row["claims"][0]["excerpts"][0]["artifact_id"] == excerpt.snapshot_id
+    assert "source_review_pending" in row["claims"][0]["holds"]
+    assert row["generation_available"] is row["publication_enabled"] is False
+
+
 @pytest.mark.parametrize("mode", ["text", "offset", "hash", "boolean_offset", "missing_artifact", "gold", "geometry", "nan", "oversize", "translation_label"])
 def test_bad_report_evidence_never_enters_storage(repository, mode):
     session, document, _ = report_fixture(repository[1])

@@ -35,6 +35,84 @@ test("source wording is escaped, translation remains unreviewed and unknown time
   assert.match(html, /<details><summary>Original source wording/)
 })
 
+test("each excerpt links only to its own safe retained source", () => {
+  const report = { source_url: "https://example.test/daily", source_label: "Invented agency",
+    excerpt_sources: { daily: "https://example.test/daily", rank: "https://example.test/rank?month=12&view=daily",
+      unsafe: "javascript:alert(1)", insecure: "http://example.test/normal" },
+    claims: [{ claim_id: "rain", summary: "Daily rain", kind: "source_reported_observation", attribution: "Invented agency",
+      original_language: "ja", excerpts: [{ artifact_id: "daily", text: "Daily rain cell" },
+        { artifact_id: "rank", text: "Earlier record cell" }, { artifact_id: "unsafe", text: "Unsafe source cell" },
+        { artifact_id: "insecure", text: "Insecure source cell" }, { artifact_id: "missing", text: "Unlinked source cell" }],
+      times: {}, holds: ["translation_review_pending", "source_review_pending"] }] }
+  const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
+  assert.match(html, /Daily rain cell<\/blockquote><p><a href="https:\/\/example\.test\/daily"/)
+  assert.match(html, /Earlier record cell<\/blockquote><p><a href="https:\/\/example\.test\/rank\?month=12&amp;view=daily"/)
+  assert.doesNotMatch(html, /href="(?:javascript:|http:)|(?:Unsafe|Insecure|Unlinked) source cell<\/blockquote><p><a/)
+  assert.equal((html.match(/Open source for this excerpt \(new tab\)/g) || []).length, 2)
+  assert.match(html, /translation review pending/)
+})
+
+test("report detail exposes the retained source and exact saved report version", () => {
+  const report = {
+    source_label: "Invented national agency",
+    source_url: "https://example.test/reports/current",
+    lineage_id: "fixture:report-1",
+    report_sha256: "a".repeat(64),
+    claims: [],
+  }
+  const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
+  assert.match(html, /href="https:\/\/example\.test\/reports\/current"/)
+  assert.match(html, /target="_blank"/)
+  assert.match(html, /rel="noreferrer noopener"/)
+  assert.match(html, /Invented national agency/)
+  assert.match(html, /fixture:report-1/)
+  assert.match(html, new RegExp(report.report_sha256))
+})
+
+test("report detail shows the source's quantity, place scope and separate issuance clock", () => {
+  const report = { claims: [{ claim_id: "reading", summary: "Invented rain gauge report", kind: "source_reported_observation",
+    attribution: "Invented agency", original_language: "en",
+    quantity: { value: 11.53, unit: "in", operator: "reported", scope: "period_total" },
+    geography: { reported_scope: "Riverbend gauge, West County", role: "reported_footprint" },
+    times: {
+      event_start: { original: "2 a.m. local, May 3" },
+      event_end: { original: "2 a.m. local, May 5" },
+      issued_at: { original: "2:02 a.m. local, May 5" },
+    },
+    holds: ["provisional_measurement"] }] }
+  const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
+  assert.match(html, /<dt>Reported amount<\/dt><dd>11\.53 in \(period total\)/)
+  assert.match(html, /<dt>Reported scope<\/dt><dd>Riverbend gauge, West County/)
+  assert.match(html, /<dt>Issued at<\/dt><dd>2:02 a\.m\. local, May 5/)
+  assert.match(html, /2 a\.m\. local, May 3/)
+  assert.match(html, /2 a\.m\. local, May 5/)
+  assert.match(html, /Still needed: provisional measurement/)
+  report.claims[0].quantity = { value: 0, unit: "in", operator: "at_least", scope: "unknown" }
+  const lowerBound = renderToStaticMarkup(createElement(ReportDetail, { report }))
+  assert.match(lowerBound, /<dd>at least 0 in \(scope unknown\)/)
+})
+
+test("report detail leaves an unreported amount, place and issuance absent", () => {
+  const report = { claims: [{ claim_id: "closure", summary: "Invented impact report", kind: "reported_impact",
+    attribution: "Invented agency", original_language: "en", quantity: null,
+    geography: { reported_scope: "", role: "unknown" }, times: { published_at: { original: "May 5" } } }] }
+  const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
+  assert.doesNotMatch(html, /Reported amount|Reported scope|Issued at/)
+  assert.match(html, /May 5/)
+  assert.match(html, /<dt>event start<\/dt><dd>Unknown/)
+})
+
+test("report detail leaves unsafe or absent source URLs as text", () => {
+  for (const source_url of [undefined, "", "https://", "javascript:example()", "http://example.test/report",
+    "https://operator@example.test/report", "https://example.test/report#fragment"]) {
+    const html = renderToStaticMarkup(createElement(ReportDetail, { report: {
+      source_label: "Invented national agency", source_url, lineage_id: "fixture:report-1", report_sha256: "a".repeat(64),
+    } }))
+    assert.match(html, /Invented national agency/)
+    assert.doesNotMatch(html, /href=/)
+  }
+})
+
 
 test("actual report HTTP and component command survive separate consumer and exact retry", { skip: !process.env.THEHEAT_REPORT_TEST_CONFIG }, async () => {
   const { readFileSync } = await import("node:fs")

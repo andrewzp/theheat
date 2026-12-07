@@ -7,21 +7,76 @@ export function reportCommand(report, now = new Date()) {
     payload: Object.fromEntries(["lineage_id", "report_sha256", "expected_policy_sha256", "episode_reference"].map(key => [key, report[key]])) }
 }
 
+function reportSourceHref(value) {
+  if (typeof value !== "string" || value.length > 2048) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === "https:" && url.hostname && !url.username && !url.password && !url.hash ? url.href : null
+  } catch {
+    return null
+  }
+}
+
+function reportedAmount(quantity) {
+  if (quantity == null) return null
+  const operator = quantity.operator === "reported" ? "" : quantity.operator.replaceAll("_", " ") + " "
+  const scope = quantity.scope === "unknown" ? "scope unknown" : quantity.scope.replaceAll("_", " ")
+  return `${operator}${quantity.value} ${quantity.unit} (${scope})`
+}
+
 export function ReportDetail({ report }) {
+  const sourceHref = reportSourceHref(report.source_url)
   return h("div", null,
+    sourceHref && h("p", null, h("a", { href: sourceHref, target: "_blank", rel: "noreferrer noopener" },
+      `${report.source_label || "Open source report"} (opens in a new tab)`)),
+    !sourceHref && report.source_label && h("p", null, report.source_label),
+    report.lineage_id && report.report_sha256 && h("details", null,
+      h("summary", null, "Report identity"),
+      h("dl", null,
+        h("dt", null, "Lineage"), h("dd", null, h("code", { style: { overflowWrap: "anywhere" } }, report.lineage_id)),
+        h("dt", null, "Saved revision"), h("dd", null, h("code", { style: { overflowWrap: "anywhere" } }, report.report_sha256)))),
     h("p", null, "Reported claims — evidence review required. Opening a report does not request a draft."),
     report.related_story && h("p", null, "This report refers to a current story’s source identity. Its claims have not been added to the draft evidence."),
     ...(report.claims || []).map(claim => h("article", { key: claim.claim_id, style: { marginTop: 16 } },
       h("h3", null, claim.summary),
       h("p", { className: "runtime-note" }, `${claim.kind.replaceAll("_", " ")} · attributed to ${claim.attribution}`),
       h("details", null, h("summary", null, "Original source wording"),
-        ...(claim.excerpts || []).map((entry, index) => h("blockquote", { key: index }, entry.text))),
+        ...(claim.excerpts || []).map((entry, index) => {
+          const href = reportSourceHref(report.excerpt_sources?.[entry.artifact_id])
+          return h("div", { key: index },
+            h("blockquote", null, entry.text),
+            href && h("p", null, h("a", { href, target: "_blank", rel: "noreferrer noopener" },
+              "Open source for this excerpt (new tab)")))
+        })),
       h("p", null, `Original language: ${claim.original_language}.`),
       claim.translation?.text && h("p", null, `Translation (${claim.translation.status.replaceAll("_", " ")}): ${claim.translation.text}`),
-      h("dl", null, ...["event_start", "event_end", "published_at", "as_of"].flatMap(key => [
+      h("dl", null,
+        claim.geography?.reported_scope && [
+          h("dt", { key: "scope-label" }, "Reported scope"),
+          h("dd", { key: "scope" }, claim.geography.reported_scope),
+        ],
+        claim.quantity && [
+          h("dt", { key: "amount-label" }, "Reported amount"),
+          h("dd", { key: "amount" }, reportedAmount(claim.quantity)),
+        ],
+        claim.times?.issued_at?.original && [
+          h("dt", { key: "issued-label" }, "Issued at"),
+          h("dd", { key: "issued" }, claim.times.issued_at.original),
+        ],
+        ...["event_start", "event_end", "published_at", "as_of"].flatMap(key => [
         h("dt", { key: `${key}-label` }, key.replaceAll("_", " ")),
         h("dd", { key }, claim.times?.[key]?.original || "Unknown") ])),
       h("p", null, `Still needed: ${(claim.holds || []).map(value => value.replaceAll("_", " ")).join("; ") || "Claim qualification"}`))))
+}
+
+function sameReportInput(report, requested) {
+  const current = report.episode_reference
+  const previous = requested.episode_reference
+  const sameEpisode = (current === null && previous === null) || (current && previous &&
+    current.episode_id === previous.episode_id && current.revision_sha256 === previous.revision_sha256 &&
+    current.claim_id === previous.claim_id)
+  return report.report_sha256 === requested.report_sha256 &&
+    report.expected_policy_sha256 === requested.expected_policy_sha256 && sameEpisode
 }
 
 export default function ReportsForReview({ readOnly = false, selectedLineage = "", onSelectionConsumed }) {
@@ -34,8 +89,10 @@ export default function ReportsForReview({ readOnly = false, selectedLineage = "
     const res = await fetch("/api/reports", { cache: "no-store" })
     const data = await res.json()
     if (!res.ok) throw new Error(data.error || "Retained reports are unavailable.")
-    setReports(data.reports || [])
-    setMessage(data.reports?.length ? "Review a report’s evidence, even when there is no sensor alert." : "No retained reports are configured.")
+    if (!Array.isArray(data.reports)) throw new Error("Retained reports could not be read.")
+    setReports(data.reports)
+    setMessage(data.reports.length ? "Review a report’s evidence, even when there is no sensor alert." : "No retained reports are configured.")
+    return data.reports
   }, [])
   useEffect(() => { load().catch(error => setMessage(error.message)) }, [load])
   useEffect(() => {
@@ -46,12 +103,12 @@ export default function ReportsForReview({ readOnly = false, selectedLineage = "
   }, [selectedLineage, reports, busy, pending, onSelectionConsumed])
   const report = reports.find(row => row.lineage_id === selected)
   async function open() {
-    if (busy || readOnly || !pending && (!report || report.development_status === "unavailable")) return
-    const body = pending || reportCommand(report)
-    setPending(body)
+    if (busy || readOnly || pending?.result || !pending && (!report || report.development_status === "unavailable")) return
+    const command = pending?.command || reportCommand(report)
+    setPending({ command, result: null })
     setBusy(true)
     try {
-      const res = await fetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      const res = await fetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) })
       const result = await res.json()
       if (!res.ok) {
         if ([400, 401, 403, 409, 413, 415, 422].includes(res.status)) setPending(null)
@@ -65,18 +122,53 @@ export default function ReportsForReview({ readOnly = false, selectedLineage = "
     if (busy) return
     setBusy(true)
     try {
-      let outcome
-      if (pending) {
-        const res = await fetch(`/api/drafts?commandId=${pending.command_id}`, { cache: "no-store" })
-        const result = await res.json()
-        if (!res.ok) throw new Error(result.error || "Status is unavailable. Keep this request for retry.")
-        if (result.status === "completed") {
-          outcome = result.result.status === "rejected" ? result.result.message : "Evidence review is open. No draft or model request was created."
-          setPending(null)
-        } else outcome = "Accepted; waiting for evidence review to open."
+      if (!pending) {
+        await load()
+        return
       }
-      await load()
-      if (outcome) setMessage(outcome)
+      const { command } = pending
+      const requested = command.payload
+      let result = pending.result
+      if (!result) {
+        const res = await fetch(`/api/drafts?commandId=${command.command_id}`, { cache: "no-store" })
+        const status = await res.json()
+        if (!res.ok) throw new Error(status.error || "Status is unavailable. Keep this request for retry.")
+        if (status.status === "pending") {
+          setMessage("Accepted. Waiting for evidence review to open.")
+          return
+        }
+        result = status.result
+        if (status.status !== "completed" || result?.command_id !== command.command_id) {
+          throw new Error("The report result does not match this request. Refresh to check it again.")
+        }
+        const item = result.report_development
+        if (result.status !== "rejected" && (result.status !== "applied" ||
+            item?.lineage_id !== requested.lineage_id || item.report_sha256 !== requested.report_sha256 ||
+            !/^[a-f0-9]{64}$/.test(item.item_sha256))) {
+          throw new Error("The report result does not match this request. Refresh to check it again.")
+        }
+        setPending({ command, result })
+      }
+
+      const current = (await load()).find(row => row.lineage_id === requested.lineage_id)
+      if (result.status === "rejected") {
+        setMessage(result.message || "The report request was declined. Review the latest evidence.")
+      } else if (current?.development_status === "unavailable") {
+        throw new Error("The current report is unavailable. Refresh to confirm the review.")
+      } else if (!current) {
+        setMessage("This report is no longer listed for review.")
+      } else if (!sameReportInput(current, requested) || current.development_status === "evidence_changed_refresh_required") {
+        setMessage("This report has changed. Open the current evidence to review it.")
+      } else {
+        const review = current.development
+        if (review?.current !== true || !/^[a-f0-9]{64}$/.test(review.item_sha256)) {
+          throw new Error("The current review could not be confirmed. Refresh to check it again.")
+        }
+        setMessage(review.item_sha256 === result.report_development.item_sha256
+          ? "Evidence review is open for this revision."
+          : "This report’s review has changed. Open the current evidence to review it.")
+      }
+      setPending(null)
     } catch (error) { setMessage(error.message) }
     finally { setBusy(false) }
   }
@@ -90,7 +182,8 @@ export default function ReportsForReview({ readOnly = false, selectedLineage = "
     report && h(ReportDetail, { report }),
     h("div", { className: "preview-actions" },
       h("button", { type: "button", className: "btn", style: { minHeight: 44 }, onClick: open,
-        disabled: busy || readOnly || !pending && (!report || report.development_status === "unavailable") }, pending ? "Retry same request" : "Open evidence"),
+        disabled: busy || readOnly || !!pending?.result || !pending && (!report || report.development_status === "unavailable") },
+        pending?.result ? "Awaiting report readback" : pending ? "Retry same request" : "Open evidence"),
       h("button", { type: "button", className: "btn", style: { minHeight: 44 }, onClick: refresh, disabled: busy }, "Refresh")),
     h("p", { role: "status", "aria-live": "polite" }, message))
 }

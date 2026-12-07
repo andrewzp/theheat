@@ -200,6 +200,10 @@ class RetainedReportSession:
         # This records review occurrence, never independent truth or eligibility.
 
     def document(self, value):
+        document, _ = self._validated_document(value)
+        return document
+
+    def _validated_document(self, value):
         self._validate()
         fixed(value, "schema_version lineage_id previous_report_sha256 publisher source_url hazards original_language artifact_refs upstream_lineage_refs claims limits captured_at reference_review legacy_metadata")
         require(type(value["schema_version"]) is int and value["schema_version"] == 1)
@@ -292,7 +296,7 @@ class RetainedReportSession:
                 self._review(dict(status="pending" if translation["status"] == "unreviewed" else "human_reviewed",
                                   decision_ref=translation["decision_ref"]), claim, "translation")
             self._review(claim["source_review"], claim, "source")
-        return frozen(value)
+        return frozen(value), artifacts
 
     @staticmethod
     def _prefix(lineage_id):
@@ -310,6 +314,28 @@ class RetainedReportSession:
         return receipt, wrapper
 
     def read_current(self, lineage_id, expected_sha=None):
+        receipt, document, _ = self._read_current(lineage_id, expected_sha)
+        return receipt, document
+
+    def read_current_with_excerpt_sources(self, lineage_id, expected_sha=None):
+        """Project source links from the same checked artifacts as the excerpts."""
+        receipt, document, artifacts = self._read_current(lineage_id, expected_sha)
+        anchor_ids = {anchor["artifact_id"] for claim in document["claims"] for anchor in claim["anchors"]}
+        sources: dict[str, str] = {}
+        for artifact_id in sorted(anchor_ids):
+            metadata = artifacts[artifact_id][1]["metadata"]
+            source = metadata["source_url"]
+            if not isinstance(source, str) or not source.startswith("https://"):
+                continue
+            original_id = metadata["original_artifact_id"]
+            if original_id is not None:
+                original = artifacts.get(original_id)
+                if original is None or original[1]["metadata"]["source_url"] != source:
+                    continue
+            sources[artifact_id] = source
+        return receipt, document, sources
+
+    def _read_current(self, lineage_id, expected_sha):
         self._validate()
         with self.repository._connection() as c:
             self.repository._validate(c)
@@ -317,7 +343,8 @@ class RetainedReportSession:
         require(head is not None, "report_not_found")
         receipt, wrapper = head
         require(expected_sha is None or receipt.canonical_sha256 == sha(expected_sha), "report_head_changed")
-        return receipt, self.document(wrapper["document"])
+        document, artifacts = self._validated_document(wrapper["document"])
+        return receipt, document, artifacts
 
     def retain_revision(self, value, *, expected_head, operation_id, _connection=None):
         self._validate()

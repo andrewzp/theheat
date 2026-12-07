@@ -85,7 +85,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/postgres_media.py": "653e260f94841b0fbc7f16d457c810cbd520834c93e5117cf30026bdf8309171",
     "src/commands/postgres_media_commands.py": "e7a115fe423e35c130df4648be2d8634161edfa1f36078082b29f4484f4e67bd",
     "src/commands/postgres_published_media.py": "bf34d53dd3b52cb00b81542d864787b056943e64ec5c1ccaa652876d5083143c",
-    "src/commands/postgres_report_development.py": "4a93f353cd6560753d83afdf1ae4b9507b57318f3275351f2d9a5d8480230b68",
+    "src/commands/postgres_report_development.py": "2aecabfbb2c5599c335115bf01352c68ef84c82ada8e47dcd4a8b55f3408a0b9",
     "src/commands/postgres_revision_checks.py": "a18a3620e22e61c3370a88107b15d2ea2c50bcee1bd52711657620cb4367d87f",
     "src/commands/postgres_source_results.py": "ae478a315644970b0f6f69dce86ff1fd331c80ea3523154867510c465ce80a67",
     "src/commands/postgres_sourced_generation.py": "663f38b4adb5e8823d1ec1d0ebb849984e7128a95a4870751df27dfe12be795d",
@@ -288,7 +288,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/storage/migrations/015_stage_revision_checks.sql": "df13f7060a136afd14da7630d01c9585b883592be6f1cdf2d97faa2db688c17c",
     "src/storage/physical_events.py": "9706a04510f7699eccfc8b83a9ad310954e5bc4c97df23f4bf8787f5021be867",
     "src/storage/postgres_projection.py": "799e65ff2cacd359a04ee1901c715d78dc92869d0cfddd9619581c13f347875d",
-    "src/storage/retained_reports.py": "9e3cc8f63a14e18889977114590f2ff8d1684049f3b1317ba04945a74e927175",
+    "src/storage/retained_reports.py": "2696e7aa087bae16efb7f948a1a80a8372f50ed061db3db4535be320117f02de",
     "src/storage/scientific_supply.py": "5c89128bcdc0f708477ff19579cb913f0b1081eee46ea170e3fc3979cce0896c",
     "src/two_bot/air_quality_claims.py": "3ec5cf485fb2cfbbbf2dbf75c255fa593bca4eaeb9773dfd29965af53f9d4c5d",
     "src/two_bot/batch_authority.py": "8274a5b7a00a9194668b40a65cf947455805011840d8ae24653e7a6682d3b768",
@@ -353,5 +353,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "1b5404941c25cadb1e734488a25e42fbb47ecc633b9dc7b60cc6146e5fb1c06e"
+  "source_sha256": "5606da805b39540f3b3a481189f4108223dda8b884d6da389494b508680ccbce"
 }
