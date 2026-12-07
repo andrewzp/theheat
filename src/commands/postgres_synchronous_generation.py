@@ -117,12 +117,10 @@ def active(authority, c, command_id, resolve, state, policy, now, *, resolved=No
     _, _, context, _ = identity(value, state, policy, now=now, epoch=admission.PAUSED_EPOCH, resolved=resolved)
     refuse(saved["context"] == context and saved["reservation"] == config["reservations"]["synchronous"]
         and now < utc_datetime(saved["useful_until"]) and (state.get("publication_control") or {}).get("enabled") is not True, "generation_context_changed")
-    from src.commands.nws_rainfall_generation import SOURCE_KEY as NWS_KEY
-    from src.commands.hko_autumn_generation import SOURCE_KEY as HKO_KEY
-    if value["source_key"] in (NWS_KEY, HKO_KEY):
+    if expiry := generation.retained_report_expiry(source=value["source_key"]):
         fresh = clock_now() if clock_now is not None else now
         refuse(now <= fresh < min(utc_datetime(command.expires_at), utc_datetime(saved["useful_until"])),
-               "hko_report_review_expired" if value["source_key"] == HKO_KEY else "nws_generation_window_changed")
+               expiry)
         generation.current_reservation(c, saved["reservation"], saved["brief_id"], policy, fresh, synchronous=True)
         now = fresh
     return command, saved, value, now

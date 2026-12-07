@@ -292,6 +292,12 @@ def build_writer_user_prompt(
                    "previous autumn record and give that exact Celsius amount and year. Credit the "
                    "Observatory. Keep it to one sentence. No other metric, geographic scope or causal claim. "
                    "The exact source link will follow.")
+    if bundle.signal_kind == "fews_observed_seasonal_rainfall_record":
+        from src.commands.retain_fews_seasonal import COPY
+
+        prompt += ("\n\nUse the exact approved scope for this completed rainfall season. "
+                   "Copy the following sentence verbatim or decline the draft. The source link is added before checking.\n"
+                   + COPY)
     if bundle.signal_kind == "coastal_observed_report":
         from src.editorial.coastal_copy import copy_location
 

@@ -27,7 +27,7 @@ from src.commands.schema import CommandError, Principal, authorize, utc_datetime
 from src.editorial.revisions import draft_identity, fingerprint, revoke_approval
 from src.editorial.policy import current_editorial_policy
 from src.media.attachment import build_media_attachment_proposal, build_media_removal_proposal
-from src.media.evidence_graphic import NWS_RAINFALL_TEMPLATES
+from src.media.evidence_graphic import NWS_RAINFALL_TEMPLATES, SEASONAL_RANK_TEMPLATE
 from src.media.joint_review import joint_media_review_status
 from src.media.review_packet import build_media_review_packet
 from src.media import platform_description as descriptions
@@ -404,7 +404,7 @@ def inputs(authority, c, draft, policy, now, *, claim=None):
            "media_source_expired")
     from src.media.evidence_graphic import MAP_TEMPLATES
     from src.media.fire_map_graphic_adapter import MapQualificationError
-    from src.commands import hko_autumn_generation as hko
+    from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
     try:
         if captured["bundle"].get("signal_kind") == "severe_weather":
             from src.commands.postgres_published_media import current as radar_current
@@ -412,6 +412,13 @@ def inputs(authority, c, draft, policy, now, *, claim=None):
             label, context = "Published NWS radar · human label review required", spec["evidence"]["scope"]
         elif has_ghcn_reference(captured["bundle"]):
             spec, label, context = qualified_claim(captured["bundle"], source, claim, policy)
+        elif source["source_key"] == fews.SOURCE_KEY:
+            from src.commands.postgres_fews_rank_map import current as rank_current
+
+            spec = rank_current(authority, c, draft, source, captured["bundle"], now)
+            label = "CHIRPS3 Final seasonal rainfall"
+            context = dict(kind=SEASONAL_RANK_TEMPLATE, valid_date=captured["bundle"]["when"],
+                           scope=spec["evidence"]["scope"])
         elif source["source_key"] == hko.SOURCE_KEY:
             from src.media import hko_autumn_graphic as autumn
             from src.two_bot.types import StoryBundle
@@ -580,7 +587,7 @@ def boundary(authority, c, state, version, command, actor, policy, now, resolve_
         refuse(type(prepared) is dict and prepared.get("command_id") == command.command_id,
                "native_preparation_required")
         refuse(prepared["checkpoint"] == fingerprint(dict(target=_identity(draft), inputs=value)), "media_preparation_obsolete")
-        if value["spec"]["template"] in NWS_RAINFALL_TEMPLATES | {"published_nws_radar", "hko_autumn_record"}:
+        if value["spec"]["template"] in NWS_RAINFALL_TEMPLATES | {"published_nws_radar", "hko_autumn_record", SEASONAL_RANK_TEMPLATE}:
             refuse(now >= utc_datetime(prepared["started_at"]), "media_completion_clock_regressed")
         if prepared.get("failure"):
             refuse(False, prepared["failure"])

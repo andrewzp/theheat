@@ -276,17 +276,15 @@ def prepare(authority, c, state, version, command, actor, *, now, policy, editor
     _current(value, version, state, editorial_policy, now)
     owner = owner_for(prior[0] if prior else command, c=c)
     sync = value.get("origin_kind") == "synchronous_writer_v1"
-    from src.commands.prepare_nws_rainfall import KIND as NWS_KIND
-    from src.commands.hko_autumn_generation import KIND as HKO_KIND
-    kind = value["bundle"].get("signal_kind")
-    retained_report = sync and kind in (NWS_KIND, HKO_KIND)
+    from src.commands import postgres_sourced_generation as generation
+    report_expiry = generation.retained_report_expiry(kind=value["bundle"].get("signal_kind")) if sync else None
     if sync:
         from src.commands import postgres_synchronous_generation as synchronous, postgres_revision_checks as revisions
         synchronous.current_candidate(authority, c, value, state, editorial_policy, now, resolve_principal, resolved=resolved)
-        if retained_report and clock_now is not None:
+        if report_expiry and clock_now is not None:
             fresh = clock_now()
             refuse(now <= fresh < utc_datetime(command.expires_at),
-                   "hko_report_review_expired" if kind == HKO_KIND else "nws_generation_window_changed")
+                   report_expiry)
             _current(value, version, state, editorial_policy, fresh)
             now = fresh
         lease = revisions.acquire(c, prior[1]["check_set_id"], owner, 300, now=utc_text(now), environment=authority.environment,
@@ -358,7 +356,7 @@ def prepare(authority, c, state, version, command, actor, *, now, policy, editor
     from src.commands.postgres_revision_checks import retain_source
     retain_source(c, plan.draft, command, refs, value, environment=authority.environment)
     window = None
-    if retained_report:
+    if report_expiry:
         assert lease is not None
         window = (min(utc_datetime(command.expires_at), utc_datetime(packet["useful_until"]),
                       utc_datetime(lease["expires_at"])), packet["check_date"])

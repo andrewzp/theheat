@@ -17,7 +17,7 @@ import subprocess
 
 from src.editorial.revisions import fingerprint
 from src.media.evidence_graphic import (
-    HEIGHT, MAP_TEMPLATES, WIDTH, template_version, adapter_filename, VARIABLE_LABELS, build_alt_text, chart_title,
+    HEIGHT, MAP_TEMPLATES, SEASONAL_RANK_TEMPLATE, WIDTH, template_version, adapter_filename, VARIABLE_LABELS, build_alt_text, chart_title,
     date_only, point_label, validate_graphic,
 )
 
@@ -221,6 +221,9 @@ def _drawing(template, evidence):
                                       "viirs_thermal_detection_map": "VIIRS"}[template]:
             raise ValueError("Map template and validated instrument disagree")
         _map_drawing(drawing, evidence, colors)
+    elif template == SEASONAL_RANK_TEMPLATE:
+        from src.media.fews_rank_map import draw
+        draw(drawing, evidence, text, colors)
     elif template == "hko_autumn_record":
         from src.media.hko_autumn_graphic import draw as draw_autumn
         draw_autumn(drawing, evidence, text, colors)

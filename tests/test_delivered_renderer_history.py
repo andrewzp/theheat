@@ -131,6 +131,7 @@ assert.equal(validRiverMediaShape(value.media_descriptor,manifest),false);
 @pytest.mark.parametrize(("family", "recipe"), [
     ("pm25", "34ceddf0"), ("pm25", "fc249318"), ("pm25", "83e769fd"), ("pm25", "40a181f0"),
     ("pm25", "0abd93e5"), ("c3s", "644581ac"), ("coastal", "0364c6c6"), ("imerg", "56e6161a"),
+    ("pm25", "fcf9dca7"), ("imerg", "fcf9dca7"),
 ])
 def test_previous_recipe_is_reproducible_for_inspection_only(tmp_path, family, recipe):
     state = saved_state(family)

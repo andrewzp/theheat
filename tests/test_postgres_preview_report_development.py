@@ -1,5 +1,6 @@
 """Actual report component/Next HTTP and separate PG consumer, invented only."""
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -17,6 +18,7 @@ from tests.test_postgres_preview_command_ingress import (preview as preview, clu
     database as database, clean_environment, http)
 from tests.test_postgres_report_development import retained
 from tests import test_postgres_physical_events as physical
+from tests.test_retain_fews_seasonal import report as fews_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,6 +49,25 @@ def request(report):
     return dict(command_id=str(uuid4()), action="open_report_evidence", targets=[], requested_at=utc_text(now),
         expires_at=utc_text(now+timedelta(hours=1)), payload={key:report[key] for key in
         ("lineage_id", "report_sha256", "expected_policy_sha256", "episode_reference")})
+
+
+def test_fews_retention_refuses_unreviewed_edition_even_with_matching_hash(preview, tmp_path):
+    from src.commands import retain_fews_seasonal as fews
+
+    _, authority, initial, _, _, arguments, _ = preview
+    raw = fews_fixture().replace(
+        b"and elsewhere.</p>", b"and elsewhere. Erratum: the rainfall finding has been withdrawn.</p>")
+    assert fews.extract_finding(raw)  # The old statement and link are both still present.
+    original = tmp_path / "fews-edition.html"
+    original.write_bytes(raw)
+    command = [sys.executable, "-m", "src.commands.retain_fews_seasonal", *arguments[:-2],
+               "--input", str(original.resolve()), "--sha256", sha256(raw).hexdigest(),
+               "--retrieved-at", "2026-12-05T19:51:50Z", "--operation-id", str(uuid4())]
+    result = subprocess.run(command, cwd=ROOT, env=clean_environment(), capture_output=True, text=True, timeout=20)
+    assert result.returncode == 1 and not result.stdout
+    with pytest.raises(ValueError, match="report_not_found"):
+        RetainedReportSession(authority.projections).read_current(fews.LINEAGE)
+    assert authority.read()[1] == initial
 
 
 @pytest.mark.parametrize("linked", [False, True])

@@ -477,6 +477,7 @@ class PostgresCommandAuthority:
         return dict(allowance_id=identity, allowance_sha256=identity)
 
     def retain_generation_input(self, value: dict) -> dict:
+        from src.commands.fews_seasonal_generation import SOURCE_KEY as FEWS_SOURCE
         from src.commands.hko_autumn_generation import SOURCE_KEY as HKO_SOURCE
         from src.commands import postgres_sourced_generation as generation
         from src.commands.nws_rainfall_generation import SOURCE_KEY as NWS_KEY
@@ -485,6 +486,7 @@ class PostgresCommandAuthority:
         generation.refuse(value["schema_version"] == 1, "ghcn_server_enrollment_required")
         generation.refuse(value["source_key"] != NWS_KEY, "nws_server_enrollment_required")
         generation.refuse(value["source_key"] != HKO_SOURCE, "hko_server_enrollment_required")
+        generation.refuse(value["source_key"] != FEWS_SOURCE, "fews_server_enrollment_required")
         identity = p._sha(p._canonical(value))
         with self.projections._connection(writing=True) as c:
             self._validate(c)
@@ -885,7 +887,7 @@ class PostgresCommandAuthority:
                     report_transition = None
                     coverage_outcome = None
                     source_transition = None
-                    hko_review_deadline = None
+                    retained_report_review_window = None
                     try:
                         if actor is None:
                             raise CommandError("forbidden", "Operator authorization was revoked before execution")
@@ -959,6 +961,7 @@ class PostgresCommandAuthority:
                                 clock = candidate_transition.completed_at
                         elif command.action in MEDIA_ACTIONS:
                             from src.commands.postgres_delivery import description_profiles
+                            from src.commands.fews_seasonal_generation import review_target as fews_review_target
                             from src.commands.hko_autumn_generation import review_target as hko_review_target
                             if command.action != "remove_media_revision":
                                 hko_media = any(isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
@@ -966,6 +969,10 @@ class PostgresCommandAuthority:
                                                 for d in state["drafts"])
                                 if hko_media and not hasattr(self, "editor_media_configuration"):
                                     raise CommandError("hko_native_media_required", "The current native report graphic is required")
+                                if not hasattr(self, "editor_media_configuration") and any(
+                                        isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
+                                        and fews_review_target(d) for d in state["drafts"]):
+                                    raise CommandError("fews_native_media_required", "The qualified native rank map is required")
                             if hasattr(self, "editor_media_configuration") and command.action != "remove_media_revision":
                                 from src.commands import postgres_editor_media as editor_domain
                                 draft, current_media = editor_domain.command_inputs(self, c, state, command, actor, editorial_policy, clock,
@@ -979,15 +986,17 @@ class PostgresCommandAuthority:
                         else:
                             reduction = reduce_command(state, command, actor, now=clock, policy=policy, editorial_policy=editorial_policy)
                             if command.action in {"record_review", "approve_revision", "schedule_revision"}:
-                                from src.commands import hko_autumn_generation as hko
+                                from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
                                 draft = next(d for d in state["drafts"]
                                              if isinstance(d, dict) and d.get("id") == command.targets[0].draft_id)
-                                if hko.review_target(draft):
-                                    source_deadline = hko.verify_draft_review(self, c, draft, now=clock)
+                                reviewer = fews if fews.review_target(draft) else hko if hko.review_target(draft) else None
+                                if reviewer is not None:
+                                    expiry = fews.EXPIRY if reviewer is fews else "hko_report_review_expired"
+                                    source_deadline = reviewer.verify_draft_review(self, c, draft, now=clock)
                                     deadline = min(source_deadline, utc_datetime(command.expires_at))
                                     finished = _clock(now)
-                                    hko.refuse(clock <= finished < deadline, "hko_report_review_expired")
-                                    hko_review_deadline = deadline
+                                    reviewer.refuse(clock <= finished < deadline, expiry)
+                                    retained_report_review_window = deadline, expiry
                                     clock = finished
                         # GHCN prepare computed these IDs after exact replay and
                         # locked target ownership checks. Payload/command targets
@@ -1043,8 +1052,9 @@ class PostgresCommandAuthority:
                     if result["status"] in {"applied", "unchanged"} and command.action in MEDIA_ACTIONS | EDITOR_MEDIA_ACTIONS and command.action != "remove_media_revision":
                         original_draft = next(d for d in state["drafts"] if d.get("id") == command.targets[0].draft_id)
                         from src.commands.hko_autumn_generation import review_target as hko_review_target
+                        from src.commands.fews_seasonal_generation import review_target as fews_review_target
                         if (original_draft.get("type") in {"severe_weather", "nws_lox_gauge_rainfall"}
-                                or hko_review_target(original_draft)):
+                                or hko_review_target(original_draft) or fews_review_target(original_draft)):
                             from src.commands import postgres_editor_media as editor_domain
                             finished = _clock(now)
                             editor_domain.refuse(finished >= clock, "media_completion_clock_regressed")
@@ -1164,10 +1174,13 @@ class PostgresCommandAuthority:
                         deadline, check_date = candidate_transition.final_window
                         admission.refuse(ended >= clock, "candidate_completion_clock_regressed")
                         admission.refuse(ended < deadline and utc_text(ended)[:10] == check_date, "candidate_completion_expired")
-                    if hko_review_deadline is not None and result["status"] in {"applied", "unchanged"}:
+                    if retained_report_review_window is not None and result["status"] in {"applied", "unchanged"}:
                         # A late expiry must unwind the result, state and terminal event together.
+                        from src.two_bot.sourced_generation import refuse as generation_refuse
+
                         ended = _clock(now)
-                        hko.refuse(clock <= ended < hko_review_deadline, "hko_report_review_expired")
+                        deadline, expiry = retained_report_review_window
+                        generation_refuse(clock <= ended < deadline, expiry)
         return result
 
     def configure_editor_media(self, *, rasterizer, scratch, dependency_manifest):
@@ -1418,13 +1431,11 @@ class PostgresCommandAuthority:
                     at=max(at,utc_datetime(clock()))
                 command, value, identity = admission.runner_context(authority, c, command_id, resolve_principal,
                     version=version, state=state, policy=current_editorial_policy(), now=at, resolved=resolved)
-                from src.commands.prepare_nws_rainfall import KIND as NWS_KIND
-                from src.commands.hko_autumn_generation import KIND as HKO_KIND
-                kind = value["bundle"].get("signal_kind")
-                if kind in (NWS_KIND, HKO_KIND):
+                from src.commands import postgres_sourced_generation as generation
+                if expiry := generation.retained_report_expiry(kind=value["bundle"].get("signal_kind")):
                     fresh = utc_datetime(clock())
                     admission.refuse(at <= fresh < utc_datetime(command.expires_at),
-                        "hko_report_review_expired" if kind == HKO_KIND else "nws_generation_window_changed")
+                        expiry)
                     at = fresh
                 if operation == "context":
                     return command, value, identity, state, admission.owner_for(command, c=c)

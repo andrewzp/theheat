@@ -292,6 +292,11 @@ def local_rejection(
 
                 if hko_hold := hko_copy_hold(tweet, bundle):
                     failures.append(hko_hold)
+            if bundle.signal_kind == "fews_observed_seasonal_rainfall_record":
+                from src.commands.fews_seasonal_generation import copy_hold as fews_copy_hold
+
+                if fews_hold := fews_copy_hold(tweet, bundle):
+                    failures.append(fews_hold)
             from src.data.rainfall_supply import rainfall_claim_failures
             from src.two_bot.intern.nwps_forecast import forecast_text_hold, is_nwps_forecast
             failures.extend(rainfall_claim_failures(tweet, bundle))
