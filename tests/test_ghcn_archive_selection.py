@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from src.data.ghcn import _select_archive_stations
+from src.data.ghcn import _archive_candidate_order, _archive_location_groups, _select_archive_stations
 
 
 START = datetime(2026, 9, 9, tzinfo=timezone.utc)
@@ -13,9 +13,10 @@ def stations(start, count):
     return {f"USC{i:08d}" for i in range(start, start + count)}
 
 
-def select(tracked, candidates, bucket=0, limit=20):
+def select(tracked, candidates, bucket=0, limit=20, *, station_by_id=None):
     return _select_archive_stations(
         tracked, candidates, now=(START + timedelta(hours=4 * bucket)).isoformat(), limit=limit,
+        **({} if station_by_id is None else {"station_by_id": station_by_id}),
     )
 
 
@@ -90,6 +91,80 @@ def test_singleton_country_groups_share_midpoint_in_station_id_order():
     assert selected == [
         "USC00000000", "CAW00000000", "USC00000001", "VIM00000000", "USC00000002",
     ]
+
+
+def test_exact_inventory_locations_get_separate_candidate_turns():
+    ids = [f"CAN{i:08d}" for i in range(6)]
+    metadata = {
+        ids[0]: {"lat": 51.5153, "lon": -109.1806, "name": "Kindersley A"},
+        ids[1]: {"lat": 51.5153, "lon": -109.1806, "name": "Kindersley A station two"},
+        ids[2]: {"lat": 49.0583, "lon": -107.5858, "name": "Val Marie Southeast"},
+        ids[3]: {"lat": 51.5254, "lon": -109.1806, "name": "Kindersley A"},
+        ids[4]: {"lat": 51.5153, "lon": -109.1806, "name": "Kindersley A station three"},
+        ids[5]: {"lat": 49.0583, "lon": -107.5858, "name": "Val Marie station two"},
+    }
+    assert _archive_location_groups(ids, metadata) == [
+        [ids[0], ids[1], ids[4]], [ids[2], ids[5]], [ids[3]],
+    ]
+
+
+def test_nearby_inventory_points_get_separate_turns_without_chaining():
+    a, b, c, d, e = (f"CAN{i:08d}" for i in range(5))
+    metadata = {
+        a: {"lat": 52.7692, "lon": -108.2436},
+        b: {"lat": 52.7719, "lon": -108.2556},
+        c: {"lat": 52.7746, "lon": -108.2676},
+        d: {"lat": 51.5667, "lon": -107.9167},
+        e: {"lat": 52.7746, "lon": -108.2676},
+    }
+    # B is close to both A and C. Only the anchors A and C can defer IDs.
+    assert _archive_location_groups([a, b, c, d, e], metadata) == [[a, b], [c, e], [d]]
+
+
+@pytest.mark.parametrize("latitude", [None, "40.0", True, float("nan"), 91])
+def test_unknown_or_invalid_locations_do_not_displace_candidate_ids(latitude):
+    ids = sorted(stations(0, 3))
+    metadata = {sid: {"lat": latitude, "lon": -110} for sid in ids[:2]}
+    assert _archive_candidate_order(set(ids), metadata) == ids
+
+
+def test_location_order_preserves_country_shares_and_every_archive_in_the_sweep():
+    us = sorted(stations(0, 80))
+    canada = [f"CAW{i:08d}" for i in range(20)]
+    coordinates = {sid: {"lat": 10 + i // 2, "lon": -115} for i, sid in enumerate(us)}
+    coordinates.update({sid: {"lat": 50 + i // 2, "lon": -115} for i, sid in enumerate(canada)})
+    seen = set()
+    for bucket in range(5):
+        selected, metrics = select(set(), set(us + canada), bucket, station_by_id=coordinates)
+        distinct = {(coordinates[sid]["lat"], coordinates[sid]["lon"]) for sid in selected}
+        assert len(selected) == len(distinct) == 20
+        assert len(set(selected) & set(canada)) == 4
+        assert metrics["candidates"]["stable_sweep_opportunities"] == 5
+        seen.update(selected)
+    assert seen == set(us + canada)
+
+
+def test_uneven_location_groups_separate_a_pair_even_when_a_window_wraps():
+    ids = sorted(stations(0, 5))
+    metadata = {sid: {"lat": lat, "lon": -105} for sid, lat in zip(ids, [0, 1, 2, 3, 3])}
+    seen = set()
+    for bucket in range(5):
+        selected, _ = select(set(), set(ids), bucket, limit=2, station_by_id=metadata)
+        assert len(set(selected) & set(ids[-2:])) <= 1
+        seen.update(selected)
+    assert seen == set(ids)
+
+
+def test_locations_do_not_change_the_reserved_tracked_lane():
+    tracked = stations(0, 30)
+    candidates = stations(30, 60)
+    metadata = {sid: {"lat": 0, "lon": 0} for sid in tracked | candidates}
+    for bucket in range(10):
+        old, _ = select(tracked, candidates, bucket, limit=19)
+        new, metrics = select(tracked, candidates, bucket, limit=19, station_by_id=metadata)
+        assert len(new) == len(set(new)) == 19
+        assert set(old) & tracked == set(new) & tracked
+        assert metrics["tracked"]["selected_stations"] == metrics["tracked"]["reserved_slots"]
 
 
 def test_candidate_geography_preserves_tracked_windows_and_odd_budget_sweep():

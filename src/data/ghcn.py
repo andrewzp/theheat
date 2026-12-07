@@ -1,34 +1,14 @@
-"""NOAA GHCN-Daily extreme-signal detection.
+"""Detect observed extremes from NOAA GHCN-Daily.
 
-Public surface mirrors check_extreme_signals_for_cities() from open_meteo.py.
-Reuses the same dataclasses; GHCN-path bundles populate signal_date,
-station_id, and station_name.
+Read TMAX and TMIN for active stations from NOAA diffs. Cached SQLite
+thresholds nominate candidates. Rebuild historical comparisons strictly
+before the observation day from a bounded set of verified archives.
+Unverified history cannot authorize a record or anomaly.
 
-Data flow per cycle:
-  1. Fetch the latest superghcnd_diff file(s) from NOAA.
-  2. Parse TMAX / TMIN observations for active stations.
-  3. Use cached SQLite thresholds to discover potential record candidates.
-  4. Verify at most 20 candidate/tracked station archives, recomputing accepted
-     samples strictly before the actual observation day. Unverified history
-     cannot authorize record, anomaly or country comparison claims.
-  5. Emit ExtremeSignalBundle for every station that tripped at least one
-     signal.
-  6. Run country-level aggregation across ALL station readings (same logic as
-     detect_country_records() in open_meteo.py).
-
-The SQLite file is downloaded from a GitHub Release asset at CI job start
-(see .github/workflows/bot.yml); its path defaults to
-data/station_thresholds.sqlite and can be overridden via
-THEHEAT_GHCN_DB_PATH.
-
-Coverage notes:
-  - GHCN-Daily does NOT include Tokashiki/Okinawa (Japan) or Troodos/Cyprus;
-    those require hybrid national feeds (P5).
-  - Country aggregation here uses the raw station population, not the curated
-    638-city set.  This may over-weight dense-coverage countries (e.g. USA has
-    ~3,500 active TMAX stations).  A cities.csv station_id mapping (P5) will
-    gate country records through the curated set; until then, the per-station
-    country records are an approximation.
+Station bundles carry the observation date and source station identity.
+Country comparisons cover the monitored station sample, with uneven
+geographic coverage. CI installs the versioned baseline at
+data/station_thresholds.sqlite; THEHEAT_GHCN_DB_PATH overrides its path.
 """
 
 from __future__ import annotations
@@ -38,6 +18,7 @@ import math
 import os
 import re
 import hashlib
+from collections import deque
 from copy import deepcopy
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -242,6 +223,7 @@ ANOMALY_COLD_THRESHOLD_C = float(os.environ.get("THEHEAT_ANOMALY_COLD_THRESHOLD_
 MIN_ARCHIVE_YEARS = int(os.environ.get("THEHEAT_GHCN_MIN_ARCHIVE_YEARS", "15"))
 ARCHIVE_VERIFICATION_LIMIT = 20
 ARCHIVE_SELECTION_BUCKET_HOURS = 4
+ARCHIVE_CANDIDATE_SPACING_KM = 1.0
 GHCN_SOURCE_PRODUCT = "noaa-ghcn-daily-v2"
 
 
@@ -959,7 +941,7 @@ def check_extreme_signals_for_stations(
                     sampling_pool.add(sid)
             candidates.update(sampling_pool)
     selected, selection = _select_archive_stations(
-        tracked_stations, candidates, now=now, limit=archive_verification_limit,
+        tracked_stations, candidates, now=now, limit=archive_verification_limit, station_by_id=station_by_id,
     )
     metrics["archive_selection"] = selection
     metrics["archive_verification_attempted"] = len(selected)
@@ -1150,29 +1132,74 @@ def _verified_archive_observations(snapshots, active_ids, *, now, max_age_days):
     }
 
 
-def _archive_candidate_order(candidate_ids: set[str]) -> list[str]:
-    """Spread each GHCN country prefix's stations throughout one fixed rotation."""
+def _archive_location_groups(station_ids: list[str], station_by_id: dict[str, dict]) -> list[list[str]]:
+    """Group near an earlier anchor for scheduling, without chaining locations."""
+    # The sealed graphic reader imports this module without collector dependencies.
+    from src.editorial._regions import _haversine_km
+
+    points: list[tuple[float, float, str]] = []
+    for sid in station_ids:
+        station = station_by_id.get(sid, {})
+        lat, lon = station.get("lat"), station.get("lon")
+        if (lat is not None and lon is not None and finite(lat) and finite(lon)
+                and -90 <= lat <= 90 and -180 <= lon <= 180):
+            points.append((lat, lon, sid))
+
+    anchors: deque[tuple[float, float, str]] = deque()
+    assignments: dict[str, str] = {}
+    for lat, lon, sid in sorted(points):
+        # One kilometre is less than 0.01° of latitude everywhere.
+        while anchors and lat - anchors[0][0] > 0.01:
+            anchors.popleft()
+        anchor = next((key for anchor_lat, anchor_lon, key in anchors
+                       if _haversine_km(lat, lon, anchor_lat, anchor_lon) <= ARCHIVE_CANDIDATE_SPACING_KM), None)
+        if anchor is None:
+            anchors.append((lat, lon, sid))
+        else:
+            assignments[sid] = anchor
+    groups: dict[str, list[str]] = {}
+    for sid in station_ids:
+        groups.setdefault(assignments.get(sid, sid), []).append(sid)
+    return list(groups.values())
+
+
+def _archive_candidate_order(candidate_ids: set[str], station_by_id: dict[str, dict]) -> list[str]:
+    """Spread candidate requests by country and around separate local points."""
     groups: dict[str, list[str]] = {}
     for sid in sorted(candidate_ids):
         code = sid[:2] if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}", sid) else ""
         groups.setdefault(code, []).append(sid)
-    if len(groups) <= 1:
-        return next(iter(groups.values()), [])
+    country_orders: list[list[str]] = []
+    for code, stations in groups.items():
+        locations = _archive_location_groups(stations, station_by_id) if code else []
+        if len(locations) == len(stations) or not locations:
+            country_orders.append(stations)
+            continue
+        # Give each location a different starting phase and space its archives
+        # around the full circle. Later IDs still get a slot in every sweep.
+        positions: list[tuple[Fraction, str]] = []
+        for index, ids in enumerate(locations):
+            start = Fraction(index, len(locations))
+            positions.extend(((start + Fraction(i, len(ids))) % 1, sid) for i, sid in enumerate(ids))
+        country_orders.append([sid for _, sid in sorted(positions)])
+    if len(country_orders) <= 1:
+        return next(iter(country_orders), [])
 
     # Place each group's stations at the midpoints of equally sized intervals.
     # Every station keeps one slot per sweep, even when a group is sparse.
     spaced = [(Fraction(2 * i + 1, 2 * len(stations)), sid)
-              for stations in groups.values() for i, sid in enumerate(stations)]
+              for stations in country_orders for i, sid in enumerate(stations)]
     return [sid for _, sid in sorted(spaced)]
 
 
 def _select_archive_stations(
     tracked_ids: set[str], candidate_ids: set[str], *, now: str, limit: int,
+    station_by_id: dict[str, dict] | None = None,
 ) -> tuple[list[str], dict]:
     """Allocate consecutive circular lane windows for each UTC four-hour bucket.
 
-    With unchanged lane membership/limit and a run in every consecutive bucket,
-    each lane advances by exactly its reserved slots. Two-bucket cumulative
+    With unchanged lane membership, limit and order and a run in every
+    consecutive bucket, each lane advances by exactly its reserved slots. Two-bucket cumulative
     offsets also handle an odd limit (including one) without starving a lane.
     Deduplicating overlapping windows and filling spare slots never drops a
     reserved station. Missing buckets, pool churn, or failed requests do not
@@ -1188,7 +1215,7 @@ def _select_archive_stations(
     bucket_hour = instant.hour // ARCHIVE_SELECTION_BUCKET_HOURS * ARCHIVE_SELECTION_BUCKET_HOURS
     bucket = instant.date().toordinal() * 6 + bucket_hour // ARCHIVE_SELECTION_BUCKET_HOURS
     cycles, phase = divmod(bucket, 2)
-    lanes = (sorted(tracked_ids), _archive_candidate_order(candidate_ids))
+    lanes = (sorted(tracked_ids), _archive_candidate_order(candidate_ids, station_by_id or {}))
     union_size = len(tracked_ids | candidate_ids)
     budget = min(limit, union_size)
 
@@ -1250,7 +1277,7 @@ def _select_archive_stations(
         "selected_unique_stations": len(selected),
         "unselected_unique_stations": union_size - len(selected),
         "tracked": lane_metrics[0], "candidates": lane_metrics[1],
-        "coverage_bound_scope": "Selection only; stable lane membership and limit, with a run in every consecutive four-hour bucket. Source failures and news freshness are not covered.",
+        "coverage_bound_scope": "Selection only; stable lane membership and limit, unchanged rotation order, and a run in every consecutive four-hour bucket. Source failures and news freshness are not covered.",
         "verification_scope": "Current archive fetched and parsed; candidate QC and comparator coverage remain separate qualification gates.",
         "same_bucket_retries_reuse_selection": True,
         "timely_verification_guaranteed": False,

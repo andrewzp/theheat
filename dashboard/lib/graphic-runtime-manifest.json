@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "5bc097a4461527184d0f8db969f42f85db976fe1997c4eadc685da3877787e3b",
+    "archive_sha256": "60f05ef9d62661df1a2abbde3b2b5daf070f1de829d10ee479f8701c3381861f",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -40,7 +40,7 @@
       "src/data/fire_evidence.py": "cc270db0d383a5264270a001ba6a8e0ecdb1a7d22c808c4a09930fee7e86f7bf",
       "src/data/fire_identity.py": "d3f9b080b99645ad981f0f85152873d27f8288405bdb5a6b8ab25fe2de6ee191",
       "src/data/fire_source_contract.py": "851fcf3800b742f89f0780b8c8348bd9aa701b1cc93771fd5433cd6fee3c3d72",
-      "src/data/ghcn.py": "012879f728e7f1af06f80ea8590a39e448f45ae69f8364a2b2d49a8e258c09b5",
+      "src/data/ghcn.py": "68227430e4be50134cff22d73c723e08caaccbfbf6993aac19e0654af1504346",
       "src/data/ghcn_db.py": "ccec1ad5673354de3dbadb07c637c294122d7f7c0ffcdfb7e8fd3e5090ee81d5",
       "src/data/ghcn_format.py": "d1c7b728416369e6a67f60f964b17a8762990fed0794ab4a3214cd3e7b21fb30",
       "src/data/json_evidence.py": "06cfc76cbb5aaa39348a5d437742c2c37fc2f06b9f6489ff2ba6b6dbe16c1624",
@@ -121,7 +121,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "bacac3189967f4170ec22ed4d1e67478c8b0645ce08545f14013c99e09739990",
+    "policy_source_sha256": "82c31e6ede660699a3bee624a9804dec675443e4503590b43cf50c6c58f8ba12",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -132,5 +132,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "171765d591de96b5e0396e340b2d9f3380f9eb4ef3c1a9f51a2dba219057f5fa"
+  "runtime_sha256": "3deb3f947ae4ca7e7eeef7839b4f32691b541feb3cc7dff77558daa26839d692"
 }

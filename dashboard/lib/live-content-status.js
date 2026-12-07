@@ -292,7 +292,10 @@ function ghcnArchiveIntake(m, context) {
         || [tracked, selection.candidates].some(lane => !object(lane)
           || Object.keys(lane).sort().join() !== laneKeys.sort().join())
         || selection.same_bucket_retries_reuse_selection !== true || selection.timely_verification_guaranteed !== false
-        || selection.coverage_bound_scope !== "Selection only; stable lane membership and limit, with a run in every consecutive four-hour bucket. Source failures and news freshness are not covered."
+        || ![
+          "Selection only; stable lane membership and limit, with a run in every consecutive four-hour bucket. Source failures and news freshness are not covered.",
+          "Selection only; stable lane membership and limit, unchanged rotation order, and a run in every consecutive four-hour bucket. Source failures and news freshness are not covered.",
+        ].includes(selection.coverage_bound_scope)
         || selection.verification_scope !== "Current archive fetched and parsed; candidate QC and comparator coverage remain separate qualification gates.") return null
   }
   if (trackedOnly) {
