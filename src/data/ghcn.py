@@ -42,6 +42,7 @@ from copy import deepcopy
 from dataclasses import replace
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
+from fractions import Fraction
 from pathlib import Path
 from itertools import zip_longest
 from typing import Callable
@@ -1149,6 +1150,22 @@ def _verified_archive_observations(snapshots, active_ids, *, now, max_age_days):
     }
 
 
+def _archive_candidate_order(candidate_ids: set[str]) -> list[str]:
+    """Spread each GHCN country prefix's stations throughout one fixed rotation."""
+    groups: dict[str, list[str]] = {}
+    for sid in sorted(candidate_ids):
+        code = sid[:2] if re.fullmatch(r"[A-Z]{2}[A-Z0-9]{9}", sid) else ""
+        groups.setdefault(code, []).append(sid)
+    if len(groups) <= 1:
+        return next(iter(groups.values()), [])
+
+    # Place each group's stations at the midpoints of equally sized intervals.
+    # Every station keeps one slot per sweep, even when a group is sparse.
+    spaced = [(Fraction(2 * i + 1, 2 * len(stations)), sid)
+              for stations in groups.values() for i, sid in enumerate(stations)]
+    return [sid for _, sid in sorted(spaced)]
+
+
 def _select_archive_stations(
     tracked_ids: set[str], candidate_ids: set[str], *, now: str, limit: int,
 ) -> tuple[list[str], dict]:
@@ -1171,7 +1188,7 @@ def _select_archive_stations(
     bucket_hour = instant.hour // ARCHIVE_SELECTION_BUCKET_HOURS * ARCHIVE_SELECTION_BUCKET_HOURS
     bucket = instant.date().toordinal() * 6 + bucket_hour // ARCHIVE_SELECTION_BUCKET_HOURS
     cycles, phase = divmod(bucket, 2)
-    lanes = (sorted(tracked_ids), sorted(candidate_ids))
+    lanes = (sorted(tracked_ids), _archive_candidate_order(candidate_ids))
     union_size = len(tracked_ids | candidate_ids)
     budget = min(limit, union_size)
 

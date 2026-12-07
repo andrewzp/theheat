@@ -70,6 +70,45 @@ def test_reported_bound_covers_unequal_overlapping_lanes_at_fixed_limits(limit, 
             assert initial["candidates"]["stable_sweep_opportunities"] is None
 
 
+def test_candidate_windows_spread_station_country_codes_through_the_full_sweep():
+    us = stations(0, 80)
+    canada = {f"CAW{i:08d}" for i in range(20)}
+    seen = set()
+    for bucket in range(5):
+        selected, metrics = select(set(), us | canada, bucket)
+        assert len(set(selected) & canada) == 4
+        assert len(set(selected) & us) == 16
+        assert metrics["candidates"]["stable_sweep_opportunities"] == 5
+        assert selected == select(set(), canada | us, bucket)[0]
+        seen.update(selected)
+    assert seen == us | canada
+
+
+def test_singleton_country_groups_share_midpoint_in_station_id_order():
+    candidates = stations(0, 3) | {"CAW00000000", "VIM00000000"}
+    selected, _ = select(set(), candidates, limit=5)
+    assert selected == [
+        "USC00000000", "CAW00000000", "USC00000001", "VIM00000000", "USC00000002",
+    ]
+
+
+def test_candidate_geography_preserves_tracked_windows_and_odd_budget_sweep():
+    tracked = stations(0, 80)
+    canada = {f"CAW{i:08d}" for i in range(30)}
+    us = stations(100, 60)
+    seen = set()
+    _, starting = select(tracked, us | canada, limit=19)
+    bound = max(starting[lane]["stable_sweep_opportunities"] for lane in ("tracked", "candidates"))
+    for bucket in range(bound):
+        selected, metrics = select(tracked, us | canada, bucket, limit=19)
+        assert len(set(selected) & tracked) == metrics["tracked"]["reserved_slots"]
+        assert len(selected) == len(set(selected)) == 19
+        assert 2 <= len(set(selected) & canada) <= 4
+        assert set(selected) <= tracked | us | canada
+        seen.update(selected)
+    assert seen == tracked | us | canada
+
+
 def test_limit_one_alternates_lanes_without_skipping_half_the_stations():
     tracked, candidates = stations(0, 80), stations(80, 80)
     seen = set()
