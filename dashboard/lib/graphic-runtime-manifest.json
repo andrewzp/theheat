@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "ba404a4a99dd188268ce214267dc373cc03d7278d59bb927ed5b78c7b901b634",
+    "archive_sha256": "257c06755732b05a1589228fae592d9907034280dabcb6a3ae897fb800a28315",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -49,8 +49,8 @@
       "src/data/open_meteo.py": "914f9670aec2ce129ce26f45577f9cbf65c7ef3beb14f971319eac1304e745ce",
       "src/data/openmeteo_budget.py": "4cc3994e7c7f68f932ab7eeca1bc5bd3db4afc4d2894aab1a574ef99cefb1696",
       "src/data/places.py": "c66be0181393620b640f0354d2c7379e427aeacf4c80689b190489022bf2a870",
-      "src/data/rainfall_grid.py": "b2f3a8e9e97741276968269ddb45b94c74e9890a76206cbefa5957f7f3ccc50e",
-      "src/data/rainfall_observed.py": "05bb8fdfac5855d970218e17a2323f29e9d08e8824c618855425ce4b98120275",
+      "src/data/rainfall_grid.py": "b4698e08e469c04401fe93aae42186c680565f306059cdf29f4ded5b09b2544e",
+      "src/data/rainfall_observed.py": "fc87086423060952da628b1ec5ac31a1f9c324f08cf7191fe47328c46d69b4fe",
       "src/data/rainfall_supply.py": "ca68b5078f504437894fc19bffcdcf07e6b7b066f2649f640ea90f24458cde46",
       "src/data/registry/cities.csv": "f44979e72a1023ba77555264a961ef64db53bff686655acb8cce28b88542f5f8",
       "src/data/registry/country_codes.json": "563fd9c963633bb169c88bac593ec0ccb4694e31ae0613e37d31d1c07e276a9d",
@@ -121,7 +121,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "8d88c06325a2699c0843bb0f9edd6ceafeb300b624b3583c8f7860b362eea1d6",
+    "policy_source_sha256": "1b5404941c25cadb1e734488a25e42fbb47ecc633b9dc7b60cc6146e5fb1c06e",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -132,5 +132,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "b05d1e6fd766da2a3eb23f92d678e07e63cee20bec56b4ceffb96ea0fab36781"
+  "runtime_sha256": "2800399f7fe2c7a0fac2a55d600a2abb58dd444804c241d0424478dfec9d23f1"
 }

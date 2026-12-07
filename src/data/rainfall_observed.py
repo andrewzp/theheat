@@ -639,8 +639,13 @@ def legacy_point_day_hold(value, bot_state):
             bot_state.get("posted_events", []), bot_state.get("publish_ledger", {}),
             (row.get("event_id") or row.get("id") for row in bot_state.get("drafts", [])),
         )
-        if any(isinstance(key, str) and key.strip() in aliases for keys in saved_ids for key in keys):
+        retained = {key.strip() for keys in saved_ids for key in keys if isinstance(key, str)}
+        if retained.intersection(aliases):
             return "rainfall_legacy_point_day_held"
+        # The grid event ID stores the cell and source day directly, so it
+        # still identifies this estimate after the original draft is pruned.
+        if rainfall_grid.cell_event_id(*identity) in retained:
+            return "rainfall_same_cell_day_held"
         return None
     except Exception:  # noqa: BLE001
         return "rainfall_point_day_unverified"

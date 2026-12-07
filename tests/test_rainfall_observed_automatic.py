@@ -167,12 +167,13 @@ def test_imerg_nomination_order_reaches_the_only_writer_slot(monkeypatch, world,
     assert transport.x_posts == []
 
 
-@pytest.mark.parametrize("arrival", ["before_ranking", "during_reread"])
+@pytest.mark.parametrize("arrival", ["before_nomination", "before_ranking", "during_reread"])
 @pytest.mark.parametrize("recorded_day", ["current", "previous"])
+@pytest.mark.parametrize("history_kind", ["legacy_point", "archived_grid"])
 def test_imerg_point_day_history_survives_nomination_and_source_reread(
-    monkeypatch, world, arrival, recorded_day,
+    monkeypatch, world, arrival, recorded_day, history_kind,
 ):
-    from src.data import places
+    from src.data import places, rainfall_grid
 
     transport, state, run, called, _, module = world
     paris = transport.row
@@ -185,14 +186,22 @@ def test_imerg_point_day_history_survives_nomination_and_source_reread(
     key = places.event_location_key(paris["city"], paris["country"], paris["lat"], paris["lon"])
     report_day = NOW.date() - timedelta(days=1)
     history_day = report_day - timedelta(days=int(recorded_day == "previous"))
-    alias = f" gpm_precip_record_{key}_{history_day.isoformat()} "
+    if history_kind == "archived_grid":
+        column, row = gpm._lon_index(float(paris["lon"])), gpm._lat_index(float(paris["lat"]))
+        alias = f" {rainfall_grid.EVENT_PREFIX}{column}_{row}_{history_day.isoformat()} "
+        reason = "rainfall_same_cell_day_held"
+    else:
+        alias = f" gpm_precip_record_{key}_{history_day.isoformat()} "
+        reason = "rainfall_legacy_point_day_held"
     record = {"phase": "unknown"}
 
     def retain_history():
         assert alias not in state["publish_ledger"]
         state["publish_ledger"][alias] = record.copy()
 
-    if arrival == "before_ranking":
+    if arrival == "before_nomination":
+        retain_history()
+    elif arrival == "before_ranking":
         run_source = module.run_gpm_imerg
 
         def collect_with_late_history(*args, **kwargs):
@@ -208,14 +217,15 @@ def test_imerg_point_day_history_survives_nomination_and_source_reread(
         transport.on_request = after_request
 
     held = recorded_day == "current"
-    peer_selected = held and arrival == "before_ranking"
+    peer_selected = held and arrival != "during_reread"
     text = TEXT.replace("Paris", "Lyon") if peer_selected else TEXT.replace("180.5", "305.2")
     writer = stage_fakes(called, copy=text.split("\n")[0])[0]
     monkeypatch.setattr(pipeline.writer, "write_tweet", writer)
 
     assert collect(world) is state
     nomination = next(row for row in run["sources"] if row["source"] == "gpm_imerg")
-    assert nomination["details"]["rainfall_observed_report"]["queued"] == 2
+    early = held and arrival == "before_nomination"
+    assert nomination["details"]["rainfall_observed_report"]["queued"] == (1 if early else 2)
     assert state["publish_ledger"] == {alias: record}
     assert transport.x_posts == []
     if held and arrival == "during_reread":
@@ -227,9 +237,35 @@ def test_imerg_point_day_history_survives_nomination_and_source_reread(
         assert [draft["text"] for draft in state["drafts"]] == [text]
     matching_holds = [
         row for row in state["suppressions"]
-        if any("rainfall_legacy_point_day_held" in reason for reason in row["reasons"])
+        if any(reason in note for note in row["reasons"])
     ]
-    assert len(matching_holds) == int(held)
+    assert len(matching_holds) == int(held and not early)
+
+
+@pytest.mark.parametrize("same_day", [True, False])
+def test_due_point_report_checks_later_grid_delivery_history(monkeypatch, world, same_day):
+    from src.data import rainfall_grid
+
+    transport, state, _, called, _, _ = world
+    collect(world)
+    draft, = state["drafts"]
+    reading = transport.row
+    column, row = gpm._lon_index(float(reading["lon"])), gpm._lat_index(float(reading["lat"]))
+    report_day = NOW.date() - timedelta(days=1 if same_day else 2)
+    prior_grid_id = f"{rainfall_grid.EVENT_PREFIX}{column}_{row}_{report_day.isoformat()}"
+    state["posted_events"].append(prior_grid_id)
+    calls_before_send = list(called)
+
+    send(monkeypatch, world)
+
+    if same_day:
+        assert transport.x_posts == []
+        assert draft.get("tweet_id") is None
+        assert prior_grid_id in state["posted_events"]
+        assert called == calls_before_send
+    else:
+        assert transport.x_posts == [TEXT]
+        assert draft["status"] == "posted"
 
 
 @pytest.mark.parametrize("outcome", ["not_sent", "unknown"])
