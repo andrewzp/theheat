@@ -39,6 +39,9 @@ def _enqueue_observed_reports(bot_state, readings, current_run, details, *, disc
     bundles = rainfall_observed.nominate(readings, bot_state, diagnostics_out=nomination,
                                          grid_evidence=(discovery or {}).get("rows", []))
     details["nomination"] = nomination
+    # Triage breaks equal scores by recency. All rows share the source
+    # nomination clock so its completed-day and amount order survives.
+    nominated_at = _utc_now_iso()
     queued = 0
     for bundle in bundles:
         score = _build_score(rainfall_observed.KIND, severity=80, novelty=75, timeliness=90,
@@ -50,6 +53,7 @@ def _enqueue_observed_reports(bot_state, readings, current_run, details, *, disc
             review_context={"source": "NASA GPM IMERG Late", "source_key": "gpm_imerg",
                             "headline": "Completed-day satellite rainfall estimate", "facts": bundle.current_facts},
             tweet_date=bundle.when,
+            nominated_at=nominated_at,
         ))
     details.update(status="nominated" if bundles else "no_qualified_report",
                    nominated=len(bundles), queued=queued)

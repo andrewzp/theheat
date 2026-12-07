@@ -236,7 +236,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/cyclone_episodes.py": "92a9fc41d5b1bdc67ed0e210243825d354c5f3579b1f0b885a12f0e78bbcdf0e",
     "src/orchestrator/cyclones.py": "389c6441db0839763b6a9cd42146f75e3ab14d1179125d60a9c368eb1e03697d",
     "src/orchestrator/dedup.py": "e8f1d6f8f151d679df2d9d762fc7de0976c9696dd4311a1073efb55a12aaafd7",
-    "src/orchestrator/draft_save.py": "4fe4b6969d1a0cd215d6452679bd947ea5e19b25155853e6ba7a2e8b54a38369",
+    "src/orchestrator/draft_save.py": "aad0c2829c4784351d9059e8a6b293487723acbdf491828ea95d6d4ca6408305",
     "src/orchestrator/fire_episodes.py": "5908990bc93dc5b7810101be6138765a29a60b0e735aef338cb869bc6cebf6a1",
     "src/orchestrator/ghcn_source_result_client.py": "d30d22b50ffd270f647187e11fc8b17fe7f7dff28368e492b1d86fc0131cf1cd",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
@@ -252,7 +252,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/sources/coral_dhw.py": "6596f95e1ba183c4833d365c9d1d1b009e299e28e555295351fb061899d37e2f",
     "src/orchestrator/sources/firms.py": "3f19c13d13f3466e3f8dc5f1468692c1e7015b36cce7a8678c75456b67a3ef51",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
-    "src/orchestrator/sources/gpm_imerg.py": "466eeb20ec8a11bbc516d57bb3a0b56c7c11775bcebfdf9e5fd761a602b99322",
+    "src/orchestrator/sources/gpm_imerg.py": "0ffb9462482ab4d672eb9e9f1f242b4b5025389b48852b1119b84572ab38f91f",
     "src/orchestrator/sources/newsworthiness.py": "b26dac03f9c50c5b11ebb318f6aa2b18932c8617812a13762ddc48179a14a50d",
     "src/orchestrator/sources/nhc_advisory.py": "e14956f0d72e576e851efec730ae97459d1f4ca10aaba14fedb3dd98d1c5a1e4",
     "src/orchestrator/sources/nifc.py": "0e48c67154e1a38fe38e827623187c04dd412ad5a30b215daa9395179fbd8fdb",
@@ -265,7 +265,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/sources/river_gauges.py": "cf8e08b50ce78297f1138319a0f8ac91b91bcfc08c597538b011934fb80ae943",
     "src/orchestrator/sources/synthesis.py": "e1e101948dde8a2ac07be65d78e37ed0cd8e080c43523ea0ded1b1071cd31522",
     "src/orchestrator/triage.py": "e900f0a95c3f997ba573aa085b845a7477899ab7833e862dd5a3ab776b210203",
-    "src/orchestrator/triage_queue.py": "8293eebaf5993504f3d25f70e625c57a28469d4d4a25948102dc741908b74d43",
+    "src/orchestrator/triage_queue.py": "60d3e46fb7a06c79390f208fde300624dc68d8ff3f6c2860f6112675a611c550",
     "src/orchestrator/two_bot_dispatch.py": "c46d415348b334e03cd4ba61e3d2db49886fcbcec006ca6129fafdf3d0470e70",
     "src/posting/bluesky.py": "30333265f7978e905a4f4c45039c7bdae997cb192811e9e93701bf31976105a4",
     "src/posting/delivery_receipts.py": "c944f22458726d02bcdbbf70d274d4831486013dc2eb1e47fd6f2a569abd4147",
@@ -333,7 +333,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/json_utils.py": "f29e09dcfaee2001469bbaaaf9a820dfd71cac975a4806914e7a2ae4313d087e",
     "src/two_bot/memory.py": "e21d81280e972adf6d5499b0220291b6da2ab585a1b43e96c03c2a6fb4e3aee1",
     "src/two_bot/multisignal.py": "6faa78ed3c5d94b4bb9305e12f4a61d370e212fddee47190b15997b52fbb243e",
-    "src/two_bot/pipeline.py": "a876929f772663e2dd165a3df6e773feff590a26800dc977c97875d57500a49b",
+    "src/two_bot/pipeline.py": "ffaaf86b952a849133c50fc33f334b19f78f2b91460be903ee70e4497a5d2ba1",
     "src/two_bot/prompts/__init__.py": "b08ec3ae2e477637b1fa3aa7f04935b7744b5ea7548bb384965e20ade7fabd2b",
     "src/two_bot/prompts/critic_prompt.py": "a6993c558cd459c549f5a707aa51e034e4bd2b458c9dd8ccd180041303760439",
     "src/two_bot/prompts/fact_check_prompt.py": "620cf3218d6314466fb6ba80fcfa728df96b1475a57d6a149dadf0652c69ed67",
@@ -353,5 +353,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "06d5429455686e0d15730919e0144bfa1d2d3235f7a70733367b715ed0ee921c"
+  "source_sha256": "4486d951a03812dfff2aac7b465f9b2abd1297d4ab84b6524166dbf863faddfb"
 }

@@ -603,7 +603,8 @@ def generate_draft(
                     _record_kill("awc_source" if source is awc_observed else "coastal_source", hold)
                     return None
         if bundle.signal_kind == rainfall_observed.KIND:
-            if hold := rainfall_observed.automatic_write_window_hold(bundle, now=_utc_now):
+            if hold := (rainfall_observed.automatic_write_window_hold(bundle, now=_utc_now)
+                        or rainfall_observed.operation_hold(bundle, state)):
                 _record_kill("rainfall_source", hold)
                 return None
         if bundle.signal_kind == nws_completed_rainfall.KIND:

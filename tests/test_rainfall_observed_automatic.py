@@ -23,6 +23,7 @@ class Transport(h.Transport):
         self.row = row
         self.rows = [row]
         self.amount = 180.5
+        self.amounts_by_city = {}
         self.failure = None
         self.on_request = None
         self.calls = []
@@ -40,7 +41,8 @@ class Transport(h.Transport):
             self.on_request(len(self.calls))
         if self.failure:
             return h._reply(request, self.failure, b"invented unavailable NASA file")
-        cells = {(0, gpm._lon_index(float(row["lon"])), gpm._lat_index(float(row["lat"]))): self.amount
+        cells = {(0, gpm._lon_index(float(row["lon"])), gpm._lat_index(float(row["lat"]))):
+                 self.amounts_by_city.get(row["city"], self.amount)
                  for row in self.rows}
         return h._reply(request, 200, _make_grid_bytes(cells))
 
@@ -120,6 +122,114 @@ def test_real_ordinary_modes_check_save_and_send_once(monkeypatch, world, concur
     assert transport.intents_at_send[0][draft["event_id"]]["phase"] == "submitted"
     send(monkeypatch, world, NOW + timedelta(minutes=4))
     assert transport.x_posts == [TEXT]
+
+
+@pytest.mark.parametrize("route", ["ranked", "refill", "unranked"])
+@pytest.mark.parametrize("reverse_input", [False, True])
+def test_imerg_nomination_order_reaches_the_only_writer_slot(monkeypatch, world, route, reverse_input):
+    from itertools import count
+
+    transport, state, run, called, _, _ = world
+    second = next(row for row in gpm.load_cities() if row["city"] == "Lyon" and row["country"] == "France")
+    transport.rows = [transport.row, second]
+    if reverse_input:
+        transport.rows.reverse()
+    transport.amounts_by_city = {"Paris": 305.2, "Lyon": 180.5}
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "0" if route == "unranked" else "1")
+    monkeypatch.setenv("THEHEAT_REFILL_ENABLED", "1" if route == "refill" else "0")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    # Distinct enqueue clocks reproduce the inversion without timing dependence.
+    ticks = count(1)
+    monkeypatch.setattr("src.orchestrator.triage_queue._utc_now_iso",
+                        lambda: (NOW + timedelta(microseconds=next(ticks))).isoformat())
+    text = TEXT.replace("180.5", "305.2")
+    writer = stage_fakes(called, copy=text.split("\n")[0])[0]
+    monkeypatch.setattr(pipeline.writer, "write_tweet", writer)
+
+    assert collect(world) is state
+
+    nomination = next(row for row in run["sources"] if row["source"] == "gpm_imerg")
+    details = nomination["details"]["rainfall_observed_report"]
+    if route == "refill":
+        assert details["reason"] == "rainfall_report_one_sample_required"
+        assert details["queued"] == 0
+        writer.assert_not_called()
+        assert called == [] and state["drafts"] == [] and transport.x_posts == []
+        return
+    assert details["queued"] == 2
+    writer.assert_called_once()
+    selected = writer.call_args.args[0]
+    assert selected.headline_metric["value"] == 305.2
+    assert called == ["writer", "safety", "fact_check", "critic"]
+    draft, = state["drafts"]
+    assert draft["text"] == text and draft["approval_binding"]["mode"] == "auto"
+    assert transport.x_posts == []
+
+
+@pytest.mark.parametrize("arrival", ["before_ranking", "during_reread"])
+@pytest.mark.parametrize("recorded_day", ["current", "previous"])
+def test_imerg_point_day_history_survives_nomination_and_source_reread(
+    monkeypatch, world, arrival, recorded_day,
+):
+    from src.data import places
+
+    transport, state, run, called, _, module = world
+    paris = transport.row
+    lyon = next(row for row in gpm.load_cities() if row["city"] == "Lyon" and row["country"] == "France")
+    transport.rows = [paris, lyon]
+    transport.amounts_by_city = {"Paris": 305.2, "Lyon": 180.5}
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    key = places.event_location_key(paris["city"], paris["country"], paris["lat"], paris["lon"])
+    report_day = NOW.date() - timedelta(days=1)
+    history_day = report_day - timedelta(days=int(recorded_day == "previous"))
+    alias = f" gpm_precip_record_{key}_{history_day.isoformat()} "
+    record = {"phase": "unknown"}
+
+    def retain_history():
+        assert alias not in state["publish_ledger"]
+        state["publish_ledger"][alias] = record.copy()
+
+    if arrival == "before_ranking":
+        run_source = module.run_gpm_imerg
+
+        def collect_with_late_history(*args, **kwargs):
+            run_source(*args, **kwargs)
+            retain_history()
+
+        monkeypatch.setattr(module, "run_gpm_imerg", collect_with_late_history)
+    else:
+        def after_request(number):
+            if number == 2:
+                retain_history()
+
+        transport.on_request = after_request
+
+    held = recorded_day == "current"
+    peer_selected = held and arrival == "before_ranking"
+    text = TEXT.replace("Paris", "Lyon") if peer_selected else TEXT.replace("180.5", "305.2")
+    writer = stage_fakes(called, copy=text.split("\n")[0])[0]
+    monkeypatch.setattr(pipeline.writer, "write_tweet", writer)
+
+    assert collect(world) is state
+    nomination = next(row for row in run["sources"] if row["source"] == "gpm_imerg")
+    assert nomination["details"]["rainfall_observed_report"]["queued"] == 2
+    assert state["publish_ledger"] == {alias: record}
+    assert transport.x_posts == []
+    if held and arrival == "during_reread":
+        writer.assert_not_called()
+        assert len(transport.calls) == 2 and state["drafts"] == [] and called == []
+    else:
+        writer.assert_called_once()
+        assert called == ["writer", "safety", "fact_check", "critic"]
+        assert [draft["text"] for draft in state["drafts"]] == [text]
+    matching_holds = [
+        row for row in state["suppressions"]
+        if any("rainfall_legacy_point_day_held" in reason for reason in row["reasons"])
+    ]
+    assert len(matching_holds) == int(held)
 
 
 @pytest.mark.parametrize("outcome", ["not_sent", "unknown"])

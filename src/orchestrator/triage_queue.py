@@ -82,6 +82,7 @@ def _enqueue_story_candidate(
     annual_cap_check: Callable[[], bool] | None = None,
     intake_identity: tuple[str, str, str] | None = None,
     admission_out: dict | None = None,
+    nominated_at: str | None = None,
 ) -> bool:
     """Audit and enqueue one writer candidate.
 
@@ -92,6 +93,8 @@ def _enqueue_story_candidate(
     GDACS alone passes ``intake_identity``: an exact repeat of a pending row
     from the same returned capture is reused, not queued again. Returns True
     only for a new queue row; ``admission_out`` records the disposition.
+    A source may share its nomination time across an already ordered slate
+    so microseconds spent auditing each row do not reverse that order.
     """
     from src.editorial.observed_scope import MESSAGE, story_hold
     if scope_hold := story_hold(bundle):
@@ -153,7 +156,7 @@ def _enqueue_story_candidate(
         tweet_date=tweet_date,
         cooldown_exempt=cooldown_exempt,
         legacy_type=legacy_type,
-        created_at=_utc_now_iso(),
+        created_at=nominated_at if nominated_at is not None else _utc_now_iso(),
         draft_metadata=draft_metadata,
         on_draft_success=on_draft_success,
         annual_cap_check=annual_cap_check,

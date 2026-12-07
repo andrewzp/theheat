@@ -82,9 +82,12 @@ def can_draft_candidate(bot_state: BotState, candidate, *, after_pending_cleanup
     if has_observed_report_delivery_record(bot_state, getattr(candidate, "legacy_type", ""), event_id):
         return False, "publication_history"
 
-    from src.data import coastal_observed
+    from src.data import coastal_observed, rainfall_observed
     if getattr(bundle, "signal_kind", None) == coastal_observed.KIND:
         if hold := coastal_observed.legacy_station_day_hold(bundle, bot_state):
+            return False, hold
+    if getattr(bundle, "signal_kind", None) == rainfall_observed.KIND:
+        if hold := rainfall_observed.legacy_point_day_hold(bundle, bot_state):
             return False, hold
 
     from src.editorial.format_spacing import candidate_format_hold
