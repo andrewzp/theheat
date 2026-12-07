@@ -138,10 +138,15 @@ class CandidateBudget:
         self._joins[key] = open_attempt_join(key)
         return True
 
-    def settle(self, key: str, *, writer_started: bool) -> None:
-        """A started (or unproven) attempt keeps its slot; a proven pre-writer refusal returns it."""
+    def settle(self, key: str, *, writer_started: bool) -> bool:
+        """Settle the slot and return whether to count a writer attempt.
+
+        Any provider dispatch keeps the slot. Only a writer dispatch can
+        correct a report that says the writer did not start.
+        """
         if self._keys.get(key) != "reserved":
             raise ValueError("candidate_budget_unreserved")
+        spent = writer_started
         joined = self._joins.pop(key, None)
         if joined is not None:
             from src.two_bot.call_inventory import close_attempt_join
@@ -150,13 +155,15 @@ class CandidateBudget:
             self.joined_requests += dispatched
             # A dispatched request (returned, malformed, timed out or unknown)
             # can never be refunded, whatever the pipeline report says.
-            writer_started = writer_started or dispatched > 0
-        if writer_started:
+            spent = spent or dispatched > 0
+            writer_started = writer_started or joined[0].writer_dispatched
+        if spent:
             self._keys[key] = "attempted"
-            return
-        self._keys[key] = "refused_before_writer"
-        self.attempts -= 1
-        self.refused_before_writer += 1
+        else:
+            self._keys[key] = "refused_before_writer"
+            self.attempts -= 1
+            self.refused_before_writer += 1
+        return writer_started
 
     def hold(self, count: int = 1) -> None:
         self.held += count

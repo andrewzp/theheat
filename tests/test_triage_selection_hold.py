@@ -143,3 +143,47 @@ def test_refunded_repeat_does_not_take_only_ranked_slot(triage, monkeypatch):
     assert (budget.attempts, budget.refused_before_writer) == (1, 1)
     assert any(row["event_id"] == repeat and row["stage"] == "duplicate_draft"
                for row in state["suppressions"])
+
+
+@pytest.mark.parametrize("refill", [False, True])
+@pytest.mark.parametrize("stage", [None, "writer", "safety"])
+def test_source_counter_recovers_only_a_joined_writer_attempt(triage, monkeypatch, refill, stage):
+    from freezegun import freeze_time
+
+    from src.orchestrator import common
+    from src.orchestrator.candidate_budget import CandidateBudget
+    from src.two_bot.call_inventory import operation_scope
+    from src.two_bot.trial_budget import provider_call
+
+    monkeypatch.setenv("THEHEAT_MAX_DRAFTS_PER_CYCLE", "1")
+    monkeypatch.setenv("THEHEAT_REFILL_ENABLED", "1" if refill else "0")
+    state = fresh_state()
+    sends = []
+
+    def lost_reply(**_kwargs):
+        sends.append(stage)
+        raise TimeoutError("invented provider outcome unknown")
+
+    def try_draft(bundle, state, score, *, result_out, **_kwargs):
+        if stage is not None:
+            with pytest.raises(TimeoutError):
+                provider_call(stage, "anthropic" if stage == "writer" else "google",
+                              {"model": "invented"}, lost_reply)
+        # Exercise a pipeline report that misses a real dispatch. This is
+        # deliberately inconsistent when the call inventory has a ticket.
+        result_out.update(writer_started=False, kill_stage="writer", kill_reason="invented stop")
+        return False
+
+    monkeypatch.setattr(common, "_try_two_bot_draft", try_draft)
+    with freeze_time("2026-11-03T21:00:00Z"), operation_scope("alerts"):
+        enqueue_fires(state, 1)
+        source = state["_triage_queue"][0].source
+        rows = [{"source": source, "writer_attempted": 0, "drafted": 0}]
+        run = {"id": "run-attempt-source", "sources": rows}
+        budget = CandidateBudget.for_operation("alerts")
+        assert triage_queue._drain_and_write_triage_queue(state, run, candidate_budget=budget) == 0
+    used = int(stage is not None)
+    assert sends == ([] if stage is None else [stage]) and triage.calls == []
+    assert (budget.attempts, budget.refused_before_writer, budget.joined_requests) == (used, 1 - used, used)
+    assert rows[0]["writer_attempted"] == int(stage == "writer")
+    assert not state["drafts"] and rows[0]["drafted"] == 0

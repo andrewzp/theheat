@@ -411,15 +411,9 @@ def _hold_operation(
 
 def _settle_attempt(budget: CandidateBudget, key: str, drafted: bool, result: dict,
                     current_run: dict | None, candidate: "TriageCandidateBundle", *, counted: bool) -> None:
-    """Keep a started attempt's slot; return it only on an explicit pre-writer report.
-
-    A cache hit or deterministic refusal inside the dispatch made no paid
-    attempt: its slot and its ``writer_attempted`` count are returned, and the
-    budget records it as ``refused_before_writer``.
-    """
-    started = writer_started(drafted, result)
-    budget.settle(key, writer_started=started)
-    if not started and counted:
+    """Use the settled writer evidence for the source's attempt counter."""
+    attempted = budget.settle(key, writer_started=writer_started(drafted, result))
+    if not attempted and counted:
         _bump_source_field_in_run(current_run, candidate.source, "writer_attempted", -1)
 
 

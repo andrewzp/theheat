@@ -312,6 +312,7 @@ class _Join:
     path: str
     rows: list
     overflow: int = 0
+    writer_dispatched: bool = False
     closed: bool = False
     event_id: str | None = None
     publication_sha256: str | None = None
@@ -328,6 +329,9 @@ class _Join:
                 published["late_after_close"] = self.late_after_close
                 published["late_by_stage"] = dict(self.late_by_stage)
             return None
+        if row["stage"] == "writer":
+            # Keep the fact of a writer request even if its detail row overflows.
+            self.writer_dispatched = True
         if len(self.rows) >= MAX_JOIN_ROWS:
             self.overflow += 1
             return None
@@ -551,7 +555,8 @@ def open_attempt_join(key: str) -> tuple[_Join, Any]:
     """
     stale = _ATTEMPT.get()
     if stale is not None:
-        stale.closed = True
+        with _LOCK:
+            stale.closed = True
     event_id = key[len("event:"):] if isinstance(key, str) and key.startswith("event:") else None
     join = _Join("attempt", hashlib.sha256(key.encode("utf-8")).hexdigest()[:16], "ordinary", [],
                  event_id=event_id if event_id is not None and _EVENT_ID.fullmatch(event_id) else None)
@@ -560,7 +565,10 @@ def open_attempt_join(key: str) -> tuple[_Join, Any]:
 
 def close_attempt_join(join: _Join, token: Any = None) -> None:
     """Close without restoring an earlier (stale) attempt as the active one."""
-    join.closed = True
+    # Finish any dispatch admission already inside consume before settlement
+    # reads the bounded request count and the independent writer marker.
+    with _LOCK:
+        join.closed = True
     if _ATTEMPT.get() is join:
         _ATTEMPT.set(None)
 
