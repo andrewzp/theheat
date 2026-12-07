@@ -567,12 +567,14 @@ class Admission:
 
 def _priors(bot_state: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
     """Earlier bindings of this episode: retained drafts first, then this run's live queue."""
+    from src.editorial.revisions import has_unresolved_publish
+
     rows = []
     for draft in bot_state.get("drafts") or []:
         binding = (draft.get("review_context") or {}).get("physical_episode") if isinstance(draft, dict) else None
         if isinstance(binding, Mapping) and binding.get("episode_id") == key:
-            rows.append({**binding, "delivery": "unknown" if draft.get("publish_outcome") == "unknown"
-                         else draft.get("status")})
+            delivery = "unknown" if has_unresolved_publish(draft, bot_state) else draft.get("status")
+            rows.append({**binding, "delivery": delivery})
     for row in list(bot_state.get("_triage_queue") or []):
         binding = (getattr(row, "review_context", None) or {}).get("physical_episode")
         if isinstance(binding, Mapping) and binding.get("episode_id") == key:
@@ -597,7 +599,9 @@ def admit(bot_state: Any, assertion: Mapping[str, Any], *, source: str, event_id
     priors = _priors(bot_state, key)
     if any(row.get("delivery") == "unknown" for row in priors):
         eligibility = material_update(None, assertion, delivery="unknown")
-    elif priors and priors[-1].get("source_revision") == revision:
+    # A provider can reissue an older revision under a new daily candidate ID.
+    # Exact retained facts remain a repeat even after a later material update.
+    elif any(row.get("source_revision") == revision for row in priors):
         eligibility = {"eligible": False, "reasons": ["same_source_revision"], "ignored_changes": []}
     elif priors:
         eligibility = material_update(priors[-1].get("material") or {}, assertion)

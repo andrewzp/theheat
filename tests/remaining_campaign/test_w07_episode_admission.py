@@ -37,7 +37,8 @@ def offline(monkeypatch):
 def _gdacs_event(*, day: str, country: str | None = None, event_id: str = "intake-control", level: str | None = None):
     rows = items(event_id)
     if country is not None:
-        rows[0].find(NS + "country").text = country
+        for row in rows:
+            row.find(NS + "country").text = country
     if level is not None:
         rows[0].find(NS + "episodealertlevel").text = level
     events, _, _ = capture(rows, min_level=0)
@@ -142,6 +143,82 @@ def test_unknown_delivery_fences_the_episode_and_unidentified_events_stay_visibl
                                  source_provenance={})
     assert _run_gdacs(offline, state, legacy)["promoted"] == 1
     assert _queue(state)[-1].review_context["physical_episode_hold"] == "episode_identity_unsupported"
+
+
+def test_a_retained_flood_revision_cannot_reappear_as_a_new_place(offline):
+    offline.setenv(he.FLAG, "1")
+    state = deepcopy(DEFAULT_STATE)
+    event = "intake-duplicate"
+    first = _gdacs_event(day="2026-10-28", event_id=event, country="India, Nepal")
+    newer = _gdacs_event(day="2026-10-29", event_id=event, country="India, Bangladesh")
+    repeat = _gdacs_event(day="2026-10-30", event_id=event, country="India, Nepal")
+    novel = _gdacs_event(day="2026-10-31", event_id=event, country="India, Bhutan")
+    assert he.gdacs_assertion(first)["hazard"] == "flood"
+
+    assert _run_gdacs(offline, state, first)["promoted"] == 1
+    _draft_from_queue(state, status="posted")
+    first_binding = state["drafts"][0]["review_context"]["physical_episode"]
+    assert _run_gdacs(offline, state, newer)["promoted"] == 1
+    _draft_from_queue(state, status="posted")
+    recent_binding = state["drafts"][1]["review_context"]["physical_episode"]
+    assert recent_binding["update_of"] == first_binding["source_revision"]
+    history = deepcopy(state["drafts"])
+
+    assert _run_gdacs(offline, state, repeat)["promoted"] == 0
+    assert not _queue(state)
+    assert state["suppressions"][-1]["reasons"][0].endswith("same_source_revision")
+    assert _run_gdacs(offline, state, novel)["promoted"] == 1
+    assert _queue(state)[0].review_context["physical_episode"]["update_of"] == recent_binding["source_revision"]
+    assert state["drafts"] == history
+
+
+@pytest.mark.parametrize("delivery", [
+    "ledger-submitted", "ledger-unknown", "draft-submitted", "conflicting-receipt", "older-ledger",
+    "not-sent", "confirmed",
+])
+def test_flood_update_uses_the_retained_delivery_ledger(offline, delivery):
+    from src.editorial.revisions import draft_identity
+
+    offline.setenv(he.FLAG, "1")
+    state = deepcopy(DEFAULT_STATE)
+    event = "intake-duplicate"
+    original = _gdacs_event(day="2026-10-28", event_id=event)
+    assert _run_gdacs(offline, state, original)["promoted"] == 1
+    _draft_from_queue(state, status="pending", text="Invented prior attributed flood report.")
+    previous = state["drafts"][0]
+    ledger = state["publish_ledger"]
+    if delivery == "older-ledger":
+        later = _gdacs_event(day="2026-10-29", event_id=event, country="India, Nepal")
+        assert _run_gdacs(offline, state, later)["promoted"] == 1
+        _draft_from_queue(state, status="posted")
+        ledger[previous["event_id"]] = {"phase": "submitted"}
+    elif delivery.startswith("ledger-"):
+        ledger[previous["event_id"]] = {"phase": delivery.removeprefix("ledger-")}
+    elif delivery == "draft-submitted":
+        previous["publish_outcome"] = "submitted"
+    elif delivery == "not-sent":
+        ledger[previous["event_id"]] = {"phase": "not_sent"}
+    else:
+        previous.update(status="posted", tweet_id="123")
+        ledger[previous["event_id"]] = {**draft_identity(previous), "phase": "confirmed", "tweet_id": "123"}
+        if delivery == "conflicting-receipt":
+            ledger[previous["event_id"]]["attempt_conflicts"] = [
+                {**draft_identity(previous), "phase": "confirmed", "tweet_id": "456"}
+            ]
+    history = deepcopy(state["drafts"]), deepcopy(ledger)
+
+    update = _gdacs_event(day="2026-10-30", event_id=event, country="India, Bhutan")
+    row = _run_gdacs(offline, state, update)
+    if delivery in {"confirmed", "not-sent"}:
+        assert row["promoted"] == 1
+        assert _queue(state)[0].review_context["physical_episode"]["eligibility"] == ["new_place"]
+    else:
+        assert row["promoted"] == 0 and not _queue(state)
+        assert state["suppressions"][-1]["reasons"][0].endswith("unknown_delivery_fence")
+        independent = _gdacs_event(day="2026-10-29", event_id="intake-current-old", country="India, Nepal")
+        assert _run_gdacs(offline, state, independent)["promoted"] == 1
+        assert [candidate.event_id for candidate in _queue(state)] == [independent.event_id]
+    assert (state["drafts"], ledger) == history
 
 
 def _record_queue(patch, runner):
