@@ -542,6 +542,6 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
     writer: writerWatch(state?.suppressions, state?.run_history, new Date(clock)),
     queue: queueWatch(state?.drafts, new Date(clock)),
     drafts: draftStatusCounts(state),
-    selection_trace: selectionTrace(state),
+    selection_trace: selectionTrace(state, { asOf }),
   }
 }

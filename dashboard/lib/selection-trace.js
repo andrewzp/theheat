@@ -2,51 +2,64 @@ import { sourceOutcome } from "./live-content-status.js"
 import { reportTimestamp } from "./runtime-report.js"
 import { latestCollectionRun } from "./collection-history.js"
 import { isSourceAttempt } from "./source-registry.js"
+import { retainedDraftXReceipt, retainedInstant } from "./post-outcomes.js"
 
 // Source gaps: why a source supplied nothing in the latest run, with its owner/next action.
 const GAP_STATES = new Set(["access_expired", "access_refused", "baseline_unavailable", "unqualified_input",
   "endpoint_missing", "regional_hold", "unavailable", "reachable_unqualified", "alternate_served", "stale_data"])
 
-// Coverage-to-selection trace (W08.6) from retained state only. Each event gets
-// exactly one of six distinct outcomes; unknown denominators stay null and a
-// complete trace is never global recall or calibrated preference.
+// Coverage-to-selection trace (W08.6) from retained state only. A queue entry
+// proves admission. An explicit downstream record proves a later disposition.
 export const TRACE_OUTCOMES = Object.freeze({
-  not_fetched: "Source not fetched or unavailable this run",
+  missing_trace: "No retained trace for this reference",
+  candidate_only: "Candidate queued; no later outcome retained",
+  unclassified: "Saved outcome outside these categories",
   unqualified: "Fetched, but withheld by evidence/qualification checks",
-  not_selected: "Qualified, but not selected within the candidate allowance",
+  not_selected: "Recorded selection hold",
   failed_checks: "Selected; copy failed a required check",
   waiting: "Draft waiting for review or delivery",
-  posted: "Posted with a retained receipt",
+  publication_unverified: "Saved as posted; exact X receipt unresolved",
+  legacy_x_receipt: "Legacy X ID; exact draft revision unverified",
+  posted: "Posted with a matching X receipt",
 })
 const CHECK_STAGES = new Set(["writer", "safety", "fact_check", "critic", "honesty_gate", "copy_gate"])
 const QUALIFICATION_STAGES = new Set(["evidence_contract", "evidence", "admission", "qualification"])
 // episode_repeat: a repeated poll with no new material fact; portfolio_not_selected: outside the plan.
-const SELECTION_STAGES = new Set(["candidate_budget", "selector", "triage", "global_cap", "budget", "episode_repeat",
+const SELECTION_STAGES = new Set(["candidate_budget", "selector", "triage", "triage_cap", "global_cap", "budget", "episode_repeat",
   "portfolio_not_selected"])
+const OUTCOME_ORDER = Object.keys(TRACE_OUTCOMES)
 
 function list(value) { return Array.isArray(value) ? value : [] }
+function validEventId(value) { return typeof value === "string" && value !== "" && value === value.trim() }
 
-export function selectionTrace(state, { referenceOpportunities = null } = {}) {
+export function selectionTrace(state, { referenceOpportunities = null, asOf = new Date().toISOString() } = {}) {
   const rows = new Map()
+  const cutoff = retainedInstant(asOf, BigInt(Number.MAX_SAFE_INTEGER) * 1000n)?.microseconds
   const put = (eventId, outcome, detail) => {
-    if (!eventId) return
-    const order = Object.keys(TRACE_OUTCOMES)
+    if (!validEventId(eventId)) return
     const current = rows.get(eventId)
-    // Later lifecycle stages win: posted > waiting > failed_checks > not_selected > unqualified.
-    if (!current || order.indexOf(outcome) > order.indexOf(current.outcome)) rows.set(eventId, { event_id: eventId, outcome, label: TRACE_OUTCOMES[outcome], detail })
+    if (!current || OUTCOME_ORDER.indexOf(outcome) > OUTCOME_ORDER.indexOf(current.outcome)) {
+      rows.set(eventId, { event_id: eventId, outcome, label: TRACE_OUTCOMES[outcome], detail })
+    }
   }
-  for (const row of list(state?.candidates_log)) put(row?.event_id, "not_selected", "qualified candidate; no draft yet")
+  for (const row of list(state?.candidates_log)) put(row?.event_id, "candidate_only", "no later outcome retained")
   for (const s of list(state?.suppressions)) {
     const stage = String(s?.stage ?? "")
     if (QUALIFICATION_STAGES.has(stage)) put(s?.event_id, "unqualified", stage)
     else if (CHECK_STAGES.has(stage)) put(s?.event_id, "failed_checks", stage)
     else if (SELECTION_STAGES.has(stage)) put(s?.event_id, "not_selected", stage)
+    else put(s?.event_id, "unclassified", "saved suppression")
   }
   for (const d of list(state?.drafts)) {
-    if (d?.status === "posted" && (d?.tweet_id || d?.receipt)) put(d?.event_id, "posted", d?.tweet_id ? "receipt retained" : "receipt")
-    else if (d?.status === "pending" || d?.status === "approved" || d?.publish_outcome === "unknown") {
-      put(d?.event_id, "waiting", d?.publish_outcome === "unknown" ? "delivery unknown; never resent" : d?.status)
-    }
+    if (["unknown", "submitted"].includes(d?.publish_outcome)) put(d?.event_id, "waiting", "delivery outcome unresolved")
+    else if (d?.status === "posted") {
+      const receipt = retainedDraftXReceipt(d, state, cutoff)
+      if (receipt === "exact") put(d.event_id, "posted", "matching X confirmation retained")
+      else if (receipt === "legacy") put(d.event_id, "legacy_x_receipt", "matching legacy X ID retained")
+      else put(d.event_id, "publication_unverified", "saved post could not be joined to an exact X confirmation")
+    } else if (d?.status === "pending" || d?.status === "approved") {
+      put(d.event_id, "waiting", d.status)
+    } else put(d?.event_id, "unclassified", "saved draft")
   }
   const notFetched = []
   const gaps = []
@@ -61,9 +74,11 @@ export function selectionTrace(state, { referenceOpportunities = null } = {}) {
         next_action: why.next_action })
     }
   }
-  const reference = Array.isArray(referenceOpportunities) ? referenceOpportunities : null
-  for (const id of reference ?? []) if (!rows.has(id)) put(id, "not_fetched", "reference opportunity with no retained candidate")
-  const counts = Object.fromEntries(Object.keys(TRACE_OUTCOMES).map(k => [k, 0]))
+  const reference = Array.isArray(referenceOpportunities) ? new Set(referenceOpportunities.filter(validEventId)) : null
+  for (const id of reference ?? []) {
+    if (!rows.has(id)) put(id, "missing_trace", "no matching candidate, suppression or draft retained")
+  }
+  const counts = Object.fromEntries(OUTCOME_ORDER.map(k => [k, 0]))
   for (const row of rows.values()) counts[row.outcome] += 1
   return {
     events: [...rows.values()].sort((a, b) => a.event_id.localeCompare(b.event_id)),
@@ -76,7 +91,8 @@ export function selectionTrace(state, { referenceOpportunities = null } = {}) {
     not_fetched_sources: notFetched.sort(),
     // Miss reasons for the coverage view and weekly cadence; a gap is not a count of missed events.
     source_gaps: gaps.sort((a, b) => String(a.source).localeCompare(String(b.source))),
-    reference_denominator: reference ? reference.length : null,
+    supplied_references: reference?.size ?? null,
+    reference_denominator: null,
     recall: null,
     scope: "Retained candidates, checks and drafts only; not global recall or calibrated editor preference.",
   }

@@ -9,6 +9,8 @@ import {
   sourceDiagnosticLabel,
 } from "../../lib/source-diagnostic.js"
 
+const RECEIPT_COUNT_LABELS = { posted: "posted with matching X receipt", legacy_x_receipt: "legacy X receipt" }
+
 function formatTroubleshootingMetric(entry) {
   return [
     `observed ${entry.observed ?? 0}`,
@@ -68,7 +70,9 @@ export function SourcesView({ sources, stats, trace = null }) {
           {trace?.counts && (
             <p className="source-history-note" data-testid="selection-trace">
               Coverage to selection (retained only; not recall):{" "}
-              {Object.entries(trace.counts).map(([key, n]) => `${key.replaceAll("_", " ")} ${n}`).join(" · ")}
+              {Object.entries(trace.counts)
+                .filter(([key]) => key !== "missing_trace" || trace.supplied_references > 0)
+                .map(([key, n]) => `${RECEIPT_COUNT_LABELS[key] ?? key.replaceAll("_", " ")} ${n}`).join(" · ")}
             </p>
           )}
           {trace?.collection_run && (
@@ -77,7 +81,7 @@ export function SourcesView({ sources, stats, trace = null }) {
               {trace.collection_run.started_at && <>{" at "}<time dateTime={trace.collection_run.started_at}>
                 {trace.collection_run.started_at.slice(0, 16).replace("T", " ")} UTC
               </time></>}
-              {trace.not_fetched_sources?.length ? `. Not fetched: ${trace.not_fetched_sources.join(", ")}` : ""}
+              {trace.not_fetched_sources?.length ? `. Source attempts failed or skipped: ${trace.not_fetched_sources.join(", ")}` : ""}
             </p>
           )}
           {trace?.source_gaps?.length > 0 && (

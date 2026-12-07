@@ -1,5 +1,6 @@
 /** Read-only retained observations. No collection, attribution or billing authority. */
-import { draftIdentity, fingerprint, textHash, mergePassiveMaps, publicationObservationStatus } from "./draft-revisions.js"
+import { bindingMatches, draftIdentity, fingerprint, hasUnresolvedPublish, mergePassiveMaps, publicationIdentity,
+  publicationObservationStatus, textHash } from "./draft-revisions.js"
 import { summarizeUsageObservations, validUsageObservation } from "./usage-observations.js"
 
 export const OUTCOME_METRICS = ["likes", "retweets", "replies", "quotes", "impressions", "bookmarks"]
@@ -109,6 +110,83 @@ function instant(value, latest) {
 
 // The cadence projection uses the same strict, microsecond-aware retained clock.
 export { instant as retainedInstant }
+
+function draftConfirmationKind(draft, receipt, cutoff) {
+  if (!object(receipt) || receipt.tweet_id !== draft.tweet_id
+      || (Object.hasOwn(receipt, "event_id") && receipt.event_id !== draft.event_id)
+      || (Object.hasOwn(receipt, "draft_id") && receipt.draft_id !== draft.id)
+      || (Object.hasOwn(receipt, "delivery_outcome") && receipt.delivery_outcome?.status !== "confirmed")
+      || [draft, receipt].some(row => ["attempt_conflicts", "revision_conflicts"].some(key =>
+        Object.hasOwn(row, key) && (!Array.isArray(row[key]) || row[key].length)))) return null
+  const modernBinding = [draft, receipt].some(row =>
+    Object.hasOwn(row, "content_revision") || Object.hasOwn(row, "evidence_sha256"))
+  const created = instant(draft.created_at || draft.posted_at, cutoff)
+  if (!created || !nonblank(draft.text) || (Object.hasOwn(receipt, "text") && receipt.text !== draft.text)) return null
+  if (!Object.hasOwn(receipt, "phase")) {
+    // Older senders retained the X ID and attempt clock, and saved the
+    // confirmation clock on the posted draft. This is not a revision binding.
+    if (modernBinding || draft.publish_outcome !== "confirmed" || !nonblank(receipt.intent_id)
+        || Object.hasOwn(receipt, "confirmed_at") || Object.hasOwn(receipt, "text_sha256")) return null
+    const posted = instant(draft.posted_at, cutoff)
+    const attempted = posted && instant(receipt.at, posted.microseconds)
+    return attempted && attempted.microseconds >= created.microseconds ? "legacy" : null
+  }
+  if (receipt.phase !== "confirmed") return null
+  const confirmed = instant(receipt.confirmed_at, cutoff)
+  if (!confirmed || confirmed.microseconds < created.microseconds) return null
+  if (Object.hasOwn(receipt, "at")) {
+    const attempted = instant(receipt.at, confirmed.microseconds)
+    if (!attempted || attempted.microseconds < created.microseconds) return null
+  }
+  if (modernBinding) return bindingMatches(draft, receipt) ? "exact" : null
+  try { return receipt.text === draft.text && receipt.text_sha256 === textHash(draft.text) ? "exact" : null }
+  catch { return null }
+}
+
+function attachedConfirmationsAgree(draft, root, cutoff) {
+  let depth = 0
+  for (let receipt = root?.published_revision; receipt != null; receipt = receipt.published_revision) {
+    if (depth++ >= 32 || !draftConfirmationKind(draft, receipt, cutoff)) return false
+  }
+  return true
+}
+
+function claimsXId(root, id) {
+  const pending = [root], seen = new Set()
+  while (pending.length) {
+    const row = pending.pop()
+    if (!object(row) || seen.has(row)) continue
+    seen.add(row)
+    if (canonicalReceiptId(row.tweet_id) === id) return true
+    if (object(row.published_revision)) pending.push(row.published_revision)
+    if (Array.isArray(row.attempt_conflicts)) for (const attempt of row.attempt_conflicts) pending.push(attempt)
+  }
+  return false
+}
+
+/** A confirmation of a specific draft in the supplied state, not a new X lookup. */
+export function retainedDraftXReceipt(draft, state, cutoff) {
+  const ledger = state?.publish_ledger
+  const id = canonicalReceiptId(draft?.tweet_id)
+  if (cutoff == null || id === null || id !== draft.tweet_id || !object(ledger)
+      || draft.status !== "posted" || ![undefined, null, "confirmed"].includes(draft.publish_outcome)) return null
+  const { eventId, isAlias } = publicationIdentity(draft)
+  if (!eventId || !Object.hasOwn(ledger, eventId)) return null
+  const primary = ledger[eventId]
+  const kind = draftConfirmationKind(draft, primary, cutoff)
+  if (!kind || !attachedConfirmationsAgree(draft, draft, cutoff) || !attachedConfirmationsAgree(draft, primary, cutoff)) return null
+  for (const [key, row] of Object.entries(ledger)) {
+    if (key === eventId) continue
+    if (isAlias(key)) {
+      if (!attachedConfirmationsAgree(draft, row, cutoff)) return null
+      if (draftConfirmationKind(draft, row, cutoff)) continue
+      if (row?.phase !== "not_sent" || hasUnresolvedPublish(draft, { publish_ledger: { [key]: row } })) return null
+    } else if (claimsXId(row, id)) return null
+  }
+  const anotherDraftClaimsId = Array.isArray(state.drafts) && state.drafts.some(other =>
+    object(other) && publicationIdentity(other).eventId !== eventId && claimsXId(other, id))
+  return anotherDraftClaimsId ? null : kind
+}
 
 function observation(raw, kind, key, tweetId, now) {
   const valid = object(raw) && (kind === "legacy" ? (!Object.hasOwn(raw, "tweet_id") || raw.tweet_id === tweetId) : (raw.schema_version === 1 && raw.tweet_id === tweetId && raw.source === "x_api.public_metrics"))
