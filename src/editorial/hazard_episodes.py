@@ -25,6 +25,7 @@ from typing import Any
 
 SCHEMA = "theheat.hazard-episode-ledger/v1"
 BINDING_SCHEMA = "theheat.physical-episode-binding/v1"
+COPERNICUS_MAPPING_EVIDENCE = "mapping_activation"
 # Default off: runners bind episodes and fence repeated polls only when exactly "1".
 FLAG = "THEHEAT_HAZARD_EPISODES"
 HAZARDS = frozenset({"fire", "flood", "disaster", "earthquake", "heat", "rainfall", "smoke", "drought", "cyclone",
@@ -538,10 +539,10 @@ def gdacs_assertion(event: Any) -> dict[str, Any]:
 
 
 def copernicus_assertion(activation: Any) -> dict[str, Any]:
-    """An EMS activation code is the flood episode; its severity tier and update time are revisions."""
+    """Group revisions of a mapping activation under the provider's exact code."""
     return {"hazard": "flood", "issuer": "copernicus_ems",
             "source_event_id": _source_id(getattr(activation, "activation_id", None)),
-            "candidate_id": getattr(activation, "event_id", None), "evidence_type": "satellite_derived",
+            "candidate_id": getattr(activation, "event_id", None), "evidence_type": COPERNICUS_MAPPING_EVIDENCE,
             "value": getattr(activation, "affected_area_km2", None) or None, "unit": "km2",
             "places": _countries(getattr(activation, "country", None)), "tier": getattr(activation, "severity", None),
             "retrieved_at": getattr(activation, "last_update", None) or None}

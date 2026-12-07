@@ -61,6 +61,19 @@ def evidence_for(candidate: Any) -> dict[str, Any]:
     found = review.get("physical_episode")
     episode: Mapping[str, Any] = found if isinstance(found, Mapping) else {}
     evidence: dict[str, Any] = {}
+    if (getattr(candidate, "source", None) == "copernicus_ems"
+            and getattr(bundle, "signal_kind", None) == "global_flood"):
+        from src.editorial.hazard_episodes import COPERNICUS_MAPPING_EVIDENCE
+
+        # Current and legacy collector bindings describe the mapping request.
+        # Listing countries, retrieval time and overview statistics do not
+        # qualify physical impact, extent, current conditions or duration.
+        evidence["evidence_type"] = COPERNICUS_MAPPING_EVIDENCE
+        if getattr(bundle, "headline_metric", None):
+            evidence["headline"] = True
+        if episode.get("eligibility"):
+            evidence["novel"] = True
+        return evidence
     from src.editorial.warning_automatic import writer_consequence_view
     warning = writer_consequence_view(bundle)
     if warning is not None:

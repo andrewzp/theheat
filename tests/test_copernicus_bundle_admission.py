@@ -33,6 +33,54 @@ def test_builder_exposes_the_exact_activation_url_as_primary_evidence():
     assert audit_story_bundle(bundle).prompt_ready
 
 
+@pytest.mark.parametrize("retained_binding", ["current", "legacy", "unbound"])
+@responses.activate
+def test_mapping_activation_does_not_rank_as_observed_flood_evidence(monkeypatch, retained_binding):
+    from src.data.copernicus_ems import CopernicusFloodActivation
+    from src.editorial import hazard_episodes, report_supply
+    from src.orchestrator import portfolio_selection
+
+    trap_network(monkeypatch.setattr)
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv(hazard_episodes.FLAG, "0" if retained_binding == "unbound" else "1")
+    listing = _summary_row()
+    responses.add(responses.GET, SUMMARY_URL, json=_summary_payload(results=[listing]))
+    responses.add(responses.GET, DETAIL_URL, json=_detail_payload())
+    state = fresh_state()
+    run: dict[str, Any] = {"id": "invented-mapping-scope", "mode": "alerts", "sources": []}
+
+    runner.run_copernicus_ems(state, run)
+    (candidate,) = state["_triage_queue"]
+    assert candidate.bundle.raw_signal_dump["affected_area_km2"] > 0
+    if retained_binding != "unbound":
+        binding = candidate.review_context["physical_episode"]
+        assert binding["episode_id"] == "ep1:flood:copernicus_ems:" + listing["code"]
+        if retained_binding == "legacy":
+            binding["evidence_type"] = "satellite_derived"
+            event = CopernicusFloodActivation(**candidate.bundle.raw_signal_dump)
+            old_assertion = {**hazard_episodes.copernicus_assertion(event), "evidence_type": "satellite_derived"}
+            binding["source_revision"] = hazard_episodes.source_revision(old_assertion)
+        else:
+            assert binding["evidence_type"] == "mapping_activation"
+        runner.run_copernicus_ems(state, run)
+        assert state["_triage_queue"] == [candidate]  # Same source still buys no second candidate.
+        assert state["suppressions"][-1]["stage"] == "episode_repeat"
+
+    before = candidate.bundle.to_dict()
+    evidence = portfolio_selection.evidence_for(candidate)
+    assert evidence["evidence_type"] == "mapping_activation" and evidence["headline"]
+    assert "current" not in evidence and "affected_places" not in evidence
+    vector = report_supply.importance_vector(evidence)
+    assert vector["evidence_quality"]["score"] == 2
+    for dimension in ("impact", "urgency", "spatial_scale", "persistence", "rarity"):
+        assert vector[dimension] is None
+    plan = portfolio_selection.plan([candidate], allowance=1)
+    assert plan["status"] == "planned" and plan["selected"] == []
+    assert candidate.bundle.to_dict() == before and not state["drafts"] and not state["publish_ledger"]
+    if retained_binding == "legacy":
+        assert "no_new_material_facts" in state["suppressions"][-1]["reasons"][0]
+
+
 @pytest.mark.parametrize("url", ["", "not a URL", "javascript:alert(1)", "https://user:password@example.invalid"])
 def test_unusable_activation_url_does_not_get_a_fabricated_source(url):
     bundle = build_global_flood_bundle(replace(_activation(), copernicus_url=url))
