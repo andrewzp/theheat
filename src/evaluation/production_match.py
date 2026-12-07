@@ -17,7 +17,9 @@ from datetime import UTC, datetime, timedelta
 import re
 from typing import Any
 
+from src.data.places import country_key, normalize
 from src.evaluation import coverage as cov
+from src.evaluation import reference_intake
 
 MATCH_SCHEMA = "theheat.production-match/v1"
 MAX_ROWS = 5000
@@ -34,6 +36,7 @@ _HAZARDS = (
 CHECK_STAGES = {"safety", "honesty_gate", "copy_gate", "evidence_contract", "fact_check", "critic"}
 BUDGET_STAGES = {"budget_exhausted", "triage_cap", "billing_cycle_abort"}
 FAILED_SOURCE = {"error", "failed", "unavailable", "access_expired", "timeout"}
+_COLLECTION_MODES = ("alerts", "both", "leaderboard", "observed_report", "metar_report")
 
 
 def hazard(value: Any) -> str | None:
@@ -44,57 +47,253 @@ def hazard(value: Any) -> str | None:
     return None
 
 
-def _tokens(value: Any) -> set[str]:
-    return {t for t in re.split(r"[^a-z0-9]+", str(value or "").lower()) if len(t) > 1}
+def _place_parts(value: Any) -> tuple[str, ...]:
+    if not isinstance(value, str):
+        return ()
+    return tuple(part for raw in normalize(value).split(",") if (part := " ".join(raw.split())))
+
+
+def _country(value: str) -> str:
+    # This registry lists the older English name. Match the name used by
+    # the retained local sources without altering the runtime place inventory.
+    return country_key("cape verde" if value == "cabo verde" else value)
+
+
+def _place_scope(parts: tuple[str, ...]) -> tuple[tuple[str, ...], str]:
+    if len(parts) > 1:
+        country = _country(parts[-1])
+        if not country.startswith("label:"):
+            return parts[:-1], country
+    return parts, ""
+
+
+def _phrase(value: Any) -> str:
+    return " ".join(re.findall(r"[^\W_]+", normalize(value))) if isinstance(value, str) else ""
 
 
 def _when(value: Any) -> datetime | None:
     """An aware instant in UTC, or None; a naive or malformed time never matches a window."""
-    if not isinstance(value, str):
+    # fromisoformat silently truncates finer fractions. Do not round a
+    # later source fact or acknowledgement into the cutoff.
+    if not isinstance(value, str) or re.search(r"[.,][0-9]{7}", value):
         return None
     try:
         at = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except ValueError:
+        return at.astimezone(UTC) if at.tzinfo is not None else None
+    except (ValueError, OverflowError):
         return None
-    return at.astimezone(UTC) if at.tzinfo is not None else None
 
 
-def _place_tokens(draft: dict) -> set[str]:
-    out: set[str] = set()
-    for key in ("city", "country", "place", "location", "region"):
-        out |= _tokens(draft.get(key))
-    bundle = ((draft.get("review_context") or {}).get("two_bot") or {}).get("bundle") or {}
-    if isinstance(bundle, dict):
-        for key in ("location", "country", "place", "region"):
-            out |= _tokens(bundle.get(key))
-    return out
+def _geography(row: dict) -> list[dict]:
+    context = row.get("review_context")
+    two_bot = context.get("two_bot") if isinstance(context, dict) else None
+    bundle = two_bot.get("bundle") if isinstance(two_bot, dict) else None
+    geography = []
+    for source in (row, bundle) if isinstance(bundle, dict) else (row,):
+        names: set[str] = set()
+        countries: set[str] = set()
+        for key in ("city", "place", "location", "region", "where"):
+            scope, country = _place_scope(_place_parts(source.get(key)))
+            names.update(scope)
+            if country:
+                countries.add(country)
+        for label in _place_parts(source.get("country")):
+            names.add(label)
+            countries.add(_country(label))
+        if names or countries:
+            geography.append({"places": sorted(names), "countries": sorted(countries)})
+    return geography
 
 
-def production_rows(state: dict) -> list[dict]:
-    """Bounded projection of the saved state; free text other than place/type is not carried."""
+def _place_agrees(scoped: list[tuple[tuple[str, ...], str]], names: list[str], row: dict) -> bool | None:
+    geography = row["geography"]
+    countries = {key for source in geography for key in source["countries"]}
+    if len(countries) > 1:
+        return False
+    if scoped:
+        # Broad region labels and suppression summaries cannot stand in for
+        # the specific locality retained by the reference.
+        if not geography:
+            return None
+        # One saved representation must establish the complete scope. Parts
+        # from the draft header and source bundle cannot be spliced together.
+        return any(
+            set(source["places"]).issuperset(parts) and (not country or source["countries"] == [country])
+            for parts, country in scoped for source in geography
+        )
+
+    summary = row.get("place_summary", "")
+    if not geography and not summary:
+        return None
+    places = {part for source in geography for part in source["places"]}
+    return any(
+        label in places or _country(label) in countries or f" {_phrase(label)} " in f" {summary} "
+        for label in names if _phrase(label)
+    )
+
+
+def _source_run_rows(state: dict, cutoff: datetime | None) -> list[dict]:
+    """Project completed collection outcomes and the older single-time rows."""
+    by_id: dict[str, dict | None] = {}
+    history = state.get("run_history")
+    for run in history if isinstance(history, list) else []:
+        if not isinstance(run, dict) or not isinstance(run.get("sources"), list):
+            continue
+        if "mode" in run and run["mode"] not in _COLLECTION_MODES:
+            continue
+        if "status" in run and run["status"] not in ("success", "partial_failure"):
+            continue
+        if "id" in run:
+            if "mode" not in run or "status" not in run:
+                continue
+            run_id, at, available_at = run["id"], run.get("started_at"), run.get("ended_at")
+            if "run_id" in run and run["run_id"] != run_id:
+                continue
+        else:
+            run_id = run.get("run_id") or run.get("ts")
+            if "ended_at" in run:
+                at, available_at = run.get("started_at", run.get("ts")), run["ended_at"]
+            else:
+                at = available_at = run.get("ts")
+        start, available = _when(at), _when(available_at)
+        if (not isinstance(run_id, str) or not re.fullmatch(r"[A-Za-z0-9_.:+-]{1,128}", run_id)
+                or start is None or available is None or available < start
+                or (cutoff is not None and available > cutoff)):
+            continue
+        for source in run["sources"]:
+            if not isinstance(source, dict):
+                continue
+            name = source.get("source", source.get("name"))
+            if (not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,79}", name)
+                    or ("name" in source and source["name"] != name)):
+                continue
+            key = f"{run_id}:{name}"
+            status = source.get("status")
+            row: dict[str, Any] = {
+                "kind": "source_run", "id": key, "event_id": "", "hazard": hazard(name), "places": [],
+                "at": at, "available_at": available_at, "status": status if isinstance(status, str) else None,
+            }
+            # A saved outcome without a stage identity cannot resolve two different receipts.
+            by_id[key] = row if key not in by_id or by_id[key] == row else None
+    return [row for row in by_id.values() if row is not None]
+
+
+def _confirmed_at(draft: dict, receipt: Any, saved_at: Any) -> str | None:
+    """A bound receipt for the same delivered revision, with its own clock."""
+    from src.editorial.revisions import binding_matches, text_hash
+
+    tweet_id = draft.get("tweet_id")
+    if (draft.get("status") != "posted" or draft.get("publish_outcome") not in (None, "confirmed")
+            or not isinstance(tweet_id, str) or not re.fullmatch(r"[1-9][0-9]{0,29}", tweet_id)
+            or not isinstance(receipt, dict) or receipt.get("phase") != "confirmed"
+            or receipt.get("tweet_id") != tweet_id
+            or ("event_id" in receipt and receipt["event_id"] != draft.get("event_id"))
+            or ("draft_id" in receipt and receipt["draft_id"] != draft.get("id"))):
+        return None
+    for row in (draft, receipt):
+        if any(row.get(field, []) != [] for field in ("attempt_conflicts", "revision_conflicts")):
+            return None
+    created, confirmed = _when(saved_at), _when(receipt.get("confirmed_at"))
+    if created is None or confirmed is None or confirmed < created:
+        return None
+    if "at" in receipt:
+        attempted = _when(receipt["at"])
+        if attempted is None or not created <= attempted <= confirmed:
+            return None
+    text = draft.get("text")
+    if not isinstance(text, str) or not text.strip() or ("text" in receipt and receipt["text"] != text):
+        return None
+    try:
+        if any(key in row for row in (draft, receipt) for key in ("content_revision", "evidence_sha256")):
+            if not binding_matches(draft, receipt):
+                return None
+        # Legacy full-text receipts can support the exact delivered copy;
+        # they cannot stand in for a missing modern revision binding.
+        elif receipt.get("text") != text or receipt.get("text_sha256") != text_hash(text):
+            return None
+    except (ValueError, TypeError, UnicodeError, OverflowError):
+        return None
+    return receipt["confirmed_at"]
+
+
+def _attempts_visible_at(row: Any, horizon: datetime | None, *, depth: int = 0) -> list[Any]:
+    """Keep evidenced attempts through the horizon, including nested alternatives."""
+    if not isinstance(row, dict):
+        return [row]
+    if depth >= 32:
+        return [None]  # Excessively deep evidence cannot establish a clear attempt.
+    conflicts = row.get("attempt_conflicts", [])
+    if not isinstance(conflicts, list):
+        return [row]
+    visible = [attempt for child in conflicts
+               for attempt in _attempts_visible_at(child, horizon, depth=depth + 1)]
+    clock = row.get("confirmed_at") if row.get("phase") == "confirmed" else row.get("at")
+    at = _when(clock)
+    if horizon is not None and at is not None and at > horizon:
+        return visible
+    if "attempt_conflicts" not in row:
+        return [row]
+    return [{**row, "attempt_conflicts": visible}]
+
+
+def _confirmation_with_aliases(
+    draft: dict, key: str, ledger: dict[str, Any], saved_at: Any, cutoff: datetime | None,
+) -> str | None:
+    from src.editorial.revisions import has_unresolved_publish
+
+    confirmed_at = _confirmed_at(draft, ledger.get(key), saved_at)
+    if confirmed_at is None:
+        return None
+    confirmation = _when(confirmed_at)
+    if confirmation is None:
+        return None
+    # For a later acknowledgement, compare the evidence available when it
+    # became known. A later alias alone cannot rewrite an earlier assessment.
+    horizon = max(cutoff, confirmation) if cutoff is not None else None
+    known_ids = {value.strip() for value in (key, draft.get("id")) if isinstance(value, str) and value.strip()}
+    for alias, row in ledger.items():
+        if alias == key or not isinstance(alias, str) or alias.strip() not in known_ids:
+            continue
+        for attempt in _attempts_visible_at(row, horizon):
+            if (_confirmed_at(draft, attempt, saved_at) is None
+                    and has_unresolved_publish(draft, {"publish_ledger": {alias: attempt}})):
+                return None
+    return confirmed_at
+
+
+def production_rows(state: dict, *, cutoff: datetime | None = None) -> list[dict]:
+    """Bounded projection of rows available by the cutoff, with separate receipt time."""
+    def visible(value):
+        at = _when(value)
+        return cutoff is None or (at is not None and at <= cutoff)
+
     rows: list[dict] = []
     raw = state.get("publish_ledger")
     ledger: dict[str, Any] = raw if isinstance(raw, dict) else {}
     for draft in state.get("drafts", []) if isinstance(state.get("drafts"), list) else []:
         if not isinstance(draft, dict) or not draft.get("id"):
             continue
-        receipt = ledger.get(draft.get("event_id") or draft["id"])
-        rows.append({"kind": "draft", "id": str(draft["id"]), "event_id": str(draft.get("event_id") or ""),
-                     "hazard": hazard(draft.get("type")), "places": sorted(_place_tokens(draft)),
-                     "at": draft.get("created_at") or draft.get("posted_at"), "status": draft.get("status"),
+        at = draft.get("created_at") or draft.get("posted_at")
+        if not visible(at):
+            continue
+        event_id = draft.get("event_id")
+        key = (event_id or draft["id"]) if event_id is None or isinstance(event_id, str) else None
+        receipt = ledger.get(key) if isinstance(key, str) else None
+        rows.append({"kind": "draft", "id": str(draft["id"]), "event_id": event_id if isinstance(event_id, str) else "",
+                     "hazard": hazard(draft.get("type")), "geography": _geography(draft),
+                     "at": at, "status": draft.get("status"),
                      "receipt_phase": receipt.get("phase") if isinstance(receipt, dict) else None,
-                     "tweet_id": draft.get("tweet_id") if draft.get("status") == "posted" else None})
+                     "confirmed_at": _confirmation_with_aliases(draft, key, ledger, at, cutoff)
+                     if isinstance(key, str) else None})
     for row in state.get("suppressions", []) if isinstance(state.get("suppressions"), list) else []:
-        if isinstance(row, dict) and row.get("id"):
-            rows.append({"kind": "suppression", "id": str(row["id"]), "event_id": str(row.get("event_id") or ""),
+        if isinstance(row, dict) and row.get("id") and visible(row.get("ts")):
+            event_id = row.get("event_id")
+            rows.append({"kind": "suppression", "id": str(row["id"]),
+                         "event_id": event_id if isinstance(event_id, str) else "",
                          "hazard": hazard(row.get("category")) or hazard(row.get("source")) or hazard(row.get("event_id")),
-                         "places": sorted(_tokens(row.get("summary"))), "at": row.get("ts"), "stage": row.get("stage")})
-    for run in state.get("run_history", []) if isinstance(state.get("run_history"), list) else []:
-        for source in run.get("sources", []) if isinstance(run, dict) and isinstance(run.get("sources"), list) else []:
-            if isinstance(source, dict) and source.get("name"):
-                rows.append({"kind": "source_run", "id": f"{run.get('run_id') or run.get('ts')}:{source['name']}",
-                             "event_id": "", "hazard": hazard(source.get("name")), "places": [],
-                             "at": run.get("ts") or run.get("started_at"), "status": source.get("status")})
+                         "geography": _geography(row), "place_summary": _phrase(row.get("summary")),
+                         "at": row.get("ts"), "stage": row.get("stage")})
+    rows.extend(_source_run_rows(state, cutoff))
     return rows[:MAX_ROWS]
 
 
@@ -124,28 +323,37 @@ def _within(at: datetime | None, start: datetime | None, end: datetime | None, s
 
 def match_unit(unit: dict, sidecar: dict, rows: list[dict], *, slack_hours: float = 36.0) -> dict:
     hazards = {h for h in (hazard(label["label"]) for label in unit["hazard_labels"]) if h}
-    places = set().union(*(_tokens(label["label"]) for label in unit["region_memberships"]))
-    aliases = sidecar.get("production_aliases") or []
+    locations = [_place_parts(label["label"]) for label in unit["region_memberships"]]
+    scoped = [_place_scope(parts) for parts in locations if len(parts) > 1]
+    names = [parts[0] for parts in locations if len(parts) == 1]
+    aliases = set(reference_intake.bound_production_aliases(unit, sidecar))
     start, end, precision = _window(unit)
     evaluated = []
+    seen_rows: dict[str, dict] = {}
+    conflicting_ids: set[str] = set()
     for row in rows:
         if row["kind"] == "source_run":
             continue
-        alias = any(a and row["event_id"] and (row["event_id"] == a or row["event_id"].startswith(a + "_"))
-                    for a in aliases)
+        previous = seen_rows.setdefault(row["id"], row)
+        if previous is not row:
+            if previous == row:
+                continue
+            conflicting_ids.add(row["id"])
+        alias = row["event_id"] in aliases
         evidence = {"alias": alias, "hazard": row["hazard"] in hazards if row["hazard"] else None,
-                    "place": bool(places & set(row["places"])) if row["places"] else None,
+                    "place": _place_agrees(scoped, names, row),
                     "window": _within(_when(row["at"]), start, end, slack_hours)}
         evaluated.append((row, evidence))
     matched = [(r, e) for r, e in evaluated if e["alias"] or (e["hazard"] and e["place"] and e["window"])]
     events = {r["event_id"] or r["id"] for r, _ in matched}
     out: dict[str, Any] = {"schema": MATCH_SCHEMA, "unit_id": unit["unit_id"], "window_precision": precision,
-                           "rule": "alias, or hazard + place + window all agree", "matched": [], "near": [],
+                           "rule": "exact retained alias, or hazard, retained place scope and window agree",
+                           "matched": [], "near": [],
                            "status": "unmatched", "reasons": []}
     if matched:
         out["matched"] = [{"kind": r["kind"], "id": r["id"], "event_id": r["event_id"], "evidence": e}
                           for r, e in matched[:20]]
-        if len(events) > 1 and not all(e["alias"] for _, e in matched):
+        if len(events) > 1 or any(row["id"] in conflicting_ids for row, _ in matched):
             out["status"], out["reasons"] = "ambiguous", ["trace_ambiguous"]
         else:
             out["status"] = "matched"
@@ -167,6 +375,7 @@ def match_unit(unit: dict, sidecar: dict, rows: list[dict], *, slack_hours: floa
     if failed_sources:
         reasons.append("source_failed")
         out["source_failures"] = [r["id"] for r in failed_sources[:10]]
+        out["source_failure_scope"] = "same_hazard_and_window_only"
     out["reasons"] = reasons or ["selection_not_observed", "trace_missing"]
     out["status"] = "near_match" if near else "unobserved"
     return out
@@ -179,7 +388,7 @@ def _ref(row: dict) -> dict:
 
 def _instant(value: Any) -> dict | None:
     at = _when(value)
-    return cov.instant_time(at.strftime("%Y-%m-%dT%H:%M:%SZ")) if at is not None else None
+    return cov.instant_time(at.isoformat().replace("+00:00", "Z")) if at is not None else None
 
 
 def stages_for(match: dict, rows_by_id: dict[str, dict], *, execution_class: str) -> tuple[list[dict], list[str]]:
@@ -188,20 +397,18 @@ def stages_for(match: dict, rows_by_id: dict[str, dict], *, execution_class: str
         return [], list(match["reasons"])
     cells: dict[str, dict] = {}
     holds: list[str] = []
+    drafts: list[tuple[datetime, dict]] = []
+    confirmations: list[tuple[datetime, dict]] = []
+    unresolved: list[dict] = []
     for item in match["matched"]:
         row = rows_by_id[item["id"]]
-        recorded = _instant(row.get("at"))
-        if row["kind"] == "draft" and recorded is not None:
-            cells["draft_saved"] = cov.stage("draft_saved", state="recorded", refs=[_ref(row)], recorded_at=recorded,
-                                             execution_class=execution_class, current_binding="current", reason_codes=())
-            if row.get("receipt_phase") == "confirmed" and row.get("tweet_id"):
-                cells["publication_confirmed"] = cov.stage(
-                    "publication_confirmed", state="recorded", refs=[_ref(row)], recorded_at=recorded,
-                    execution_class=execution_class, current_binding="current", reason_codes=())
-            elif row.get("receipt_phase") not in (None, "not_sent", "confirmed"):
-                cells["publication_confirmed"] = cov.stage(
-                    "publication_confirmed", state="held", refs=[_ref(row)], recorded_at=recorded,
-                    execution_class=execution_class, current_binding="current", reason_codes=("publication_unknown",))
+        if row["kind"] == "draft" and (saved := _when(row.get("at"))) is not None:
+            drafts.append((saved, row))
+            confirmed = _when(row.get("confirmed_at"))
+            if confirmed is not None:
+                confirmations.append((confirmed, row))
+            elif row.get("status") == "posted" or row.get("receipt_phase") not in (None, "not_sent"):
+                unresolved.append(row)
             elif row.get("status") in ("pending", "approved"):
                 holds.append("manual_review_pending")
         elif row["kind"] == "suppression":
@@ -209,25 +416,43 @@ def stages_for(match: dict, rows_by_id: dict[str, dict], *, execution_class: str
             code = ("budget_excluded" if stage_name in BUDGET_STAGES else "checks_failed" if stage_name in CHECK_STAGES
                     else "writer_rejected" if stage_name == "writer" else "selection_not_observed")
             cells.setdefault("checks_completed", cov.stage(
-                "checks_completed", state="held", refs=[_ref(row)], recorded_at=recorded,
+                "checks_completed", state="held", refs=[_ref(row)], recorded_at=_instant(row.get("at")),
                 execution_class=execution_class, current_binding="current", reason_codes=(code,)))
             holds.append(code)
+    if drafts:
+        _, first = min(drafts, key=lambda pair: (pair[0], pair[1]["id"]))
+        cells["draft_saved"] = cov.stage("draft_saved", state="recorded", refs=[_ref(first)],
+                                         recorded_at=_instant(first["at"]), execution_class=execution_class,
+                                         current_binding="current", reason_codes=())
+    # Earliest exact confirmation supplies the first supported stage. Neither
+    # a pending copy nor later confirmation evidence erases that stage.
+    if confirmations:
+        _, first = min(confirmations, key=lambda pair: (pair[0], pair[1]["id"]))
+        cells["publication_confirmed"] = cov.stage(
+            "publication_confirmed", state="recorded", refs=[_ref(first)], recorded_at=_instant(first["confirmed_at"]),
+            execution_class=execution_class, current_binding="current", reason_codes=())
+    elif unresolved:
+        first = min(unresolved, key=lambda row: row["id"])
+        cells["publication_confirmed"] = cov.stage(
+            "publication_confirmed", state="held", refs=[_ref(first)],
+            execution_class=execution_class, reason_codes=("publication_unknown",))
     return list(cells.values()), sorted(set(holds))
 
 
 def assess(record: dict, state: dict, *, cutoff: str, evaluated_at: str, state_version: int, policy_sha256: str,
            execution_class: str = "retained_runtime") -> dict:
     """The existing coverage assessment, with each unit's reviewable matching evidence attached."""
-    from src.evaluation import reference_intake
-
     retained = reference_intake.retained_input(record)
+    labels = record.get("labels")
+    if not isinstance(labels, dict):
+        raise reference_intake.IntakeError("record_labels_shape")
     document = retained.value(cov.SET)["wrapper"]["document"]
-    rows = production_rows(state)
-    by_id = {row["id"]: row for row in rows}
+    rows = production_rows(state, cutoff=cov.utc_datetime(cutoff))
+    by_id = {row["id"]: row for row in rows if row["kind"] != "source_run"}
     resolved = []
     summary = {"matched": 0, "ambiguous": 0, "near_match": 0, "unobserved": 0}
     for unit in document["units"]:
-        match = match_unit(unit, record["labels"].get(unit["unit_id"], {}), rows)
+        match = match_unit(unit, labels.get(unit["unit_id"], {}), rows)
         summary[match["status"] if match["status"] != "unmatched" else "unobserved"] += 1
         cells, holds = stages_for(match, by_id, execution_class=execution_class)
         resolved.append(cov.ResolvedUnit.create(unit_id=unit["unit_id"], source_label=unit["hazard_labels"][0]["label"],
