@@ -277,7 +277,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/sources/river_gauges.py": "970c18abfb91c2422410fcb21142fb6807ac191a459f2b671aa7e2aeea359efa",
     "src/orchestrator/sources/synthesis.py": "e1e101948dde8a2ac07be65d78e37ed0cd8e080c43523ea0ded1b1071cd31522",
     "src/orchestrator/triage.py": "e900f0a95c3f997ba573aa085b845a7477899ab7833e862dd5a3ab776b210203",
-    "src/orchestrator/triage_queue.py": "0576bb16d4a0058f5c984d5893ef11040207c0dea8373851dfafca7403cb579c",
+    "src/orchestrator/triage_queue.py": "84a364ebc5854a8b0f6ce026bf61a4b40333d8e90c2e04c1534c3aa92b5d78d7",
     "src/orchestrator/two_bot_dispatch.py": "acfa6af35460295e353d0c6e6d3e855118dd5f59765cb3dfed1a275e836510a3",
     "src/posting/bluesky.py": "30333265f7978e905a4f4c45039c7bdae997cb192811e9e93701bf31976105a4",
     "src/posting/delivery_receipts.py": "c944f22458726d02bcdbbf70d274d4831486013dc2eb1e47fd6f2a569abd4147",
@@ -365,5 +365,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "e4b6aca291576ab74c05d4f99252b40f9adcefe1a70c33412da5100a4fdbf5a7"
+  "source_sha256": "1a3cdaa6128c0f45b3f2478c46d19deebed00c5d6da39e6090c17d9a84767bbf"
 }

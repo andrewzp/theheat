@@ -150,6 +150,52 @@ def test_pair_alone_remains_eligible_through_all_actual_checks(monkeypatch, fres
 
 
 @pytest.mark.parametrize("mode", ["triage", "legacy", "refill"])
+@pytest.mark.parametrize("cap_state", ["reached", "unavailable", "invalid_result"])
+def test_annual_limit_after_collection_preserves_the_slot_for_a_verified_observation(
+    monkeypatch, fresh_state, mode, cap_state,
+):
+    from src.data.co2 import CO2Milestone
+    from src.orchestrator import caps, triage_queue
+    from src.orchestrator.common import _review_context
+    from src.two_bot.evidence_contract import audit_story_bundle
+    from src.two_bot.intern import build_co2_milestone_bundle
+
+    transport, models, run, ready = stage(monkeypatch, fresh_state, mode=mode, pair=False)
+    coast = ready[coastal.KIND]
+    context = build_co2_milestone_bundle(CO2Milestone(450, 450.4, NOW.date().isoformat(), "invented-annual-context"))
+    context.current_facts.append({"label": "source_url", "value": "https://example.test/invented-co2"})
+    assert audit_story_bundle(context).prompt_ready
+
+    def check_cap():
+        return None if cap_state == "invalid_result" else caps._co2_annual_cap_reached(fresh_state)
+
+    with freeze_time(NOW):
+        assert triage_queue._enqueue_story_candidate(fresh_state, bundle=context,
+            score=replace(coast.score, category="co2_milestone", total=98), source="co2",
+            legacy_type="co2_milestone", event_id=context.event_id,
+            review_context=_review_context(source="Invented CO2 source", source_key="co2", headline="Invented threshold", facts=[]),
+            annual_cap_check=check_cap)
+    fresh_state["_triage_queue"].reverse()  # CO2 also comes first in the unranked path.
+    fresh_state["co2_annual_count"] = {str(NOW.year): "unavailable" if cap_state == "unavailable" else caps.CO2_ANNUAL_CAP}
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    run["mode"] = "alerts"
+    run["sources"].append({"source": "co2", "triaged_in": 0, "triaged_out": 0, "writer_attempted": 0, "drafted": 0})
+
+    count, budget = drain(fresh_state, run)
+
+    assert count == 1, fresh_state.get("suppressions")
+    assert_private_pending(transport, models, fresh_state, budget, coastal.KIND)
+    assert not budget.seen("event:" + context.event_id)
+    [held] = [row for row in fresh_state["suppressions"] if row["event_id"] == context.event_id]
+    assert held["stage"] == "annual_cap"
+    if cap_state != "reached":
+        assert "annual_cap_unavailable" in " ".join(held["reasons"])
+    accounting = next(row for row in run["sources"] if row["source"] == "co2")
+    assert (accounting["triaged_in"], accounting["triaged_out"], accounting["writer_attempted"]) == (1, 1, 0)
+
+
+@pytest.mark.parametrize("mode", ["triage", "legacy", "refill"])
 def test_chosen_weak_story_does_not_purchase_a_comparison_refill(monkeypatch, fresh_state, mode):
     transport, models, run, candidates = stage(monkeypatch, fresh_state, mode=mode)
     models.critic = {"verdict": "KILL", "kill_reason": "weak_signal", "revise_instruction": None,

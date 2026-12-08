@@ -592,7 +592,7 @@ def test_review_window_crossing_does_not_waste_or_rebuy_writer_slot(
         assert state["drafts"] == []
 
 
-@pytest.mark.parametrize("boundary", ["primary_reread", "alternate_ranking", "alternate_context"])
+@pytest.mark.parametrize("boundary", ["primary_reread", "alternate_ranking", "alternate_context", "annual_cap_during_reread"])
 def test_rainfall_alternate_rechecks_at_reservation(monkeypatch, ordinary_grid_world, boundary):
     from dataclasses import replace
     from src.orchestrator import triage
@@ -620,15 +620,29 @@ def test_rainfall_alternate_rechecks_at_reservation(monkeypatch, ordinary_grid_w
         queue[index] = replace(row, score=replace(row.score, total=100))
 
     monkeypatch.setattr(module, "run_water_levels", collect_first_choice)
+    annual_cap_reached = False
+    if boundary == "annual_cap_during_reread":
+        collect_grid = module.run_gpm_imerg
+
+        def collect_alternate(*args, **kwargs):
+            collect_grid(*args, **kwargs)
+            queue = state["_triage_queue"]
+            index = next(i for i, row in enumerate(queue) if row.source == "gpm_imerg")
+            queue[index] = replace(queue[index], annual_cap_check=lambda: annual_cap_reached)
+
+        monkeypatch.setattr(module, "run_gpm_imerg", collect_alternate)
     expiry = NOW.replace(hour=0) + rainfall_observed.MAX_AGE
     start = expiry - timedelta(minutes=2)
     run["started_at"] = start.isoformat()
     with freeze_time(start) as clock:
         def primary_reread():
+            nonlocal annual_cap_reached
             if len(coastal.coastal_calls) == 5:
                 coastal.failure = 503
                 if boundary == "primary_reread":
                     clock.move_to(expiry - timedelta(seconds=30))
+                elif boundary == "annual_cap_during_reread":
+                    annual_cap_reached = True
 
         coastal.before_reply = primary_reread
         if boundary in {"alternate_ranking", "alternate_context"}:
@@ -653,6 +667,9 @@ def test_rainfall_alternate_rechecks_at_reservation(monkeypatch, ordinary_grid_w
     if boundary == "alternate_context":
         assert hold["stage"] == "automatic_policy"
         assert hold["reasons"] == ["pre-writer: source_alternate_context_changed"]
+    elif boundary == "annual_cap_during_reread":
+        assert hold["stage"] == "annual_cap"
+        assert hold["reasons"] == ["pre-writer: annual_cap_reached"]
     else:
         assert hold["stage"] == "rainfall_source"
         assert hold["reasons"] == ["pre-writer: rainfall_source_insufficient_window"]

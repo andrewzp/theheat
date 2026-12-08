@@ -6,13 +6,15 @@ Covers the codex must-fixes:
     failed writer attempts).
   - annual caps re-checked at admit time (no in-cycle overshoot).
   - pre-writer cooldown/dedup predicate skips with $0 LLM (no writer call).
-  - flag OFF == byte-for-byte current behavior.
+  - flag OFF does not use the generate-and-select refill loop.
 """
 
 from __future__ import annotations
 
 from copy import deepcopy
 from datetime import timedelta
+
+import pytest
 
 from src.editorial.scoring._shared import EditorialScore
 from src.state import DEFAULT_STATE
@@ -247,11 +249,12 @@ class TestRefillLoop:
         assert drafted == 0
         assert len(calls) == 4  # capped at max_attempts
 
-    def test_annual_cap_recheck_blocks_overshoot(self, monkeypatch):
+    @pytest.mark.parametrize("refill_enabled", [True, False])
+    def test_annual_cap_recheck_blocks_overshoot(self, monkeypatch, refill_enabled):
         """Two coral candidates with one annual slot left: the 1st draft's callback
         fires INLINE (count -> cap), so the 2nd's annual_cap_check blocks it at admit
         time ($0) — no in-cycle overshoot (must-fix #3, closure-based)."""
-        monkeypatch.setenv("THEHEAT_REFILL_ENABLED", "1")
+        monkeypatch.setenv("THEHEAT_REFILL_ENABLED", "1" if refill_enabled else "0")
         monkeypatch.setenv("THEHEAT_PER_CATEGORY_CAP", "5")
         monkeypatch.setenv("THEHEAT_DRAFTS_TARGET_PER_CYCLE", "5")
         from datetime import date

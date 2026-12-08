@@ -554,6 +554,18 @@ def _automatic_source_stage(reason: str) -> str:
     return "nws_source"
 
 
+def _annual_cap_hold(candidate: "TriageCandidateBundle") -> str | None:
+    if candidate.annual_cap_check is None:
+        return None
+    try:
+        reached = candidate.annual_cap_check()
+    except Exception:  # noqa: BLE001 — a source cap failure holds only its candidate
+        return "annual_cap_unavailable"
+    if type(reached) is not bool:
+        return "annual_cap_unavailable"
+    return "annual_cap_reached" if reached else None
+
+
 def _alternate_pre_writer_hold(bot_state: BotState, candidate: "TriageCandidateBundle") -> tuple[str, str] | None:
     from src.data import rainfall_observed
     from src.editorial.revisions import has_pending_delivery_evidence
@@ -566,6 +578,8 @@ def _alternate_pre_writer_hold(bot_state: BotState, candidate: "TriageCandidateB
     allowed, reason = can_draft_candidate(bot_state, candidate)
     if not allowed:
         return reason, reason
+    if annual_hold := _annual_cap_hold(candidate):
+        return "annual_cap", annual_hold
 
     if candidate.event_id and has_pending_delivery_evidence({"event_id": candidate.event_id}, bot_state):
         return "publication_history", "event_has_retained_delivery_history"
@@ -801,15 +815,10 @@ def _refill_drain(
         # cap predicate against LIVE state. Prior successes' callbacks fired inline,
         # so this reflects this-cycle drafts and keys the cap correctly (event-date
         # year, per-index counter) where a static legacy_type map could not.
-        if candidate.annual_cap_check is not None:
-            try:
-                capped = bool(candidate.annual_cap_check())
-            except Exception as exc:  # noqa: BLE001 — a broken check must not crash the cron
-                print(f"[triage] annual_cap_check error for {candidate.source}: {exc!r}")
-                capped = False
-            if capped:
-                _pre_writer_kill(candidate, "annual_cap", "pre-writer: annual cap reached in-cycle")
-                continue
+        if annual_hold := _annual_cap_hold(candidate):
+            _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
+            _pre_writer_kill(candidate, "annual_cap", f"pre-writer: {annual_hold}")
+            continue
 
         if _ended_air_quality_window(candidate):
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
@@ -1405,6 +1414,10 @@ def _drain_and_write_triage_queue(
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
             _legacy_pre_writer_row(candidate, reason, f"pre-writer: {reason}")
             continue
+        if annual_hold := _annual_cap_hold(candidate):
+            _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
+            _legacy_pre_writer_row(candidate, "annual_cap", f"pre-writer: {annual_hold}")
+            continue
         negcache_reason = _negcache.should_skip(
             bot_state, candidate.event_id, candidate.bundle
         )
@@ -1525,6 +1538,10 @@ def _drain_and_write_triage_queue(
             _legacy_pre_writer_row(
                 candidate, "duplicate_draft", "pre-writer: event already handled this operation"
             )
+            continue
+        # An earlier inline success can update the annual count after ranking.
+        if annual_hold := _annual_cap_hold(candidate):
+            _legacy_pre_writer_row(candidate, "annual_cap", f"pre-writer: {annual_hold}")
             continue
         from src.editorial.format_spacing import candidate_format_hold
         if spacing := candidate_format_hold(bot_state, candidate, now=_utc_now()):
