@@ -27,7 +27,7 @@ from src.commands.schema import CommandError, Principal, authorize, utc_datetime
 from src.editorial.revisions import draft_identity, fingerprint, revoke_approval
 from src.editorial.policy import current_editorial_policy
 from src.media.attachment import build_media_attachment_proposal, build_media_removal_proposal
-from src.media.evidence_graphic import NWS_RAINFALL_TEMPLATES, SEASONAL_RANK_TEMPLATE
+from src.media.evidence_graphic import HKO_COMPARISON_TEMPLATE, NWS_RAINFALL_TEMPLATES, SEASONAL_RANK_TEMPLATE
 from src.media.joint_review import joint_media_review_status
 from src.media.review_packet import build_media_review_packet
 from src.media import platform_description as descriptions
@@ -391,10 +391,8 @@ def inputs(authority, c, draft, policy, now, *, claim=None):
 
     A compact GHCN draft also needs ``claim``, resolved before this connection.
     """
-    from src.commands.hko_comparison_generation import review_target
     from src.two_bot.check_origin import SOURCE_NAMESPACE
 
-    refuse(not review_target(draft), "hko_daily_native_media_unavailable")
     refuse(generation.exists(c, SOURCE_NAMESPACE, fingerprint({"draft_id":draft["id"]})), "saved_source_origin_unavailable")
     ref, origin, captured = revisions.source(c, draft)
     config = generation.configuration(authority)
@@ -408,6 +406,7 @@ def inputs(authority, c, draft, policy, now, *, claim=None):
     from src.media.evidence_graphic import MAP_TEMPLATES
     from src.media.fire_map_graphic_adapter import MapQualificationError
     from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
+    from src.commands import hko_comparison_generation as comparison
     try:
         if captured["bundle"].get("signal_kind") == "severe_weather":
             from src.commands.postgres_published_media import current as radar_current
@@ -434,6 +433,17 @@ def inputs(authority, c, draft, policy, now, *, claim=None):
             refuse(autumn.caption_matches(draft["text"], spec["evidence"]), "hko_autumn_copy_scope")
             label = hko.PUBLISHER
             context = dict(kind="hko_autumn_record", valid_date=captured["bundle"]["when"], scope=autumn.SCOPE)
+        elif source["source_key"] == comparison.SOURCE_KEY:
+            from src.media import hko_comparison_graphic as chart
+            from src.two_bot.types import StoryBundle
+
+            comparison.assert_current(authority, c, source, now)
+            refuse(captured["bundle"] == source["bundle"] and draft["review_context"].get(comparison.REFERENCE_KEY)
+                   == source["save"]["review_context"][comparison.REFERENCE_KEY], comparison.CHANGED)
+            spec = chart.graphic_spec(StoryBundle(**captured["bundle"]))
+            refuse(chart.caption_matches(draft["text"], spec["evidence"]), comparison.COPY_HOLD)
+            label = comparison.STATION
+            context = dict(kind=chart.TEMPLATE, valid_date=captured["bundle"]["when"], scope=chart.SCOPE)
         elif source["source_key"] == "nws_lox_rrm":
             from src.commands.nws_rainfall_generation import assert_current
             from src.media import nws_rainfall_graphic as rainfall
@@ -585,12 +595,18 @@ def boundary(authority, c, state, version, command, actor, policy, now, resolve_
     # command_inputs just verified this same context against the locked state.
     claim = ghcn.claim if ghcn is not None else None
     payload = command.payload
+    from src.commands.hko_comparison_generation import review_target
+
+    if command.action in {"approve_media_revision", "request_revision_checks"}:
+        refuse(not review_target(draft), "hko_daily_review_only")
     unchanged = Reduction(state, (), ())
     if command.action == "prepare_media_revision":
         refuse(type(prepared) is dict and prepared.get("command_id") == command.command_id,
                "native_preparation_required")
         refuse(prepared["checkpoint"] == fingerprint(dict(target=_identity(draft), inputs=value)), "media_preparation_obsolete")
-        if value["spec"]["template"] in NWS_RAINFALL_TEMPLATES | {"published_nws_radar", "hko_autumn_record", SEASONAL_RANK_TEMPLATE}:
+        if value["spec"]["template"] in NWS_RAINFALL_TEMPLATES | {
+            "published_nws_radar", "hko_autumn_record", HKO_COMPARISON_TEMPLATE, SEASONAL_RANK_TEMPLATE
+        }:
             refuse(now >= utc_datetime(prepared["started_at"]), "media_completion_clock_regressed")
         if prepared.get("failure"):
             refuse(False, prepared["failure"])
@@ -834,6 +850,8 @@ def _projection(authority, c, draft_id, *, state, version, policy, now, resolve_
         if _inspection is not None and not _inspection.start_inputs():
             _inspection = None
         value = inputs(authority, c, draft, policy, now, claim=claim)
+        if value["spec"]["template"] == HKO_COMPARISON_TEMPLATE:
+            view["review_only"] = True
         if value["spec"]["template"] == "published_nws_radar":
             evidence = value["spec"]["evidence"]
             view["published"] = dict(station="KTLX", frame_minute_utc=evidence["input"]["metadata"]["frame_minute_utc"],
@@ -881,6 +899,8 @@ def _projection(authority, c, draft_id, *, state, version, policy, now, resolve_
                     retained_description = reviewed_record["platform_description"]
                     view["platform_description"].update(record=retained_description,
                         wire_text=retained_description.get("wire_text", reviewed_package["assets"]["alt.txt"].decode("utf-8")))
+                if view.get("review_only"):
+                    return view
                 try:
                     view["parked"] = (parked(authority, c, draft, state, version, value, policy, now, resolve_principal, claim=claim)
                         if _inspection is None else _parked(authority, c, draft, state, version, value, policy, now,

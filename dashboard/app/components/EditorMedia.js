@@ -10,7 +10,7 @@ const h = React.createElement
 
 export function hasLocalMediaPanel(draft) {
   return draft?.local_preview === true
-    && ["fire", "air_quality_hazard", "severe_weather", "nws_lox_gauge_rainfall"].includes(draft.type)
+    && ["fire", "air_quality_hazard", "severe_weather", "nws_lox_gauge_rainfall", "hko_daily_warm_low"].includes(draft.type)
 }
 
 function graphicCaption(packet) {
@@ -22,6 +22,9 @@ function graphicCaption(packet) {
   }
   if (packet.graphic_binding?.template === "nws_rainfall_region") {
     return packet.synthetic ? "Invented rainfall test graphic" : "Preliminary NWS rainfall across two counties"
+  }
+  if (packet.graphic_binding?.template === "hko_daily_comparison") {
+    return packet.synthetic ? "Invented temperature comparison" : "Hong Kong Observatory daily temperature comparison"
   }
   return "Invented local graphic"
 }
@@ -64,9 +67,10 @@ export function EditorMediaPanel({ view, role, busy, imageUrl, imageError, confi
         view.status === "prepared" ? "attach_media_revision" : "review_media_revision", !accepted)),
     h("div", { className:"draft-actions" },
       view.status === "ready" && button("Prepare graphic", "prepare_media_revision"),
-      view.review_current && !view.parked && view.checks_status !== "passed" && view.checks_status !== "pending" &&
+      !view.review_only && view.review_current && !view.parked && view.checks_status !== "passed" && view.checks_status !== "pending" &&
         button("Run fresh checks", "request_revision_checks"),
-      view.checks_status === "passed" && !view.parked && button("Park approval locally", "approve_media_revision", role !== "publisher" || !imageUrl),
+      !view.review_only && view.checks_status === "passed" && !view.parked &&
+        button("Park approval locally", "approve_media_revision", role !== "publisher" || !imageUrl),
       view.parked && button("Cancel parked approval", "cancel_approval"),
       view.removal && button("Remove graphic", "remove_media_revision"),
       h("button", { type:"button", className:"btn sm", disabled:busy, style:{ minHeight:44 }, onClick:refresh }, "Refresh graphic status")),

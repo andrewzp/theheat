@@ -65,6 +65,7 @@ export function DraftWorkbench({
   const heading = useRef(null)
   const editorId = useId()
   const selectedDraft = drafts.find((d) => d.id === selectedDraftId) || drafts[0] || null
+  const comparisonReviewOnly = selectedDraft?.local_preview === true && selectedDraft.type === "hko_daily_warm_low"
   const controls = draftReviewControls(selectedDraft)
   // W14.6: an imported/restored/superseded record offers only the actions its projection keeps.
   const recovery = selectedDraft?.recovery || null
@@ -311,7 +312,7 @@ export function DraftWorkbench({
                 {controls.canReview && !selectedDraft.media_attachment_sha256 && !selectedDraft.media_attachment && allows("review") && editingId !== selectedDraft.id && (
                   <div className="workbench-panel">
                     <h3>Review this version</h3>
-                    <p>Previous checks do not cover this text. Check it against the saved source evidence. Recording your review permits manual approval; it does not run or replace model checks.</p>
+                    <p>{comparisonReviewOnly ? "Check this version against the saved source evidence. This draft is available for local review." : "Previous checks do not cover this text. Check it against the saved source evidence. Recording your review permits manual approval; it does not run or replace model checks."}</p>
                     <label>
                       <input
                         type="checkbox"
@@ -425,7 +426,9 @@ export function DraftWorkbench({
                   <div className="workbench-panel">
                     <h3>Approval Policy</h3>
                     <div className="workbench-headline">
-                      {selectedDraft.review_status === "media_review_required"
+                      {comparisonReviewOnly
+                        ? "Use Text and graphic to review the saved copy, chart and description together."
+                        : selectedDraft.review_status === "media_review_required"
                         ? (hasLocalMediaPanel(selectedDraft) ? "Use Text and graphic for joint review, required checks and local approval status. Publishing is unavailable." : GIST_POST_IMAGE_KINDS.includes(selectedDraft.media_attachment?.kind) ? "Review the text, image and full description together in Graphic preview before approval." : "Review the text and attached graphic together before approval. Joint graphic review is not available here yet.")
                         : selectedDraft.review_status === "policy_unverified"
                         ? selectedDraft.editorial_policy?.reason
@@ -556,7 +559,7 @@ export function DraftWorkbench({
                     </>
                   ) : (
                     <>
-                      {allows("approve") && <button
+                      {!comparisonReviewOnly && allows("approve") && <button
                         type="button"
                         className="btn approve sm"
                         disabled={!!draftAction || !controls.canApprove}

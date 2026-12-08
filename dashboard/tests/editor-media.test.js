@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { EditorMedia, EditorMediaPanel } from "../app/components/EditorMedia.js"
+import { EditorMedia, EditorMediaPanel, hasLocalMediaPanel } from "../app/components/EditorMedia.js"
 import { jointConfirmations, confirmationsFor, mediaCommand, sameMediaTarget, retainedMediaBlob } from "../lib/editor-media.js"
 import { GET } from "../app/api/editor-media/route.js"
 import { recoveryKey, saveCommandReference, readCommandReference, clearCommandReference, withCommandReference, commandRequestSHA, abandonmentBody } from "../lib/local-command-recovery.js"
@@ -253,4 +253,18 @@ test("source MODIS wire is distinct from full retained detail and requires faith
   assert.equal((html.match(/type="checkbox"/g)||[]).length,6)
   assert.match(html,/disabled=""[^>]*>Attach reviewed graphic/)
   assert.match(html,/faithfully describes this graphic and preserves its required qualifications/)
+})
+
+test("review-only chart keeps the joint review visible without controls for checks or approval", () => {
+  const draft = { type:"hko_daily_warm_low", local_preview:true }
+  assert.equal(hasLocalMediaPanel(draft), true)
+  assert.equal(hasLocalMediaPanel({ ...draft, local_preview:false }), false)
+  const current = { ...view(), status:"attached", review_only:true, review_current:true, checks_status:"not_requested" }
+  current.packet.graphic_binding = { template:"hko_daily_comparison" }
+  const html = renderToStaticMarkup(React.createElement(EditorMediaPanel, {
+    view:current, role:"publisher", imageUrl:"blob:invented", confirmations:{}, reason:"",
+  }))
+  assert.match(html,/Joint human review recorded for this graphic and saved text/)
+  assert.match(html,/Hong Kong Observatory daily temperature comparison/)
+  assert.doesNotMatch(html,/Run fresh checks|Park approval locally/)
 })

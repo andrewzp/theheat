@@ -167,7 +167,7 @@ POLICY_FILES = (
     "src/commands/retain_fews_seasonal.py", "src/commands/postgres_fews_rank_map.py",
     "src/media/fews_rank_map.py",
     "src/commands/retain_nws_rainfall.py", "src/data/nws_precipitation_summary.py", "src/data/ventura_beach_notice.py",
-    "src/media/nws_rainfall_graphic.py", "src/media/hko_autumn_graphic.py",
+    "src/media/nws_rainfall_graphic.py", "src/media/hko_autumn_graphic.py", "src/media/hko_comparison_graphic.py",
     "src/commands/postgres_synchronous_generation.py", "src/commands/postgres_sync_checks.py",
     "src/two_bot/synchronous_writer.py", "src/two_bot/synchronous_origin.py", "src/storage/migrations/013_synchronous_checks.sql",
     "src/commands/postgres_revision_checks.py", "src/commands/postgres_editor_media.py",

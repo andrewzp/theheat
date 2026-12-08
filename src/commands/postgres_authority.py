@@ -211,9 +211,10 @@ class PostgresCommandAuthority:
                 raise CommandError("forbidden", "Operator authorization is unavailable")
             authorize(current, "stage_media_proposal")
             actor = Principal(principal.subject, current.role, principal.authentication_context)
+            from src.media.evidence_graphic import HKO_COMPARISON_TEMPLATE
             from src.media.hko_autumn_graphic import TEMPLATE as HKO_CHART
             spec = request["graphic_spec"]
-            if isinstance(spec, dict) and spec.get("template") == HKO_CHART:
+            if isinstance(spec, dict) and spec.get("template") in {HKO_CHART, HKO_COMPARISON_TEMPLATE}:
                 raise CommandError("hko_native_media_required", "Prepare this report graphic through the native editor")
             result = postgres_media.stage(c, draft_id, request, assets=assets, principal=actor,
                 state=state, authority_version=version, policy=current_editorial_policy(),
@@ -970,11 +971,10 @@ class PostgresCommandAuthority:
                             from src.commands.hko_daily_generation import review_target as hko_daily_review_target
                             if command.action != "remove_media_revision":
                                 if any(isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
-                                       and (hko_daily_review_target(d) or hko_comparison_review_target(d))
-                                       for d in state["drafts"]):
+                                       and hko_daily_review_target(d) for d in state["drafts"]):
                                     raise CommandError("hko_daily_native_media_unavailable", "Only the checked text is available for this record")
                                 hko_media = any(isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
-                                                and hko_review_target(d)
+                                                and (hko_review_target(d) or hko_comparison_review_target(d))
                                                 for d in state["drafts"])
                                 if hko_media and not hasattr(self, "editor_media_configuration"):
                                     raise CommandError("hko_native_media_required", "The current native report graphic is required")
@@ -1064,9 +1064,11 @@ class PostgresCommandAuthority:
                     if result["status"] in {"applied", "unchanged"} and command.action in MEDIA_ACTIONS | EDITOR_MEDIA_ACTIONS and command.action != "remove_media_revision":
                         original_draft = next(d for d in state["drafts"] if d.get("id") == command.targets[0].draft_id)
                         from src.commands.hko_autumn_generation import review_target as hko_review_target
+                        from src.commands.hko_comparison_generation import review_target as hko_comparison_target
                         from src.commands.fews_seasonal_generation import review_target as fews_review_target
                         if (original_draft.get("type") in {"severe_weather", "nws_lox_gauge_rainfall"}
-                                or hko_review_target(original_draft) or fews_review_target(original_draft)):
+                                or hko_review_target(original_draft) or hko_comparison_target(original_draft)
+                                or fews_review_target(original_draft)):
                             from src.commands import postgres_editor_media as editor_domain
                             finished = _clock(now)
                             editor_domain.refuse(finished >= clock, "media_completion_clock_regressed")

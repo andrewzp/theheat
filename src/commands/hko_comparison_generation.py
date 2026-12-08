@@ -28,6 +28,7 @@ EXPIRY = "hko_comparison_review_expired"
 CHANGED = "hko_comparison_evidence_changed"
 COPY_HOLD = "hko_comparison_copy_scope"
 STATION = "Hong Kong Observatory"
+NORMAL_SCOPE = "1991–2020 five-day window centered on this date at the same station"
 MONTHS = ("Jan.", "Feb.", "March", "April", "May", "June", "July", "Aug.", "Sept.", "Oct.", "Nov.", "Dec.")
 OBSERVATION_METHOD = "Date and Observatory minimum parsed from the retained RYES JSON"
 NORMAL_METHOD = "Station and calendar-day mean maximum parsed from the retained climate normals table"
@@ -206,7 +207,7 @@ def _replay(authority, connection, reference, *, deadline: str, now: datetime):
         current_facts=[dict(label=key, value=value) for key, value in {
             "local_date": day.isoformat(), "timezone": "Asia/Hong_Kong", "observed_value_provisional": True,
             "normal_daily_maximum_c": float(high), "above_normal_daily_maximum_c": float(low - high),
-            "normal_scope": "1991–2020 five-day window centered on this date at the same station",
+            "normal_scope": NORMAL_SCOPE,
             "public_source_url": observed_url,
         }.items()], raw_signal_dump={"source": observed_url, "evidence": evidence})
     # Re-retaining the same two bodies cannot acquire a second writer purchase.

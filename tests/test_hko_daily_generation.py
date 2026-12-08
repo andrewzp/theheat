@@ -80,12 +80,9 @@ def test_warm_low_review_never_creates_a_publish_intent():
     assert state["publish_ledger"] == {} and "publish_intent_id" not in draft
 
 
-def test_text_only_comparison_refuses_media_and_revision_checks_before_loading_origin():
-    from src.commands import check_journal, postgres_editor_media, postgres_revision_checks
+def test_review_only_comparison_refuses_revision_checks_before_loading_origin():
+    from src.commands import check_journal, postgres_revision_checks
 
     draft = dict(story(), event_id=comparison.EVENT_PREFIX + "2026-12-07")
-    with pytest.raises(CommandError) as held:
-        postgres_editor_media.inputs(None, None, draft, {}, NOW)
-    assert held.value.code == "hko_daily_native_media_unavailable"
     with pytest.raises(check_journal.CheckJournalError, match="hko_daily_native_media_unavailable"):
         postgres_revision_checks.enroll(None, {}, 1, draft, now=NOW, policy={}, profile="", environment="local")

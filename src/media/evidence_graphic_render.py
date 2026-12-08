@@ -17,7 +17,7 @@ import subprocess
 
 from src.editorial.revisions import fingerprint
 from src.media.evidence_graphic import (
-    HEIGHT, MAP_TEMPLATES, SEASONAL_RANK_TEMPLATE, WIDTH, template_version, adapter_filename, VARIABLE_LABELS, build_alt_text, chart_title,
+    HEIGHT, HKO_TEMPLATES, MAP_TEMPLATES, SEASONAL_RANK_TEMPLATE, WIDTH, template_version, adapter_filename, VARIABLE_LABELS, build_alt_text, chart_title, hko_chart,
     date_only, point_label, validate_graphic,
 )
 
@@ -224,9 +224,8 @@ def _drawing(template, evidence):
     elif template == SEASONAL_RANK_TEMPLATE:
         from src.media.fews_rank_map import draw
         draw(drawing, evidence, text, colors)
-    elif template == "hko_autumn_record":
-        from src.media.hko_autumn_graphic import draw as draw_autumn
-        draw_autumn(drawing, evidence, text, colors)
+    elif template in HKO_TEMPLATES:
+        hko_chart(template).draw(drawing, evidence, text, colors)
     elif template == "nws_rainfall_gauges":
         from src.media.nws_rainfall_graphic import draw
         draw(drawing, evidence, text, colors)

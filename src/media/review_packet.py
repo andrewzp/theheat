@@ -19,7 +19,7 @@ from src.editorial.policy import valid_policy
 from src.editorial.revisions import draft_identity, fingerprint
 from src.media.evidence_graphic import (
     HEIGHT,
-    NWS_RAINFALL_TEMPLATES, SEASONAL_RANK_TEMPLATE,
+    HKO_COMPARISON_TEMPLATE, NWS_RAINFALL_TEMPLATES, SEASONAL_RANK_TEMPLATE,
     WIDTH,
     template_version,
     build_alt_text,
@@ -173,7 +173,7 @@ def _build(
         return published_packet(draft, identity, policy, spec, manifest, png_bytes)
     _require(
         set(spec) == {"template", "expected_evidence_sha256", "evidence"}
-        and spec["template"] in {"temperature_comparator", "crw_regional_anomaly", "pm25_forecast_day", "modis_thermal_detections", "modis_thermal_detection_map", "viirs_thermal_detection_map", "hko_autumn_record", SEASONAL_RANK_TEMPLATE} | NWS_RAINFALL_TEMPLATES,
+        and spec["template"] in {"temperature_comparator", "crw_regional_anomaly", "pm25_forecast_day", "modis_thermal_detections", "modis_thermal_detection_map", "viirs_thermal_detection_map", "hko_autumn_record", HKO_COMPARISON_TEMPLATE, SEASONAL_RANK_TEMPLATE} | NWS_RAINFALL_TEMPLATES,
         "Only a qualified single-bundle graphic is supported",
     )
     _require(_sha(spec["expected_evidence_sha256"]), "Graphic evidence fingerprint is invalid")
@@ -205,6 +205,10 @@ def _build(
         from src.media.hko_autumn_graphic import ADAPTER_VERSION as hko_version, caption_matches as hko_caption
         _require(hko_caption(text, evidence), "Draft Observatory comparison differs from the chart")
         adapter_versions = {hko_version}
+    if spec["template"] == HKO_COMPARISON_TEMPLATE:
+        from src.media.hko_comparison_graphic import ADAPTER_VERSION as comparison_version, caption_matches as comparison_caption
+        _require(comparison_caption(text, evidence), "Draft Observatory low, normal high or day differs from the chart")
+        adapter_versions = {comparison_version}
     if spec["template"] == SEASONAL_RANK_TEMPLATE:
         from src.media.fews_rank_map import ADAPTER_VERSION as rank_version, caption_matches
         _require(caption_matches(text, evidence), "Draft rainfall rank or footprint differs from the map")

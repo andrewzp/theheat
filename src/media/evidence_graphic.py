@@ -18,20 +18,31 @@ from src.editorial.revisions import fingerprint
 TEMPLATE_VERSION = "p31-preview-3-mobile"
 NWS_RAINFALL_TEMPLATES = frozenset({"nws_rainfall_gauges", "nws_rainfall_region"})
 SEASONAL_RANK_TEMPLATE = "fews_chirps_seasonal_rank"
-TEMPLATES = frozenset({"temperature_comparator", "temperature_trajectory", "crw_regional_anomaly", "pm25_forecast_day", "modis_thermal_detections", "modis_thermal_detection_map", "viirs_thermal_detection_map", "nwps_river_forecast", "hko_autumn_record", SEASONAL_RANK_TEMPLATE}) | NWS_RAINFALL_TEMPLATES
+HKO_COMPARISON_TEMPLATE = "hko_daily_comparison"
+HKO_TEMPLATES = {"hko_autumn_record", HKO_COMPARISON_TEMPLATE}
+TEMPLATES = frozenset({"temperature_comparator", "temperature_trajectory", "crw_regional_anomaly", "pm25_forecast_day", "modis_thermal_detections", "modis_thermal_detection_map", "viirs_thermal_detection_map", "nwps_river_forecast", SEASONAL_RANK_TEMPLATE}) | HKO_TEMPLATES | NWS_RAINFALL_TEMPLATES
 MAP_TEMPLATES = frozenset({"modis_thermal_detection_map", "viirs_thermal_detection_map"})
 VARIABLE_LABELS = {"daily_maximum_temperature": "Daily maximum temperature",
                    "daily_minimum_temperature": "Daily minimum temperature"}
 WIDTH, HEIGHT = 1200, 1500
 
 
+def hko_chart(template):
+    if template == "hko_autumn_record":
+        from src.media import hko_autumn_graphic
+        return hko_autumn_graphic
+    if template == HKO_COMPARISON_TEMPLATE:
+        from src.media import hko_comparison_graphic
+        return hko_comparison_graphic
+    raise ValueError("Unknown Observatory chart")
+
+
 def template_version(template):
     if template == SEASONAL_RANK_TEMPLATE:
         from src.media.fews_rank_map import TEMPLATE_VERSION as version
         return version
-    if template == "hko_autumn_record":
-        from src.media.hko_autumn_graphic import TEMPLATE_VERSION as version
-        return version
+    if template in HKO_TEMPLATES:
+        return hko_chart(template).TEMPLATE_VERSION
     if template == "nws_rainfall_region":
         from src.media.nws_rainfall_graphic import REGIONAL_TEMPLATE_VERSION
         return REGIONAL_TEMPLATE_VERSION
@@ -66,6 +77,8 @@ def adapter_filename(template):
         return "fews_rank_map.py"
     if template == "hko_autumn_record":
         return "hko_autumn_graphic.py"
+    if template == HKO_COMPARISON_TEMPLATE:
+        return "hko_comparison_graphic.py"
     if template in NWS_RAINFALL_TEMPLATES:
         return "nws_rainfall_graphic.py"
     if template == "nwps_river_forecast":
@@ -168,9 +181,8 @@ def validate_graphic(template, evidence, *, expected_evidence_sha256):
     if template == SEASONAL_RANK_TEMPLATE:
         from src.media.fews_rank_map import validate as validate_rank
         return validate_rank(evidence)
-    if template == "hko_autumn_record":
-        from src.media.hko_autumn_graphic import validate as validate_autumn
-        return validate_autumn(evidence)
+    if template in HKO_TEMPLATES:
+        return hko_chart(template).validate(evidence)
     if template in NWS_RAINFALL_TEMPLATES:
         from src.media.nws_rainfall_graphic import validate
         return validate(evidence, regional=template == "nws_rainfall_region")
@@ -277,9 +289,8 @@ def chart_title(template, evidence):
     if template == SEASONAL_RANK_TEMPLATE:
         from src.media.fews_rank_map import TITLE
         return TITLE
-    if template == "hko_autumn_record":
-        from src.media.hko_autumn_graphic import TITLE as hko_title
-        return hko_title
+    if template in HKO_TEMPLATES:
+        return hko_chart(template).TITLE
     if template == "nws_rainfall_region":
         from src.media.nws_rainfall_graphic import REGIONAL_TITLE
         return REGIONAL_TITLE
@@ -306,9 +317,8 @@ def build_alt_text(template, evidence):
     if template == SEASONAL_RANK_TEMPLATE:
         from src.media.fews_rank_map import alt_text
         return alt_text(evidence)
-    if template == "hko_autumn_record":
-        from src.media.hko_autumn_graphic import alt_text as hko_alt_text
-        return hko_alt_text(evidence)
+    if template in HKO_TEMPLATES:
+        return hko_chart(template).alt_text(evidence)
     if template in NWS_RAINFALL_TEMPLATES:
         from src.media.nws_rainfall_graphic import alt_text
         return alt_text(evidence)
