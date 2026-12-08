@@ -266,5 +266,6 @@ test("review-only chart keeps the joint review visible without controls for chec
   }))
   assert.match(html,/Joint human review recorded for this graphic and saved text/)
   assert.match(html,/Hong Kong Observatory daily temperature comparison/)
+  assert.match(html,/Full-size image: Hong Kong Observatory daily temperature comparison/)
   assert.doesNotMatch(html,/Run fresh checks|Park approval locally/)
 })

@@ -5,6 +5,7 @@ import { confirmationsFor, mediaCommand, mediaStatus, sameMediaTarget, boundReta
 import { revisionKey } from "../../lib/draft-review-ui.js"
 import { DeliveryHistory } from "./DeliveryHistory.js"
 import { deliveryHistoryKey } from "../../lib/delivery-history.js"
+import { FullSizeImage } from "./GraphicPreview.js"
 
 const h = React.createElement
 
@@ -31,6 +32,7 @@ function graphicCaption(packet) {
 
 export function EditorMediaPanel({ view, role, busy, imageUrl, imageError, confirmations, setConfirmations, reason, setReason, submit, refresh, historyDraft }) {
   const packet = view.packet, media = packet?.media
+  const caption = packet ? graphicCaption(packet) : null
   const checks = confirmationsFor(packet, view.platform_description)
   const accepted = !!imageUrl && Object.keys(checks).every(k => confirmations[k] === true) && !!reason.trim()
   const button = (label, action, disabled = false) => h("button", { type: "button", className: "btn sm",
@@ -41,7 +43,9 @@ export function EditorMediaPanel({ view, role, busy, imageUrl, imageError, confi
     packet && h("figure", { className:"graphic-preview-figure" },
       imageUrl ? h("img", { src:imageUrl, alt:media.alt_text, width:media.width, height:media.height })
         : h("p", {role:"status"}, imageError || "Loading the retained graphic…"),
-      h("figcaption", null, h("strong", null, graphicCaption(packet)), h("p", null, view.text),
+      imageUrl && h(FullSizeImage, { key: mediaImageIdentity(view), url: imageUrl, alt: media.alt_text,
+        title: caption, width: media.width, height: media.height }),
+      h("figcaption", null, h("strong", null, caption), h("p", null, view.text),
         packet.schema_version === 2 && h(React.Fragment, null,
           h("p", null, `KTLX · ${packet.published.frame_minute_utc} · dBZ · NATIONAL WEATHER SERVICE`),
           h("p", null, packet.published.context),
