@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 from email.utils import format_datetime
 
+import pytest
 import responses
 
 from src.data import jtwc
@@ -62,6 +63,27 @@ class TestJTWCParsing:
         assert advisory is not None
         assert advisory.category == 5
         assert advisory.classification == "Super Typhoon"
+
+    @pytest.mark.parametrize(("header", "rss_time", "expected"), [
+        ("151200", "Fri, 15 May 2026 13:30:02 +0000", "2026-05-15T12:00:00Z"),
+        ("151200", "Fri, 15 May 2026 14:30:02 +0000", "2026-05-15T12:00:00Z"),
+        ("151200", "Fri, 15 May 2026 14:30:02 GMT", "2026-05-15T12:00:00Z"),
+        ("302100", "Fri, 01 May 2026 00:15:02 +0000", "2026-04-30T21:00:00Z"),
+        ("312100", "Thu, 01 Jan 2026 00:15:02 +0000", "2025-12-31T21:00:00Z"),
+        ("151500", "Fri, 15 May 2026 14:30:02 +0000", None),
+        ("391200", "Fri, 15 May 2026 14:30:02 +0000", None),
+        ("150199", "Fri, 15 May 2026 14:30:02 +0000", None),
+        ("121200", "Fri, 15 May 2026 14:30:02 +0000", None),
+        ("151200", "", None),
+        ("", "Fri, 15 May 2026 14:30:02 +0000", None),
+    ])
+    def test_wmo_warning_clock_uses_feed_only_as_utc_calendar_reference(self, header, rss_time, expected):
+        envelope = f"WTPN31 PGTW {header}".rstrip()
+        advisory = jtwc.parse_warning_text(f"{envelope}\r\n{WARNING_TEXT}", fallback_issued_at=rss_time)
+        if expected is None:
+            assert advisory is None
+        else:
+            assert advisory is not None and advisory.issued_at == expected
 
     @responses.activate
     def test_fetch_active_cyclones_follows_warning_links_from_rss(self):

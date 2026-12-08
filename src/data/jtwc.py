@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, timedelta
+from email.utils import parsedate_to_datetime
 from html import unescape
 import re
 import xml.etree.ElementTree as ET
@@ -23,6 +25,7 @@ from src.data.cyclones import (
     detect_tier_crossings,
     parse_coordinate,
     parse_int,
+    parse_issued_at,
     parse_jtwc_forecast_sections,
 )
 from src.data.source_status import SourceFetchError
@@ -30,6 +33,8 @@ from src.data.source_status import SourceFetchError
 JTWC_RSS_URL = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss?layout=enhanced"
 JTWC_PLAIN_RSS_URL = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss"
 JTWC_PLAIN_RSS_LEG = "plain_rss"
+_MAX_AGE_DAYS = 2
+_WMO_HEADER = re.compile(r"^[ \t]*WT[A-Z]{2}\d{2}[ \t]+PGTW(?=[ \t\r\n]|$)(?:[ \t]+([^\s]+))?", re.MULTILINE)
 
 
 def fetch_active_cyclones(*, strict: bool = False) -> list[CycloneAdvisory]:
@@ -48,7 +53,7 @@ def fetch_active_cyclones(*, strict: bool = False) -> list[CycloneAdvisory]:
         if advisories and (
             newest_date := newest_freshness_date([advisory.issued_at for advisory in advisories])
         ):
-            assert_freshness(newest_date, "jtwc", max_age_days=2)
+            assert_freshness(newest_date, "jtwc", max_age_days=_MAX_AGE_DAYS)
         return advisories
     except (requests.RequestException, SourceFetchError, ValueError, TypeError) as exc:
         if strict:
@@ -125,6 +130,9 @@ def parse_warning_text(
     clean = unescape(_strip_tags(text or ""))
     if not clean.strip():
         return None
+    issued_at = _warning_issued_at(clean, fallback_issued_at)
+    if issued_at is None:
+        return None
     header = re.search(
         r"(?:TROPICAL\s+)?(?:CYCLONE|DEPRESSION|STORM|TYPHOON|SUPER TYPHOON)\s+"
         r"([A-Z0-9]{2,4})\s*\(([^)]+)\)",
@@ -151,8 +159,6 @@ def parse_warning_text(
     )
     lat = parse_coordinate("".join(position.group(1, 2))) if position else None
     lon = parse_coordinate("".join(position.group(3, 4))) if position else None
-    compact_issued_at = _regex_group(clean, r"(\d{6}Z)\s+POSITION")
-    issued_at = fallback_issued_at or compact_issued_at
     if not storm_id:
         storm_id = _fallback_storm_id(clean, storm_name)
     if not storm_name:
@@ -174,6 +180,35 @@ def parse_warning_text(
         advisory_text=clean[:8000],
         forecast_points=parse_jtwc_forecast_sections(clean),
     )
+
+
+def _warning_issued_at(text: str, rss_time: str) -> str | None:
+    """Resolve an official warning's day and UTC clock, not the feed refresh."""
+    header = _WMO_HEADER.search(text)
+    if header is None:
+        return rss_time or _regex_group(text, r"(\d{6}Z)\s+POSITION")
+    token = header[1] or ""
+    if not re.fullmatch(r"[0-9]{6}", token):
+        return None
+    reference = parse_issued_at(rss_time)
+    if reference is None:
+        try:
+            reference = parsedate_to_datetime(rss_time)
+        except (TypeError, ValueError, OverflowError, IndexError):
+            return None
+        if reference.tzinfo is None:
+            return None
+        reference = reference.astimezone(UTC)
+    day, hour, minute = int(token[:2]), int(token[2:4]), int(token[4:])
+    if hour > 23 or minute > 59:
+        return None
+    for offset in range(_MAX_AGE_DAYS + 1):
+        if reference.toordinal() <= offset:
+            break
+        candidate = (reference - timedelta(days=offset)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if candidate.day == day and candidate <= reference:
+            return candidate.isoformat().replace("+00:00", "Z")
+    return None
 
 
 def _text(item: ET.Element, tag: str) -> str:
