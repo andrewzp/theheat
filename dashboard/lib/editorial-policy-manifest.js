@@ -242,7 +242,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/media/published_radar.py": "78b8605bb7607625ece71d8985f87ae1106dc47901c4beff5adcb1403cfabcbe",
     "src/media/review_packet.py": "8ed0b7821015605fb1ad6239fef7602e5f821f5f54382f8f5960dc5849bc6db5",
     "src/media/viirs_map_graphic_adapter.py": "657db3caef8503a4e0b9c9596bad8d28c029c3711e1d974f153fc1b60d3dd8d3",
-    "src/orchestrator/cli.py": "e238731139fba63cc238e0949cfa266a33c6c80a21f6c16b429ca51c985bab98",
+    "src/orchestrator/cli.py": "2a6ec04e19a897c6e564c12cb19e62a9bd5c21ce47156312d33a2979e482bd4b",
     "src/orchestrator/common.py": "ffa903d78a86aca43fbde030a49e332a578d13287e667ac297f17c934b39c598",
     "src/orchestrator/cyclone_episodes.py": "92a9fc41d5b1bdc67ed0e210243825d354c5f3579b1f0b885a12f0e78bbcdf0e",
     "src/orchestrator/cyclones.py": "389c6441db0839763b6a9cd42146f75e3ab14d1179125d60a9c368eb1e03697d",
@@ -286,7 +286,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/posting/twitter.py": "e4a18de7c968b1f53edf008979c937bcc0d296f8230b2f2ea43c94d8ea4a47e5",
     "src/posting/x_media.py": "bb1eedb176b4508fb261788151a5c823860c99cb804c0820ba6695d6b0754cb4",
     "src/runtime_inventory.py": "05370b7b1812a1a5bb17256bd9a5fbc2c3b58690f07acd8c42a418fb2b59bf4b",
-    "src/state.py": "4f4f561bcce958c2b590cb2a074b7fff4ec0d7a5a4d6104148d09361570ef925",
+    "src/state.py": "2c4dbd69ddc4a7744efe87e69f39baf1049a9fb1a77df46f0271d033087afb6c",
     "src/storage/cyclone_supply.py": "5bb79fe881f4453c4d526e855fd82ec18f787a77cdd9a89214270259ddaa0f8d",
     "src/storage/fire_episodes.py": "c77e1fd8defe4e1916b5e73e6ebbcdc6ca52dec7324dbc5b6482eeb41c80644b",
     "src/storage/ghcn_runtime_inputs.py": "bd8d06145e6385c7a92893162c5d82a7f3c82e9cc72999fe43efa3adabe8a6ac",
@@ -365,5 +365,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "9433515be014abdcfd57cf67fc080df66ae8dc27b5ad70e15947ac9cd5b6855e"
+  "source_sha256": "e4b6aca291576ab74c05d4f99252b40f9adcefe1a70c33412da5100a4fdbf5a7"
 }

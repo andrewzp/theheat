@@ -17,6 +17,7 @@ from src.two_bot import usage_ledger
 RunMode = Callable[..., BotState]
 
 
+@state.gist_write_evidence()
 def main(dispatchers: dict[str, RunMode]) -> None:
     parser = argparse.ArgumentParser(description="@theheat climate bot")
     parser.add_argument(

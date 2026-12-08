@@ -1,6 +1,10 @@
 """State management via pluggable durable backends."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 import re
@@ -50,6 +54,7 @@ REJECTED_DRAFT_RETENTION_DAYS = 30
 REJECTED_DRAFT_GUARDRAIL_COUNT = 10
 _DRAFT_CAP_PROTECTED_STATUSES = {"pending", "approved", "posted"}
 _TIER_TOUCH_SEPARATOR = "::"
+_GIST_WRITE_ACK: ContextVar[str | None] = ContextVar("gist_write_ack", default=None)
 _TIER_TTLS_DAYS = {
     "fire_complex_tiers": 90,
     "cyclone_tiers": 30,
@@ -1873,7 +1878,22 @@ def _read_raw_gist_state(gist: dict, file_meta: dict) -> str:
         raise StateReadError("Gist raw state could not be read as complete UTF-8") from None
 
 
-def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) -> BotState:
+@contextmanager
+def gist_write_evidence() -> Iterator[None]:
+    """Keep the last acknowledged payload digest only for this bot invocation."""
+    token = _GIST_WRITE_ACK.set("")
+    try:
+        yield
+    finally:
+        _GIST_WRITE_ACK.reset(token)
+
+
+def _gist_payload_digest(content: str) -> str:
+    return sha256(f"{GIST_ID}\0{content}".encode("utf-8", errors="surrogatepass")).hexdigest()
+
+
+def _read_gist_state(*, strict: bool = False, route_sink: list | None = None,
+                     prior_ack_match: list[bool] | None = None) -> BotState:
     """Read state.json; ``route_sink`` (P00c) receives the route-file map from the same GET.
 
     Keep an absent filename distinct from a present but unreadable entry.
@@ -1924,6 +1944,9 @@ def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) ->
             from src.commands.gist_route import ROUTE_FILENAME
             files = gist["files"]
             route_sink.append({ROUTE_FILENAME: files[ROUTE_FILENAME]} if ROUTE_FILENAME in files else {})
+        if prior_ack_match is not None:
+            acknowledged = _GIST_WRITE_ACK.get()
+            prior_ack_match.append(bool(acknowledged and acknowledged == _gist_payload_digest(content)))
         return normalized
     except requests.RequestException as exc:
         if strict:
@@ -1968,6 +1991,8 @@ def _write_gist_state(state: BotState) -> bool:
             timeout=15,
         )
         resp.raise_for_status()
+        if _GIST_WRITE_ACK.get() is not None:
+            _GIST_WRITE_ACK.set(_gist_payload_digest(payload))
         return True
     except (requests.RequestException, TypeError, ValueError) as exc:
         # Request/error text can contain URLs or source content. Expose only
@@ -2011,11 +2036,15 @@ def _prepare_merged_write(
     normalized: BotState,
     *,
     log_conflict: bool = False,
+    matches_prior_ack: bool = False,
 ) -> BotState:
     current_rev = _state_rev_value(current)
     incoming_rev = _state_rev_value(normalized)
     if log_conflict and current_rev != incoming_rev:
-        print("[state] write conflict re-merged")
+        if matches_prior_ack:
+            print("[state] re-merged the exact state acknowledged earlier in this run")
+        else:
+            print("[state] write conflict re-merged")
     merged = _merge_state(current, normalized)
     maintenance_clock, synthesis_clock = _rolling_retention_clocks(merged)
     if maintenance_clock is not None:
@@ -2101,8 +2130,9 @@ def write_state(state: BotState, *, expected_draft: dict | None = None, expected
         except (TypeError, ValueError):
             return False
     route_sink: list = []
+    prior_ack_match: list[bool] = []
     try:
-        current = _read_gist_state(strict=True, route_sink=route_sink)
+        current = _read_gist_state(strict=True, route_sink=route_sink, prior_ack_match=prior_ack_match)
     except StateReadError:
         return False
     # P00c: in route mode only a serialized-group job (marker, current generation) may PATCH.
@@ -2116,7 +2146,9 @@ def write_state(state: BotState, *, expected_draft: dict | None = None, expected
     if not _expected_draft_matches(current, expected_draft, expected_publish_ledger):
         return False
     try:
-        return _write_gist_state(_prepare_merged_write(current, normalized, log_conflict=True))
+        merged = _prepare_merged_write(current, normalized, log_conflict=True,
+                                       matches_prior_ack=any(prior_ack_match))
+        return _write_gist_state(merged)
     except (TypeError, ValueError):
         return False
 
