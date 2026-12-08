@@ -11,6 +11,113 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-08 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 8 10:54Z, `_state_rev` 3735,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~120h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** three drafts were created since the Dec 7 pull and all three auto-posted
+within ~90s, so none sat in pending. Four alert runs (Dec 7 16:14Z, 21:47Z; Dec 8 01:58Z, 10:50Z), one writer
+attempt each: three posted, one killed.
+
+Auto-posted (not graded):
+- Baltimore, MD `coastal_observed_report` (Dec 7 16:18Z, score 64 against 60): "Baltimore, MD gauge (NOAA
+  preliminary): 0.59 m above MLLW at 16:06 UTC, 7 Dec — 0.64 m (2 ft) above the predicted tide."
+- Vestmannaeyjar `observed_metar_gust` (Dec 7 21:51Z, 81 against 72): "Vestmannaeyjar airport, Iceland: a
+  98 km/h (61 mph) gust reported at 21:10 UTC, 7 Dec."
+- Iqaluit `observed_metar_gust` (Dec 8 02:02Z, 81 against 72): "Iqaluit airport, Canada: a 104 km/h (64 mph)
+  gust reported at 01:00 UTC, 8 Dec."
+
+Killed before pending, with writer text:
+- Lethbridge `observed_metar_gust` (Dec 8 10:53Z, 81 against 72), local precheck `awc_gust_scope_missing`:
+  "Lethbridge County Airport, Canada: a 94 km/h (59 mph) gust reported at 10:05 UTC, 8 Dec." Same frame as
+  the two that posted. The visible difference is the label: the bundle says "Lethbridge Cnty Arpt" and the
+  writer expanded it.
+
+Held without writer text:
+- **Arctic sea-ice record, `evidence_contract`, score 86 against 60, third hold.** New event,
+  `sea_ice_record_arctic_2026-12-06`: extent 10.197 million km², `record_type: lowest`, previous 10.423
+  (2025). Same `missing_provenance (raw_signal_dump)`, same null `source_leg` (Dec 7 21:48Z). The Dec 5 bundle
+  gave the previous low as 10.415 (2016); this one says 10.423 (2025). Both can be true for different calendar
+  days, but nothing in the bundle says which comparison it is.
+- **Cyclone Bertrand is back, now category 4.** `jtwc_tier_05s_011_cat4` (3 → 4, 120 kt, advisory 011, score
+  75 against 68), held at `evidence_contract` on the same RFC-822 timestamp ("Mon, 07 Dec 26 21:48:02 +0000").
+  Sixth hold on this storm; it has gone from first advisory to category 4 without a sentence.
+- METAR pairs, `triage_cap` (`global_cap=1`), one per run, all score 80: Keetmanshoop/Yakutsk (behind
+  Baltimore), Penrhyn/Yakutsk (behind Vestmannaeyjar), Mirny/Mount Isa (behind Iqaluit), Mirny/Newman (behind
+  Lethbridge, which was then killed, so that run's slot produced nothing). No pair text this cycle.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 32 rows, scores 83–86. Mauna Loa and Burnside Lake
+  again, plus 23 new station names in the Dec 8 10:52Z run alone (Wolf Creek Summit, Red Mountain Pass,
+  Independence Pass, Lizard Head Pass and others).
+- Warm anomalies at or over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`), 13 rows: Ash
+  Grove, Cole Camp ×2, Columbia, Washington ×3, Whitmore Lake, Waverly, and to the north Ear Falls ×2, Big
+  Trout Lake, Norway House. A further 9 sat one to three points under the gate. Third cycle.
+- `record`: Lumber Rvr Sp (74 against 72) held `autoship_source_stale`, a reason not logged here before. One
+  more at 71 against 72.
+- `automatic_policy`: 34 FIRMS fire rows. Score-gate: 2 fire_footprint (63/72).
+- No satellite-rain candidate in the log.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the timeline got a 2-ft tide residual in Baltimore and two airport gusts. The log for
+the same 27 hours holds a record-low Arctic extent and a cyclone reaching category 4. Both are stopped on a
+bundle field, not on anything about the writing. The voice has nothing elite to work with because the elite
+signals are the ones that don't arrive.
+
+Also a correction to Dec 7. That entry said the coastal type "does not get past the checker" with "NOAA" in
+copy. Baltimore posted eight hours later with "NOAA preliminary" in the same position. So the uncovered-span
+kill is intermittent, not structural: same frame, same word, 4 kills then 1 pass.
+
+### Observed (not graded)
+**Baltimore (posted)** — the frame again, 10/10 coastal texts: datum reading first, residual last. Here the
+frame works against itself. The predicted tide was below datum (−0.056 m), so the residual is larger than the
+reading: "0.59 m above MLLW ... 0.64 m above the predicted tide." A reader has to stop and reconcile two
+numbers that look out of order, and the sentence gives them no help. Lead with the residual and the problem
+goes away. Two-decimal gauge height this time (0.588 → "0.59"), after The Battery's "1.219 m" yesterday. "2 ft"
+is right (2.11 ft).
+
+**Vestmannaeyjar, Iqaluit (posted); Lethbridge (killed)** — label opener, km/h lead, no close: 8/8 gust posts.
+Iqaluit's 104 km/h is the first over 100; the eight read 94, 96, 94, 94, 98, 93, 98, 104. Lowercase "airport"
+on both posts. Lethbridge wrote "County Airport", capitalised and expanded from "Cnty Arpt", a fifth label
+form. All Wodehouse-clean. All field cards.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~120h (created Dec 3 15:05Z), strict stale, 4th cycle past the line. Its "14:30
+  UTC, 3 Dec" reading is five days old. Bot TTL ~Dec 10. Mirny/Newman turned up as a fresh candidate this
+  morning; Newman is live in the candidate pool again while its Dec 3 draft sits.
+
+### Patterns
+1. **P_coastal_lead +1 (7 cycles, observational).** Baltimore posted on the datum lead. 10/10. First instance
+   where the residual exceeds the reading.
+2. **P_metar_card +1 (16 cycles, observational).** Two gust posts and one killed gust text, all the label
+   card. No pair text.
+3. **P_event_sat +1 (18 cycles, observational, weak).** Baltimore is `coastal_report_8574680_2026-12-07`, the
+   event capped behind The Battery at 07:56Z and retried at 16:14Z. Two Canadian airport gusts took the writer
+   slot nine hours apart. Mirny and Yakutsk each sat in two of the four capped pairs.
+4. **P_sat_rain not seen.** No satellite-rain candidate. Last Dec 6. 2nd cycle unseen, no opportunity.
+5. **P_close not counted.** No graded draft. Last Dec 3.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: Arctic sea-ice record held a third time (`source_leg: null`), and Bertrand held a sixth time at
+  category 4 (RFC-822 `issued_at`). Both are bundle fixes, outside this routine. Logging only. These are the
+  two candidates in the log that the voice was built for.
+- Operator: reject the Yakutsk/Newman draft from the dashboard. Fifth ask; ~120h old and the write path here
+  is still 403. TTL should clear it ~Dec 10 regardless.
+- Operator: the "NOAA" uncovered-span kill is intermittent (4 kills, then Baltimore passed with the same
+  wording). Worth knowing before treating it as a prompt problem. P_coastal_lead's fix stands on the lead
+  order alone.
+- Operator: Lethbridge was killed on `awc_gust_scope_missing` with text that matches the posted gusts except
+  for the expanded airport label. One instance; logging only.
+- Operator: `bundle_capture_too_large` held all 13 anomaly rows that cleared the score gate (3rd cycle).
+- Operator: `absolute_extreme` still has no arming route (32 rows, 83–86).
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped. State
+  gist 7.68 MB at Dec 8 10:54Z, the highest logged, with the size warning on every run.
+
+---
+
 ## 2026-12-07 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 7 07:58Z, `_state_rev` 3717,
