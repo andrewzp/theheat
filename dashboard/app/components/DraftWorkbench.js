@@ -312,7 +312,8 @@ export function DraftWorkbench({
                 {controls.canReview && !selectedDraft.media_attachment_sha256 && !selectedDraft.media_attachment && allows("review") && editingId !== selectedDraft.id && (
                   <div className="workbench-panel">
                     <h3>Review this version</h3>
-                    <p>{comparisonReviewOnly ? "Check this version against the saved source evidence. This draft is available for local review." : "Previous checks do not cover this text. Check it against the saved source evidence. Recording your review permits manual approval; it does not run or replace model checks."}</p>
+                    <p>Check the lead fact, place, time and the detail that shows why it matters against the saved source evidence. Keep any forecast or warning clearly labeled.</p>
+                    <p>{comparisonReviewOnly ? "This draft is available for local review." : "Previous checks do not cover this text. Recording your review permits manual approval; it does not run or replace model checks."}</p>
                     <label>
                       <input
                         type="checkbox"

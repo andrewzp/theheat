@@ -8,7 +8,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "dashboard/app/api/delivery-reconciliation/route.js": "93f2ac6677f748f8a2b6d28407bd7462719d1ae1fb65f6415f9a92dddb0cd263",
     "dashboard/app/api/drafts/route.js": "f1dde4e7f4e2f4fce96ac586dcaee724d56c419fc0fff3c4b8502eace2c1194d",
     "dashboard/app/api/episodes/route.js": "e76b489df08aedc236c9336af1fb86ba41a6630470c11ae3202dd5e53e4f63bc",
-    "dashboard/app/components/DraftWorkbench.js": "dc6bc2d25da20ce83338d5d595a900f4515664c6f32d3aa6028fddae4a873e49",
+    "dashboard/app/components/DraftWorkbench.js": "8d027b62282e44c8589942500d248f5284a0635bbb699c469a5c8349adffa070",
     "dashboard/app/components/GhcnReadableWarrant.js": "ed3977a83877165e0366ae6496b6283059b84fd93f640e95d32b61c8f5f2914f",
     "dashboard/lib/automatic-text.js": "287fcf2a5976331c0acfd4662ca5aee8231b0a565e7b23ebe10877d4e08bd7fb",
     "dashboard/lib/c3s-daily-source-timing.js": "d7b7d34860767e3dd54c1b149185f448be84b1ca1cfc9baeb1e1e250715baa8e",
@@ -349,7 +349,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/prompts/__init__.py": "b08ec3ae2e477637b1fa3aa7f04935b7744b5ea7548bb384965e20ade7fabd2b",
     "src/two_bot/prompts/critic_prompt.py": "a6993c558cd459c549f5a707aa51e034e4bd2b458c9dd8ccd180041303760439",
     "src/two_bot/prompts/fact_check_prompt.py": "620cf3218d6314466fb6ba80fcfa728df96b1475a57d6a149dadf0652c69ed67",
-    "src/two_bot/prompts/writer_prompt.py": "17437a5f4838b26030541b09e18c2eb2974d5b0bd963ec0ab7d73f7bb81115f4",
+    "src/two_bot/prompts/writer_prompt.py": "e8d5c2cda17777b882efed7552df23b48ffc0db9498822d1520c240da1451b9e",
     "src/two_bot/provider_preflight.py": "9a6aa6b4834c04266acdde286a3ccae991a070ab9411a0d56e7b9ab519422021",
     "src/two_bot/rejected_candidate.py": "481df6c4c46fa84646a3f1f27daa3852df83f729a8d02d1331732508be0d3d54",
     "src/two_bot/retained_usage.py": "48fbca8c9c9868a258c5bfdd0966234b4a7f07b4e21577cb1c3cfa0d9bfeeda9",
@@ -365,5 +365,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "2245ffcd3c037a625dc3d53a94b54ea418d98a3d0d231c95b9f7ae6d7500616b"
+  "source_sha256": "be1b8b3d1d524339aa225dad07b7b9901eae3c71437056858bbf19875a4674ed"
 }
