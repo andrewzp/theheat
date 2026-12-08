@@ -1,10 +1,12 @@
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 
-from scripts.hko_warm_low_review import select_review
+from scripts.hko_warm_low_review import retain_review, select_review
 from tests.test_hko_daily_comparison import DATE_ROW, NORMALS, observed
 
 CLOCK = datetime.fromisoformat("2026-12-08T01:00:00Z")
@@ -78,3 +80,11 @@ def test_digest_url_cutoff_and_a_nonpositive_comparison_remain_held(tmp_path):
     assert select_review([bad_url], as_of=CLOCK)["days"][0]["reason"] == "hko_review_capture_url"
     bad_digest = valid | {"observed": valid["observed"] | {"sha256":"0"*64}}
     assert select_review([bad_digest], as_of=CLOCK)["days"][0]["reason"] == "hko_review_capture_digest"
+
+
+def test_retaining_requires_local_preview_before_resolving_any_source(monkeypatch):
+    monkeypatch.setattr("scripts.hko_warm_low_review.safe_environment", lambda: None)
+    authority = SimpleNamespace(environment="production")
+    with pytest.raises(ValueError, match="hko_review_local_only"):
+        retain_review(authority, [], expected_selection=("2026-12-07", "0"*64, "0"*64),
+                      expected_head=None, operation_id=str(uuid4()), clock=lambda: CLOCK)

@@ -346,7 +346,7 @@ class RetainedReportSession:
         document, artifacts = self._validated_document(wrapper["document"])
         return receipt, document, artifacts
 
-    def retain_revision(self, value, *, expected_head, operation_id, _connection=None):
+    def retain_revision(self, value, *, expected_head, operation_id, _connection=None, _before_append=None):
         self._validate()
         from uuid import UUID
         require(type(operation_id) is str and str(UUID(operation_id)) == operation_id)
@@ -377,6 +377,8 @@ class RetainedReportSession:
             sequence = head[1]["sequence"]+1 if head else 1
             require(sequence <= MAX_REVISIONS, "report_revision_bound")
             encoded, fields = p._snapshot(dict(sequence=sequence, document=document))
+            if _before_append is not None:
+                _before_append()
             receipt = self.repository._record(c, REVISION, self._prefix(lineage)+f'{sequence:010d}', encoded, fields)
             result = dict(lineage_id=lineage, report_sha256=receipt.canonical_sha256, sequence=sequence)
             encoded, fields = p._snapshot(dict(payload=payload, result=result))
