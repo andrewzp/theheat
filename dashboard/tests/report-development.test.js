@@ -99,7 +99,22 @@ test("report detail leaves an unreported amount, place and issuance absent", () 
   const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
   assert.doesNotMatch(html, /Reported amount|Reported scope|Issued at/)
   assert.match(html, /May 5/)
-  assert.match(html, /<dt>event start<\/dt><dd>Unknown/)
+  assert.match(html, /<dt>Event start<\/dt><dd>Unknown/)
+})
+
+test("event precision, publication and warning validity have separate labels", () => {
+  const report = { claims: [{ claim_id: "coastal", summary: "Invented coastal flooding", kind: "reported_impact",
+    attribution: "Invented municipal agency", original_language: "en", times: {
+      event_start: { original: "May 5", precision: "calendar", date: "2026-05-05", utc: null, timezone: null },
+      published_at: { original: "May 5, 11:55 a.m.", precision: "unknown", date: null, utc: null, timezone: null },
+      valid_from: { original: "May 5, 18:00 UTC", precision: "instant", date: null, utc: "2026-05-05T18:00:00Z", timezone: "UTC" },
+    } }] }
+  const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
+  assert.match(html, /<dt>Event start<\/dt><dd>May 5 · date only<\/dd>/)
+  assert.match(html, /<dt>Event end<\/dt><dd>Unknown<\/dd>/)
+  assert.match(html, /<dt>Report published<\/dt><dd>May 5, 11:55 a\.m\. · exact time unverified<\/dd>/)
+  assert.match(html, /<dt>Valid from<\/dt><dd>May 5, 18:00 UTC<\/dd>/)
+  assert.doesNotMatch(html, /Valid until|May 5, 11:55 a\.m\. UTC/)
 })
 
 test("report detail leaves unsafe or absent source URLs as text", () => {

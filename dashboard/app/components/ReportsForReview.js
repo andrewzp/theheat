@@ -24,6 +24,13 @@ function reportedAmount(quantity) {
   return `${operator}${quantity.value} ${quantity.unit} (${scope})`
 }
 
+function reportTime(value) {
+  if (!value?.original) return "Unknown"
+  if (value.precision === "calendar") return `${value.original} · date only`
+  if (value.precision === "unknown") return `${value.original} · exact time unverified`
+  return value.original
+}
+
 export function ReportDetail({ report }) {
   const sourceHref = reportSourceHref(report.source_url)
   return h("div", null,
@@ -61,11 +68,12 @@ export function ReportDetail({ report }) {
         ],
         claim.times?.issued_at?.original && [
           h("dt", { key: "issued-label" }, "Issued at"),
-          h("dd", { key: "issued" }, claim.times.issued_at.original),
+          h("dd", { key: "issued" }, reportTime(claim.times.issued_at)),
         ],
-        ...["event_start", "event_end", "published_at", "as_of"].flatMap(key => [
-        h("dt", { key: `${key}-label` }, key.replaceAll("_", " ")),
-        h("dd", { key }, claim.times?.[key]?.original || "Unknown") ])),
+        ...Object.entries({event_start: "Event start", event_end: "Event end", published_at: "Report published", as_of: "Data as of"}).flatMap(([key, label]) => [
+          h("dt", { key: `${key}-label` }, label), h("dd", { key }, reportTime(claim.times?.[key]))]),
+        ...Object.entries({valid_from: "Valid from", valid_until: "Valid until"}).flatMap(([key, label]) => claim.times?.[key]?.original ? [
+          h("dt", { key: `${key}-label` }, label), h("dd", { key }, reportTime(claim.times[key]))] : [])),
       h("p", null, `Still needed: ${(claim.holds || []).map(value => value.replaceAll("_", " ")).join("; ") || "Claim qualification"}`))))
 }
 
@@ -174,7 +182,7 @@ export default function ReportsForReview({ readOnly = false, selectedLineage = "
   }
   return h("section", { className: "card full", "aria-labelledby": "reports-review-title", style: { marginTop: 16 } },
     h("h2", { id: "reports-review-title" }, "Reports needing evidence"),
-    h("p", { className: "runtime-note" }, "Original reports, forecasts and impact claims stay separate from measured observations. Publishing remains off."),
+    h("p", { className: "runtime-note" }, "Review source reports, forecasts and impact claims in their original scope."),
     h("label", { htmlFor: "report-choice" }, "Retained report"),
     h("select", { id: "report-choice", value: selected, onChange: e => setSelected(e.target.value), disabled: busy || !!pending,
       style: { width: "100%", maxWidth: "100%", minHeight: 44 } },
