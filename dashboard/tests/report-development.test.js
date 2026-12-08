@@ -144,7 +144,7 @@ test("event precision, publication and warning validity have separate labels", (
       valid_from: { original: "May 5, 18:00 UTC", precision: "instant", date: null, utc: "2026-05-05T18:00:00Z", timezone: "UTC" },
     } }] }
   const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
-  assert.match(html, /<dt>Event start<\/dt><dd>May 5 · date only<\/dd>/)
+  assert.match(html, /<dt>Event start<\/dt><dd>May 5 · <time dateTime="2026-05-05">2026-05-05<\/time> · date only<\/dd>/)
   assert.match(html, /<dt>Event end<\/dt><dd>Unknown<\/dd>/)
   assert.match(html, /<dt>Report published<\/dt><dd>May 5, 11:55 a\.m\. · exact time unverified<\/dd>/)
   assert.match(html, /<dt>Valid from<\/dt><dd>May 5, 18:00 UTC · <time dateTime="2026-05-05T18:00:00Z">2026-05-05 18:00:00 UTC<\/time><\/dd>/)
@@ -175,12 +175,16 @@ test("report detail preserves an exact original UTC time and declines malformed 
       as_of: { original: "2026-12-08T08:00:00.123456Z", precision: "instant", utc: "2026-12-08T08:00:00.123456Z" },
       issued_at: { original: "Original issuance", precision: "instant", utc: "2026-02-30T08:30:00Z" },
       published_at: { original: "Original publication", precision: "instant", utc: "2026-12-08T17:30:00+09:00" },
+      event_start: { original: "Last Saturday", precision: "calendar", date: "2026-02-30" },
+      event_end: { original: "2026-12-05", precision: "calendar", date: "2026-12-05" },
     } }] }
   const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
   assert.match(html, /<dd>2026-12-08T08:00:00\.123456Z<\/dd>/)
   assert.match(html, /<dd>Original issuance<\/dd>/)
   assert.match(html, /<dd>Original publication<\/dd>/)
-  assert.doesNotMatch(html, /<time /)
+  assert.match(html, /<dd>Last Saturday · date only<\/dd>/)
+  assert.match(html, /<dd><time dateTime="2026-12-05">2026-12-05<\/time> · date only<\/dd>/)
+  assert.equal((html.match(/<time /g) || []).length, 1)
 })
 
 test("report detail leaves unsafe or absent source URLs as text", () => {

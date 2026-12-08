@@ -44,7 +44,14 @@ function reportedAmount(quantity) {
 
 function reportTime(value) {
   if (!value?.original) return "Unknown"
-  if (value.precision === "calendar") return `${value.original} · date only`
+  if (value.precision === "calendar") {
+    const date = value.date
+    if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+        !retainedInstant(`${date}T00:00:00Z`, reportClockLimit))
+      return `${value.original} · date only`
+    return [date !== value.original && `${value.original} · `,
+      h("time", { key: "date", dateTime: date }, date), " · date only"]
+  }
   if (value.precision === "unknown") return `${value.original} · exact time unverified`
   if (value.precision !== "instant" || typeof value.utc !== "string" || !value.utc.endsWith("Z") ||
       !retainedInstant(value.utc, reportClockLimit)) return value.original
