@@ -7,6 +7,9 @@ from uuid import uuid4
 import pytest
 
 from scripts.hko_warm_low_review import retain_review, select_review
+from src.data import hko_daily_capture as collector
+from src.data.bounded_http import Response
+from src.orchestrator.sources import hko_daily_comparison as source
 from tests.test_hko_daily_comparison import DATE_ROW, NORMALS, observed
 
 CLOCK = datetime.fromisoformat("2026-12-08T01:00:00Z")
@@ -28,6 +31,71 @@ def entry(tmp, day, low, *, name=None):
     api = "https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=RYES&lang=en&date="
     return {"day":f"2026-12-{day:02d}", "observed":write(name or f"{day}.json", raw, api + date_key),
             "normals":write("normal.html", normal, "https://www.weather.gov.hk/en/cis/normal/1991_2020/dnormal12.htm")}
+
+
+def collector_receipt(row, monkeypatch):
+    bodies = {ref["url"]: (Path(ref["path"]).read_bytes(), mime)
+              for ref, mime in ((row["observed"], "application/json"), (row["normals"], "text/html"))}
+    capture = collector.capture_current
+    run = {}
+
+    def read(url):
+        body, mime = bodies[url]
+        return Response(url, url, 200, {"content-type":mime}, body, len(body))
+
+    with monkeypatch.context() as patch:
+        patch.setenv(collector.FLAG, "1")
+        patch.setattr(source, "_utc_now", lambda: CLOCK)
+        patch.setattr(collector, "capture_current", lambda *, clock: capture(clock=clock, get=read))
+        source.run_hko_daily_comparison(None, run)
+    receipt, = run["sources"]
+    return receipt
+
+
+def test_collector_handoff_matches_both_bodies_and_keeps_the_existing_review(tmp_path, monkeypatch):
+    row = entry(tmp_path, 7, "25.2")
+    receipt = collector_receipt(row, monkeypatch)
+    expected = select_review([row], as_of=CLOCK)
+    assert select_review([row], as_of=CLOCK, collector_receipt=receipt) == expected
+    assert expected["selected"]["difference_c"] == "4.2"
+    assert expected["generation_authorized"] is expected["publication_authorized"] is False
+    alternate = entry(tmp_path, 7, "26.1", name="revision.json")
+    with pytest.raises(ValueError, match="^hko_review_collector_receipt_changed$"):
+        select_review([alternate], as_of=CLOCK, collector_receipt=receipt)
+    with pytest.raises(ValueError, match="^hko_review_collector_selection_required$"):
+        select_review([row, alternate], as_of=CLOCK, collector_receipt=receipt)
+
+
+@pytest.mark.parametrize(("path", "value", "reason"), [
+    (("source",), "regional_observed", "receipt_unqualified"),
+    (("writer_attempted",), 1, "receipt_unqualified"),
+    (("observed",), True, "receipt_unqualified"),
+    (("details", collector.SOURCE_KEY, "observed_source", "retrieved_at"), "2026-12-08T02:00:00Z", "clock"),
+    (("details", collector.SOURCE_KEY, "normal_source", "retrieved_at"), [], "receipt_unqualified"),
+    (("details", collector.SOURCE_KEY, "normal_source", "sha256"), "a" * 64, "receipt_changed"),
+    (("details", collector.SOURCE_KEY, "normal_daily_max_c"), "20.0", "receipt_changed"),
+    (("details", collector.SOURCE_KEY, "review_until"), "2026-12-09T05:15:00Z", "receipt_changed"),
+])
+def test_collector_handoff_refuses_changed_receipts(tmp_path, monkeypatch, path, value, reason):
+    row = entry(tmp_path, 7, "25.2")
+    receipt = collector_receipt(row, monkeypatch)
+    target = receipt
+    for part in path[:-1]:
+        target = target[part]
+    target[path[-1]] = value
+    with pytest.raises(ValueError, match=f"^hko_review_collector_{reason}$"):
+        select_review([row], as_of=CLOCK, collector_receipt=receipt)
+
+
+def test_collector_handoff_refuses_before_opening_storage(tmp_path, monkeypatch):
+    row = entry(tmp_path, 7, "25.2")
+    receipt = collector_receipt(row, monkeypatch)
+    receipt["status"] = "degraded"
+    authority = SimpleNamespace(environment="local")
+    selection = row["day"], row["observed"]["sha256"], row["normals"]["sha256"]
+    with pytest.raises(ValueError, match="^hko_review_collector_receipt_unqualified$"):
+        retain_review(authority, [row], expected_selection=selection, expected_head=None,
+                      operation_id=str(uuid4()), clock=lambda: CLOCK, collector_receipt=receipt)
 
 
 def test_selects_one_actual_comparison_and_reuses_exact_duplicate(tmp_path):

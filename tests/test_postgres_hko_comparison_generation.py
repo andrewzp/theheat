@@ -13,7 +13,7 @@ from src.storage.retained_reports import RetainedReportSession
 from src.two_bot.fact_check import local_rejection
 from src.two_bot.types import StoryBundle
 from tests import test_postgres_sourced_generation as sourced, test_postgres_synchronous_generation as synchronous
-from tests.test_hko_warm_low_review import CLOCK, entry
+from tests.test_hko_warm_low_review import CLOCK, collector_receipt, entry
 from tests.test_postgres_batch import spend_store as spend_store
 from tests.test_postgres_batch_results import worker_store as worker_store
 from tests.test_postgres_check_observations import base_store as base_store, store as store
@@ -23,10 +23,10 @@ from tests.test_postgres_projection import cluster as cluster, database as datab
 from tests.two_bot.test_batch_contract import inputs as inputs
 
 
-def retain(store, row, *, head=None):
+def retain(store, row, *, head=None, receipt=None):
     selected = row["day"], row["observed"]["sha256"], row["normals"]["sha256"]
     retained = retain_review(store, [row], expected_selection=selected, expected_head=head,
-                             operation_id=str(uuid4()), clock=lambda: CLOCK)
+                             operation_id=str(uuid4()), clock=lambda: CLOCK, collector_receipt=receipt)
     return {key: retained[key] for key in ("lineage_id", "report_sha256")}
 
 
@@ -38,7 +38,7 @@ def source_row(tmp_path):
 @pytest.fixture
 def case(store, core, monkeypatch, source_row):
     row = source_row
-    reference = retain(store, row)
+    reference = retain(store, row, receipt=collector_receipt(row, monkeypatch))
     deadline = utc_text(CLOCK + timedelta(hours=2))
     enrolled = hko.enroll(store, reference, useful_until=deadline, clock=lambda: CLOCK)
     assert hko.enroll(store, reference, useful_until=deadline, clock=lambda: CLOCK) == enrolled

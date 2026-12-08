@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -22,6 +22,7 @@ from src.commands.hko_comparison_generation import NORMAL_METHOD, OBSERVATION_ME
 from src.commands.hko_daily_generation import _unique_json, completed_day_low, normal_maxima  # noqa: E402
 from src.commands.preview_ingress import safe_environment  # noqa: E402
 from src.commands.schema import utc_datetime, utc_text  # noqa: E402
+from src.data import hko_daily_capture as collector  # noqa: E402
 from src.data.hko_daily_capture import DAILY_URL, NORMALS_BYTES, NORMALS_URL, OBSERVATION_BYTES, REVIEW_WINDOW  # noqa: E402
 from src.evaluation.file_boundary import read_regular  # noqa: E402
 from src.storage.retained_reports import RetainedReportSession, require, sha  # noqa: E402
@@ -46,7 +47,36 @@ class _SourcePair:
     normals_at: datetime
 
 
-def _select_review(rows: list[dict], *, as_of: datetime) -> tuple[dict, _SourcePair | None]:
+def _verify_collector_receipt(receipt: dict, winner: dict, pair: _SourcePair, *, as_of: datetime) -> None:
+    counts = dict(observed=1, promoted=0, triaged_in=0, triaged_out=0, writer_attempted=0, drafted=0)
+    require(receipt.get("source") == collector.SOURCE_KEY and receipt.get("status") == "success"
+            and all(type(receipt.get(key)) is int and receipt[key] == count for key, count in counts.items()),
+            "hko_review_collector_receipt_unqualified")
+    detail = receipt.get("details")
+    saved = detail.get(collector.SOURCE_KEY) if isinstance(detail, dict) else None
+    if not isinstance(saved, dict) or saved.get("provisional") is not True:
+        raise ValueError("hko_review_collector_receipt_unqualified")
+    try:
+        observed_at = utc_datetime(saved["observed_source"]["retrieved_at"])
+        normals_at = utc_datetime(saved["normal_source"]["retrieved_at"])
+    except (TypeError, ValueError, KeyError):
+        raise ValueError("hko_review_collector_receipt_unqualified") from None
+
+    day = date.fromisoformat(winner["day"])
+    issued = utc_datetime(winner["bulletin_at"])
+    require(issued <= observed_at <= normals_at <= as_of
+            and all(at.astimezone(collector.ZONE).date() == day + timedelta(days=1)
+                    for at in (issued, observed_at, normals_at)), "hko_review_collector_clock")
+    rebuilt = collector.Comparison(
+        day, issued, Decimal(winner["observed_low_c"]), Decimal(winner["normal_daily_max_c"]),
+        collector.SourceCapture(winner["observed_source"]["url"], pair.observed, observed_at),
+        collector.SourceCapture(winner["normal_source"]["url"], pair.normals, normals_at),
+    )
+    require(saved == rebuilt.review_evidence(), "hko_review_collector_receipt_changed")
+
+
+def _select_review(rows: list[dict], *, as_of: datetime,
+                   collector_receipt: dict | None = None) -> tuple[dict, _SourcePair | None]:
     if type(rows) is not list or not 1 <= len(rows) <= _CAPTURES_MAX or as_of.tzinfo is None:
         raise ValueError("hko_review_packet_shape")
 
@@ -110,16 +140,21 @@ def _select_review(rows: list[dict], *, as_of: datetime) -> tuple[dict, _SourceP
     selected = max(eligible, key=lambda row: (Decimal(row["difference_c"]), row["day"]), default=None)
     result = {"selected": selected, "days": cases, "as_of": utc_text(as_of), "purpose": "comparison_for_editorial_review",
               "generation_authorized": False, "publication_authorized": False}
-    return result, sources[selected["day"]] if selected is not None else None
+    selected_pair = sources[selected["day"]] if selected is not None else None
+    if collector_receipt is not None:
+        if len(rows) != 1 or selected is None or selected_pair is None:
+            raise ValueError("hko_review_collector_selection_required")
+        _verify_collector_receipt(collector_receipt, selected, selected_pair, as_of=as_of)
+    return result, selected_pair
 
 
-def select_review(rows: list[dict], *, as_of: datetime) -> dict:
+def select_review(rows: list[dict], *, as_of: datetime, collector_receipt: dict | None = None) -> dict:
     """Select the largest supported excess over the normal high, with a newer-date tie-break."""
-    return _select_review(rows, as_of=as_of)[0]
+    return _select_review(rows, as_of=as_of, collector_receipt=collector_receipt)[0]
 
 
 def retain_review(authority, rows: list[dict], *, expected_selection: tuple[str, str, str], expected_head: str | None,
-                  operation_id: str, clock: Callable[[], datetime]) -> dict:
+                  operation_id: str, clock: Callable[[], datetime], collector_receipt: dict | None = None) -> dict:
     """Retain the winning raw pair and one current comparison report in the local desk."""
     safe_environment()
     require(authority.environment == "local", "hko_review_local_only")
@@ -130,7 +165,7 @@ def retain_review(authority, rows: list[dict], *, expected_selection: tuple[str,
     require(date.fromisoformat(selected_day).isoformat() == selected_day, "hko_review_selection_changed")
     sha(selected_observed)
     sha(selected_normals)
-    slate, pair = _select_review(rows, as_of=clock())
+    slate, pair = _select_review(rows, as_of=clock(), collector_receipt=collector_receipt)
     winner = slate["selected"]
     require(winner is not None and pair is not None, "hko_review_no_selection")
     assert winner is not None and pair is not None
@@ -172,6 +207,7 @@ def retain_review(authority, rows: list[dict], *, expected_selection: tuple[str,
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("capture_manifest", help="Local JSON list of dated observation and normals file references")
+    parser.add_argument("--collector-receipt", help="Require one saved source-run row to match the exact supplied source bodies")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--as-of")
     mode.add_argument("--retain-local", action="store_true")
@@ -189,6 +225,10 @@ def main() -> int:
     target = (args.socket_directory, args.database, args.database_port, args.user, args.operation_id, *selection)
     try:
         rows = json.loads(read_regular(args.capture_manifest, 64 * 1024), object_pairs_hook=_unique_json)
+        receipt = None
+        if args.collector_receipt is not None:
+            receipt = json.loads(read_regular(args.collector_receipt, 16 * 1024), object_pairs_hook=_unique_json)
+            require(isinstance(receipt, dict), "hko_review_collector_receipt_unqualified")
         if args.retain_local:
             from datetime import UTC
             from src.commands.postgres_authority import PostgresCommandAuthority
@@ -198,10 +238,10 @@ def main() -> int:
             authority = PostgresCommandAuthority(socket_directory=args.socket_directory, database=args.database,
                                                  user=args.user, port=args.database_port, environment="local")
             result = retain_review(authority, rows, clock=lambda: datetime.now(UTC), operation_id=args.operation_id,
-                                   expected_head=args.expected_head, expected_selection=selection)
+                                   expected_head=args.expected_head, expected_selection=selection, collector_receipt=receipt)
         else:
             require(not any(target) and args.expected_head is None, "hko_review_selection_only")
-            result = select_review(rows, as_of=utc_datetime(args.as_of))
+            result = select_review(rows, as_of=utc_datetime(args.as_of), collector_receipt=receipt)
     except (ValueError, OSError, KeyError, TypeError) as exc:
         reason = str(exc)
         if (not re.fullmatch(r"(?:hko|report|input|symlinked|not_a|path)_[a-z_]{1,60}", reason)
