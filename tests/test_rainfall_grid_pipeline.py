@@ -692,7 +692,7 @@ def test_configured_due_time_too_late_is_a_free_rainfall_selection_hold(monkeypa
 
 
 @pytest.mark.parametrize("boundary", [
-    "writer_reread", "writer_preparation", "save_reread", "schedule_draft", "rerun", "changed_reading",
+    "writer_reread", "writer_preparation", "save_reread", "schedule_draft", "rerun", "changed_reading", "spacing_reread",
 ])
 def test_coastal_review_window_preserves_the_single_writer_slot(monkeypatch, ordinary_grid_world, boundary):
     from dataclasses import replace
@@ -700,6 +700,7 @@ def test_coastal_review_window_preserves_the_single_writer_slot(monkeypatch, ord
     transport, state, run, models, module = ordinary_grid_world
     for key, value in {
         "THEHEAT_CONCURRENT_SOURCES": "0", "THEHEAT_TRIAGE_ENABLED": "1",
+        "THEHEAT_MIN_TWEET_SPACING_MIN": "120",
         "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_ACTOR": "github-actions[bot]",
         "GITHUB_TRIGGERING_ACTOR": "github-actions[bot]", "GITHUB_REPOSITORY": "andrewzp/theheat",
         "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2" if boundary == "rerun" else "1",
@@ -726,6 +727,11 @@ def test_coastal_review_window_preserves_the_single_writer_slot(monkeypatch, ord
     with freeze_time(start) as clock:
         def reread():
             count = len(coastal.coastal_calls)
+            if boundary == "spacing_reread" and count == 5:
+                confirmed = start - timedelta(hours=2) + timedelta(minutes=2, seconds=1)
+                state["publish_ledger"]["earlier-unrelated-event"] = {
+                    "phase": "confirmed", "tweet_id": "1234", "confirmed_at": confirmed.isoformat(),
+                }
             if ((boundary in {"writer_reread", "rerun", "changed_reading"} and count == 5)
                     or (boundary == "save_reread" and count == 7)):
                 if boundary == "changed_reading":
@@ -763,7 +769,7 @@ def test_coastal_review_window_preserves_the_single_writer_slot(monkeypatch, ord
     if boundary in {"rerun", "changed_reading"}:
         assert models.stages() == [] and state["drafts"] == []
         assert gauge["writer_attempted"] == rain["writer_attempted"] == 0
-    elif boundary in {"writer_reread", "writer_preparation"}:
+    elif boundary in {"writer_reread", "writer_preparation", "spacing_reread"}:
         assert gauge["writer_attempted"] == 0 and rain["writer_attempted"] == rain["drafted"] == 1
         assert models.stages() == ["writer", "safety", "fact_check", "critic"]
         [draft] = state["drafts"]
@@ -777,8 +783,11 @@ def test_coastal_review_window_preserves_the_single_writer_slot(monkeypatch, ord
         assert state["drafts"] == []
     [hold] = [row for row in state["suppressions"] if row["stage"] in {"coastal_source", "coastal_save_source"}]
     assert hold["run_id"] == run["id"] and hold["event_id"].startswith("coastal_report_")
-    assert hold["reasons"] == ["coastal_source_changed" if boundary == "changed_reading"
-                               else "coastal_source_insufficient_window"]
+    expected_hold = {
+        "changed_reading": "coastal_source_changed",
+        "spacing_reread": "coastal_spacing_exceeds_source_window",
+    }.get(boundary, "coastal_source_insufficient_window")
+    assert hold["reasons"] == [expected_hold]
 
 
 @pytest.mark.parametrize("history", ["pending", "posted", "unknown", "other-day", "other-station"])

@@ -39,6 +39,7 @@ from src.editorial.revisions import (
 _DEFAULT_MIN_TWEET_SPACING_MIN = 120
 _AUTOMATIC_DAILY_CAP = 6
 _SEND_JOB_TIMEOUT = timedelta(minutes=20)  # The canonical bot.yml run job owns X Create.
+COASTAL_SPACING_WINDOW_SHORT = "coastal_spacing_exceeds_source_window"
 
 
 def _current_manual_report(draft, *, live):
@@ -472,6 +473,21 @@ def _automatic_spacing_hold(bot_state: BotState, at: datetime, spacing: timedelt
     last_post = _last_posted_at(bot_state)
     return ((last_post is not None and at - last_post < spacing)
             or _recent_possible_create(bot_state, at, spacing))
+
+
+def _coastal_automatic_write_hold(bundle, bot_state: BotState | None, *, now) -> str | None:
+    from src.data import coastal_observed
+
+    if hold := coastal_observed.automatic_write_window_hold(bundle, now=now):
+        return hold
+    if bot_state is not None:
+        # The gauge window check binds bundle.when to the observed valid time.
+        valid_time = _parse_iso_utc(bundle.when)
+        if valid_time is None:
+            return "coastal_current_source_unavailable"
+        if _automatic_spacing_hold(bot_state, valid_time + coastal_observed.MAX_AGE, _min_tweet_spacing()):
+            return COASTAL_SPACING_WINDOW_SHORT
+    return None
 
 
 def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:

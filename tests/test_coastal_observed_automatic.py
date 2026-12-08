@@ -13,6 +13,7 @@ from src.editorial import revisions
 from src.orchestrator import posting, triage
 from src.orchestrator.candidate_budget import CandidateBudget
 from src.orchestrator.sources import co_ops
+from src.orchestrator.suppression import _suppression_context
 from src.orchestrator.triage_queue import _drain_and_write_triage_queue
 from src.two_bot import fact_check, pipeline
 from src.two_bot.fact_check import fact_check as required_fact_check
@@ -321,6 +322,39 @@ def test_engagement_deferral_past_the_gauge_window_holds_before_an_exact_reread(
     assert state["drafts"] == [] and called == [] and len(transport.coastal_calls) == 4
     [hold] = [row for row in state["suppressions"] if row["stage"] == "coastal_source"]
     assert hold["reasons"] == ["pre-writer: coastal_source_insufficient_window"]
+
+
+@pytest.mark.parametrize(("scenario", "expected_writes"), [
+    ("confirmed_too_late", 0), ("confirmed_at_boundary", 1),
+    ("possible_create", 0), ("upload_stopped", 1), ("confirmation_during_reread", 0),
+])
+def test_delivery_spacing_must_leave_time_to_send_coastal_story(monkeypatch, world, scenario, expected_writes):
+    transport, state, run, called, _ = world
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    bundle = collect(world)
+    deadline = datetime.fromisoformat(bundle.when) + source.MAX_AGE
+    retained_at = deadline - timedelta(hours=2)
+    if scenario != "confirmed_at_boundary":
+        retained_at += timedelta(seconds=1)
+    if scenario in {"possible_create", "upload_stopped"}:
+        prior = {"phase": "unknown", "at": retained_at.isoformat(),
+                 "delivery_outcome": {"stage": "create" if scenario == "possible_create" else "upload"}}
+    else:
+        prior = {"phase": "confirmed", "tweet_id": "1234", "confirmed_at": retained_at.isoformat()}
+    if scenario == "confirmation_during_reread":
+        transport.before_reply = lambda: state["publish_ledger"].update({"earlier-event": prior})
+    else:
+        state["publish_ledger"]["earlier-event"] = prior
+
+    with _suppression_context(state, source="alerts", run_id=run["id"]):
+        budget = drain(world, now=deadline - timedelta(minutes=30))
+    assert budget.attempts == len(state["drafts"]) == expected_writes
+    assert called == (["writer", "safety", "fact_check", "critic"] if expected_writes else [])
+    assert len(transport.coastal_calls) == (8 if expected_writes else 6 if scenario == "confirmation_during_reread" else 4)
+    assert transport.x_posts == []
+    if not expected_writes:
+        [hold] = [row for row in state["suppressions"] if row["stage"] == "coastal_source"]
+        assert "coastal_spacing_exceeds_source_window" in hold["reasons"][0]
 
 
 @pytest.mark.parametrize("flag", ["THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED"])

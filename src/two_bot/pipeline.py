@@ -608,11 +608,14 @@ def generate_draft(
                 return None
         if bundle.signal_kind in (coastal_observed.KIND, awc_observed.KIND):
             from src.editorial.approval import autoship_on_critic_pass_enabled
+            from src.orchestrator.posting import _coastal_automatic_write_hold
 
             if automatic_publication_policy(state)["enabled"] and autoship_on_critic_pass_enabled():
-                source = awc_observed if bundle.signal_kind == awc_observed.KIND else coastal_observed
-                if hold := source.automatic_write_window_hold(bundle, now=_utc_now):
-                    _record_kill("awc_source" if source is awc_observed else "coastal_source", hold)
+                coastal = bundle.signal_kind == coastal_observed.KIND
+                hold = (_coastal_automatic_write_hold(bundle, state, now=_utc_now)
+                        if coastal else awc_observed.automatic_write_window_hold(bundle, now=_utc_now))
+                if hold:
+                    _record_kill("coastal_source" if coastal else "awc_source", hold)
                     return None
         if bundle.signal_kind == rainfall_observed.KIND:
             if hold := (rainfall_observed.automatic_write_window_hold(bundle, now=_utc_now, bot_state=state)

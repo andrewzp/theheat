@@ -511,7 +511,9 @@ def _automatic_source_hold(
     if candidate.legacy_type == coastal_observed.KIND or bundle.signal_kind == coastal_observed.KIND:
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "coastal_source_identity_changed"
-        return coastal_observed.automatic_write_window_hold(bundle, now=_utc_now)
+        from src.orchestrator.posting import _coastal_automatic_write_hold
+
+        return _coastal_automatic_write_hold(bundle, bot_state, now=_utc_now)
     if candidate.legacy_type in air_quality_current.KINDS or bundle.signal_kind in air_quality_current.KINDS:
         if candidate.event_id != bundle.event_id or candidate.legacy_type != bundle.signal_kind:
             return "air_quality_contract_invalid"
@@ -1458,6 +1460,7 @@ def _drain_and_write_triage_queue(
     survivors = live_queue  # default: legacy passthrough
     deferred_spills: list[tuple[TriageCandidateBundle, str]] | None = None
     from src.data import coastal_observed, nws_completed_rainfall, rainfall_observed
+    from src.orchestrator.posting import COASTAL_SPACING_WINDOW_SHORT
 
     alternate_source_holds = {
         ("gpm_imerg", rainfall_observed.KIND): (
@@ -1465,7 +1468,8 @@ def _drain_and_write_triage_queue(
             lambda: rainfall_observed.settings_hold() is None,
         ),
         ("water_levels", coastal_observed.KIND): (
-            "coastal_source", (coastal_observed.REREAD_TRANSPORT_UNAVAILABLE, coastal_observed.SOURCE_WINDOW_SHORT),
+            "coastal_source", (coastal_observed.REREAD_TRANSPORT_UNAVAILABLE, coastal_observed.SOURCE_WINDOW_SHORT,
+                               COASTAL_SPACING_WINDOW_SHORT),
             coastal_observed.enabled,
         ),
         (nws_completed_rainfall.SOURCE_KEY, nws_completed_rainfall.KIND): (
