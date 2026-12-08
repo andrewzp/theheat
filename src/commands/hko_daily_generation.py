@@ -2,12 +2,16 @@
 
 import argparse
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from hashlib import sha256
 import json
 from posixpath import normpath
+import re
 from urllib.parse import parse_qs, unquote, urlsplit
+from zoneinfo import ZoneInfo
 
+from src.commands.hko_autumn_generation import HkoTable, _text
 from src.commands.preview_ingress import safe_environment
 from src.commands.schema import CommandError, utc_datetime, utc_text
 from src.storage import postgres_projection as p
@@ -36,6 +40,67 @@ _ARTIFACTS = {
     NORMALS: ("text/html", "0ee835bfc977092378420cac54da88e68b6bfed6824c63cde63665770b437dc0"),
 }
 _ISSUED = utc_datetime("2026-12-07T16:45:00Z")
+_DAY = date(2026, 12, 7)
+_HK = ZoneInfo("Asia/Hong_Kong")
+_MONTHS = ("January", "February", "March", "April", "May", "June",
+           "July", "August", "September", "October", "November", "December")
+_NORMAL = "the 30 years from 1991 to 2020 for the 5-day period centred on the day specified"
+
+
+def _temperature(raw: object) -> Decimal:
+    if not isinstance(raw, str) or not re.fullmatch(r"-?[0-9]{1,2}\.[0-9]", raw):
+        raise ValueError("hko_daily_temperature_shape")
+    return Decimal(raw)
+
+
+def _unique_json(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("hko_daily_observation_ambiguous")
+    return result
+
+
+def daily_comparison(observed: bytes, normals: bytes, *, day: date, retrieved_at: datetime) -> tuple[Decimal, Decimal]:
+    """Return the completed Observatory low and its same-day 1991–2020 mean maximum."""
+    require(0 < len(observed) <= 64 * 1024, "hko_daily_observation_bound")
+    row = json.loads(observed, object_pairs_hook=_unique_json)
+    following = day + timedelta(days=1)
+    require(isinstance(row, dict) and row.get("ReportTimeInfoDate") == day.strftime("%Y%m%d")
+            and row.get("BulletinDate") == following.strftime("%Y%m%d"), "hko_daily_observation_date")
+    clock = row.get("BulletinTime")
+    require(isinstance(clock, str) and re.fullmatch(r"[0-9]{4}", clock), "hko_daily_observation_clock")
+    dispatch = datetime.combine(following, time(int(clock[:2]), int(clock[2:])), _HK)
+    require(retrieved_at.tzinfo is not None and retrieved_at >= dispatch, "hko_daily_observation_clock")
+    require(row.get("NoteDesc3") == "The data displayed is provisional. Only limited data validation has been carried out.",
+            "hko_daily_observation_quality")
+    low = _temperature(row.get("HKOReadingsMinTemp"))
+    require(low <= _temperature(row.get("HKOReadingsMaxTemp")), "hko_daily_observation_order")
+
+    month = _MONTHS[day.month - 1]
+    require(_NORMAL in _text(normals), "hko_daily_normal_period")
+    parser = HkoTable("title", f"This table lists Daily Normals of the meteorological elements for Hong Kong, {month} 1991-2020",
+                      shape_error="hko_daily_normal_table")
+    parser.feed(normals.decode("utf-8"))
+    parser.close()
+    tables = [table for table in parser.tables if any(attrs.get("id") == "tmax"
+              for line in table for attrs, _ in line)]
+    require(not parser.active and len(tables) == 1 and len(tables[0]) >= 4, "hko_daily_normal_table")
+    title, temperature_header, *body = tables[0]
+    require([(attrs.get("id"), attrs.get("rowspan")) for attrs, _ in title[:3]]
+            == [("date", "2"), ("press", "2"), ("temp", None)]
+            and title[2][0].get("colspan") == "3"
+            and [(attrs.get("id"), label) for attrs, label in temperature_header]
+            == [("tmax", "Mean Maximum (deg. C)"), ("tmean", "Mean (deg. C)"), ("tmin", "Mean Minimum (deg. C)")],
+            "hko_daily_normal_columns")
+    require([label for _, label in body[-1]] == ["Observed at", "Hong Kong Observatory"]
+            and body[-1][1][0].get("colspan") == "9", "hko_daily_normal_station")
+    days = body[:-1]
+    require(all(len(line) == 10 and all("rowspan" not in attrs and "colspan" not in attrs for attrs, _ in line)
+                for line in days), "hko_daily_normal_date")
+    date_label = f"{day.day}-{month[:3]}"
+    found = [line for line in days if line[0][1] == date_label]
+    require(len(found) == 1, "hko_daily_normal_date")
+    return low, _temperature(found[0][2][1])
 
 
 def validate_reference(value):
@@ -91,7 +156,7 @@ def _replay(authority, connection, reference, *, deadline: str, now: datetime):
         assert head is not None
         report = head[1]["document"]
         captured = utc_datetime(report["captured_at"])
-        originals = set()
+        originals = {}
         for artifact in report["artifact_refs"]:
             _, wrapper, body = session.read_artifact(artifact, _connection=connection)
             meta = wrapper["metadata"]
@@ -103,18 +168,23 @@ def _replay(authority, connection, reference, *, deadline: str, now: datetime):
             retrieved = utc_datetime(meta["retrieved_at"])
             require(meta["media_type"] == kind and sha256(body).hexdigest() == digest
                     and _ISSUED <= retrieved <= now, CHANGED)
-            originals.add(url)
-        require(originals == set(_ARTIFACTS), CHANGED)
+            originals[url] = (body, retrieved)
+        require(originals.keys() == _ARTIFACTS.keys(), CHANGED)
+        observed, retrieved = originals[OBSERVED]
+        low, normal_maximum = daily_comparison(observed, originals[NORMALS][0], day=_DAY, retrieved_at=retrieved)
+        anomaly = low - normal_maximum
+        # The record bulletin and reviewed text remain limited to this exact claim.
+        require((low, normal_maximum, anomaly) == tuple(map(Decimal, ("25.2", "21.0", "4.2"))), CHANGED)
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
         raise CommandError(CHANGED, "Reopen the reviewed Hong Kong Observatory report") from None
     refuse(_ISSUED <= captured <= now < utc_datetime(deadline) <= _ISSUED + timedelta(hours=36), EXPIRY)
     bundle = StoryBundle(signal_kind=KIND, event_id=EVENT_ID, when="2026-12-07",
         where="Hong Kong Observatory, Hong Kong", country="HK",
-        headline_metric=dict(label="observed_daily_minimum_temperature", value=25.2, unit="°C"),
+        headline_metric=dict(label="observed_daily_minimum_temperature", value=float(low), unit="°C"),
         current_facts=[dict(label=key, value=value) for key, value in {
             "local_date": "2026-12-07", "timezone": "Asia/Hong_Kong",
             "observed_value_provisional": True, "december_rank": "highest daily minimum reported by HKO",
-            "normal_daily_maximum_c": 21.0, "above_normal_daily_maximum_c": 4.2,
+            "normal_daily_maximum_c": float(normal_maximum), "above_normal_daily_maximum_c": float(anomaly),
             "normal_scope": "1991–2020, five-day window centered on December 7, same station",
             "public_source_url": BULLETIN,
         }.items()], raw_signal_dump={"source": BULLETIN, "evidence": {"source_product": SOURCE_KEY, "report_sha256": REPORT}})

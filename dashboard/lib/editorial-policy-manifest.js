@@ -66,8 +66,8 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/command_roles.py": "2bc3771974fb1fc30d4ff23503c3d7d9fbff4613a401125751d280ce33eaa80d",
     "src/commands/delivery_reconciliation.py": "23a784c0eb95ad5223d5c1121182fa9e8f8dae9c205ea47905277e5a5255911e",
     "src/commands/fews_seasonal_generation.py": "9ad68c6def10dbf7c42d763d8febc4b795f751db8926fe9b2381cd1b85d50567",
-    "src/commands/hko_autumn_generation.py": "fbc2db72f4833e31cf425171bfb5fe54e850daf3bdf54c856d19ee93afc3eb68",
-    "src/commands/hko_daily_generation.py": "fda7de29ec7753f73058644a8fbcc8a5c4daebfca8b16371447deedcd42971f2",
+    "src/commands/hko_autumn_generation.py": "ddecb6f0202a509a31ac9e554aa0a9bcfc6246b1ba1683230c1a0b71dffcc1b0",
+    "src/commands/hko_daily_generation.py": "ffbac96051f8b56792563fb2b438da80b68e059996fba81f0644ca3e535a2295",
     "src/commands/hosted_fixture.py": "a175cef7da90b4487d7be8d50599d9715da83c73dc2b19c83945eccb0ffd232f",
     "src/commands/import_plan.py": "30d2722853b2d8e6e84508d6d982117f8531fc73092c68a9216a8143eed2a358",
     "src/commands/job_authority.py": "3fe36818c30ce537b98b5bd622e7863ba576e53a1dd6f8f1238d918d6feb8975",
@@ -361,5 +361,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "44eb901677c661aef4db0f03033d339e5c3cda626f9844259e970807404c326e"
+  "source_sha256": "1c0b573116b6a9c7b1ffc98ce7f521f03e131dfd948bb0b90c77d1f95bd9388a"
 }

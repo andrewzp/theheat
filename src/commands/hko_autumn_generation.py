@@ -89,10 +89,12 @@ def _single(pattern, text):
     return matches[0]
 
 
-class _NovemberTable(HTMLParser):
-    def __init__(self, year: int) -> None:
+class HkoTable(HTMLParser):
+    def __init__(self, attribute: str, description: str, *, shape_error: str) -> None:
         super().__init__()
-        self.summary = f"This table lists summary of meteorological observations in Hong Kong for November, {year}"
+        self.attribute = attribute
+        self.description = description
+        self.shape_error = shape_error
         self.active = False
         self.tables: list[list[list[tuple[dict[str, str | None], str]]]] = []
         self.rows: list[list[tuple[dict[str, str | None], str]]] = []
@@ -101,40 +103,40 @@ class _NovemberTable(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         if tag == "table":
-            require(not self.active, "hko_november_table_shape")
-            if dict(attrs).get("summary") == self.summary:
+            require(not self.active, self.shape_error)
+            if dict(attrs).get(self.attribute) == self.description:
                 self.active = True
                 self.rows = []
         if not self.active:
             return
         if tag == "tr":
-            require(self.row is None, "hko_november_table_shape")
+            require(self.row is None, self.shape_error)
             self.row = []
         elif tag in {"td", "th"}:
             require(self.row is not None and self.cell is None and len(dict(attrs)) == len(attrs),
-                    "hko_november_table_shape")
+                    self.shape_error)
             self.cell = (tag, dict(attrs), [])
         elif self.cell is not None and tag == "br":
             self.cell[2].append(" ")
         elif tag in {"script", "style"}:
-            raise ValueError("hko_november_table_shape")
+            raise ValueError(self.shape_error)
 
     def handle_endtag(self, tag):
         if not self.active:
             return
         if tag in {"td", "th"}:
             require(self.row is not None and self.cell is not None and self.cell[0] == tag,
-                    "hko_november_table_shape")
+                    self.shape_error)
             assert self.row is not None and self.cell is not None
             self.row.append((self.cell[1], " ".join("".join(self.cell[2]).split())))
             self.cell = None
         elif tag == "tr":
-            require(self.cell is None, "hko_november_table_shape")
+            require(self.cell is None, self.shape_error)
             if self.row is not None:
                 self.rows.append(self.row)
                 self.row = None
         elif tag == "table":
-            require(self.row is None and self.cell is None, "hko_november_table_shape")
+            require(self.row is None and self.cell is None, self.shape_error)
             self.active = False
             self.tables.append(self.rows)
 
@@ -145,7 +147,8 @@ class _NovemberTable(HTMLParser):
 
 def _november_daily(raw: bytes, year: int, reported_mean: Decimal) -> list[Decimal]:
     require(0 < len(raw) <= 256 * 1024, "hko_november_table_size")
-    parser = _NovemberTable(year)
+    parser = HkoTable("summary", f"This table lists summary of meteorological observations in Hong Kong for November, {year}",
+                      shape_error="hko_november_table_shape")
     parser.feed(raw.decode("iso-8859-1"))
     parser.close()
     # The publisher uses the same summary on its separate visibility/wind table.
