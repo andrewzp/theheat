@@ -2,6 +2,7 @@ import React from "react"
 import PostOutcomeHistory from "./PostOutcomeHistory.js"
 import RecoveredRecord from "./RecoveredRecord.js"
 import { LANE_TEXT } from "../../lib/graphic-availability.js"
+import { postingGapLabel } from "../../lib/format.js"
 
 const h = React.createElement
 function label(value) { return value ? String(value).replaceAll("_", " ") : "unknown" }
@@ -17,6 +18,7 @@ const formatMiB = bytes => mib.format(bytes / (1024 * 1024))
 
 function PostingCadence({ value }) {
   if (!value) return null
+  const gap = postingGapLabel(value.spacing?.last_24h)
   function amount(window) {
     if (!Number.isSafeInteger(window?.minimum_count) || window.minimum_count < 0 || !["recorded", "partial"].includes(window.status)) return "Unknown"
     if (window.status === "partial") return window.minimum_count ? `At least ${window.minimum_count}` : "Unknown (0 dated receipts)"
@@ -25,6 +27,7 @@ function PostingCadence({ value }) {
   return h("div", { className: "runtime-note", "aria-label": "Recorded X posting cadence" },
     h("p", null, `X posts · Goal: ${value.target_per_day}–${value.target_max_per_day} per day`),
     h("p", null, `Today (UTC): ${amount(value.today)} · Last 24 hours: ${amount(value.last_24h)}`),
+    gap && h("p", null, `Closest recorded gap in 24 hours · ${gap} (${value.spacing.minimum_gap_minutes / 60}h target)`),
     Array.isArray(value.completed_utc_days) && value.completed_utc_days.length
       ? h("details", null,
         h("summary", null, "Last seven completed UTC days"),

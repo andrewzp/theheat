@@ -4,6 +4,7 @@ import { canonicalReceiptId as postId, postOutcomes, retainedInstant } from "./p
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
 // Numeric spellings of one platform identity never become separate posts.
 const DAY = 86_400_000n * 1000n
+const SPACING_MINUTES = 120
 const MAX_ROWS = 10_000
 
 export function postingEvidence(rawState, { now = Date.now(), publicationInventoryKnown, strictObservationCutoff = false } = {}) {
@@ -127,18 +128,39 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
   const dated = [...receipts].filter(([, row]) => !truncated && !row.invalid && row.times.size === 1)
     .map(([tweet_id, row]) => ({ tweet_id, time: [...row.times.values()][0] }))
     .sort((a, b) => a.time.microseconds < b.time.microseconds ? 1 : a.time.microseconds > b.time.microseconds ? -1 : a.tweet_id.localeCompare(b.tweet_id))
+  function spacing(lower, upper, count) {
+    let previous = null, closest = null, exactTimes = 0
+    for (const { time: { microseconds } } of dated) {
+      if (microseconds < lower || (upper !== null && microseconds >= upper)) continue
+      exactTimes++
+      if (previous !== null) {
+        const gap = previous - microseconds
+        if (closest === null || gap < closest) closest = gap
+      }
+      previous = microseconds
+    }
+    const complete = count.status === "recorded" && exactTimes === count.minimum_count
+    const belowMinimum = closest !== null && closest < BigInt(SPACING_MINUTES) * 60_000_000n
+    return { status: belowMinimum ? "bunched" : !complete ? "unverified" : closest === null ? "too_few" : "spaced",
+      closest_gap_minutes: closest === null ? null : Number(closest / 60_000_000n) }
+  }
   const last = dated[0]
   const undated = [...receipts.values()].filter(row => truncated || row.invalid || row.times.size !== 1).length
   const at = last ? last.time.microseconds % 1000n === 0n
     ? new Date(Number(last.time.microseconds / 1000n)).toISOString() : last.time.iso : null
   const completedDays = Array.from({ length: 7 }, (_, index) => {
     const lower = start - BigInt(7 - index) * DAY
-    return { date_utc: new Date(Number(lower / 1000n)).toISOString().slice(0, 10), ...window(lower, lower + DAY) }
+    const counts = { date_utc: new Date(Number(lower / 1000n)).toISOString().slice(0, 10), ...window(lower, lower + DAY) }
+    return { counts, spacing: { date_utc: counts.date_utc, ...spacing(lower, lower + DAY, counts) } }
   })
+  const last24h = window(latest - DAY)
   const cadence = { schema_version: 1, target_per_day: targetMin, target_max_per_day: targetMax,
     date_utc: date, as_of: new Date(clock).toISOString(),
     inventory_known: known, scan_truncated: truncated, retained_receipt_count: receipts.size, invalid_id_records: invalidIds,
-    uncertain_time_receipts: undated, today: window(start), last_24h: window(latest - DAY), completed_utc_days: completedDays,
+    uncertain_time_receipts: undated, today: window(start), last_24h: last24h,
+    completed_utc_days: completedDays.map(day => day.counts),
+    spacing: { minimum_gap_minutes: SPACING_MINUTES, last_24h: spacing(latest - DAY, null, last24h),
+      completed_utc_days: completedDays.map(day => day.spacing) },
     latest_dated_receipt: last ? { status: "recorded", tweet_id: last.tweet_id, at,
       age_hours: Number(latest - last.time.microseconds) / 3_600_000_000,
       evidence: "retained_publication_receipt", uncertain_time_receipts: undated }

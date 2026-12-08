@@ -39,6 +39,14 @@ test("completed UTC delivery days use saved receipts and stay separate from the 
  assert.equal(partial.operational_context.publication_cadence.completed_utc_days.at(-1).target_met,null)
  assert.match(weeklyReviewMarkdown(partial), /\| 2026-10-17 \| At least 1 \| Unknown \|/)
 })
+test("weekly review shows short gaps even on a day within the count range", () => {
+ const s = state()
+ for (const [id, minute] of [[701, 15], [702, 30], [703, 45]]) {
+   s.drafts.push({ id: `invented-${id}`, status: "posted", tweet_id: String(id), posted_at: `2026-10-17T12:${minute}:00.000Z` })
+ }
+ const r = build(s)
+ assert.match(weeklyReviewMarkdown(r), /\| 2026-10-17 \| 4 \| Yes \| 15 min · Below spacing target \|/)
+})
 test("a disputed receipt supplies no weekly copy, opinion or daily count", () => {
   const saved = state(), posted = saved.drafts[0], feedback = opinion(saved)
   const primary = saved.publish_ledger[posted.event_id]

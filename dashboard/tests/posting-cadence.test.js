@@ -28,7 +28,25 @@ test("four distinct dated receipts meet the recorded goal; flags, approvals and 
   assert.equal(result.target_max_per_day, 6)
   assert.deepEqual(result.today, { status: "recorded", minimum_count: 4, uncertain_receipt_count: 0, target_met: true })
   assert.equal(result.last_24h.minimum_count, 4)
+  assert.deepEqual(result.spacing.last_24h, { status: "bunched", closest_gap_minutes: 0 })
   assert.deepEqual(value, before)
+})
+
+test("receipt spacing catches a pair across midnight and preserves the exact two-hour boundary", () => {
+  const first = draft("10001", "2026-11-23T23:30:00Z")
+  const second = draft("10002", "2026-11-24T01:30:00Z")
+  assert.deepEqual(read(state([first, second])).spacing.last_24h, { status: "spaced", closest_gap_minutes: 120 })
+  assert.deepEqual(read(state([first, { ...second, posted_at: "2026-11-24T01:29:59.999999Z" }])).spacing.last_24h,
+    { status: "bunched", closest_gap_minutes: 119 })
+  assert.equal(read(state([first, first, second, draft("10003", null)])).spacing.last_24h.status, "unverified")
+  assert.equal(read(state([first, { ...second, posted_at: "2026-11-24T00:00:00Z" }, draft("10003", null)])).spacing.last_24h.status, "bunched")
+})
+
+test("unresolved times within one counting window cannot establish spacing", () => {
+  const twoTimes = [draft("10001", "2026-11-24T02:00:00Z"), draft("10001", "2026-11-24T02:30:00Z")]
+  const result = read(state([...twoTimes, draft("10002", "2026-11-24T08:00:00Z")]))
+  assert.equal(result.last_24h.minimum_count, 2)
+  assert.deepEqual(result.spacing.last_24h, { status: "unverified", closest_gap_minutes: null })
 })
 
 test("a seven-post day exceeds the goal and uncertain dates can leave the range unknown", () => {
@@ -470,6 +488,7 @@ test("the actual panel displays the goal and supported counts without changing p
   const html = renderToStaticMarkup(React.createElement(ProductHealthPanel, { health }))
   assert.match(html, /Goal: 4–6 per day/)
   assert.match(html, /Today \(UTC\): 1 · Last 24 hours: 2/)
+  assert.match(html, /Closest recorded gap in 24 hours · 21h \(2h target\)/)
   assert.match(html, /Last seven completed UTC days/)
   assert.match(html, /datetime="2026-11-23">2026-11-23<\/time> · 1 · Below range/i)
   assert.match(html, /Drafts and send attempts are not posts/)

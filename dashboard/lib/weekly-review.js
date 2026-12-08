@@ -9,6 +9,7 @@ import { coverageRow, sourceCheckWindow, sourceOutcome } from "./live-content-st
 import { rainfallRecheckContext, sourceDetailsAreCurrent } from "./source-health.js"
 import { latestCollectionRun } from "./collection-history.js"
 import { isSourceAttempt } from "./source-registry.js"
+import { postingGapLabel } from "./format.js"
 
 const DAY = 86400000
 const object = value => value && Object.getPrototypeOf(value) === Object.prototype
@@ -212,7 +213,8 @@ export function buildWeeklyReview({state, feedbackRecords = null, asOf, costReco
     operational_context:{scope:"Existing retained projections retain their own windows; not a complete weekly census or health certificate.",
       publication_cadence:{target_per_day:health.publication_cadence.target_per_day,
         target_max_per_day:health.publication_cadence.target_max_per_day,
-        completed_utc_days:health.publication_cadence.completed_utc_days},
+        completed_utc_days:health.publication_cadence.completed_utc_days,
+        spacing:health.publication_cadence.spacing},
       milestones:Object.fromEntries(Object.entries(health.milestones).map(([k,v])=>[k,{status:v.status,at:v.at,age_hours:v.age_hours}])),
       queue:Object.fromEntries(["status","waiting_count","pending_count","approved_count","unresolved_publish_count","oldest_waiting_at","unknown_age_count"].map(k=>[k,health.queue[k]])),
       writer_retained_status:health.writer.status,last_writer_response_day:health.writer.last_recorded_call_day,
@@ -229,15 +231,16 @@ function completedDayTable(cadence) {
   if (!cadence?.completed_utc_days?.length) return ""
   const targetLabel = cadence.target_max_per_day == null ? cadence.target_per_day
     : `${cadence.target_per_day}–${cadence.target_max_per_day}`
+  const byDate = new Map((cadence.spacing?.completed_utc_days || []).map(row => [row.date_utc, row]))
   const rows = cadence.completed_utc_days.map(day => {
     const recorded = day.status === "recorded" ? String(day.minimum_count)
       : day.minimum_count > 0 ? `At least ${day.minimum_count}` : "Unknown"
     const target = day.target_met === null ? "Unknown" : day.target_met ? "Yes" : "No"
-    return `| ${day.date_utc} | ${recorded} | ${target} |`
+    return `| ${day.date_utc} | ${recorded} | ${target} | ${postingGapLabel(byDate.get(day.date_utc)) ?? "Unknown"} |`
   })
   return "## Completed UTC days\n\n" +
     "Dates use the platform creation time when supported and the saved confirmation time otherwise. The current UTC day is excluded.\n\n" +
-    `| UTC day | Recorded X posts | ${targetLabel} per day met |\n| --- | --- | --- |\n${rows.join("\n")}\n\n`
+    `| UTC day | Recorded X posts | Within ${targetLabel} posts | Closest recorded gap |\n| --- | --- | --- | --- |\n${rows.join("\n")}\n\n`
 }
 
 function impressionComparisonTable(comparison) {
