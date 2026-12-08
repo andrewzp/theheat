@@ -35,6 +35,7 @@ _TRIAGE_QUEUE_LOCK = threading.Lock()
 # an entry dies with its candidate and never reaches a bundle, review context,
 # prompt or stored state. Guarded by _TRIAGE_QUEUE_LOCK.
 _GDACS_INTAKE: dict[int, tuple[str, str, str]] = {}
+_DELIVERY_HISTORY_REASON = "event_has_retained_delivery_history"
 
 
 def _triage_enabled() -> bool:
@@ -566,9 +567,14 @@ def _annual_cap_hold(candidate: "TriageCandidateBundle") -> str | None:
     return "annual_cap_reached" if reached else None
 
 
+def _has_retained_event_delivery(bot_state: BotState, candidate: "TriageCandidateBundle") -> bool:
+    from src.editorial.revisions import has_pending_delivery_evidence
+
+    return bool(candidate.event_id and has_pending_delivery_evidence({"event_id": candidate.event_id}, bot_state))
+
+
 def _alternate_pre_writer_hold(bot_state: BotState, candidate: "TriageCandidateBundle") -> tuple[str, str] | None:
     from src.data import rainfall_observed
-    from src.editorial.revisions import has_pending_delivery_evidence
     from src.orchestrator.draft_save import can_draft_candidate
 
     if not _automatic_type_may_arm(candidate.legacy_type, candidate.score.total):
@@ -581,8 +587,8 @@ def _alternate_pre_writer_hold(bot_state: BotState, candidate: "TriageCandidateB
     if annual_hold := _annual_cap_hold(candidate):
         return "annual_cap", annual_hold
 
-    if candidate.event_id and has_pending_delivery_evidence({"event_id": candidate.event_id}, bot_state):
-        return "publication_history", "event_has_retained_delivery_history"
+    if _has_retained_event_delivery(bot_state, candidate):
+        return "publication_history", _DELIVERY_HISTORY_REASON
     if rainfall_hold := rainfall_observed.operation_hold(candidate.bundle, bot_state):
         return "rainfall_source", rainfall_hold
     return None
@@ -637,6 +643,7 @@ def _refill_drain(
     funnel_sink: dict | None = None,
     generation_client=None,
     candidate_budget: CandidateBudget | None = None,
+    automatic_selection: bool = False,
 ) -> int:
     """Phase C generate-and-select loop (THEHEAT_REFILL_ENABLED=1).
 
@@ -862,6 +869,10 @@ def _refill_drain(
         from src.editorial.format_spacing import candidate_format_hold
         if spacing := candidate_format_hold(bot_state, candidate, now=_utc_now()):
             _pre_writer_kill(candidate, "editorial_spacing", f"pre-writer: {spacing}")
+            continue
+        if automatic_selection and _has_retained_event_delivery(bot_state, candidate):
+            _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
+            _pre_writer_kill(candidate, "publication_history", f"pre-writer: {_DELIVERY_HISTORY_REASON}")
             continue
         # Reserve before the paid boundary; a rejected attempt keeps its slot.
         if not budget.reserve(budget_key):
@@ -1242,7 +1253,8 @@ def _drain_and_write_triage_queue(
 
     automatic_only = os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1"
     scheduled_automatic = bool(queue) and not automatic_only and _scheduled_automatic_drain(bot_state, current_run)
-    if queue and (automatic_only or scheduled_automatic):
+    automatic_selection = automatic_only or scheduled_automatic
+    if queue and automatic_selection:
         try:
             # Classify the whole pool before recording any disposition. A broken
             # policy lookup cannot partially select or fall back to paid writing.
@@ -1253,7 +1265,9 @@ def _drain_and_write_triage_queue(
                 possible = _automatic_type_may_arm(candidate.legacy_type, candidate.score.total, mode=mode)
                 source_hold = _automatic_source_hold(candidate, bot_state=bot_state) if possible else None
                 spacing = candidate_format_hold(bot_state, candidate, now=_utc_now()) if possible and source_hold is None else None
-                classified.append((candidate, possible, source_hold, spacing))
+                delivery_hold = (possible and source_hold is None and spacing is None
+                                 and _has_retained_event_delivery(bot_state, candidate))
+                classified.append((candidate, possible, source_hold, spacing, delivery_hold))
         except Exception:  # noqa: BLE001 — fail closed without leaking private diagnostics
             return _hold_operation(bot_state, current_run, funnel_sink, queue, budget,
                                    note="automatic_policy_unavailable", error="automatic_policy_unavailable")
@@ -1261,22 +1275,23 @@ def _drain_and_write_triage_queue(
         held_types: Counter[str] = Counter()
         source_holds: Counter[str] = Counter()
         editorial_holds: Counter[str] = Counter()
-        for candidate, possible, source_hold, spacing in classified:
-            if possible and source_hold is None and spacing is None:
+        delivery_holds = 0
+        for candidate, possible, source_hold, spacing, delivery_hold in classified:
+            if possible and source_hold is None and spacing is None and not delivery_hold:
                 ready.append(candidate)
                 continue
             if spacing is not None:
                 editorial_holds[spacing] += 1
-            elif source_hold is None:
-                held_types[candidate.legacy_type] += 1
-            else:
+                stage, reason = "editorial_spacing", spacing
+            elif source_hold is not None:
                 source_holds[source_hold] += 1
-            stage = "automatic_policy"
-            if spacing:
-                stage = "editorial_spacing"
-            elif source_hold:
-                stage = _automatic_source_stage(source_hold)
-            reason = spacing or source_hold or "type_has_no_automatic_arming_route"
+                stage, reason = _automatic_source_stage(source_hold), source_hold
+            elif delivery_hold:
+                delivery_holds += 1
+                stage, reason = "publication_history", _DELIVERY_HISTORY_REASON
+            else:
+                held_types[candidate.legacy_type] += 1
+                stage, reason = "automatic_policy", "type_has_no_automatic_arming_route"
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
             _record_downstream_suppression(
                 bot_state=bot_state, source=candidate.source,
@@ -1292,18 +1307,21 @@ def _drain_and_write_triage_queue(
         # Workflow diagnostic, not a second source observation/promotion. Keep
         # counts in details so funnel/coverage denominators are not duplicated.
         details = {"policy_only": True, "candidate_count": len(queue),
-                   "potential_type_count": sum(possible for _, possible, _, _ in classified),
+                   "potential_type_count": sum(possible for _, possible, _, _, _ in classified),
                    "held_manual_types": sum(held_types.values()), "held_types": dict(sorted(held_types.items()))}
         note = f"automatic type preflight: {len(ready)} potential; {sum(held_types.values())} held; required checks still apply"
         if source_holds:
             details.update(policy_only=False,
-                           source_ready_count=sum(possible and hold is None for _, possible, hold, _ in classified),
+                           source_ready_count=sum(possible and hold is None for _, possible, hold, _, _ in classified),
                            held_source_candidates=sum(source_holds.values()), source_holds=dict(sorted(source_holds.items())))
             note = f"automatic preflight: {len(ready)} potential; {sum(held_types.values())} type holds; {sum(source_holds.values())} source holds; required checks still apply"
         if editorial_holds:
             details.update(held_editorial_candidates=sum(editorial_holds.values()),
                            editorial_holds=dict(sorted(editorial_holds.items())))
             note += f"; {sum(editorial_holds.values())} editorial spacing holds"
+        if delivery_holds:
+            details.update(policy_only=False, held_delivery_history_candidates=delivery_holds)
+            note += f"; {delivery_holds} delivery history holds"
         _record_source_run(
             current_run, bot_state, "automatic_selection", time.perf_counter(),
             status="success" if ready else "degraded", note=note, details=details,
@@ -1318,7 +1336,7 @@ def _drain_and_write_triage_queue(
         return _refill_drain(
             bot_state, current_run, queue,
             defer_callbacks=defer_callbacks, funnel_sink=funnel_sink, generation_client=generation_client,
-            candidate_budget=budget,
+            candidate_budget=budget, automatic_selection=automatic_selection,
         )
 
     # Economics P1.3 (codex r9–r11): the negative cache protects the legacy
@@ -1546,6 +1564,9 @@ def _drain_and_write_triage_queue(
         from src.editorial.format_spacing import candidate_format_hold
         if spacing := candidate_format_hold(bot_state, candidate, now=_utc_now()):
             _legacy_pre_writer_row(candidate, "editorial_spacing", f"pre-writer: {spacing}")
+            continue
+        if automatic_selection and _has_retained_event_delivery(bot_state, candidate):
+            _legacy_pre_writer_row(candidate, "publication_history", f"pre-writer: {_DELIVERY_HISTORY_REASON}")
             continue
         # Reserve before the paid boundary; a rejected attempt keeps its slot.
         if not budget.reserve(budget_key):

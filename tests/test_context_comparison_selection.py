@@ -195,6 +195,107 @@ def test_annual_limit_after_collection_preserves_the_slot_for_a_verified_observa
     assert (accounting["triaged_in"], accounting["triaged_out"], accounting["writer_attempted"]) == (1, 1, 0)
 
 
+def stage_delivery_competition(monkeypatch, fresh_state, mode, *, event="schedule"):
+    from src.data.co2 import CO2Milestone
+    from src.orchestrator import triage_queue
+    from src.orchestrator.common import _review_context
+    from src.two_bot.intern import build_co2_milestone_bundle
+
+    transport, models, run, ready = stage(monkeypatch, fresh_state, mode=mode, pair=False)
+    coast = ready[coastal.KIND]
+    observation = build_co2_milestone_bundle(
+        CO2Milestone(450, 450.4, NOW.date().isoformat(), "invented-delivery-example"),
+    )
+    observation.current_facts.append({"label": "source_url", "value": "https://example.test/invented-co2"})
+    with freeze_time(NOW):
+        assert triage_queue._enqueue_story_candidate(
+            fresh_state, bundle=observation, score=replace(coast.score, category="co2_milestone", total=98),
+            source="co2", legacy_type="co2_milestone", event_id=observation.event_id,
+            review_context=_review_context(source="Invented CO2 source", source_key="co2",
+                                           headline="Invented threshold", facts=[]),
+        )
+    fresh_state["_triage_queue"].reverse()
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    run["mode"] = "alerts"
+    run["sources"].append({"source": "co2", "triaged_in": 0, "triaged_out": 0, "writer_attempted": 0, "drafted": 0})
+    return transport, models, run, observation.event_id
+
+
+@pytest.mark.parametrize("mode", ["triage", "legacy", "refill"])
+@pytest.mark.parametrize("prior", ["submitted", "unknown", "confirmed", "legacy_alias", "not_sent", "unrelated", "manual"])
+def test_retained_delivery_leaves_the_only_automatic_writer_slot_for_a_new_story(
+    monkeypatch, fresh_state, mode, prior,
+):
+    from copy import deepcopy
+
+    trigger = "workflow_dispatch" if prior == "manual" else "schedule"
+    transport, models, run, event_id = stage_delivery_competition(monkeypatch, fresh_state, mode, event=trigger)
+    key = f" {event_id} " if prior == "legacy_alias" else event_id
+    if prior == "unrelated":
+        key = "invented-other-event"
+    retained = {"phase": prior if prior in {"confirmed", "submitted", "not_sent"} else "unknown"}
+    if prior == "confirmed":
+        retained["tweet_id"] = "12345678"
+    fresh_state["publish_ledger"][key] = retained
+    ledger_before = deepcopy(fresh_state["publish_ledger"])
+
+    count, budget = drain(fresh_state, run)
+
+    assert transport.x_posts == [] and transport.gist_patches == 0
+    assert fresh_state["publish_ledger"] == ledger_before
+    if prior in {"not_sent", "unrelated", "manual"}:
+        assert models.stages() == ["writer"]
+        assert budget.attempts == 1 and budget.seen("event:" + event_id)
+        assert count == 0 and fresh_state["drafts"] == []
+        return
+    assert count == 1, (models.stages(), fresh_state.get("suppressions"))
+    assert models.stages() == REQUIRED
+    assert budget.attempts == 1 and not budget.seen("event:" + event_id)
+    saved, = fresh_state["drafts"]
+    assert saved["type"] == coastal.KIND and saved["status"] == "pending"
+    assert saved["review_binding"]["kind"] == "model"
+    held, = [row for row in fresh_state["suppressions"] if row["event_id"] == event_id]
+    assert held["stage"] == "publication_history"
+    assert held["reasons"] == ["pre-writer: event_has_retained_delivery_history"]
+    stats = next(row for row in run["sources"] if row["source"] == "co2")
+    assert (stats["triaged_in"], stats["triaged_out"], stats["writer_attempted"], stats["drafted"]) == (1, 1, 0, 0)
+    preflight = next(row for row in run["sources"] if row["source"] == "automatic_selection")
+    assert preflight["details"]["held_delivery_history_candidates"] == 1
+
+
+@pytest.mark.parametrize("mode,expected_drafts", [("triage", 0), ("refill", 1)])
+def test_delivery_evidence_discovered_after_ranking_prevents_the_writer_reservation(
+    monkeypatch, fresh_state, mode, expected_drafts,
+):
+    from src.orchestrator import triage
+
+    transport, models, run, event_id = stage_delivery_competition(monkeypatch, fresh_state, mode)
+    select = triage.select_survivors
+    receipt = {"phase": "submitted"}
+
+    def rank_then_read_delivery(state, candidates, **options):
+        selected = select(state, candidates, **options)
+        assert selected[0].event_id == event_id
+        state["publish_ledger"][event_id] = receipt
+        return selected
+
+    monkeypatch.setattr(triage, "select_survivors", rank_then_read_delivery)
+    count, budget = drain(fresh_state, run)
+
+    assert count == budget.attempts == expected_drafts
+    assert not budget.seen("event:" + event_id)
+    assert models.stages() == (REQUIRED if expected_drafts else [])
+    assert [draft["type"] for draft in fresh_state["drafts"]] == [coastal.KIND] * expected_drafts
+    assert fresh_state["publish_ledger"] == {event_id: receipt}
+    assert transport.x_posts == [] and transport.gist_patches == 0
+    held, = [row for row in fresh_state["suppressions"] if row["event_id"] == event_id]
+    assert held["stage"] == "publication_history"
+    assert held["reasons"] == ["pre-writer: event_has_retained_delivery_history"]
+    stats = next(row for row in run["sources"] if row["source"] == "co2")
+    assert (stats["triaged_in"], stats["triaged_out"], stats["writer_attempted"], stats["drafted"]) == (1, 1, 0, 0)
+
+
 @pytest.mark.parametrize("mode", ["triage", "legacy", "refill"])
 def test_chosen_weak_story_does_not_purchase_a_comparison_refill(monkeypatch, fresh_state, mode):
     transport, models, run, candidates = stage(monkeypatch, fresh_state, mode=mode)
