@@ -82,7 +82,12 @@ def can_draft_candidate(bot_state: BotState, candidate, *, after_pending_cleanup
     if observed_report_delivery_held(bot_state, getattr(candidate, "legacy_type", ""), event_id):
         return False, "publication_history"
 
-    from src.data import coastal_observed, rainfall_observed
+    from src.data import coastal_observed, rainfall_observed, regional_observations
+    if hold := regional_observations.bundle_time_hold(
+        bundle, now=_utc_now(), expected_event_id=event_id, expected_kind=getattr(candidate, "legacy_type", ""),
+        required=getattr(candidate, "source", None) == "regional_observed",
+    ):
+        return False, hold
     if getattr(bundle, "signal_kind", None) == coastal_observed.KIND:
         if hold := coastal_observed.legacy_station_day_hold(bundle, bot_state):
             return False, hold
@@ -457,6 +462,11 @@ def save_draft(
     if daily_report and c3s_daily_record.current_draft_hold(draft, clock=_utc_now, live=False, for_save=True):
         return False
     if observed_report_delivery_held(bot_state, tweet_type, event_id):
+        return False
+    from src.data import regional_observations
+    if hold := regional_observations.draft_time_hold(draft, now=_utc_now()):
+        _record_save_rejection(bot_state=bot_state, event_id=event_id, score=score,
+                               kill_stage="regional_save_source", kill_reason=hold, summary=None)
         return False
     bot_state["drafts"] = plan.state["drafts"]
     for decision in plan.suppressions:

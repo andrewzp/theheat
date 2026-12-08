@@ -26,3 +26,28 @@ test("held services are named one by one; supplied regions keep their own denomi
 test("a supplying region is reported as supplying, not hidden behind other holds", () => {
   assert.equal(sourceOutcome({ ...row, promoted: 2 }).state, "supplying")
 })
+
+test("reconciled packets use station-days and explain a conflict beside a qualified peer", () => {
+  const source = structuredClone(row)
+  source.promoted = 1
+  source.drafted = 1
+  const regional = source.details.regional_observed
+  regional.coverage_unit = "station_reporting_day"
+  Object.assign(regional.regions.aemet, {
+    requested_stations: 1, returned_stations: 1, requested_station_days: 3,
+    returned_station_days: 2, qualified_station_days: 1, candidates_admitted: 1,
+    exclusions: { conflicting_station_day_across_packets: 1 },
+  })
+  assert.deepEqual(coverageRow(source).universe, {
+    checked: 3, usable: 1, label: "station-days in supplied packets",
+  })
+  assert.equal(sourceOutcome(source).state, "supplying")
+  assert.match(sourceOutcome(source).detail, /1 station-day held before writing because retained packets conflict/)
+  source.promoted = 0
+  assert.match(sourceOutcome(source).detail, /1 station-day held before writing/)
+  regional.regions.aemet.qualified_station_days = 3
+  assert.deepEqual(coverageRow(source).universe, {
+    checked: null, usable: null, label: "station-days in supplied packets",
+  })
+  assert.doesNotMatch(sourceOutcome(source).detail ?? "", /packets conflict/)
+})

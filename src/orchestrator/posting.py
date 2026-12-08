@@ -50,7 +50,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.warning_runtime import current_warning_source
     from src.two_bot.intern.nwps_forecast import current_nwps_forecast
     from src.data.c3s_monthly import current_draft_hold
-    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication, nws_completed_rainfall
+    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication, nws_completed_rainfall, regional_observations
     from src.editorial.coastal_copy import current_draft_hold as coastal_draft_hold
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
@@ -71,6 +71,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or rainfall_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or rainfall_observed.operation_hold(draft, bot_state)
             or nws_completed_rainfall.send_hold(draft, bot_state, clock=_utc_now, live=live)
+            or regional_observations.draft_time_hold(draft, now=_utc_now())
             or ghcn_publication.current_draft_hold(draft, live=live, now=_utc_now)
             or _current_calendar_automatic(draft, bot_state))
 
@@ -177,7 +178,12 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "nws_lox_daily_rainfall_record": "NWS completed daily rainfall report",
                                        c3s_daily_record.KIND: "Copernicus daily record",
                                        "nino12_monthly_sst_record": "NOAA monthly ocean record"}
-    source = "GHCN station record" if reason.startswith("ghcn_") else source_names.get(draft.get("type"), "NWS warning")
+    if reason.startswith("ghcn_"):
+        source = "GHCN station record"
+    elif reason.startswith(("time_support_", "regional_clock_")):
+        source = "Regional station observation"
+    else:
+        source = source_names.get(draft.get("type"), "NWS warning")
     draft["post_error"] = f"{source} needs fresh source review: {reason}"
     _touch_draft(draft)
 

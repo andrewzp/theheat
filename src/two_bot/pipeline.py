@@ -624,6 +624,10 @@ def generate_draft(
         if observed_report_delivery_held(state, bundle.signal_kind, bundle.event_id):
             _record_kill("publication_history", "event_has_retained_delivery_history")
             return None
+        from src.data import regional_observations
+        if hold := regional_observations.bundle_time_hold(bundle):
+            _record_kill("regional_source", hold)
+            return None
         samples = 1 if strict_source else _writer_samples()
         if result_out is not None:
             result_out["writer_started"] = True  # Set before the first paid writer call.
@@ -918,6 +922,9 @@ def generate_shadow_draft(bundle: StoryBundle, state: BotState) -> dict | None:
             return None
 
         memory_slice = memory.build_memory_slice(state, bundle)
+        from src.data import regional_observations
+        if regional_observations.bundle_time_hold(bundle):
+            return None
         writer_result = writer.write_tweet(bundle, memory_slice)
         if writer_result.tweet is None:
             print(

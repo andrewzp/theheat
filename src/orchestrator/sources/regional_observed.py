@@ -3,7 +3,8 @@
 Default off: ``THEHEAT_REGIONAL_OBSERVED`` must be exactly ``"1"`` and
 ``THEHEAT_REGIONAL_OBSERVED_PACKETS`` must name a directory of retained packet
 JSON files. Nothing is fetched. Each adapter's packet is processed on its own, so
-one region's hold never stops another qualified region. Every qualified candidate
+one region's hold never stops another qualified region. Reconcile overlaps within
+each adapter before admitting any candidate. Every qualified candidate
 goes through the ordinary admission (``_enqueue_story_candidate``); the
 operation's candidate budget applies only at the drain, so the publication cap is
 never a discovery cap.
@@ -11,6 +12,7 @@ never a discovery cap.
 from __future__ import annotations
 
 # ruff: noqa: F403,F405
+from collections import Counter
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,23 +56,31 @@ def run_regional_observed(bot_state: BotState, current_run: dict | None, packets
     started = time.perf_counter()
     qualification_time = datetime.now(timezone.utc)
     regions: dict[str, dict] = {}
+    successful: dict[str, list[dict]] = {}
+    held_packets: dict[str, list[dict]] = {}
     observed = promoted = 0
     for packet in packets:
         adapter = str(packet.get("adapter")) if isinstance(packet, dict) else "unknown"
         try:
             result = regional.parse_packet(packet)
         except regional.RegionalHold as hold:
-            regions[hold.adapter] = {"status": "held", **hold.as_dict(),
-                                     "owner_action": regional.ADAPTERS[hold.adapter].owner_action
-                                     if hold.adapter in regional.ADAPTERS else None}
-            continue
+            spec = regional.ADAPTERS.get(hold.adapter)
+            held_packets.setdefault(hold.adapter, []).append({
+                "status": "held", **hold.as_dict(), "owner_action": spec.owner_action if spec else None,
+            })
         except Exception as exc:  # noqa: BLE001 - one adapter's defect never stops other regions
-            regions[adapter if adapter in regional.ADAPTERS else "unknown"] = {
-                "status": "failed", "hold": "adapter_error", "text": type(exc).__name__}
-            continue
+            key = adapter if adapter in regional.ADAPTERS else "unknown"
+            held_packets.setdefault(key, []).append({
+                "status": "failed", "hold": "adapter_error", "text": type(exc).__name__,
+            })
+        else:
+            successful.setdefault(result["adapter"], []).append(result)
+    for adapter, results in successful.items():
+        result = results[0]
+        observations, denominators, exclusions = regional.reconcile_station_packets(results, now=qualification_time)
         reasons: dict[str, int] = {}
         admitted = 0
-        for observation in result["observations"]:
+        for observation in observations:
             observed += 1
             bundle, reason = regional.build_candidate(observation, now=qualification_time)
             if bundle is None:
@@ -122,23 +132,28 @@ def run_regional_observed(bot_state: BotState, current_run: dict | None, packets
             else:
                 key = f"admission_{out.get('disposition', 'refused')}"
                 reasons[key] = reasons.get(key, 0) + 1
-        exclusions: dict[str, int] = {}
-        for row in result["exclusions"]:
-            exclusions[row["reason"]] = exclusions.get(row["reason"], 0) + 1
-        regions[result["adapter"]] = {
+        regions[adapter] = {
             "status": "processed", "region": result["region"], "source_product": result["source_product"],
-            **result["denominators"], "candidates_admitted": admitted, "not_candidate": reasons,
-            "exclusions": exclusions, "scope": result["scope"],
+            **denominators, "candidates_admitted": admitted, "not_candidate": reasons,
+            "exclusions": dict(exclusions), "scope": result["scope"],
         }
+    for adapter, holds in held_packets.items():
+        region = regions.setdefault(adapter, min(holds, key=lambda hold: (hold["status"], hold["hold"], hold["text"])))
+        region["packet_holds"] = dict(sorted(Counter(hold["hold"] for hold in holds).items()))
     for adapter_id in regional.ADAPTERS:
         regions.setdefault(adapter_id, {"status": "held", "adapter": adapter_id, "hold": "no_packet_supplied",
                                         "text": regional.ADAPTERS[adapter_id].access_hold,
                                         "owner_action": regional.ADAPTERS[adapter_id].owner_action})
     processed = [row for row in regions.values() if row["status"] == "processed"]
-    status = "success" if processed and len(processed) == len(regions) else "degraded" if processed else "skipped"
+    complete = len(processed) == len(regions) and not held_packets and not any(
+        reason == "conflicting_station_day_across_packets" or reason.startswith("time_support_")
+        for row in processed for reason in row["exclusions"]
+    )
+    status = "success" if complete else "degraded" if processed else "skipped"
     details = {"regional_observed": {
         "regions": dict(sorted(regions.items())),
         "scope": "Owner-supplied named-station packets; not national, regional or global coverage.",
+        "coverage_unit": "station_reporting_day",
         "discovery_cap": None, "publication_cap": "operation candidate budget at the drain",
     }}
     _record_source_run(current_run, bot_state, "regional_observed", started, status=status, observed=observed,

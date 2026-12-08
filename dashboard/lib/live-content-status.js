@@ -733,6 +733,24 @@ function sourceCheckRejected(row, rejections, window) {
   return rejections.some(item => item?.source === row.source && isRunCheckRejection(item, window))
 }
 
+function regionalPacketDays(regional) {
+  if (regional?.coverage_unit !== "station_reporting_day") return null
+  const missing = { checked: null, usable: null, conflicts: null }
+  const rows = Object.values(regional.regions ?? {}).filter(row => row?.status === "processed")
+  if (!rows.length) return missing
+  let checked = 0, usable = 0, conflicts = 0
+  for (const row of rows) {
+    const { requested_station_days: requested, returned_station_days: returned, qualified_station_days: qualified } = row
+    const held = row.exclusions?.conflicting_station_day_across_packets ?? 0
+    if ([requested, returned, qualified, held].some(value => !Number.isSafeInteger(value) || value < 0)
+        || returned > requested || qualified + held > returned) return missing
+    checked += requested
+    usable += qualified
+    conflicts += held
+  }
+  return [checked, usable, conflicts].every(Number.isSafeInteger) ? { checked, usable, conflicts } : missing
+}
+
 export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent = true, rainfallRecheck = null, ghcnIntakeContext = null, fireReportCurrent = false, checkWindow = null } = {}) {
   if (!row || typeof row !== "object") return outcome("unknown", row)
   if (row.source === "twitter_metrics") return twitterMetricsOutcome(row)
@@ -760,7 +778,14 @@ export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent 
   const held = regional && typeof regional === "object"
     ? Object.entries(regional).filter(([, r]) => r?.status !== "processed").map(([id, r]) => `${id}: ${text(r?.text) || text(r?.hold)}`)
     : []
-  if (held.length && !((count(row.promoted) ?? 0) > 0)) return outcome("regional_hold", row, held.join("; "))
+  const regionalConflicts = row.source === "regional_observed" ? regionalPacketDays(details.regional_observed)?.conflicts : null
+  const conflictDetail = regionalConflicts
+    ? `${regionalConflicts} station-day${regionalConflicts === 1 ? "" : "s"} held before writing because retained packets conflict.`
+    : null
+  if ((held.length || conflictDetail) && !((count(row.promoted) ?? 0) > 0)) {
+    return outcome("regional_hold", row, [conflictDetail, held.join("; ")].filter(Boolean).join(" "),
+      conflictDetail ? "Resolve the conflicting source rows for those station-days." : null)
+  }
   if (row.status === "failed") {
     const acquisition = ghcnIntake(row, ghcnIntakeContext)?.acquisitionDetail
     return outcome("unavailable", row, [named, acquisition].filter(Boolean).join(" ") || null)
@@ -780,7 +805,7 @@ export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent 
   const gridHold = rainfall?.state === "rainfall_nominations" ? rainfallGridHold(row) : null
   const intake = ghcnIntake(row, ghcnIntakeContext)
   const fire = fireReportStatus(row, fireReportCurrent)
-  const admission = [nwsAdmissionDetail(row) ?? rainfall?.detail, gridHold, intake?.detail, fire?.detail].filter(Boolean).join(" ") || null
+  const admission = [nwsAdmissionDetail(row) ?? rainfall?.detail, gridHold, intake?.detail, fire?.detail, conflictDetail].filter(Boolean).join(" ") || null
   const recheck = rainfallSourceHold(row, rejections, rainfallRecheck)
   if (recheck?.timing) return outcome(recheck.atSave ? "rainfall_save_window_hold" : "rainfall_window_hold", row, [
     recheck.timing, recheck.atSave ? "This source recorded one writer attempt and zero drafts."
@@ -840,8 +865,11 @@ export function coverageRow(row) {
   const regions = details.regional_observed?.regions && typeof details.regional_observed.regions === "object"
     ? Object.values(details.regional_observed.regions).filter(r => r?.status === "processed") : null
   const sum = key => regions.reduce((total, r) => total === null || count(r?.[key]) === null ? null : total + r[key], 0)
+  const stationDays = row?.source === "regional_observed" ? regionalPacketDays(details.regional_observed) : null
   const universe = metrics
     ? { checked: lookup ? row.observed : null, usable: lookup ? row.promoted : null, label: "requested X post metrics" }
+    : stationDays
+    ? { checked: stationDays.checked, usable: stationDays.usable, label: "station-days in supplied packets" }
     : regions?.length
     ? { checked: sum("requested_stations"), usable: sum("qualified_station_days"), label: "named stations in supplied packets" }
     : aq
