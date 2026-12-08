@@ -11,18 +11,19 @@ from src.two_bot.types import StoryBundle
 from tests.test_command_authority import NOW, PUBLISHER, command, story
 
 
-@pytest.mark.parametrize("source", [
-    daily.BULLETIN.replace(".htm", "p.htm"),
-    daily.BULLETIN.replace("/P2026", "/%502026"),
-    daily.OBSERVED.replace("dataType=RYES&lang=en", "lang=en&dataType=%52YES"),
+@pytest.mark.parametrize("source,evidence", [
+    (daily.BULLETIN.replace(".htm", "p.htm"), {}),
+    (daily.BULLETIN.replace("/P2026", "/%502026"), {}),
+    (daily.OBSERVED.replace("dataType=RYES&lang=en", "lang=en&dataType=%52YES"), {}),
+    ("https://example.invalid/invented", {"report_sha256":daily.REPORT}),
 ])
-def test_regional_brief_cannot_adopt_the_reviewed_record_citation(source):
+def test_regional_brief_cannot_adopt_the_reviewed_record_citation_or_digest(source, evidence):
     kind = "local_temperature"
     event = "unrelated-region-label:2026-12-07"
     bundle = StoryBundle(signal_kind=kind, event_id=event, when="2026-12-07", where="Example site", country="HK",
         headline_metric={"label":"temperature", "value":25.2, "unit":"°C"},
         current_facts=[{"label":"public_advisory_url", "value":source}, {"label":"observed", "value":True}],
-        raw_signal_dump={"source":"https://example.invalid/invented"})
+        raw_signal_dump={"source":"https://example.invalid/invented", "evidence":evidence})
     generation.source_bundle(bundle.to_dict())
     value = dict(schema_version=1, source_key="regional_observed", source_revision="unrelated",
         captured_at="2026-12-08T00:00:00Z", useful_until="2026-12-28T00:00:00Z", urgent=True,
