@@ -848,7 +848,7 @@
     "src/orchestrator/sources/enso.py": "33d53f7ef105d9b9fa48fb27eb0b859306e97f04ca301bc566120b7d83cc70ee",
     "src/orchestrator/sources/firms.py": "3f19c13d13f3466e3f8dc5f1468692c1e7015b36cce7a8678c75456b67a3ef51",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
-    "src/orchestrator/sources/gpm_imerg.py": "0ffb9462482ab4d672eb9e9f1f242b4b5025389b48852b1119b84572ab38f91f",
+    "src/orchestrator/sources/gpm_imerg.py": "d51ce7b20f836638d83cc39a41f2525695fd5d471d333718eb679d78c0fcc46a",
     "src/orchestrator/sources/hko_daily_comparison.py": "ba70314afb59f125d575fe577a779326f49562a4b8ff58f4a76f1ccb6c70cb8f",
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
@@ -875,5 +875,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "328b90c3c33885258fb61a8d5b63c414d257addd720be6042586740f3e2083bd"
+  "registry_sha256": "db2acb7436ebb72962f8d0011f7ec14c2954e6150dadfb60b21208849a5fd7c1"
 }

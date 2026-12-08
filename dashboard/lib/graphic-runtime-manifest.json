@@ -121,7 +121,7 @@
       "src/two_bot/types.py": "9a69eb885c3215007c7a6dedf483a98c2c5a3cafa8cbb326a20e0f2606a1b790"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "833338ba1cd385cf30f720a6760eb32289dd59b1999f385b915e60acae448396",
+    "policy_source_sha256": "5d66b27ae70539eb4a36e289779f796a74bc667ab176de8f7d4eea6f52ab2702",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -132,5 +132,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "a3d8030e2523db002feb38410b271f035525a2478645cfe7219098918cf6b67b"
+  "runtime_sha256": "3c3b17680688edb20e884f823bb01643fa962bf61a6ad1587231b14978071b6a"
 }

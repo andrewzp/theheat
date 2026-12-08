@@ -263,7 +263,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/sources/coral_dhw.py": "6596f95e1ba183c4833d365c9d1d1b009e299e28e555295351fb061899d37e2f",
     "src/orchestrator/sources/firms.py": "3f19c13d13f3466e3f8dc5f1468692c1e7015b36cce7a8678c75456b67a3ef51",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
-    "src/orchestrator/sources/gpm_imerg.py": "0ffb9462482ab4d672eb9e9f1f242b4b5025389b48852b1119b84572ab38f91f",
+    "src/orchestrator/sources/gpm_imerg.py": "d51ce7b20f836638d83cc39a41f2525695fd5d471d333718eb679d78c0fcc46a",
     "src/orchestrator/sources/hko_daily_comparison.py": "ba70314afb59f125d575fe577a779326f49562a4b8ff58f4a76f1ccb6c70cb8f",
     "src/orchestrator/sources/newsworthiness.py": "b26dac03f9c50c5b11ebb318f6aa2b18932c8617812a13762ddc48179a14a50d",
     "src/orchestrator/sources/nhc_advisory.py": "e14956f0d72e576e851efec730ae97459d1f4ca10aaba14fedb3dd98d1c5a1e4",
@@ -365,5 +365,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "833338ba1cd385cf30f720a6760eb32289dd59b1999f385b915e60acae448396"
+  "source_sha256": "5d66b27ae70539eb4a36e289779f796a74bc667ab176de8f7d4eea6f52ab2702"
 }

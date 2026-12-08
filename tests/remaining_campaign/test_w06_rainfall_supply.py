@@ -198,10 +198,12 @@ def test_complete_packet_reaches_the_held_manual_path_and_the_real_floor_refuses
     # Flag off (today): the complete packet is still withheld at admission for missing provenance.
     state, sent, _ = _journey(offline, CELL_COPY)
     assert sent == [] and state["suppressions"][-1]["stage"] == "evidence_contract"
+    assert "promoted" not in state["source_health"]["gpm_imerg"]["runs"][-1]
     offline.setenv("THEHEAT_RAINFALL_WINDOW_PROVENANCE", "1")
     state, sent, _ = _journey(offline, CELL_COPY)
     drafts = [d for d in state["drafts"] if (d.get("review_context") or {}).get("source_key") == "gpm_imerg"]
     assert drafts and drafts[0]["status"] == "pending" and "writer" in sent
+    assert state["source_health"]["gpm_imerg"]["runs"][-1]["promoted"] == 1
     window = drafts[0]["review_context"]["two_bot"]["bundle"]["raw_signal_dump"]["rainfall_window"]
     assert window["footprint"]["kind"] == "grid_cell"
     state, sent, _ = _journey(offline, NATIONAL_COPY)
