@@ -99,7 +99,7 @@ def test_automatic_outcome_reports_policy_hold_without_draft_details(external, m
     ("safety_hold", "safety_hold"),
     ("approval_hold", "approval_hold"),
     ("spacing", "spacing_deferred"),
-    ("cap", "send_stopped"),
+    ("cap", "daily_cap_deferred"),
     ("unknown", "delivery_unresolved"),
     ("rate_limited", "rate_limited"),
     ("confirmed", "confirmed_current_revision"),

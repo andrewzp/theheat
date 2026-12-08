@@ -2199,6 +2199,37 @@ class TestProcessDueDrafts:
         assert draft == before
         assert "daily_cap_deferred=1" in capsys.readouterr().out
 
+    @pytest.mark.parametrize("confirmed_today", [5, 6])
+    @patch("src.main.post_approved", return_value="posted")
+    @patch("src.main.run_safety_pipeline", return_value=(True, None))
+    def test_automatic_cap_uses_distinct_receipts_after_counter_loss(self, mock_safety, mock_post, confirmed_today):
+        now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+        bot_state = _fresh_state()
+        draft = self._due_auto_draft("draft_1", "Queued draft 1")
+        bind_reviewed_draft(draft)
+        bot_state["drafts"] = [draft]
+        bot_state["daily_tweet_count"] = {date.today().isoformat(): 1}
+        receipt_time = "2026-12-08T07:00:00Z"
+        ledger = {
+            f"event_{index}": {"phase": "confirmed", "tweet_id": str(index), "confirmed_at": receipt_time}
+            for index in range(1, confirmed_today)
+        }
+        ledger.update({
+            "older_event": {"phase": "confirmed", "tweet_id": "101", "confirmed_at": "2026-12-07T07:00:00Z",
+                "attempt_conflicts": [{"phase": "confirmed", "tweet_id": str(confirmed_today), "confirmed_at": receipt_time}]},
+            "same_receipt": {"phase": "confirmed", "tweet_id": "001", "confirmed_at": receipt_time},
+            "uncertain": {"phase": "unknown", "tweet_id": "102", "confirmed_at": receipt_time},
+            "invalid": {"phase": "confirmed", "tweet_id": "placeholder", "confirmed_at": receipt_time},
+        })
+        bot_state["publish_ledger"] = ledger
+
+        with patch("src.main._utc_now", return_value=now):
+            process_due_drafts(bot_state)
+
+        can_send = confirmed_today < 6
+        assert mock_post.call_count == mock_safety.call_count == int(can_send)
+        assert draft["status"] == ("posted" if can_send else "pending")
+
     @patch.dict("os.environ", {"THEHEAT_MIN_TWEET_SPACING_MIN": "60"})
     @patch("src.main.post_approved")
     @patch("src.main.run_safety_pipeline")

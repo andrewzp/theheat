@@ -1,7 +1,9 @@
 """Posting and publish queue modes."""
 
 from __future__ import annotations
+import re
 from collections import Counter
+from collections.abc import Iterator
 from datetime import UTC
 from src.data import c3s_daily_record
 from src.data.fire_identity import legacy_history_reason
@@ -385,14 +387,7 @@ def _min_tweet_spacing() -> timedelta:
     return timedelta(minutes=minutes)
 
 
-def _last_posted_at(bot_state: BotState):
-    last_post = None
-    for draft in bot_state.get("drafts", []):
-        if draft.get("status") != "posted":
-            continue
-        posted_at = _parse_iso_utc(draft.get("posted_at"))
-        if posted_at is not None and (last_post is None or posted_at > last_post):
-            last_post = posted_at
+def _confirmed_ledger_times(bot_state: BotState) -> Iterator[tuple[Any, datetime]]:
     # A confirmed send can outlive its draft or belong to an earlier revision.
     attempts = list(_publish_ledger(bot_state).values())
     visited: set[int] = set()
@@ -408,9 +403,41 @@ def _last_posted_at(bot_state: BotState):
             continue
         raw_time = row.get("confirmed_at")
         confirmed_at = _parse_iso_utc(raw_time) if isinstance(raw_time, str) else None
-        if confirmed_at is not None and (last_post is None or confirmed_at > last_post):
+        if confirmed_at is not None:
+            yield row["tweet_id"], confirmed_at
+
+
+def _last_posted_at(bot_state: BotState):
+    last_post = None
+    for draft in bot_state.get("drafts", []):
+        if draft.get("status") != "posted":
+            continue
+        posted_at = _parse_iso_utc(draft.get("posted_at"))
+        if posted_at is not None and (last_post is None or posted_at > last_post):
+            last_post = posted_at
+    for _, confirmed_at in _confirmed_ledger_times(bot_state):
+        if last_post is None or confirmed_at > last_post:
             last_post = confirmed_at
     return last_post
+
+
+def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:
+    if not state.check_daily_cap(bot_state, cap=_AUTOMATIC_DAILY_CAP):
+        return True
+    # State can retain a confirmation after its aggregate counter is lost.
+    # Count each X ID once, without summing receipts with the existing counter.
+    current_day = now.date()
+    receipt_ids: set[str] = set()
+    for tweet_id, confirmed_at in _confirmed_ledger_times(bot_state):
+        if confirmed_at.date() != current_day or confirmed_at > now:
+            continue
+        if isinstance(tweet_id, str) and re.fullmatch(r"[0-9]{1,30}", tweet_id):
+            canonical_id = tweet_id.lstrip("0")
+            if canonical_id:
+                receipt_ids.add(canonical_id)
+                if len(receipt_ids) >= _AUTOMATIC_DAILY_CAP:
+                    return True
+    return False
 
 
 def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
@@ -920,9 +947,10 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
 
     spacing = _min_tweet_spacing()
     for idx, draft in enumerate(due_drafts):
-        cap_reached = not state.check_daily_cap(bot_state, cap=_AUTOMATIC_DAILY_CAP)
-        last_post = _last_posted_at(bot_state)
-        if cap_reached or (last_post is not None and _utc_now() - last_post < spacing):
+        now = _utc_now()
+        cap_reached = _automatic_daily_cap_reached(bot_state, now)
+        last_post = None if cap_reached else _last_posted_at(bot_state)
+        if cap_reached or (last_post is not None and now - last_post < spacing):
             deferred = sum(
                 1 for remaining in due_drafts[idx:]
                 if remaining.get("status") == "pending"
