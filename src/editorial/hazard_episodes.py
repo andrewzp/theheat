@@ -358,12 +358,23 @@ def _report_join_id(report: str, claim: Mapping[str, Any], observed: Mapping[str
     return _sha(["theheat.report-observation-scope/v1", report, claim, observed, observed_input_sha, episode])[:24]
 
 
+def _gauge_episode_place_mismatch(episode: Mapping[str, Any], observed: Mapping[str, Any]) -> bool:
+    """Use explicit gauge scope, never a river name or a country label."""
+    if episode.get("hazard") != "flood" or observed.get("evidence_type") != "gauge_observed":
+        return False
+    for member in episode["members"]:
+        place = member["assertion"].get("place_id")
+        if place is not None and place != observed.get("place_id"):
+            return True
+    return False
+
+
 def join_report(ledger: dict[str, Any], *, report_sha256: str, claim: Mapping[str, Any],
                 observation: Mapping[str, Any], episode_id: str, actor: str) -> dict[str, Any]:
     """Explicit report↔physical match; unmatched report language stays a report claim."""
     from src.data.rainfall_supply import corroboration
 
-    _episode(ledger, episode_id)
+    episode = _episode(ledger, episode_id)
     if not re.fullmatch(r"[0-9a-f]{64}", str(report_sha256)):
         raise ValueError("report_reference")
     fields: tuple[str, ...] = ("evidence_type", "place_id", "window")
@@ -373,6 +384,8 @@ def join_report(ledger: dict[str, Any], *, report_sha256: str, claim: Mapping[st
                 if key in observation}
     observed_input_sha = _sha(observation)
     verdict = corroboration(claim, observed)
+    if verdict["corroborates"] and _gauge_episode_place_mismatch(episode, observed):
+        raise ValueError("report_episode_place_mismatch")
     row = {"join_id": _report_join_id(report_sha256, claim, observed, observed_input_sha, episode_id),
            "episode_id": episode_id,
            "report_sha256": report_sha256, "claim": deepcopy(dict(claim)),
@@ -391,19 +404,23 @@ def join_report(ledger: dict[str, Any], *, report_sha256: str, claim: Mapping[st
     return row
 
 
-def _verified_report_join(row: Mapping[str, Any]) -> bool:
+def _report_join_hold(episode: Mapping[str, Any], row: Mapping[str, Any]) -> str | None:
     from src.data.rainfall_supply import corroboration
 
     claim, observed = row.get("claim"), row.get("observation")
-    report, observed_input_sha, episode = (row.get(key) for key in
-                                            ("report_sha256", "observation_input_sha256", "episode_id"))
-    return (isinstance(claim, Mapping) and isinstance(observed, Mapping)
+    report, observed_input_sha, episode_id = (row.get(key) for key in
+                                             ("report_sha256", "observation_input_sha256", "episode_id"))
+    if not (isinstance(claim, Mapping) and isinstance(observed, Mapping)
             and isinstance(report, str) and re.fullmatch(r"[0-9a-f]{64}", report) is not None
             and isinstance(observed_input_sha, str) and re.fullmatch(r"[0-9a-f]{64}", observed_input_sha) is not None
-            and isinstance(episode, str)
+            and isinstance(episode_id, str)
             and row.get("observation_type") == observed.get("evidence_type")
-            and row.get("join_id") == _report_join_id(report, claim, observed, observed_input_sha, episode)
-            and corroboration(claim, observed)["corroborates"])
+            and row.get("join_id") == _report_join_id(report, claim, observed, observed_input_sha, episode_id)
+            and corroboration(claim, observed)["corroborates"]):
+        return "observation_scope_unverified"
+    if _gauge_episode_place_mismatch(episode, observed):
+        return "report_episode_place_mismatch"
+    return None
 
 
 def writer_statements(ledger: Mapping[str, Any], episode_id: str) -> list[dict[str, Any]]:
@@ -420,7 +437,7 @@ def writer_statements(ledger: Mapping[str, Any], episode_id: str) -> list[dict[s
              "join_id": j["join_id"], "report_sha256": j["report_sha256"], "episode_id": episode_id,
              "claim_id": j["claim"].get("claim_id")}
             for j in ledger["report_joins"] if j["episode_id"] == episode_id and j["status"] == "matched"
-            and not j["removed"] and _verified_report_join(j)
+            and not j["removed"] and _report_join_hold(episode, j) is None
             and all(isinstance(j["claim"].get(key), str) and j["claim"][key].strip()
                     for key in ("text", "attribution"))]
 
@@ -439,10 +456,10 @@ def remove_join(ledger: dict[str, Any], join_id: str, *, actor: str) -> dict[str
 JOIN_VIEW_FIELDS = ("join_id", "report_sha256", "claim", "observation_type", "status", "reason", "removed")
 
 
-def _report_join_view(row: Mapping[str, Any]) -> dict[str, Any]:
+def _report_join_view(episode: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
     result = {key: deepcopy(row.get(key)) for key in JOIN_VIEW_FIELDS}
-    if row.get("status") == "matched" and not _verified_report_join(row):
-        result.update(status="report_claim_only", reason="observation_scope_unverified")
+    if row.get("status") == "matched" and (hold := _report_join_hold(episode, row)):
+        result.update(status="report_claim_only", reason=hold)
     return result
 
 
@@ -453,7 +470,7 @@ def project_binding(ledger: Mapping[str, Any], episode_id: str) -> dict[str, Any
             "episode_revision": episode["revision"],
             "historical_hold": _historical_hold(episode, ledger=ledger),
             "relationships": [deepcopy(row) for row in ledger["relationships"] if episode_id in row["episodes"]],
-            "report_joins": [_report_join_view(row)
+            "report_joins": [_report_join_view(episode, row)
                              for row in ledger["report_joins"] if row["episode_id"] == episode_id]}
 
 

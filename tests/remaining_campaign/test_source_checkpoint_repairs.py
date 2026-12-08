@@ -235,6 +235,7 @@ def test_retained_report_producer_reaches_ordinary_drain_writer_and_removal_hold
     ("mixed_precision", "report_join_unavailable"),
     ("legacy_no_observation", "report_join_unavailable"),
     ("changed_observation", "report_join_unavailable"),
+    ("different_episode_gauge", "report_join_unavailable"),
     ("changed_claim_window", "report_join_unavailable"),
     ("rejoin_legacy_and_withdraw", "report_join_unavailable"),
     ("removed", "report_join_unavailable"),
@@ -251,10 +252,13 @@ def test_actual_report_consumer_keeps_claim_identity_and_holds(tmp_path, monkeyp
     doc = report()
     doc["retained_text_sha256"] = hashlib.sha256(doc["retained_text"].encode()).hexdigest()
     ledger = hazard_episodes.empty_ledger()
-    episode = hazard_episodes.assign(ledger, {"hazard": "flood", "issuer": "gdacs", "source_event_id": "target"})
+    assertion = {"hazard": "flood", "issuer": "gdacs", "source_event_id": "target"}
+    episode = hazard_episodes.assign(ledger, assertion)
     claim = {"claim_id": "c1", "text": doc["claims"][0]["quote"], "attribution": "Ficta Civil Protection",
              "claim_kind": "flood_occurring", "place_id": "pl-ficta", "window": ["2026-10-28", "2026-10-29"]}
     observation = {"place_id": "pl-ficta", "window": list(claim["window"]), "evidence_type": "official_flood_report"}
+    if change == "different_episode_gauge":
+        observation["evidence_type"] = "gauge_observed"
     if change == "missing_places":
         del claim["place_id"], observation["place_id"]
     elif change == "invalid_dates":
@@ -288,6 +292,8 @@ def test_actual_report_consumer_keeps_claim_identity_and_holds(tmp_path, monkeyp
         join.pop("observation", None)
     elif change == "changed_observation":
         join["observation"] = {**observation, "window": ["2026-10-27", "2026-10-29"]}
+    elif change == "different_episode_gauge":
+        hazard_episodes.assign(ledger, {**assertion, "place_id": "pl-different-gauge"})
     elif change == "changed_claim_window":
         join["claim"]["window"] = ["2026-10-27", "2026-10-29"]
     elif change == "rejoin_legacy_and_withdraw":
