@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from datetime import date, datetime
 from hashlib import sha256
+from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
@@ -20,9 +21,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 MAX_PDF_BYTES = 8 * 1024 * 1024
+MAX_INDEX_BYTES = 1024 * 1024
 MAX_EXTRACT_BYTES = 2 * 1024 * 1024
 MAX_PAGES = 80
 MAX_EXCERPT_BYTES = 16 * 1024
+SERIES_INDEX = "https://www.gestionderiesgos.gob.ec/sitrep-eventos-de-lluvias-por-alerta-roja/"
+REPORT_LINK = re.compile(
+    r"https://www\.gestionderiesgos\.gob\.ec/wp-content/uploads/20\d{2}/(?:0[1-9]|1[0-2])/[a-zA-Z0-9._-]+\.pdf"
+)
+NATIONAL_LINK = re.compile(r"^sitrep nacional no\.?\s*(\d{1,5})(?=\s|[-–—]|$)", re.IGNORECASE)
+NATIONAL_PREFIX = "sitrep nacional"
 
 TITLE = re.compile(r"(?m)^\s*SitRep (\d{1,5})\s+[–-]\s+Lluvias\b")
 PUBLICATION = re.compile(
@@ -49,6 +57,65 @@ COUNTS = {
     "people_directly_affected": r"personas afectadas directamente",
     "people_injured": r"personas heridas",
 }
+
+
+class _SeriesLinks(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.links: dict[int, set[str | None]] = {}
+        self.hrefs: list[str | None] | None = None
+        self.label: list[str] = []
+
+    def _label(self) -> str:
+        return " ".join("".join(self.label).split())
+
+    def require_closed_report(self) -> None:
+        if self.hrefs is not None and self._label().lower().startswith(NATIONAL_PREFIX):
+            raise ValueError("sngr_index_unclosed_link")
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.require_closed_report()
+            self.hrefs = [value for key, value in attrs if key == "href"]
+            self.label = []
+
+    def handle_data(self, data):
+        if self.hrefs is not None:
+            self.label.append(data)
+
+    def handle_endtag(self, tag):
+        if tag != "a" or self.hrefs is None:
+            return
+        label = self._label()
+        numbered = NATIONAL_LINK.match(label)
+        if numbered:
+            href = self.hrefs[0] if len(self.hrefs) == 1 else None
+            self.links.setdefault(int(numbered.group(1)), set()).add(href)
+        elif label.lower().startswith(NATIONAL_PREFIX):
+            raise ValueError("sngr_index_unparsed_national_link")
+        self.hrefs = None
+
+
+def listed_report(index: bytes) -> tuple[int, str]:
+    """Identify the highest-numbered national report in a saved publisher index."""
+    if not 0 < len(index) <= MAX_INDEX_BYTES:
+        raise ValueError("sngr_index_bound")
+    parser = _SeriesLinks()
+    parser.feed(index.decode("utf-8"))
+    parser.close()
+    parser.require_closed_report()
+    if not parser.links:
+        raise ValueError("sngr_index_no_national_report")
+    edition = max(parser.links)
+    urls = parser.links[edition]
+    if len(urls) != 1:
+        raise ValueError("sngr_index_report_ambiguous")
+    [url] = urls
+    if url is None or not REPORT_LINK.fullmatch(url):
+        raise ValueError("sngr_index_report_url")
+    if any(other != edition and url in targets for other, targets in parser.links.items()):
+        raise ValueError("sngr_index_report_ambiguous")
+    return edition, url
 
 
 def _clock(day: date, clock: str) -> str:
@@ -137,11 +204,27 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", help="An explicitly retained SNGR national rainfall PDF")
     parser.add_argument("--sha256", required=True)
+    parser.add_argument("--index", help="Verify this report against an explicitly retained copy of the national series index")
+    parser.add_argument("--index-sha256")
+    parser.add_argument("--pdf-url")
     parser.add_argument("--place", nargs=3, required=True, metavar=("PROVINCE", "CANTON", "PARISH"))
     parser.add_argument("--hazard", required=True, help="The literal source hazard label")
     parser.add_argument("--onset-local", required=True, help="The literal local onset, YYYY-MM-DDTHH:MM")
     options = parser.parse_args(argv)
     try:
+        indexed = None
+        index_args = (options.index, options.index_sha256, options.pdf_url)
+        if any(arg is not None for arg in index_args):
+            if not all(index_args):
+                raise ValueError("sngr_index_pair_required")
+            index = read_regular(options.index, MAX_INDEX_BYTES)
+            index_sha = sha256(index).hexdigest()
+            if index_sha != options.index_sha256:
+                raise ValueError("sngr_index_identity")
+            edition, url = listed_report(index)
+            if options.pdf_url != url:
+                raise ValueError("sngr_index_report_superseded")
+            indexed = {"url": SERIES_INDEX, "source_sha256": index_sha, "listed_edition": edition, "pdf_url": url}
         pdf = read_regular(options.pdf, MAX_PDF_BYTES)
         content_sha = sha256(pdf).hexdigest()
         if (content_sha != options.sha256 or not pdf.startswith(b"%PDF")
@@ -155,6 +238,10 @@ def main(argv: list[str] | None = None) -> int:
         receipt = inspect_text(
             extracted, (province, canton, parish), options.hazard, datetime.fromisoformat(options.onset_local)
         )
+        if indexed is not None:
+            if receipt["edition"] != indexed["listed_edition"]:
+                raise ValueError("sngr_index_pdf_edition_mismatch")
+            receipt["index"] = indexed
     except (ValueError, OSError, subprocess.SubprocessError) as exc:
         code = str(exc)
         safe_code = code if re.fullmatch(r"[a-z_]{1,60}", code) else "sngr_report_unavailable"
