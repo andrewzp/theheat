@@ -2,6 +2,9 @@
 import { createElement as h, useCallback, useEffect, useState } from "react"
 import { clearCommandReference, commandRequestSHA, readCommandReference, recoveryKey,
   saveCommandReference, withCommandReference } from "../../lib/local-command-recovery.js"
+import { retainedInstant } from "../../lib/retained-timestamp.js"
+
+const reportClockLimit = BigInt(Number.MAX_SAFE_INTEGER) * 1000n
 
 function reportRecoveryKey(subject) {
   const key = recoveryKey(window.location.origin, subject)
@@ -43,7 +46,11 @@ function reportTime(value) {
   if (!value?.original) return "Unknown"
   if (value.precision === "calendar") return `${value.original} · date only`
   if (value.precision === "unknown") return `${value.original} · exact time unverified`
-  return value.original
+  if (value.precision !== "instant" || typeof value.utc !== "string" || !value.utc.endsWith("Z") ||
+      !retainedInstant(value.utc, reportClockLimit)) return value.original
+  const utcLabel = value.utc.replace("T", " ").replace(/(?:\.0+)?Z$/, " UTC")
+  if (value.original === value.utc || value.original === utcLabel) return value.original
+  return [value.original, " · ", h("time", { key: "utc", dateTime: value.utc }, utcLabel)]
 }
 
 export function ReportDetail({ report }) {

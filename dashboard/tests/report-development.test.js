@@ -147,8 +147,40 @@ test("event precision, publication and warning validity have separate labels", (
   assert.match(html, /<dt>Event start<\/dt><dd>May 5 · date only<\/dd>/)
   assert.match(html, /<dt>Event end<\/dt><dd>Unknown<\/dd>/)
   assert.match(html, /<dt>Report published<\/dt><dd>May 5, 11:55 a\.m\. · exact time unverified<\/dd>/)
-  assert.match(html, /<dt>Valid from<\/dt><dd>May 5, 18:00 UTC<\/dd>/)
+  assert.match(html, /<dt>Valid from<\/dt><dd>May 5, 18:00 UTC · <time dateTime="2026-05-05T18:00:00Z">2026-05-05 18:00:00 UTC<\/time><\/dd>/)
   assert.doesNotMatch(html, /Valid until|May 5, 11:55 a\.m\. UTC/)
+})
+
+test("report detail shows a retained UTC equivalent alongside original clock wording", () => {
+  const report = { claims: [{ claim_id: "rain", summary: "Invented rainfall", kind: "source_reported_observation",
+    attribution: "Invented agency", original_language: "ko", times: {
+      event_start: { original: "7일 00시", precision: "instant", utc: "2026-12-06T15:00:00Z" },
+      event_end: { original: "8일 17시 현재", precision: "instant", utc: "2026-12-08T08:00:00Z" },
+      issued_at: { original: "8일 17시 30분", precision: "instant", utc: "2026-12-08T08:30:00Z" },
+      published_at: { original: "December 8", precision: "calendar", utc: "2026-12-08T00:00:00Z" },
+      as_of: { original: "Unverified time", precision: "unknown", utc: "2026-12-08T08:00:00Z" },
+    } }] }
+  const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
+  assert.match(html, /<dd>7일 00시 · <time dateTime="2026-12-06T15:00:00Z">2026-12-06 15:00:00 UTC<\/time>/)
+  assert.match(html, /<dd>8일 17시 현재 · <time dateTime="2026-12-08T08:00:00Z">2026-12-08 08:00:00 UTC<\/time>/)
+  assert.match(html, /<dd>8일 17시 30분 · <time dateTime="2026-12-08T08:30:00Z">2026-12-08 08:30:00 UTC<\/time>/)
+  assert.match(html, /<dd>December 8 · date only<\/dd>/)
+  assert.match(html, /<dd>Unverified time · exact time unverified<\/dd>/)
+  assert.equal((html.match(/<time /g) || []).length, 3)
+})
+
+test("report detail preserves an exact original UTC time and declines malformed equivalents", () => {
+  const report = { claims: [{ claim_id: "snow", summary: "Invented snow depth", kind: "source_reported_observation",
+    attribution: "Invented agency", original_language: "en", times: {
+      as_of: { original: "2026-12-08T08:00:00.123456Z", precision: "instant", utc: "2026-12-08T08:00:00.123456Z" },
+      issued_at: { original: "Original issuance", precision: "instant", utc: "2026-02-30T08:30:00Z" },
+      published_at: { original: "Original publication", precision: "instant", utc: "2026-12-08T17:30:00+09:00" },
+    } }] }
+  const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
+  assert.match(html, /<dd>2026-12-08T08:00:00\.123456Z<\/dd>/)
+  assert.match(html, /<dd>Original issuance<\/dd>/)
+  assert.match(html, /<dd>Original publication<\/dd>/)
+  assert.doesNotMatch(html, /<time /)
 })
 
 test("report detail leaves unsafe or absent source URLs as text", () => {
