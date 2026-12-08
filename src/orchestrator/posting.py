@@ -389,7 +389,9 @@ def _min_tweet_spacing() -> timedelta:
     return timedelta(minutes=minutes)
 
 
-def _retained_publish_attempts(ledger: dict) -> Iterator[dict]:
+def _retained_publish_attempts(ledger: object) -> Iterator[dict]:
+    if not isinstance(ledger, dict):
+        return
     attempts = list(ledger.values())
     visited: set[int] = set()
     while attempts:
@@ -405,7 +407,7 @@ def _retained_publish_attempts(ledger: dict) -> Iterator[dict]:
 
 def _confirmed_ledger_times(bot_state: BotState) -> Iterator[tuple[Any, datetime]]:
     # A confirmed send can outlive its draft or belong to an earlier revision.
-    for row in _retained_publish_attempts(_publish_ledger(bot_state)):
+    for row in _retained_publish_attempts(bot_state.get("publish_ledger")):
         if row.get("phase") != "confirmed" or not row.get("tweet_id"):
             continue
         raw_time = row.get("confirmed_at")
@@ -432,7 +434,7 @@ def _possible_create_clocks(row: dict) -> tuple[datetime | None, datetime | None
 def _recent_possible_create(bot_state: BotState, now: datetime, spacing: timedelta) -> bool:
     return bool(spacing) and any(
         timestamp is not None and now - timestamp < spacing
-        for row in _retained_publish_attempts(_publish_ledger(bot_state))
+        for row in _retained_publish_attempts(bot_state.get("publish_ledger"))
         for timestamp in _possible_create_clocks(row)
     )
 
@@ -463,6 +465,13 @@ def _last_posted_at(bot_state: BotState):
         if last_post is None or confirmed_at > last_post:
             last_post = confirmed_at
     return last_post
+
+
+def _automatic_spacing_hold(bot_state: BotState, at: datetime, spacing: timedelta) -> bool:
+    """Whether retained delivery evidence prevents an automatic send at this time."""
+    last_post = _last_posted_at(bot_state)
+    return ((last_post is not None and at - last_post < spacing)
+            or _recent_possible_create(bot_state, at, spacing))
 
 
 def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:
@@ -1004,9 +1013,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
     for idx, draft in enumerate(due_drafts):
         now = _utc_now()
         cap_reached = _automatic_daily_cap_reached(bot_state, now)
-        last_post = None if cap_reached else _last_posted_at(bot_state)
-        if (cap_reached or (last_post is not None and now - last_post < spacing)
-                or _recent_possible_create(bot_state, now, spacing)):
+        if cap_reached or _automatic_spacing_hold(bot_state, now, spacing):
             deferred = sum(
                 1 for remaining in due_drafts[idx:]
                 if remaining.get("status") == "pending"

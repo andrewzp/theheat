@@ -178,6 +178,25 @@ test("rainfall timing requires the matching stage, run, event, clock and zero wr
   }
 })
 
+test("rainfall held by post spacing reports a timing hold in both readers", () => {
+  const asOf = "2026-11-17T12:01:00Z"
+  for (const [name, prefix] of [["short-window", "pre-writer: "], ["writer-window", ""]]) {
+    const state = copy(name)
+    const hold = state.suppressions.find(row => row.stage === "rainfall_source")
+    hold.reasons = [`${prefix}rainfall_spacing_exceeds_source_window`]
+    const payload = buildSourceHealthPayload(state, { asOf })
+    const outcome = payload.sources.find(item => item.source === "gpm_imerg").outcome
+    assert.equal(outcome.state, "rainfall_window_hold")
+    assert.match(outcome.detail, /expired before the next send allowed by post spacing/)
+    assert.match(renderToStaticMarkup(createElement(SourcesView, payload)), /Rainfall timing hold before writing/)
+    const weekly = buildWeeklyReview({ state, asOf }).evidence.source_outcomes.rows.find(item => item.source === "gpm_imerg")
+    assert.equal(weekly.state, outcome.state)
+    hold.stage = "rainfall_save_source"
+    assert.notEqual(buildSourceHealthPayload(state, { asOf }).sources.find(item => item.source === "gpm_imerg").outcome.state,
+      "rainfall_window_hold")
+  }
+})
+
 test("an expired rainfall reread retains its writer or save stage in both readers", () => {
   const asOf = "2026-11-17T12:01:00Z"
   for (const [name, stage, kind, detail] of [

@@ -705,11 +705,15 @@ const RAINFALL_REVIEW_WINDOW_REASON = "rainfall_source_insufficient_window"
 const RAINFALL_REVIEW_WINDOW_DETAIL = "A queued grid candidate did not have enough time left in its source window for the automatic review delay."
 const RAINFALL_EXPIRED_WINDOW_REASON = "rainfall_completed_window_expired"
 const RAINFALL_EXPIRED_WINDOW_DETAIL = "A queued grid candidate's source window had expired before writing."
+const RAINFALL_SPACING_REASON = "rainfall_spacing_exceeds_source_window"
+const RAINFALL_SPACING_DETAIL = "The queued grid candidate would have expired before the next send allowed by post spacing."
 const RAINFALL_WINDOW_DETAILS = new Map([
   [RAINFALL_REVIEW_WINDOW_REASON, ["rainfall_source", RAINFALL_REVIEW_WINDOW_DETAIL]],
   [`pre-writer: ${RAINFALL_REVIEW_WINDOW_REASON}`, ["rainfall_source", RAINFALL_REVIEW_WINDOW_DETAIL]],
   [RAINFALL_EXPIRED_WINDOW_REASON, ["rainfall_source", RAINFALL_EXPIRED_WINDOW_DETAIL]],
   [`pre-writer: ${RAINFALL_EXPIRED_WINDOW_REASON}`, ["rainfall_source", RAINFALL_EXPIRED_WINDOW_DETAIL]],
+  [RAINFALL_SPACING_REASON, ["rainfall_source", RAINFALL_SPACING_DETAIL]],
+  [`pre-writer: ${RAINFALL_SPACING_REASON}`, ["rainfall_source", RAINFALL_SPACING_DETAIL]],
   ["pre-writer: autoship_source_stale", ["autoship_source", "A queued grid candidate exceeded the configured age limit for automatic publishing."]],
 ])
 

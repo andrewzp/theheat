@@ -441,13 +441,21 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
         return CURRENT_SOURCE_UNAVAILABLE
 
 
-def automatic_write_window_hold(bundle, *, now=None):
-    """The earliest configured automatic review must fit the retained source day."""
+def automatic_write_window_hold(bundle, *, now=None, bot_state=None):
+    """Automatic review and known delivery spacing must fit the source window."""
     from src.editorial.scheduling import automatic_review_time
+    from src.orchestrator.posting import _automatic_spacing_hold, _min_tweet_spacing
 
     clock = _clock(now)
     due = automatic_review_time(clock + timedelta(minutes=AUTO_DELAY_MINUTES))
-    return current_bundle_hold(bundle, now=clock, minimum_delay=due - clock)
+    if hold := current_bundle_hold(bundle, now=clock, minimum_delay=due - clock):
+        return hold
+    if bot_state is not None:
+        # The source check above binds `when` to the end of the completed day.
+        deadline = _time(bundle.when) + MAX_AGE
+        if _automatic_spacing_hold(bot_state, deadline, _min_tweet_spacing()):
+            return "rainfall_spacing_exceeds_source_window"
+    return None
 
 
 def bundle_failures(bundle):

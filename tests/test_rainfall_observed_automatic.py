@@ -124,6 +124,64 @@ def test_real_ordinary_modes_check_save_and_send_once(monkeypatch, world, concur
     assert transport.x_posts == [TEXT]
 
 
+@pytest.mark.parametrize("delivery,seconds_past_boundary,expected_writes", [
+    ("confirmed", 1, 0), ("confirmed", 0, 1), ("confirmed_during_reread", 1, 0),
+    ("unknown_create", 1, 0), ("unknown_upload", 1, 1),
+])
+def test_ordinary_rainfall_writes_only_if_spacing_fits_source_window(
+    monkeypatch, world, delivery, seconds_past_boundary, expected_writes,
+):
+    from src.orchestrator import triage
+
+    transport, state, run, called, stages, module = world
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    ranked = []
+    select = triage.select_survivors
+
+    def observe_selection(bot_state, candidates, **kwargs):
+        ranked.extend(candidate.legacy_type for candidate in candidates)
+        return select(bot_state, candidates, **kwargs)
+
+    monkeypatch.setattr(triage, "select_survivors", observe_selection)
+    # Before the next IMERG daily file is due, the previous file expires at 12 UTC.
+    cutoff = NOW.replace(hour=0) + report.MAX_AGE
+    seen = (cutoff - timedelta(hours=2) + timedelta(seconds=seconds_past_boundary)).isoformat()
+    if delivery.startswith("confirmed"):
+        attempt = {"phase": "confirmed", "tweet_id": "123", "confirmed_at": seen}
+    else:
+        attempt = {"phase": "unknown", "at": seen,
+                   "delivery_outcome": {"stage": delivery.split("_", 1)[1]}}
+
+    def retain_delivery():
+        state["publish_ledger"]["invented-unrelated-recent-delivery"] = attempt
+
+    if delivery == "confirmed_during_reread":
+        def after_request(number):
+            if number == 2:
+                retain_delivery()
+
+        transport.on_request = after_request
+    else:
+        retain_delivery()
+
+    with freeze_time(cutoff - timedelta(minutes=30), tick=True):
+        assert module.run_alerts(state, run) is state
+
+    assert stages[0].call_count == expected_writes
+    assert not transport.x_posts
+    assert len(state["drafts"]) == expected_writes
+    assert ranked == ([report.KIND] if expected_writes or delivery == "confirmed_during_reread" else [])
+    assert state["publish_ledger"] == {"invented-unrelated-recent-delivery": attempt}
+    assert called == (["writer", "safety", "fact_check", "critic"] if expected_writes else [])
+    if not expected_writes:
+        assert len(transport.calls) == (2 if delivery == "confirmed_during_reread" else 1)
+        assert any("rainfall_spacing_exceeds_source_window" in reason
+                   for row in state["suppressions"] for reason in row["reasons"])
+
+
 @pytest.mark.parametrize("route", ["ranked", "refill", "unranked"])
 @pytest.mark.parametrize("reverse_input", [False, True])
 def test_imerg_nomination_order_reaches_the_only_writer_slot(monkeypatch, world, route, reverse_input):
