@@ -589,7 +589,8 @@ export default function Dashboard() {
             <SourcesView sources={sources} stats={sourcesStats} trace={selectionTrace} />
             {data?.local_preview && <>
               <CoverageEvidence readOnly={data?.operator_role === "viewer"} onOpenReport={setCoverageReport} />
-              <ReportsForReview readOnly={data?.operator_role === "viewer"} selectedLineage={coverageReport} onSelectionConsumed={clearCoverageReport} />
+              <ReportsForReview key={data.operator_subject} operatorSubject={data.operator_subject}
+                readOnly={data.operator_role === "viewer"} selectedLineage={coverageReport} onSelectionConsumed={clearCoverageReport} />
             </>}
           </>
         ) : activeTab === "health" ? (

@@ -2,7 +2,9 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import ReportsForReview, { ReportDetail, reportCommand } from "../app/components/ReportsForReview.js"
+import ReportsForReview, { ReportDetail, reportCommand, reportReadback } from "../app/components/ReportsForReview.js"
+import { commandRequestSHA } from "../lib/local-command-recovery.js"
+import { pythonJSON } from "./helpers/gist-hazard-harness.js"
 
 test("actual report component opens evidence review without promising a draft", () => {
   const html = renderToStaticMarkup(createElement(ReportsForReview, { readOnly: true }))
@@ -21,6 +23,38 @@ test("report command is exact references only and cannot carry claims or verdict
   assert.deepEqual(body.targets, [])
   assert.deepEqual(Object.keys(body.payload).sort(), ["episode_reference", "expected_policy_sha256", "lineage_id", "report_sha256"])
   assert.equal(body.expires_at, "2026-10-11T13:00:00.000Z")
+})
+
+test("report readback requires the exact submitted command and the same operator", async () => {
+  const command = reportCommand({ lineage_id: "fixture:report", report_sha256: "a".repeat(64),
+    expected_policy_sha256: "b".repeat(64), episode_reference: null })
+  const operator = "fixture-editor"
+  const receipt = { command_id: command.command_id }
+  const serverSHA = pythonJSON(`
+import json,sys
+from src.commands.schema import Command, Principal, utc_datetime
+from src.commands.submission_recovery import request_sha
+body=json.load(sys.stdin)
+command=Command.from_request(body, Principal("fixture-editor", "editor", "fixture-session"),
+    environment="local", now=utc_datetime(body["requested_at"]))
+print(json.dumps(request_sha(command)))
+`, command)
+  assert.equal(await commandRequestSHA(command), serverSHA)
+  const submission_reference = { original_action: command.action, request_sha256: serverSHA }
+  const result = { command_id: command.command_id, actor_subject: operator, status: "applied",
+    report_development: { lineage_id: command.payload.lineage_id, report_sha256: command.payload.report_sha256,
+      item_sha256: "c".repeat(64) } }
+  const complete = { receipt, submission_reference, status: "completed", result }
+  assert.equal(await reportReadback(command, complete, operator), result)
+  assert.equal(await reportReadback(command, { ...complete, status: "pending", result: null }, operator), null)
+  for (const invalid of [
+    { receipt: { command_id: "foreign" } },
+    { submission_reference: undefined },
+    { submission_reference: { ...submission_reference, request_sha256: "e".repeat(64) } },
+    { status: "pending", submission_reference: { ...submission_reference, original_action: "edit_revision" } },
+    { result: { ...result, status: "rejected", actor_subject: "different-editor" } },
+    { result: { ...result, report_development: { ...result.report_development, report_sha256: "f".repeat(64) } } },
+  ]) await assert.rejects(reportReadback(command, { ...complete, ...invalid }, operator), /does not match/)
 })
 
 test("source wording is escaped, translation remains unreviewed and unknown time stays unknown", () => {

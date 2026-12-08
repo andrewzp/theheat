@@ -1,5 +1,6 @@
 "use client"
 import { createElement as h, useCallback, useEffect, useState } from "react"
+import { commandRequestSHA } from "../../lib/local-command-recovery.js"
 
 export function reportCommand(report, now = new Date()) {
   return { command_id: crypto.randomUUID(), action: "open_report_evidence", targets: [],
@@ -87,7 +88,22 @@ function sameReportInput(report, requested) {
     report.expected_policy_sha256 === requested.expected_policy_sha256 && sameEpisode
 }
 
-export default function ReportsForReview({ readOnly = false, selectedLineage = "", onSelectionConsumed }) {
+export async function reportReadback(command, status, operatorSubject) {
+  const mismatch = () => new Error("The report result does not match this operator's request. Refresh to check it again.")
+  if (!operatorSubject || status.receipt?.command_id !== command.command_id ||
+      status.submission_reference?.original_action !== command.action ||
+      status.submission_reference?.request_sha256 !== await commandRequestSHA(command)) throw mismatch()
+  const result = status.result
+  if (status.status === "pending" && !result) return null
+  if (status.status !== "completed" || result?.command_id !== command.command_id ||
+      result.actor_subject !== operatorSubject || !["applied", "rejected"].includes(result.status)) throw mismatch()
+  const item = result.report_development
+  if (result.status === "applied" && (item?.lineage_id !== command.payload.lineage_id ||
+      item.report_sha256 !== command.payload.report_sha256 || !/^[a-f0-9]{64}$/.test(item.item_sha256))) throw mismatch()
+  return result
+}
+
+export default function ReportsForReview({ readOnly = false, operatorSubject = "", selectedLineage = "", onSelectionConsumed }) {
   const [reports, setReports] = useState([])
   const [selected, setSelected] = useState("")
   const [pending, setPending] = useState(null)
@@ -111,7 +127,7 @@ export default function ReportsForReview({ readOnly = false, selectedLineage = "
   }, [selectedLineage, reports, busy, pending, onSelectionConsumed])
   const report = reports.find(row => row.lineage_id === selected)
   async function open() {
-    if (busy || readOnly || pending?.result || !pending && (!report || report.development_status === "unavailable")) return
+    if (busy || readOnly || !operatorSubject || pending?.result || !pending && (!report || report.development_status === "unavailable")) return
     const command = pending?.command || reportCommand(report)
     setPending({ command, result: null })
     setBusy(true)
@@ -141,19 +157,10 @@ export default function ReportsForReview({ readOnly = false, selectedLineage = "
         const res = await fetch(`/api/drafts?commandId=${command.command_id}`, { cache: "no-store" })
         const status = await res.json()
         if (!res.ok) throw new Error(status.error || "Status is unavailable. Keep this request for retry.")
-        if (status.status === "pending") {
+        result = await reportReadback(command, status, operatorSubject)
+        if (result === null) {
           setMessage("Accepted. Waiting for evidence review to open.")
           return
-        }
-        result = status.result
-        if (status.status !== "completed" || result?.command_id !== command.command_id) {
-          throw new Error("The report result does not match this request. Refresh to check it again.")
-        }
-        const item = result.report_development
-        if (result.status !== "rejected" && (result.status !== "applied" ||
-            item?.lineage_id !== requested.lineage_id || item.report_sha256 !== requested.report_sha256 ||
-            !/^[a-f0-9]{64}$/.test(item.item_sha256))) {
-          throw new Error("The report result does not match this request. Refresh to check it again.")
         }
         setPending({ command, result })
       }
@@ -190,7 +197,7 @@ export default function ReportsForReview({ readOnly = false, selectedLineage = "
     report && h(ReportDetail, { report }),
     h("div", { className: "preview-actions" },
       h("button", { type: "button", className: "btn", style: { minHeight: 44 }, onClick: open,
-        disabled: busy || readOnly || !!pending?.result || !pending && (!report || report.development_status === "unavailable") },
+        disabled: busy || readOnly || !operatorSubject || !!pending?.result || !pending && (!report || report.development_status === "unavailable") },
         pending?.result ? "Awaiting report readback" : pending ? "Retry same request" : "Open evidence"),
       h("button", { type: "button", className: "btn", style: { minHeight: 44 }, onClick: refresh, disabled: busy }, "Refresh")),
     h("p", { role: "status", "aria-live": "polite" }, message))
