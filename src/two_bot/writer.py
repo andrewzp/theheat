@@ -292,6 +292,11 @@ def build_writer_user_prompt(
                    "previous autumn record and give that exact Celsius amount and year. Credit the "
                    "Observatory. Keep it to one sentence. No other metric, geographic scope or causal claim. "
                    "The exact source link will follow.")
+    if bundle.signal_kind == "hko_daily_minimum_record":
+        from src.commands.hko_daily_generation import COPY
+
+        prompt += ("\n\nUse this verified station comparison verbatim or decline. The exact Observatory link is added before checks.\n"
+                   + COPY)
     if bundle.signal_kind == "fews_observed_seasonal_rainfall_record":
         from src.commands.retain_fews_seasonal import COPY
 

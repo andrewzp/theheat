@@ -24,7 +24,7 @@ _AWC_TERMINAL_CREDIT = re.compile(re.escape(_AWC_CREDIT) + r"(?P<punctuation>[.!
 _REPORT_LINK_KINDS = {"monthly_climate_report", "coastal_observed_report", "observed_metar_contrast",
                       "observed_metar_gust", "satellite_precipitation_report",
                       "nws_lox_daily_rainfall_record", "c3s_daily_archive_record", "hko_autumn_temperature_record",
-                      "fews_observed_seasonal_rainfall_record"}
+                      "hko_daily_minimum_record", "fews_observed_seasonal_rainfall_record"}
 
 
 def _without_duplicate_airport_credit(text: str, bundle: StoryBundle) -> str:

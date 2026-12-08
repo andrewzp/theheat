@@ -479,13 +479,14 @@ class PostgresCommandAuthority:
     def retain_generation_input(self, value: dict) -> dict:
         from src.commands.fews_seasonal_generation import SOURCE_KEY as FEWS_SOURCE
         from src.commands.hko_autumn_generation import SOURCE_KEY as HKO_SOURCE
+        from src.commands.hko_daily_generation import SOURCE_KEY as HKO_DAILY_SOURCE
         from src.commands import postgres_sourced_generation as generation
         from src.commands.nws_rainfall_generation import SOURCE_KEY as NWS_KEY
         value = p._decode(p._canonical(value))
         generation.document(value)
         generation.refuse(value["schema_version"] == 1, "ghcn_server_enrollment_required")
         generation.refuse(value["source_key"] != NWS_KEY, "nws_server_enrollment_required")
-        generation.refuse(value["source_key"] != HKO_SOURCE, "hko_server_enrollment_required")
+        generation.refuse(value["source_key"] not in (HKO_SOURCE, HKO_DAILY_SOURCE), "hko_server_enrollment_required")
         generation.refuse(value["source_key"] != FEWS_SOURCE, "fews_server_enrollment_required")
         identity = p._sha(p._canonical(value))
         with self.projections._connection(writing=True) as c:
@@ -963,7 +964,11 @@ class PostgresCommandAuthority:
                             from src.commands.postgres_delivery import description_profiles
                             from src.commands.fews_seasonal_generation import review_target as fews_review_target
                             from src.commands.hko_autumn_generation import review_target as hko_review_target
+                            from src.commands.hko_daily_generation import review_target as hko_daily_review_target
                             if command.action != "remove_media_revision":
+                                if any(isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
+                                       and hko_daily_review_target(d) for d in state["drafts"]):
+                                    raise CommandError("hko_daily_native_media_unavailable", "Only the checked text is available for this record")
                                 hko_media = any(isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
                                                 and hko_review_target(d)
                                                 for d in state["drafts"])
@@ -989,9 +994,10 @@ class PostgresCommandAuthority:
                                 from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
                                 draft = next(d for d in state["drafts"]
                                              if isinstance(d, dict) and d.get("id") == command.targets[0].draft_id)
-                                reviewer = fews if fews.review_target(draft) else hko if hko.review_target(draft) else None
+                                from src.commands import hko_daily_generation as warm_low
+                                reviewer = next((module for module in (warm_low, fews, hko) if module.review_target(draft)), None)
                                 if reviewer is not None:
-                                    expiry = fews.EXPIRY if reviewer is fews else "hko_report_review_expired"
+                                    expiry = "hko_report_review_expired" if reviewer is hko else reviewer.EXPIRY
                                     source_deadline = reviewer.verify_draft_review(self, c, draft, now=clock)
                                     deadline = min(source_deadline, utc_datetime(command.expires_at))
                                     finished = _clock(now)

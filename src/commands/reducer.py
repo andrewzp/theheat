@@ -134,6 +134,10 @@ def reduce_command(state: dict, command: Command, principal: Principal, *, now: 
             record_human_review(draft, at=at, policy=editorial_policy)
             draft["review_binding"].update(reviewed_at=at, reviewer=principal.subject, reason=payload["reason"], command_id=command.command_id)
         elif action in {"approve_revision", "schedule_revision"}:
+            from src.commands.hko_daily_generation import review_target as review_only_hko
+
+            if review_only_hko(draft):
+                raise CommandError("hko_daily_review_only", "This report is retained for local review only")
             if not review_is_current(draft, policy=editorial_policy):
                 raise CommandError("review_required", "Review this exact text against its source evidence first")
             if action == "schedule_revision":

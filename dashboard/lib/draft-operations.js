@@ -98,6 +98,12 @@ export async function applyDraftAction(draft, state, { runtimeReport = null, act
   const nowMs = () => now().getTime()
   const editedText = body.editedText, delayMinutes = body.delayMinutes, candidateRank = body.candidateRank
   assertMutable(draft, state)
+  if (["approve", "auto_approve", "attach_graphic"].includes(action)
+      && (draft.type === "hko_daily_minimum_record" || draft.event_id === "hko-hq-daily-minimum:2026-12-07"
+        || Object.hasOwn(draft.review_context ?? {}, "hko_daily_minimum_report")
+        || draft.review_context?.two_bot?.bundle?.signal_kind === "hko_daily_minimum_record")) {
+    fail("This report is retained for local review only.", 409, "hko_daily_review_only")
+  }
   const editorialPolicy = dashboardEditorialPolicy(state, { runtimeReport })
   if (["review", "approve", "auto_approve"].includes(action)
       && observedWeatherHold(draft, editorialPolicy.policy?.flags?.observed_weather_only)) {
