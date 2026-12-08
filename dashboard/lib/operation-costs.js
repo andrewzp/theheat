@@ -65,7 +65,7 @@ export function projectOperationCost(row) {
           held: count(attempts.held) ? attempts.held : 0, refused: typeof attempts.refusal === "string"} : null,
     allowances: allowanceRows(row.allowances),
     requests: {total: count(requests.total) ? requests.total : null,
-      by_outcome: Object.fromEntries(OUTCOMES.map((name) => [name, count(byOutcome[name]) ? byOutcome[name] : 0])),
+      by_outcome: Object.fromEntries(OUTCOMES.map((name) => [name, count(byOutcome[name]) ? byOutcome[name] : null])),
       by_stage: stageRows(requests.by_stage), interrupted: count(requests.interrupted) ? requests.interrupted : 0,
       truncated: requests.truncated === true,
       // Requests a worker sent after this operation closed: spent, never joined. Absent on older rows.

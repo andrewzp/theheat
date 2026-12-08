@@ -44,8 +44,24 @@ test("invalid rows are dropped rather than repaired into a cost", () => {
   assert.equal(projectOperationCost(null), null)
   const odd = projectOperationCost(row({requests: {total: -1, by_outcome: {returned: "9"}}, unpriced_requests: 1.5}))
   assert.equal(odd.requests.total, null)
-  assert.equal(odd.requests.by_outcome.returned, 0)
+  assert.equal(odd.requests.by_outcome.returned, null)
   assert.equal(odd.unpriced_requests, null)
+})
+
+test("missing or conflicting operation detail cannot read as a no-request run", () => {
+  const html = requests => renderToStaticMarkup(React.createElement(CostPanel, {
+    evidence: buildCostEvidence({run_history: [{operation_costs: [row({requests})]}]}),
+  }))
+  for (const requests of [{total: 4}, {total: -1}]) {
+    assert.match(html(requests), /Request stages unavailable/)
+    assert.doesNotMatch(html(requests), /No joined requests were recorded|No requests were sent/)
+  }
+  assert.match(html({total: 0}), /No joined requests were recorded/)
+  const by_stage = {writer: {requests: 2, unsettled: 0, unknown_or_malformed: 0}}
+  assert.match(html({total: 4, by_stage}), /2 of 4 joined requests have a recorded stage/)
+  const conflicting = html({total: 1, by_stage})
+  assert.match(conflicting, /Stage counts conflict with the recorded request total/)
+  assert.doesNotMatch(conflicting, /Observed: Writer 2/)
 })
 
 test("rows persisted with run history survive a reload and render in Operations", () => {

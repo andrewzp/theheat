@@ -100,6 +100,17 @@ const ceilingLabels = {candidate_attempts: "candidate attempts (this operation)"
   daily_publication_cap: "daily publication cap", monthly_budget_watch: "monthly budget watch (alert only, not a cap)",
   invoice_ceiling: "invoice ceiling (not enforced: no invoice access)"}
 const yesNo = value => value === true ? "yes" : value === false ? "no" : "unknown"
+
+function requestStageSummary({by_stage: stages, total}) {
+  const attributed = stages.reduce((sum, stage) => sum + stage.requests, 0)
+  if (total !== null && attributed > total) return "Stage counts conflict with the recorded request total."
+  if (!stages.length) return total === 0 ? "No joined requests were recorded." : "Request stages unavailable."
+  const labels = stages.map(stage => `${label(stage.stage)} ${count(stage.requests)}`).join(", ")
+  const coverage = total === null ? " The number of joined requests is unknown."
+    : attributed < total ? ` ${count(attributed)} of ${count(total)} joined requests have a recorded stage.` : ""
+  return `Observed: ${labels}.${coverage}`
+}
+
 export function OperationCosts({rows}) {
   const note = text => h("p", {className: "runtime-note"}, text)
   if (rows === null) return null
@@ -125,7 +136,7 @@ export function OperationCosts({rows}) {
             h(Metric, {title: "Malformed responses"}, count(outcomes.malformed)),
             h(Metric, {title: "Unpriced requests"}, count(row.unpriced_requests)),
             h(Metric, {title: "Estimate-only requests"}, count(row.estimate_only_requests))),
-          row.requests.by_stage.length ? note(`Observed: ${row.requests.by_stage.map(s => `${label(s.stage)} ${count(s.requests)}`).join(", ")}.`) : note("No requests were sent."),
+          note(requestStageSummary(row.requests)),
           another.length ? note(`Another attempt allowed: ${another.map(([k, v]) => `${label(k)} ${yesNo(v)}`).join(", ")}.`) : null,
           row.requests.truncated ? note("More requests were sent than this record retains; the extra requests stay unknown.") : null,
           row.requests.late_after_close ? note(`${count(row.requests.late_after_close)} request${row.requests.late_after_close === 1 ? " was" : "s were"} sent after this operation closed (${row.requests.late_by_stage.map(s => `${label(s.stage)} ${count(s.requests)}`).join(", ") || "stage unknown"}). They are not in the counts above, are not refundable and their charges stay unknown.`) : null,
