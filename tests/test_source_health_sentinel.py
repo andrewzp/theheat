@@ -325,6 +325,7 @@ class TestRunSentinel:
         {"collection_paused": True, "late_source_evidence": [{"source": "gpm_imerg"}]},
         {"configuration_only": True, "source_count": 1},
         {"collection_paused": True, "drafted_count": False},
+        {"retention_conflict": True},
     ])
     def test_conflicting_collection_evidence_leaves_the_incident_open(self, conflict):
         report = run_sentinel({"gpm_imerg": _src(statuses=["failed"] * 5, last_error="401 Unauthorized")},

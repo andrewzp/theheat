@@ -3,7 +3,7 @@
 // color/banner logic without a JSX loader.
 
 import { reportTimestamp } from "./runtime-report.js"
-import { collectionMarker } from "./collection-history.js"
+import { collectionMarker, retainedCollectionInstant, ALERT_RUN_MODES, SAVED_RUN_MODES } from "./collection-history.js"
 
 export function postingStatePresentation(summary) {
   const unavailable = { status: "unavailable" }
@@ -112,8 +112,6 @@ export function isBotWorkflow(wf) {
 }
 
 // These modes and the age threshold mirror scripts/alerts_lane_catchup.py.
-const ALERT_MODES = new Set(["alerts", "both"])
-const BOT_RUN_MODES = new Set([...ALERT_MODES, "leaderboard", "manual_tweet", "auto_publish_due", "observed_report", "metar_report"])
 const ALERTS_HISTORY_MAX_AGE_MS = 285 * 60_000
 const RECOVERY_SNAPSHOT_MAX_AGE_MS = 60_000
 
@@ -122,15 +120,16 @@ export function recordedBotLaneStarts(runHistory, now = Date.now()) {
   let dueSender = -Infinity
   let alertsConflict = false
   for (const run of Array.isArray(runHistory) ? runHistory : []) {
-    if (!BOT_RUN_MODES.has(run?.mode)) {
+    if (!SAVED_RUN_MODES.has(run?.mode)) {
       alertsConflict = true
       continue
     }
-    const alertMode = ALERT_MODES.has(run.mode)
+    const alertMode = ALERT_RUN_MODES.has(run.mode)
     const started = reportTimestamp(run.started_at)
     if (alertMode) {
       const marker = collectionMarker(run)
-      if (marker === "conflict" || !Number.isFinite(started) || started > now) alertsConflict = true
+      if (marker === "conflict" || !Number.isFinite(now)
+          || retainedCollectionInstant(run.started_at, BigInt(Math.floor(now * 1000))) === null) alertsConflict = true
       if (marker !== "actual") continue
     } else if (run?.configuration_only === true || run?.collection_paused === true) {
       continue

@@ -556,6 +556,52 @@ def _run_retention_conflict(current: dict, incoming: dict) -> bool:
     return earlier is not None and later is not None and earlier != later
 
 
+def retain_run_history(ordered: list[dict], max_items: int = 20) -> list[dict]:
+    """Keep the latest collection evidence inside the existing run-history limit."""
+    recent = ordered[:max_items]
+    if len(ordered) <= max_items or max_items < 2:
+        return recent
+    from scripts.alerts_lane_catchup import collection_clock
+
+    now = datetime.now(UTC)
+    newest: tuple[datetime, int] | None = None
+    uncertain: int | None = None
+    future_skip: tuple[datetime, int] | None = None
+    for index, run in enumerate(ordered):
+        try:
+            clock = collection_clock(run)
+        except (ValueError, OverflowError):
+            if uncertain is None:
+                uncertain = index
+            continue
+        if clock is None:
+            continue
+        started, skipped = clock
+        if skipped:
+            if started > now and (future_skip is None or started > future_skip[0]):
+                future_skip = (started, index)
+        elif newest is None or started > newest[0]:
+            newest = (started, index)
+
+    # Preserve the actual clock and the presence of ambiguity independently.
+    # Dropping a contradiction on a sender-only save must not arm catch-up.
+    required = set()
+    if uncertain is not None:
+        required.add(uncertain)
+    elif future_skip is not None:
+        required.add(future_skip[1])
+    if newest is not None:
+        required.add(newest[1])
+    if all(index < max_items for index in required):
+        return recent
+    keep = set(required)
+    for index in range(max_items):
+        if len(keep) == max_items:
+            break
+        keep.add(index)
+    return [ordered[index] for index in sorted(keep)]
+
+
 def _merge_run_history(current: list[dict], incoming: list[dict], max_items: int = 20) -> list[dict]:
     merged: dict[str, dict] = {}
     anonymous: list[dict] = []
@@ -589,7 +635,7 @@ def _merge_run_history(current: list[dict], incoming: list[dict], max_items: int
         key=lambda run: _parse_state_timestamp(run.get("started_at") or run.get("ended_at")),
         reverse=True,
     )
-    return ordered[:max_items]
+    return retain_run_history(ordered, max_items)
 
 
 def _merge_coverage_log(current: list[dict], incoming: list[dict]) -> list[dict]:
@@ -3037,7 +3083,7 @@ def finalize_run(state: BotState, run: dict, status: str = "success", max_runs: 
     history = state.setdefault("run_history", [])
     history.insert(0, completed)
     if len(history) > max_runs:
-        state["run_history"] = history[:max_runs]
+        state["run_history"] = retain_run_history(history, max_runs)
     prune_state(state, datetime.now(UTC))
     return state
 

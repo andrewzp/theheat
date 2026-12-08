@@ -1,4 +1,5 @@
 import { decodeRuntimeReportFile, RUNTIME_REPORT_FILE } from "./runtime-report.js"
+import { collectionMarker, retainedCollectionInstant, ALERT_RUN_MODES, SAVED_RUN_MODES } from "./collection-history.js"
 import { localCommandRequest, previewConfigured } from "./draft-command-client.js"
 import { mergeUsageObservations } from "./usage-observations.js"
 import { mergePublicationControl } from "./publication-control.js"
@@ -463,9 +464,34 @@ function mergeRunHistory(current = [], incoming = [], maxItems = 20) {
     merged.set(copy.id, selected)
   })
 
-  return [...merged.values(), ...anonymous]
+  const ordered = [...merged.values(), ...anonymous]
     .sort((a, b) => parseTimestamp(b.started_at || b.ended_at) - parseTimestamp(a.started_at || a.ended_at))
-    .slice(0, maxItems)
+  const recent = ordered.slice(0, maxItems)
+  if (ordered.length <= maxItems || maxItems < 2) return recent
+  const now = BigInt(Date.now()) * 1000n
+  let newest = null
+  let uncertain = null
+  let futureSkip = null
+  for (const [index, run] of ordered.entries()) {
+    const isAlerts = ALERT_RUN_MODES.has(run.mode)
+    const start = isAlerts ? (retainedCollectionInstant(run.started_at)?.microseconds ?? null) : null
+    const marker = isAlerts ? collectionMarker(run) : "skipped"
+    if (!SAVED_RUN_MODES.has(run.mode) || marker === "conflict" || (isAlerts && start === null)) {
+      uncertain ??= index
+      continue
+    }
+    if (marker === "actual" && (newest === null || start > newest.start)) newest = { index, start }
+    if (marker === "skipped" && start !== null && start > now
+        && (futureSkip === null || start > futureSkip.start)) futureSkip = { index, start }
+  }
+  // Match the catch-up reader's two distinct witnesses across dashboard saves.
+  const required = new Set()
+  if (uncertain !== null) required.add(uncertain)
+  else if (futureSkip !== null) required.add(futureSkip.index)
+  if (newest !== null) required.add(newest.index)
+  if ([...required].every(index => index < maxItems)) return recent
+  for (let index = 0; required.size < maxItems; index++) required.add(index)
+  return [...required].sort((a, b) => a - b).map(index => ordered[index])
 }
 
 function mergeErrors(current = [], incoming = [], maxItems = 50) {

@@ -188,7 +188,7 @@ test("dashboard save keeps the latest warning and errors in sub-millisecond orde
   assert.deepEqual(saved.errors, [...failures.slice(1), latest])
 })
 
-test("dashboard state saves preserve conflicting completion evidence for expiry checks", async (t) => {
+test("dashboard state saves preserve collection evidence in bounded history", async (t) => {
   const environment = {
     THEHEAT_STATE_BACKEND: "gist", THEHEAT_DB_PATH: "", GIST_ID: "gist_123", GITHUB_TOKEN: "invented-local-fixture",
   }
@@ -214,6 +214,7 @@ test("dashboard state saves preserve conflicting completion evidence for expiry 
     return new Response("{}", { status: 200 })
   }
   const { writeStateStore } = await importFresh("lib/state-store.js")
+  const { recordedBotLaneStarts } = await importFresh("lib/automation-status.js")
   for (const conflicting of [
     { ...completed, sources: [{ source: "synthesis_fire_drought_heat", status: "failed" }] },
     { ...completed, collection_paused: true },
@@ -224,6 +225,53 @@ test("dashboard state saves preserve conflicting completion evidence for expiry 
     await writeStateStore({ run_history: [completed] })
     assert.deepEqual(saved.run_history, [{ ...completed, retention_conflict: true }])
   }
+
+  const newer = Array.from({ length: 20 }, (_, index) => ({
+    id: `noncollection_${index}`,
+    mode: index % 2 ? "auto_publish_due" : "both",
+    ...(index % 2 ? {} : { configuration_only: true }),
+    started_at: new Date(Date.parse(completed.started_at) + (index + 1) * 60_000).toISOString(),
+  }))
+  for (const anchor of [
+    completed,
+    { ...completed, retention_conflict: true },
+    { ...completed, mode: "unknown" },
+  ]) {
+    saved = { run_history: [anchor] }
+    await writeStateStore({ run_history: newer })
+    const expected = [...newer.slice(1).reverse(), anchor]
+    assert.deepEqual(saved.run_history, expected)
+    assert.equal(recordedBotLaneStarts(saved.run_history).alerts,
+      anchor === completed ? "2026-11-30T10:00:00.000Z" : null)
+    await writeStateStore({ run_history: [] })
+    assert.deepEqual(saved.run_history, expected)
+  }
+
+  const olderConflict = {
+    ...completed, id: "older_conflict", started_at: "2026-11-30T09:00:00Z", retention_conflict: true,
+  }
+  for (const older of [
+    olderConflict,
+    { ...olderConflict, mode: "local_source_result", retention_conflict: false },
+    { ...olderConflict, started_at: "2026-11-30 09:00:00Z", retention_conflict: false },
+  ]) {
+    saved = { run_history: [completed, older] }
+    await writeStateStore({ run_history: newer })
+    assert.deepEqual(saved.run_history, [...newer.slice(2).reverse(), completed, older])
+    assert.equal(recordedBotLaneStarts(saved.run_history).alerts, null)
+  }
+
+  const submillisecondLater = { ...completed, id: "microsecond_later", started_at: "2026-11-30T10:00:00.000001Z" }
+  saved = { run_history: [completed, submillisecondLater] }
+  await writeStateStore({ run_history: newer })
+  assert.deepEqual(saved.run_history, [...newer.slice(1).reverse(), submillisecondLater])
+
+  const future = { ...completed, id: "future", started_at: "2199-01-01T00:00:00Z" }
+  saved = { run_history: [olderConflict] }
+  await writeStateStore({ run_history: [...newer, future] })
+  assert.deepEqual(saved.run_history, [future, ...newer.slice(2).reverse(), olderConflict])
+  const afterFuture = Date.parse("2199-01-01T12:00:00Z")
+  assert.equal(recordedBotLaneStarts(saved.run_history, afterFuture).alerts, null)
 })
 
 test("readStateStore fetches raw gist content when state.json is truncated", async () => {

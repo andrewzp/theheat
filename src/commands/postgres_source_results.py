@@ -200,7 +200,7 @@ def prepare(authority, c, state, command, actor, *, now, editorial_policy):
     raw, fields = p._snapshot(runtime)
     receipt = authority.projections._record(c, RESULT, "run:"+payload["supply_run_id"], raw, fields)
     updated = deepcopy(state)
-    from src.state import record_source_health
+    from src.state import record_source_health, retain_run_history
     record_source_health(updated, "nhc", source_status, timestamp=value["acquisition_completed_at"],
         metrics=dict(duration_ms=value["duration_ms"], observed=len(advisories), writer_attempted=0, drafted=0))
     history = updated.setdefault("run_history", [])
@@ -209,7 +209,7 @@ def prepare(authority, c, state, command, actor, *, now, editorial_policy):
         started_at=value["acquisition_started_at"], ended_at=value["acquisition_completed_at"],
         supply_sha256=payload["supply_sha256"], runtime_input_sha256=payload["runtime_input_sha256"], result_sha256=receipt.canonical_sha256,
         sources=[dict(source="nhc", status=source_status, duration_ms=value["duration_ms"], observed=len(advisories), writer_attempted=0, drafted=0)])
-    updated["run_history"] = [row, *history][:20]
+    updated["run_history"] = retain_run_history([row, *history])
     finished = completion_clock()
     require(finished >= at, "source_clock_regressed")
     require(finished < utc_datetime(command.expires_at), "source_command_expired")

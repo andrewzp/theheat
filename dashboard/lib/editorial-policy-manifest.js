@@ -44,7 +44,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "dashboard/lib/runtime-inventory.js": "f830344e61efc5f05908f44fc523e40de5256d094ceb41cdbd627934b4091321",
     "dashboard/lib/runtime-report.js": "bd1b84fa6f874ae831f348554fc54cc4af9aee396aebc8d85fd0cbc83e89b9d9",
     "dashboard/lib/saved-claim-evidence.js": "4ae8ac7b809fdf97bdcc1af489cdf63188d3276256f871bab5feffcfd98bf5ec",
-    "dashboard/lib/state-store.js": "164cec4bc262dfefe8e4b8cc1177a535004a7667e87a5ec3a91b35b472956831",
+    "dashboard/lib/state-store.js": "3c4bc93186bda3d5356b6c5c277a9305e35fd079def7831abfa41ea6d2b3076e",
     "dashboard/lib/temperature-media-timing.js": "00d8c9fb5e595bfe0cf0436a5fa330c2715d90679a9868345e02a385c674e191",
     "data/cities.csv": "f44979e72a1023ba77555264a961ef64db53bff686655acb8cce28b88542f5f8",
     "data/country_codes.json": "563fd9c963633bb169c88bac593ec0ccb4694e31ae0613e37d31d1c07e276a9d",
@@ -84,14 +84,14 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/postgres_delivery.py": "b34759f2ce090d7befabe6b719ffd63643d70d81235af10495e15390c02c4359",
     "src/commands/postgres_editor_media.py": "a42e8d59b174c2a10e07c37d30af1dc8db50b0565ebd2d766057176537d16cf7",
     "src/commands/postgres_fews_rank_map.py": "3b38ce5b6275776779fb9e6ddac420ae346e0b5231585c89b620ff317332c40c",
-    "src/commands/postgres_ghcn_source_results.py": "fc06f61b007c003e299f78dac9be51b03db74a1d65569a59e0c407eb243eab42",
+    "src/commands/postgres_ghcn_source_results.py": "0afb5e3bbcdce8559eb452fa31be048998138fda0e1dcc9f2b412a5cd2ff86ec",
     "src/commands/postgres_important_variants.py": "eca11e40c09b5dbaf3ab50c8b5fa215067538cf3c4a77e4a32477d8260896002",
     "src/commands/postgres_media.py": "653e260f94841b0fbc7f16d457c810cbd520834c93e5117cf30026bdf8309171",
     "src/commands/postgres_media_commands.py": "e7a115fe423e35c130df4648be2d8634161edfa1f36078082b29f4484f4e67bd",
     "src/commands/postgres_published_media.py": "bf34d53dd3b52cb00b81542d864787b056943e64ec5c1ccaa652876d5083143c",
     "src/commands/postgres_report_development.py": "2aecabfbb2c5599c335115bf01352c68ef84c82ada8e47dcd4a8b55f3408a0b9",
     "src/commands/postgres_revision_checks.py": "beb3cb00270862b05274e070ea8574deaecabab92b53a29eab673592b02801cb",
-    "src/commands/postgres_source_results.py": "ae478a315644970b0f6f69dce86ff1fd331c80ea3523154867510c465ce80a67",
+    "src/commands/postgres_source_results.py": "07891ec8f1a38c3d3f96650990e000fef7d1ab3c4122c70a624ea319cf0bac32",
     "src/commands/postgres_sourced_generation.py": "b7f4dc2c2f5a44c539ee6933c1b10a501cbc7f32fdcc07244994a1f0cd2a0fd5",
     "src/commands/postgres_stage_revision_checks.py": "0f41aadedddba2ec242cb2e3a87e8fb143e5109d961bf756298f33466ad90ddd",
     "src/commands/postgres_sync_checks.py": "2e8bcc42b86bb5379156fe491266514c8d876de24a9ab6c38180d8308283f902",
@@ -286,7 +286,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/posting/twitter.py": "e4a18de7c968b1f53edf008979c937bcc0d296f8230b2f2ea43c94d8ea4a47e5",
     "src/posting/x_media.py": "bb1eedb176b4508fb261788151a5c823860c99cb804c0820ba6695d6b0754cb4",
     "src/runtime_inventory.py": "05370b7b1812a1a5bb17256bd9a5fbc2c3b58690f07acd8c42a418fb2b59bf4b",
-    "src/state.py": "2c4dbd69ddc4a7744efe87e69f39baf1049a9fb1a77df46f0271d033087afb6c",
+    "src/state.py": "afb490eb9ae78da9813d945fbca615689f382265bf352cfc393be1c9124c0584",
     "src/storage/cyclone_supply.py": "5bb79fe881f4453c4d526e855fd82ec18f787a77cdd9a89214270259ddaa0f8d",
     "src/storage/fire_episodes.py": "c77e1fd8defe4e1916b5e73e6ebbcdc6ca52dec7324dbc5b6482eeb41c80644b",
     "src/storage/ghcn_runtime_inputs.py": "bd8d06145e6385c7a92893162c5d82a7f3c82e9cc72999fe43efa3adabe8a6ac",
@@ -365,5 +365,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "83b67ca65e8101c2e1721ea60bc6aa002c7c62b2edc4ca344b6037e1af87b4b2"
+  "source_sha256": "2fde9bcb26ce491aa6bf5eb675dd5af5f17efa8bb1d2bc50605b5cde31529d90"
 }
