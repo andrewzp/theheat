@@ -25,9 +25,18 @@ test("four distinct dated receipts meet the recorded goal; flags, approvals and 
     { status: "posted", posted_at: "2026-11-24T11:00:00Z" }, { status: "approved" }])
   const before = structuredClone(value), result = read(value)
   assert.equal(result.target_per_day, 4)
+  assert.equal(result.target_max_per_day, 6)
   assert.deepEqual(result.today, { status: "recorded", minimum_count: 4, uncertain_receipt_count: 0, target_met: true })
   assert.equal(result.last_24h.minimum_count, 4)
   assert.deepEqual(value, before)
+})
+
+test("a seven-post day exceeds the goal and uncertain dates can leave the range unknown", () => {
+  const confirmed = Array.from({ length: 7 }, (_, i) => draft(String(10001 + i)))
+  assert.equal(read(state(confirmed)).today.target_met, false)
+  assert.equal(read(state(confirmed.slice(0, 6))).today.target_met, true)
+  assert.equal(read(state([...confirmed.slice(0, 6), draft("11000", null)])).today.target_met, null)
+  assert.equal(read(state([...confirmed.slice(0, 2), draft("11000", null)])).today.target_met, null)
 })
 
 test("an empty retained inventory records zero; absent or malformed collections cannot", () => {
@@ -274,7 +283,7 @@ test("partial evidence preserves a supported lower bound and never awards an uns
   assert.equal(result.today.status, "partial")
   assert.equal(result.today.minimum_count, 1)
   assert.equal(result.today.target_met, null)
-  assert.equal(read({ drafts: Array.from({ length: 4 }, (_, i) => draft(String(10001 + i))) }).today.target_met, true)
+  assert.equal(read({ drafts: Array.from({ length: 4 }, (_, i) => draft(String(10001 + i))) }).today.target_met, null)
 })
 
 test("a supported platform creation time resolves local acknowledgement dates through the real outcome reader", () => {
@@ -459,10 +468,10 @@ test("the actual panel displays the goal and supported counts without changing p
   const before = structuredClone(input)
   const health = buildProductHealth(input, { now })
   const html = renderToStaticMarkup(React.createElement(ProductHealthPanel, { health }))
-  assert.match(html, /Goal: 4 per day/)
+  assert.match(html, /Goal: 4–6 per day/)
   assert.match(html, /Today \(UTC\): 1 · Last 24 hours: 2/)
   assert.match(html, /Last seven completed UTC days/)
-  assert.match(html, /datetime="2026-11-23">2026-11-23<\/time> · 1 · Below goal/i)
+  assert.match(html, /datetime="2026-11-23">2026-11-23<\/time> · 1 · Below range/i)
   assert.match(html, /Drafts and send attempts are not posts/)
   assert.deepEqual(input, before)
   const unknown = renderToStaticMarkup(React.createElement(ProductHealthPanel, { health: buildProductHealth({}, { now }) }))

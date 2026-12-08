@@ -211,6 +211,7 @@ export function buildWeeklyReview({state, feedbackRecords = null, asOf, costReco
       weekly_total_usd:null,all_in_total_usd:null,provider_invoice_usd:null,cost_per_post_usd:null,budget_enforced:false},
     operational_context:{scope:"Existing retained projections retain their own windows; not a complete weekly census or health certificate.",
       publication_cadence:{target_per_day:health.publication_cadence.target_per_day,
+        target_max_per_day:health.publication_cadence.target_max_per_day,
         completed_utc_days:health.publication_cadence.completed_utc_days},
       milestones:Object.fromEntries(Object.entries(health.milestones).map(([k,v])=>[k,{status:v.status,at:v.at,age_hours:v.age_hours}])),
       queue:Object.fromEntries(["status","waiting_count","pending_count","approved_count","unresolved_publish_count","oldest_waiting_at","unknown_age_count"].map(k=>[k,health.queue[k]])),
@@ -226,6 +227,8 @@ export function buildWeeklyReview({state, feedbackRecords = null, asOf, costReco
 
 function completedDayTable(cadence) {
   if (!cadence?.completed_utc_days?.length) return ""
+  const targetLabel = cadence.target_max_per_day == null ? cadence.target_per_day
+    : `${cadence.target_per_day}–${cadence.target_max_per_day}`
   const rows = cadence.completed_utc_days.map(day => {
     const recorded = day.status === "recorded" ? String(day.minimum_count)
       : day.minimum_count > 0 ? `At least ${day.minimum_count}` : "Unknown"
@@ -234,7 +237,7 @@ function completedDayTable(cadence) {
   })
   return "## Completed UTC days\n\n" +
     "Dates use the platform creation time when supported and the saved confirmation time otherwise. The current UTC day is excluded.\n\n" +
-    `| UTC day | Recorded X posts | ${cadence.target_per_day} per day met |\n| --- | --- | --- |\n${rows.join("\n")}\n\n`
+    `| UTC day | Recorded X posts | ${targetLabel} per day met |\n| --- | --- | --- |\n${rows.join("\n")}\n\n`
 }
 
 function impressionComparisonTable(comparison) {

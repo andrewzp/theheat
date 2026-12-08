@@ -105,6 +105,7 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
   // aliases prevents double-counting; it does not repair a missed association.
   for (const receipt of receipts.values()) if (receipt.noncanonical || receipt.attemptConflict) receipt.invalid = true
 
+  const targetMin = 4, targetMax = 6
   function window(lower, upper = null) {
     let count = 0, unknown = 0
     for (const receipt of receipts.values()) {
@@ -116,9 +117,11 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
       else if (inside.some(Boolean)) unknown++
     }
     const complete = known && unknown === 0
+    const inRange = known && count >= targetMin && count + unknown <= targetMax
+    const outsideRange = count > targetMax || (complete && count < targetMin)
     return { status: complete ? "recorded" : !known && count === 0 ? "unknown" : "partial",
       minimum_count: count, uncertain_receipt_count: unknown,
-      target_met: count >= 4 ? true : complete ? false : null }
+      target_met: inRange ? true : outsideRange ? false : null }
   }
 
   const dated = [...receipts].filter(([, row]) => !truncated && !row.invalid && row.times.size === 1)
@@ -132,7 +135,8 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
     const lower = start - BigInt(7 - index) * DAY
     return { date_utc: new Date(Number(lower / 1000n)).toISOString().slice(0, 10), ...window(lower, lower + DAY) }
   })
-  const cadence = { schema_version: 1, target_per_day: 4, date_utc: date, as_of: new Date(clock).toISOString(),
+  const cadence = { schema_version: 1, target_per_day: targetMin, target_max_per_day: targetMax,
+    date_utc: date, as_of: new Date(clock).toISOString(),
     inventory_known: known, scan_truncated: truncated, retained_receipt_count: receipts.size, invalid_id_records: invalidIds,
     uncertain_time_receipts: undated, today: window(start), last_24h: window(latest - DAY), completed_utc_days: completedDays,
     latest_dated_receipt: last ? { status: "recorded", tweet_id: last.tweet_id, at,
@@ -140,7 +144,7 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
       evidence: "retained_publication_receipt", uncertain_time_receipts: undated }
       : { status: "unknown", at: null, age_hours: null, uncertain_time_receipts: undated },
     notes: ["Recorded X post IDs only; drafts, posted flags and send attempts are not posts. Supported platform creation dates take precedence; otherwise dates describe saved local confirmations. This is retained evidence, not a complete platform history or a live check.",
-      "The four-post goal does not change publication, selection or spending limits. Missing or conflicting dates and conflicting receipt IDs stay uncertain."] }
+      "The daily goal measures volume. Missing or conflicting dates and conflicting receipt IDs stay uncertain."] }
   return { cadence, outcomes }
 }
 

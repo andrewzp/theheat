@@ -23,14 +23,15 @@ function PostingCadence({ value }) {
     return String(window.minimum_count)
   }
   return h("div", { className: "runtime-note", "aria-label": "Recorded X posting cadence" },
-    h("p", null, "X posts · Goal: 4 per day"),
+    h("p", null, `X posts · Goal: ${value.target_per_day}–${value.target_max_per_day} per day`),
     h("p", null, `Today (UTC): ${amount(value.today)} · Last 24 hours: ${amount(value.last_24h)}`),
     Array.isArray(value.completed_utc_days) && value.completed_utc_days.length
       ? h("details", null,
         h("summary", null, "Last seven completed UTC days"),
         h("ul", null, value.completed_utc_days.map(day => h("li", { key: day.date_utc },
           h("time", { dateTime: day.date_utc }, day.date_utc), " · ", amount(day),
-          day.target_met === true ? " · Goal met" : day.target_met === false ? " · Below goal" : " · Goal unverified"))),
+          day.target_met === true ? " · Within range" : day.target_met === false
+            ? (day.minimum_count > value.target_max_per_day ? " · Above range" : " · Below range") : " · Range unverified"))),
         h("p", null, "Dates use the platform creation time when supported and the saved confirmation time otherwise."))
       : null,
     h("p", null, "Saved X receipts only. Drafts and send attempts are not posts."),

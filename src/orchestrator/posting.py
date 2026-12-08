@@ -33,7 +33,8 @@ from src.editorial.revisions import (
 )
 
 
-_DEFAULT_MIN_TWEET_SPACING_MIN = 15
+_DEFAULT_MIN_TWEET_SPACING_MIN = 120
+_AUTOMATIC_DAILY_CAP = 6
 
 
 def _current_manual_report(draft, *, live):
@@ -392,6 +393,23 @@ def _last_posted_at(bot_state: BotState):
         posted_at = _parse_iso_utc(draft.get("posted_at"))
         if posted_at is not None and (last_post is None or posted_at > last_post):
             last_post = posted_at
+    # A confirmed send can outlive its draft or belong to an earlier revision.
+    attempts = list(_publish_ledger(bot_state).values())
+    visited: set[int] = set()
+    while attempts:
+        row = attempts.pop()
+        if not isinstance(row, dict) or id(row) in visited:
+            continue
+        visited.add(id(row))
+        conflicts = row.get("attempt_conflicts")
+        if isinstance(conflicts, list):
+            attempts.extend(conflicts)
+        if row.get("phase") != "confirmed" or not row.get("tweet_id"):
+            continue
+        raw_time = row.get("confirmed_at")
+        confirmed_at = _parse_iso_utc(raw_time) if isinstance(raw_time, str) else None
+        if confirmed_at is not None and (last_post is None or confirmed_at > last_post):
+            last_post = confirmed_at
     return last_post
 
 
@@ -902,14 +920,16 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
 
     spacing = _min_tweet_spacing()
     for idx, draft in enumerate(due_drafts):
+        cap_reached = not state.check_daily_cap(bot_state, cap=_AUTOMATIC_DAILY_CAP)
         last_post = _last_posted_at(bot_state)
-        if last_post is not None and _utc_now() - last_post < spacing:
+        if cap_reached or (last_post is not None and _utc_now() - last_post < spacing):
             deferred = sum(
                 1 for remaining in due_drafts[idx:]
                 if remaining.get("status") == "pending"
             )
-            print(f"[posting] spacing guard: deferring {deferred} due drafts")
-            outcomes["spacing_deferred"] += deferred
+            guard = "daily cap" if cap_reached else "spacing"
+            print(f"[posting] {guard} guard: deferring {deferred} due drafts")
+            outcomes["daily_cap_deferred" if cap_reached else "spacing_deferred"] += deferred
             break
 
         if _publish_intent_in_progress(draft, bot_state):

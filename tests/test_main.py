@@ -2155,6 +2155,50 @@ class TestProcessDueDrafts:
         mock_post.assert_called_once_with(state["drafts"][1], state)
         assert result["drafts"][1]["status"] == "posted"
 
+    @pytest.mark.parametrize("elapsed_minutes,can_send", [(119, False), (120, True)])
+    @patch("src.main.post_approved", return_value="posted")
+    @patch("src.main.run_safety_pipeline", return_value=(True, None))
+    def test_default_spacing_uses_confirmation_without_a_retained_draft(
+        self, mock_safety, mock_post, elapsed_minutes, can_send, monkeypatch,
+    ):
+        monkeypatch.delenv("THEHEAT_MIN_TWEET_SPACING_MIN", raising=False)
+        now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+        bot_state = _fresh_state()
+        draft = self._due_auto_draft("draft_1", "Queued draft 1")
+        bind_reviewed_draft(draft)
+        bot_state["drafts"] = [draft]
+        bot_state["publish_ledger"] = {
+            "earlier": {
+                "phase": "confirmed", "tweet_id": "122", "confirmed_at": (now - timedelta(hours=4)).isoformat(),
+                "attempt_conflicts": [{"phase": "confirmed", "tweet_id": "123", "confirmed_at": (
+                    now - timedelta(minutes=elapsed_minutes)
+                ).isoformat()}],
+            },
+            "unknown": {"phase": "unknown", "confirmed_at": now.isoformat()},
+        }
+        with patch("src.main._utc_now", return_value=now):
+            process_due_drafts(bot_state)
+
+        assert mock_post.call_count == mock_safety.call_count == int(can_send)
+        assert draft["status"] == ("posted" if can_send else "pending")
+
+    @patch("src.main.post_approved")
+    @patch("src.main.run_safety_pipeline")
+    def test_automatic_daily_cap_defers_due_draft_before_safety(self, mock_safety, mock_post, capsys):
+        bot_state = _fresh_state()
+        bot_state["daily_tweet_count"] = {date.today().isoformat(): 6}
+        draft = self._due_auto_draft("draft_1", "Queued draft 1")
+        bind_reviewed_draft(draft)
+        bot_state["drafts"] = [draft]
+        before = deepcopy(draft)
+
+        process_due_drafts(bot_state)
+
+        mock_safety.assert_not_called()
+        mock_post.assert_not_called()
+        assert draft == before
+        assert "daily_cap_deferred=1" in capsys.readouterr().out
+
     @patch.dict("os.environ", {"THEHEAT_MIN_TWEET_SPACING_MIN": "60"})
     @patch("src.main.post_approved")
     @patch("src.main.run_safety_pipeline")
