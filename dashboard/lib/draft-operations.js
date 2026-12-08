@@ -105,6 +105,13 @@ export async function applyDraftAction(draft, state, { runtimeReport = null, act
     fail("This report is retained for local review only.", 409, "hko_daily_review_only")
   }
   const editorialPolicy = dashboardEditorialPolicy(state, { runtimeReport })
+  const sourceBundle = draft.review_context?.two_bot?.bundle
+  if (["approve", "auto_approve"].includes(action)
+      && (draft.type === "observed_river_stage" || sourceBundle?.signal_kind === "observed_river_stage"
+        || Object.hasOwn(sourceBundle?.raw_signal_dump ?? {}, "nwps_observed_stage")
+        || Object.hasOwn(sourceBundle?.raw_signal_dump ?? {}, "nwps_observed_stage_capture_sha256"))) {
+    fail("This gauge comparison is available for review only.", 409, "nwps_observed_stage_review_only")
+  }
   if (["review", "approve", "auto_approve"].includes(action)
       && observedWeatherHold(draft, editorialPolicy.policy?.flags?.observed_weather_only)) {
     fail(OBSERVED_WEATHER_MESSAGE, 409, "editorial_forecast_excluded")

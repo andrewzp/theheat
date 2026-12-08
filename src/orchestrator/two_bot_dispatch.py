@@ -105,6 +105,18 @@ def _try_two_bot_draft(
             kill_stage="bundle_retention", kill_reason=str(exc),
             summary=getattr(bundle, "where", None) or city or None)
         return False
+    from src.data import nwps_observed_stage
+    if legacy_type == nwps_observed_stage.KIND or nwps_observed_stage.is_stage_bundle(bundle):
+        hold = None
+        if (getattr(bundle, "signal_kind", None) != nwps_observed_stage.KIND
+                or legacy_type != nwps_observed_stage.KIND or event_id != bundle.event_id):
+            hold = "nwps_observed_stage_identity_changed"
+        elif generation_client is not None:
+            hold = "nwps_observed_stage_command_unsupported"
+        if hold:
+            if result_out is not None:
+                result_out.update(kill_stage="river_stage_source", kill_reason=hold)
+            return False
     if (getattr(bundle, "signal_kind", None) in ("official_warning", "nhc_advisory")
         or str(getattr(bundle, "event_id", "")).startswith(("official_warning:", "nhc_advisory:"))):
         from src.editorial.official_warning import WarningHold

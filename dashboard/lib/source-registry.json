@@ -557,7 +557,9 @@
       "claim_limit": "Model discharge is not an observed gauge height; retain the serving leg and units.",
       "evidence_files": [
         "src/orchestrator/sources/river_gauges.py",
-        "src/data/river_gauges.py"
+        "src/data/river_gauges.py",
+        "src/data/usgs_water_data.py",
+        "src/data/nwps_observed_stage.py"
       ]
     },
     {
@@ -783,6 +785,7 @@
     "src/data/nino12_monthly_contract.py": "d2fb0b7d8ff4bd76ec2ac35c5572581dac9a98ab3fb7051c7aff3120f40373b5",
     "src/data/nsidc_snow.py": "ab75c73ec88130ae5805b1c5cf33a9b3912922c74da72b281b34d9cb9c7ae535",
     "src/data/nwps_major_forecasts.py": "2ca37dd5e8f7162c4b9feb1c49ab1804fae38c8183d50fe3c02850308c72fef5",
+    "src/data/nwps_observed_stage.py": "8fa2bbdfa1d0f696e56a4c0b12cf95b5f22d75ea618dab6fe9522d30b6fc18ae",
     "src/data/nws_alerts.py": "9ef63f03250055f5f9c5baab22885f16aa873fbfd176edf1985a1fd6617099bf",
     "src/data/nws_completed_rainfall.py": "3fbb9bd5c3673cae7d96cebd6401529cd1f3f0bf4b80dade196d80692a468a89",
     "src/data/nws_daily_climate.py": "390df2fb6b0bbf44a8009c1fe64b3dfc69dd5c10c52eb4e437d6a79c7cc0abca",
@@ -794,11 +797,12 @@
     "src/data/rainfall_grid.py": "b4698e08e469c04401fe93aae42186c680565f306059cdf29f4ded5b09b2544e",
     "src/data/reanalysis_anomaly.py": "396755069ccecfe73a17f3dd7a51d1b1a1d7e5ab6172d3826b440af14426b1fa",
     "src/data/regional_observations.py": "468f4603ecb4b7ca1d360d85633cb8347a030338f7273c9a9fee0df5f62d7b13",
-    "src/data/river_gauges.py": "8468d2c22b4386bf1c430f2b05d643a3c67cc1210e51dcb84014b2de4b7ed208",
+    "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "d3dd5e443cf457f5392e8a755f38a546c73581983479109350c3c9ccb78a0c3c",
+    "src/data/source_registry.py": "5126ec7b82a8e2717741cdb90de535f449baea940ae07d9b1627d3c31671a669",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
+    "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
     "src/editorial/nhc_advisory.py": "ffa814251ed31011de5642d9fc3fc1a4aec92ea7ddd82d0a733ce49741400f7b",
     "src/editorial/nhc_advisory_runtime.py": "aae58135f5f89026b01b9bcfe0e873bc48bbf25694d412af80643be23c9d242c",
@@ -838,7 +842,7 @@
     "src/orchestrator/sources/ozone_hole.py": "2eb954d7c1a529c5a04c27711888eabb5df814f791feb2ec0885c75bdcadf623",
     "src/orchestrator/sources/reanalysis_anomaly.py": "4d69825455870e1adeddbd106d3cccb5875cbd0ea36305bd9a01ae7d1518dde8",
     "src/orchestrator/sources/regional_observed.py": "cf1b77d8927abfca2fbdb924ebca9a1521a2cf75ad9449bb778ab4155213172c",
-    "src/orchestrator/sources/river_gauges.py": "cf8e08b50ce78297f1138319a0f8ac91b91bcfc08c597538b011934fb80ae943",
+    "src/orchestrator/sources/river_gauges.py": "970c18abfb91c2422410fcb21142fb6807ac191a459f2b671aa7e2aeea359efa",
     "src/orchestrator/sources/sea_ice.py": "5160beb235d00b6dcc91653bd41712c165d6c713ea9b76af08e3ca13ac2057dd",
     "src/orchestrator/sources/synthesis.py": "e1e101948dde8a2ac07be65d78e37ed0cd8e080c43523ea0ded1b1071cd31522",
     "src/orchestrator/sources/usgs_quakes.py": "8ce82d003a52235fb92750c9f1e5450a672ff942ab71268a78d77f2ac8aa5c05",
@@ -847,5 +851,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "c97385a95d40a3f4be0484f00be08090eafd6e4316a34393179817f230b1bbaa"
+  "registry_sha256": "f25e0c1000088d88cb59ee073fc0b8d062c1b200b7bd39cecf57147a8847f3c8"
 }

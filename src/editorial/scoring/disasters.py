@@ -284,6 +284,7 @@ def score_river_flood(
     above_by_ft: float | None = None,
     *,
     discharge_ratio: float | None = None,
+    observed_category: str | None = None,
 ) -> EditorialScore:
     if discharge_ratio is not None:
         reasons = [
@@ -304,7 +305,9 @@ def score_river_flood(
 
     above_ft = float(above_by_ft or 0.0)
     reasons = [f"{above_ft:.1f}ft above flood stage"]
-    if above_ft >= 5:
+    if observed_category is not None:
+        reasons.append(f"NOAA observed {observed_category} flood stage at the gauge")
+    elif above_ft >= 5:
         reasons.append("major river flood exceedance")
     return _build_score(
         "river_flood",

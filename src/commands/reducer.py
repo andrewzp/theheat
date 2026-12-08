@@ -135,9 +135,12 @@ def reduce_command(state: dict, command: Command, principal: Principal, *, now: 
             draft["review_binding"].update(reviewed_at=at, reviewer=principal.subject, reason=payload["reason"], command_id=command.command_id)
         elif action in {"approve_revision", "schedule_revision"}:
             from src.commands.hko_daily_generation import review_target as review_only_hko
+            from src.data.nwps_observed_stage import review_only as river_stage_review_only
 
             if review_only_hko(draft):
                 raise CommandError("hko_daily_review_only", "This report is retained for local review only")
+            if river_stage_review_only(draft):
+                raise CommandError("nwps_observed_stage_review_only", "This gauge comparison is available for review only")
             if not review_is_current(draft, policy=editorial_policy):
                 raise CommandError("review_required", "Review this exact text against its source evidence first")
             if action == "schedule_revision":

@@ -132,6 +132,8 @@ POLICY_FILES = (
     "src/data/nwps_major_forecasts.py", "src/two_bot/intern/nwps_forecast.py",
     "src/media/nwps_capture.py", "src/media/gist_nwps_media.py", "src/media/nwps_forecast_png.py",
     "src/data/river_gauges.py", "src/orchestrator/sources/river_gauges.py", "src/editorial/scoring/disasters.py",
+    "src/data/nwps_observed_stage.py",
+    "src/data/usgs_water_data.py",
     "src/data/regional_observations.py", "src/orchestrator/sources/regional_observed.py",
     "src/data/ghcn.py", "src/data/ghcn_archive_order.py", "src/data/ghcn_discovery.py", "src/data/ghcn_format.py",
     "src/data/ghcn_publication.py", "src/data/gdacs.py", "src/data/nhc.py", "src/data/cyclones.py",

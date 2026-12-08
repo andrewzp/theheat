@@ -71,6 +71,20 @@ async function withStore(drafts, run, options = {}) {
 function expected(draft) { return { ...draftIdentity(draft), decision_revision: draft.decision_revision ?? 0 } }
 function request(draft, action, more = {}) { return { draftId: draft.id, action, expectedRevision: expected(draft), ...more } }
 
+test("observed river comparisons stay out of both Gist approval paths", async () => {
+  const draft = fixture()
+  draft.review_context.two_bot.bundle.raw_signal_dump = { nwps_observed_stage: { product: "noaa_nwps.gauge_observed_stage" } }
+  await withStore([draft], async ({ post, writes, dispatches }) => {
+    for (const action of ["approve", "auto_approve"]) {
+      const result = await post(request(draft, action))
+      assert.equal(result.status, 409)
+      assert.equal(result.body.code, "nwps_observed_stage_review_only")
+    }
+    assert.equal(writes(), 0)
+    assert.deepEqual(dispatches, [])
+  })
+})
+
 function timedNws(now = Date.now()) {
   const draft = nwsDraft(), source = draft.review_context.two_bot.bundle.raw_signal_dump.source_evidence
   draft.created_at = new Date(now).toISOString()

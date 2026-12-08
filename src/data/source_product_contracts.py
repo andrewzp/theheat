@@ -33,13 +33,17 @@ OCEAN_RECORD_SCHEMA = "theheat.source-product-contracts/v11"
 _NOAA_ONLY_V11_SHA256 = "bbe9bb57b551a8a5b97f3220e6c1ecfcc7bb7e8fbdb02bdac013cb644485d626"
 C3S_DAILY_SCHEMA = "theheat.source-product-contracts/v12"
 C3S_ATTRIBUTION_SCHEMA = "theheat.source-product-contracts/v13"
-SCHEMA = "theheat.source-product-contracts/v14"
+AWC_COLLECTION_SCHEMA = "theheat.source-product-contracts/v14"
+SCHEMA = "theheat.source-product-contracts/v15"
 _SCHEMAS = frozenset({LEGACY_SCHEMA, PREVIOUS_SCHEMA, GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA,
                       CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA,
-                      COMPLETED_RAINFALL_SCHEMA, OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA})
+                      COMPLETED_RAINFALL_SCHEMA, OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA,
+                      AWC_COLLECTION_SCHEMA, SCHEMA})
 _EXPANDED_INVENTORY_SCHEMAS = frozenset({NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
                                        FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, COMPLETED_RAINFALL_SCHEMA,
-                                       OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA})
+                                       OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA,
+                                       AWC_COLLECTION_SCHEMA, SCHEMA})
+_OBSERVED_RIVER_PRODUCTS = frozenset({"river_gauges.usgs_v1_gage_height", "river_gauges.nwps_observed_stage"})
 _DISCOVERY_PRODUCT = "open_meteo_extreme_signals.ghcn_daily_access_hints"
 _ARCHIVE_OBSERVATIONS = "open_meteo_extreme_signals.ghcn_archive_observations"
 _V5_PRODUCTS = frozenset({_DISCOVERY_PRODUCT, _ARCHIVE_OBSERVATIONS})
@@ -155,7 +159,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             _NIFC_ITEM_DOC)
     elif (schema in {GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
                      FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, COMPLETED_RAINFALL_SCHEMA,
-                     OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}
+                     OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, AWC_COLLECTION_SCHEMA, SCHEMA}
           and product_id in {"gpm_imerg.imerg_late_opendap", "gpm_imerg.imerg_late_grid_datapool"}):
         if (leg.provider, leg.upstream) != ("nasa_gesdisc", "nasa_gesdisc.gpm_3imergdl_07"):
             return fields
@@ -173,7 +177,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             _GPM_DAILY_DOC, _GPM_POLICY_DOC, checked_at=_GPM_CHECKED_AT)
     elif (schema in {GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
                      FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, COMPLETED_RAINFALL_SCHEMA,
-                     OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}
+                     OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, AWC_COLLECTION_SCHEMA, SCHEMA}
           and product_id in {"open_meteo_extreme_signals.ghcn_daily",
                              "open_meteo_extreme_signals.ghcn_station_history", _ARCHIVE_OBSERVATIONS}):
         upstream = ("noaa_ncei.ghcn_daily_superghcnd_diff" if product_id.endswith(".ghcn_daily")
@@ -186,7 +190,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "Values and QC flags can change after archive-quality inputs arrive; no publication-time certainty.",
             _GHCN_DAILY_DOC, checked_at=_GHCN_CHECKED_AT)
         if schema in {GHCN_REUSE_SCHEMA, COMPLETED_RAINFALL_SCHEMA, OCEAN_RECORD_SCHEMA,
-                      C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}:
+                      C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, AWC_COLLECTION_SCHEMA, SCHEMA}:
             fields["reuse_rights"] = _provider_fact(
                 "partial", "GHCN-Daily requests citation of the dataset version, subset and access date. "
                 "Its hosted documentation describes non-commercial use alongside international commercial-use/re-export restrictions.",
@@ -196,7 +200,8 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
                 "source truth, claim permission or publication activation is established.",
                 _GHCN_USE_DOC, _GHCN_README_DOC, checked_at=_GHCN_USE_CHECKED_AT)
     elif (schema in {CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA,
-                     COMPLETED_RAINFALL_SCHEMA, OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}
+                     COMPLETED_RAINFALL_SCHEMA, OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA,
+                     AWC_COLLECTION_SCHEMA, SCHEMA}
           and product_id in {"ocean_sst_anomaly.coastwatch_erddap", "ocean_sst_anomaly.noaa_star_nc"}):
         if (leg.provider, leg.upstream) != ("noaa_crw", "noaa_crw.ssta_daily_v3_1"):
             return fields
@@ -206,7 +211,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "or a freshness, access or uptime guarantee.",
             _CRW_SSTA_DOC, checked_at=_CRW_CHECKED_AT)
     if (schema in {CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, COMPLETED_RAINFALL_SCHEMA,
-                   OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}
+                   OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, AWC_COLLECTION_SCHEMA, SCHEMA}
             and product_id in _CRW_REUSE_PRODUCTS
             and (leg.provider, leg.upstream) == ("noaa_crw", _CRW_REUSE_PRODUCTS[product_id])):
         fields["reuse_rights"] = _provider_fact(
@@ -218,7 +223,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "No service access, quota, cost, scientific qualification or publication activation is established.",
             _CRW_REUSE_DOC, checked_at=_CRW_REUSE_CHECKED_AT)
     if (schema in {FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, COMPLETED_RAINFALL_SCHEMA,
-                   OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}
+                   OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, AWC_COLLECTION_SCHEMA, SCHEMA}
             and product_id in _FIRMS_AREA_PRODUCTS
             and (leg.provider, leg.upstream) == ("nasa_firms", _FIRMS_AREA_PRODUCTS[product_id])):
         fields["provider_quota"] = _provider_fact(
@@ -229,7 +234,8 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "cost guarantee or current availability. This quota does not grant source qualification, "
             "reuse rights or independent serving hosts.",
             _FIRMS_AREA_DOC, checked_at=_FIRMS_CHECKED_AT)
-    if (schema in {C3S_ATTRIBUTION_SCHEMA, SCHEMA} and product_id == f"{_C3S_DAILY_SOURCE}.finalized_streak"
+    if (schema in {C3S_ATTRIBUTION_SCHEMA, AWC_COLLECTION_SCHEMA, SCHEMA}
+            and product_id == f"{_C3S_DAILY_SOURCE}.finalized_streak"
             and (leg.provider, leg.upstream) == ("copernicus_c3s", "copernicus_c3s.era5_global_daily_archive")):
         fields["provider_cadence"] = _provider_fact(
             "documented", "Climate Pulse usually updates daily before 06:00 UTC.",
@@ -856,10 +862,29 @@ LEGS += (
             "Instantaneous gauge height", "Configured US river stations.", "ft gauge height",
             "USGS NWIS instantaneous values.", ("src/data/river_gauges.py:_fetch_river_levels_primary",),
             chain="river_gauges"),
+    _single("river_gauges", "usgs_v1_gage_height", "usgs_nwis", "usgs_nwis.wdfn_latest_continuous", "observed_station",
+            "USGS Water Data v1 gage height", "Configured US river stations.", "ft gauge height",
+            "USGS latest continuous observation and exact instantaneous time-series metadata.",
+            ("src/data/usgs_water_data.py:fetch_latest_gage_heights",),
+            restrictions=("region_sample_not_census",), status="conditional", chain="river_gauges_v1",
+            time_limit="Exact UTC observation from the current or preceding two UTC dates.",
+            disposition="Default-off acquisition. The optional NWPS review uses the USGS point as an identity, time and value guard.",
+            bound="One metadata and one observation GET, each one complete page, no retries or redirects."),
     _single("river_gauges", "nwps_flood_stage", "noaa_nwps", "noaa_nwps.gauge_flood_categories",
             "official_reference", "NWPS flood categories", "Configured US river stations.", "ft stage thresholds",
             "NOAA NWPS gauge flood categories.", ("src/data/river_gauges.py:_fetch_flood_stages",),
             chain="river_gauges", role="reference"),
+    _single("river_gauges", "nwps_observed_stage", "noaa_nwps", "noaa_nwps.gauge_observed_stage",
+            "official_reference", "Observed stage and flood categories from one NWPS gauge",
+            "Only stations in the existing US gauge roster with an exact current USGS point.",
+            "Instantaneous local gauge stage and local flood thresholds, feet.",
+            "NOAA gauge status observed and local flood categories; no cross-datum conversion.",
+            ("src/data/nwps_observed_stage.py:collect_bundle", "src/data/nwps_observed_stage.py:bundle_hold"),
+            restrictions=("region_sample_not_census",), status="conditional",
+            time_limit="Same UTC instant as the newest qualified USGS point; at most six hours old.",
+            disposition="Default-off private review for moderate/major stage. No publishing authority.",
+            bound="One bounded metadata GET per qualified USGS gauge; no redirects or retries.",
+            chain="river_gauges_v1", role="reference"),
     _single("river_gauges", "open_meteo_flood", "open_meteo", "open_meteo.glofas_flood", "forecast_model",
             "GloFAS model discharge", "Explicitly mapped alternate points only.", "m3/s discharge (not stage)",
             "Open-Meteo flood (GloFAS) model.", ("src/data/river_gauges.py:_fetch_open_meteo_flood",),
@@ -966,16 +991,17 @@ LEGS += (
 
 def _schema_source(source_id, schema):
     if source_id == _C3S_DAILY_SOURCE:
-        return schema in {C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}
+        return schema in {C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, AWC_COLLECTION_SCHEMA, SCHEMA}
     if source_id == _NINO12_RECORD_SOURCE:
-        return schema in {OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}
+        return schema in {OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, AWC_COLLECTION_SCHEMA, SCHEMA}
     if source_id == _COMPLETED_RAINFALL_SOURCE:
-        return schema in {COMPLETED_RAINFALL_SCHEMA, OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}
+        return schema in {COMPLETED_RAINFALL_SCHEMA, OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA,
+                          AWC_COLLECTION_SCHEMA, SCHEMA}
     return True
 
 
 def _schema_registry(registry, schema):
-    if schema == SCHEMA:
+    if schema in {AWC_COLLECTION_SCHEMA, SCHEMA}:
         return registry
     archived_awc = _V10_AWC_COLLECTION if schema == COMPLETED_RAINFALL_SCHEMA else _LEGACY_AWC_COLLECTION
     return tuple(replace(row, collection_rule=archived_awc) if row.source_id == "awc_observed" else row
@@ -985,7 +1011,9 @@ def _schema_registry(registry, schema):
 def _inventory_legs(legs, schema):
     if schema == SCHEMA:
         return legs
-    return tuple(leg for leg in legs if not isinstance(leg, ProductLeg) or _schema_source(leg.source_id, schema))
+    return tuple(leg for leg in legs if not isinstance(leg, ProductLeg) or (
+        leg.product_id not in _OBSERVED_RIVER_PRODUCTS and _schema_source(leg.source_id, schema)
+    ))
 
 
 def validate_legs(legs=LEGS, registry=REGISTRY_CONTRACTS, *, schema=SCHEMA) -> None:
@@ -1001,6 +1029,8 @@ def validate_legs(legs=LEGS, registry=REGISTRY_CONTRACTS, *, schema=SCHEMA) -> N
     for leg in legs:
         if not isinstance(leg, ProductLeg) or not _PRODUCT_ID.fullmatch(leg.product_id) or leg.product_id in seen:
             raise ValueError("source_product_identity")
+        if schema != SCHEMA and leg.product_id in _OBSERVED_RIVER_PRODUCTS:
+            raise ValueError("source_product_export_inventory")
         seen.add(leg.product_id)
         parent = parents.get(leg.source_id)
         if parent is None or leg.product_id.split(".", 1)[0] != leg.source_id or not _ID.fullmatch(leg.chain):
@@ -1011,7 +1041,8 @@ def validate_legs(legs=LEGS, registry=REGISTRY_CONTRACTS, *, schema=SCHEMA) -> N
         if leg.role not in ROLES or leg.status not in STATUSES or leg.data_kind not in DATA_KINDS:
             raise ValueError("source_product_vocabulary")
         allowed_kinds = PROVIDER_KINDS.get(leg.provider, frozenset())
-        if (schema in {COMPLETED_RAINFALL_SCHEMA, OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA, SCHEMA}
+        if (schema in {COMPLETED_RAINFALL_SCHEMA, OCEAN_RECORD_SCHEMA, C3S_DAILY_SCHEMA, C3S_ATTRIBUTION_SCHEMA,
+                       AWC_COLLECTION_SCHEMA, SCHEMA}
                 and leg.provider == "nws"
                 and leg.product_id == f"{_COMPLETED_RAINFALL_SOURCE}.{_COMPLETED_RAINFALL_LEG}"
                 and leg.upstream == _COMPLETED_RAINFALL_UPSTREAM):
@@ -1372,7 +1403,7 @@ def _schema_legs(legs, schema):
 
 
 def product_contract_document(legs=LEGS, registry=REGISTRY_CONTRACTS, *, schema=SCHEMA) -> dict[str, Any]:
-    """Current v14 product inventory or exact prior v1–v13 documents."""
+    """Current v15 product inventory or exact prior v1–v14 documents."""
     if type(schema) is not str or schema not in _SCHEMAS:
         raise ValueError("source_product_export_schema")
     registry = _schema_registry(registry, schema)

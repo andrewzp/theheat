@@ -50,8 +50,12 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.warning_runtime import current_warning_source
     from src.two_bot.intern.nwps_forecast import current_nwps_forecast
     from src.data.c3s_monthly import current_draft_hold
-    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication, nws_completed_rainfall, regional_observations
+    from src.data import (coastal_observed, awc_observed, rainfall_observed, ghcn_publication,
+                          nws_completed_rainfall, nwps_observed_stage, regional_observations)
     from src.editorial.coastal_copy import current_draft_hold as coastal_draft_hold
+
+    if nwps_observed_stage.review_only(draft):
+        return "nwps_observed_stage_review_only"
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
         return calendar_hold
@@ -170,6 +174,10 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
     revoke_approval(draft)
     draft["status"] = "pending"
     draft["approval_mode"] = "manual"
+    if reason == "nwps_observed_stage_review_only":
+        draft["post_error"] = "This gauge comparison is available for review only."
+        _touch_draft(draft)
+        return
     source_names: dict[object, str] = {"official_warning": "Official warning", "nhc_advisory": "NHC advisory",
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",

@@ -204,7 +204,7 @@ CONTRACTS = (
     _source("river_gauges", "river_gauges", "run_river_gauges", "Configured US river stations and explicitly mapped alternate points.", "mixed",
             "USGS gauge height plus NOAA NWPS thresholds; Open-Meteo/GloFAS model alternate.",
             "Model discharge is not an observed gauge height; retain the serving leg and units.",
-            support=("src/data/river_gauges.py",)),
+            support=("src/data/river_gauges.py", "src/data/usgs_water_data.py", "src/data/nwps_observed_stage.py")),
     _source("nwps_major_forecasts", "river_gauges", "run_nwps_major_forecasts",
             "Opt-in NOAA national major-flood shortlist; at most two verified point forecasts.", "forecast_model",
             "NOAA NWPS gauge identity, flood-stage thresholds and issued point forecasts.",

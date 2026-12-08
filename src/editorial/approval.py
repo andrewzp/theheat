@@ -338,6 +338,7 @@ def recommend_approval_policy(
             "global_flood",
             "storm_surge",
             "river_flood",
+            "observed_river_stage",
             "drought",
             "coral_bleaching",
             "precipitation_extreme",

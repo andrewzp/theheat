@@ -229,6 +229,13 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
     from src.data.rainfall_observed import bundle_failures as rainfall_report_failures
     for reason in rainfall_report_failures(bundle):
         issues.append(_issue("error", "rainfall_observation_unqualified", "raw_signal_dump", reason))
+    if bundle.signal_kind == "observed_river_stage" or (
+        isinstance(raw_signal_dump, dict)
+        and {"nwps_observed_stage", "nwps_observed_stage_capture_sha256"}.intersection(raw_signal_dump)
+    ):
+        from src.data.nwps_observed_stage import bundle_hold as river_stage_hold
+        if reason := river_stage_hold(bundle):
+            issues.append(_issue("error", "river_stage_unqualified", "raw_signal_dump", reason))
 
     from src.data.air_quality_evidence import bundle_failures as aq_failures
     from src.data.c3s_monthly import bundle_failures as c3s_failures

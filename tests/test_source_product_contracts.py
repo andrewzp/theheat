@@ -162,7 +162,7 @@ def test_airport_collection_change_has_its_own_inventory_version():
         "db3e6db5d5297920f5bf49e7221b652e832d890f2b953605c25edf1b8c5f8db7"
     )
     assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.AWC_COLLECTION_SCHEMA)
     assert current["schema"] == "theheat.source-product-contracts/v14"
     old = {row["product_id"]: row for row in previous["products"]}
     new = {row["product_id"]: row for row in current["products"]}
@@ -178,6 +178,29 @@ def test_airport_collection_change_has_its_own_inventory_version():
     assert products.verify_product_contract_document(current) == current["contracts_sha256"]
     with pytest.raises(ValueError, match="source_product_export_row"):
         products.decode_product_contract_document(_rehashed({**current, "schema": previous["schema"]}))
+
+
+def test_observed_river_inventory_keeps_v14_byte_identical_and_cannot_be_archived_as_v14():
+    previous = products.product_contract_document(schema=products.AWC_COLLECTION_SCHEMA)
+    serialized = json.dumps(previous, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    assert hashlib.sha256(serialized.encode()).hexdigest() == (
+        "afbff0a58fe7dfb33076fd895478f6c0254ae09baa6359c699d46558ab827e21"
+    )
+    assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
+    current = products.product_contract_document()
+    assert current["schema"] == "theheat.source-product-contracts/v15"
+    old = {row["product_id"]: row for row in previous["products"]}
+    new = {row["product_id"]: row for row in current["products"]}
+    assert new.keys() - old.keys() == {"river_gauges.usgs_v1_gage_height", "river_gauges.nwps_observed_stage"}
+    assert {key: new[key] for key in old} == old
+    for key in new.keys() - old.keys():
+        assert new[key]["status"] == "conditional"
+        assert new[key]["claim_permission_granted"] is False
+        assert all(new[key][field] is None for field in products.UNKNOWN_FIELDS)
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+    disguised = _rehashed({**current, "schema": products.AWC_COLLECTION_SCHEMA})
+    with pytest.raises(ValueError, match="source_product_export_inventory"):
+        products.decode_product_contract_document(disguised)
 
 
 def test_nifc_report_contract_names_its_actual_clock_and_scoped_check():

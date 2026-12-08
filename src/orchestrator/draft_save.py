@@ -54,6 +54,7 @@ def can_draft_candidate(bot_state: BotState, candidate, *, after_pending_cleanup
     where reason matches the suppression stage vocabulary.
     """
     from src import state as _state
+    from src.data import nwps_observed_stage
 
     from src.editorial.observed_scope import story_hold
     bundle = getattr(candidate, "bundle", None)
@@ -61,6 +62,12 @@ def can_draft_candidate(bot_state: BotState, candidate, *, after_pending_cleanup
         "type": getattr(candidate, "legacy_type", "")
     }):
         return False, "editorial_scope"
+    if getattr(candidate, "legacy_type", None) == nwps_observed_stage.KIND or nwps_observed_stage.is_stage_bundle(bundle):
+        if (bundle is None or getattr(bundle, "signal_kind", None) != nwps_observed_stage.KIND
+                or candidate.legacy_type != nwps_observed_stage.KIND or candidate.event_id != bundle.event_id):
+            return False, "nwps_observed_stage_identity_changed"
+        if stage_hold := nwps_observed_stage.generation_hold(bundle, _utc_now()):
+            return False, stage_hold
 
     event_id = getattr(candidate, "event_id", "") or ""
     fire_hold = legacy_history_reason(bot_state, event_id)
@@ -204,9 +211,20 @@ def save_draft(
     clock = _utc_now()
     if observed_report_delivery_held(bot_state, tweet_type, event_id):
         return False
-    from src.data import nws_completed_rainfall, rainfall_observed
+    from src.data import nws_completed_rainfall, nwps_observed_stage, rainfall_observed
     rainfall_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text,
                       "review_context": review_context}
+    if nwps_observed_stage.review_only(rainfall_draft):
+        from src.two_bot.types import StoryBundle
+        if tweet_type != nwps_observed_stage.KIND:
+            return False
+        try:
+            bundle = StoryBundle(**(review_context or {})["two_bot"]["bundle"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        if (bundle.event_id != event_id or nwps_observed_stage.generation_hold(bundle, clock)
+                or nwps_observed_stage.copy_hold(bundle, tweet_text)):
+            return False
     if nws_completed_rainfall.is_draft(rainfall_draft):
         from src.editorial.automatic_text import automatic_text_hold as source_text_hold
 
