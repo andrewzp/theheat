@@ -12,6 +12,7 @@ from src.data.places import has_unregistered_identity, legacy_publication_status
 from copy import deepcopy
 from src.posting import outbox_outcome
 from src.posting.twitter import sender_text_source
+from src.state import _merge_publish_ledger
 
 # ruff: noqa: F403,F405
 from src.orchestrator.common import *
@@ -37,6 +38,7 @@ from src.editorial.revisions import (
 
 _DEFAULT_MIN_TWEET_SPACING_MIN = 120
 _AUTOMATIC_DAILY_CAP = 6
+_SEND_JOB_TIMEOUT = timedelta(minutes=20)  # The canonical bot.yml run job owns X Create.
 
 
 def _current_manual_report(draft, *, live):
@@ -387,8 +389,8 @@ def _min_tweet_spacing() -> timedelta:
     return timedelta(minutes=minutes)
 
 
-def _retained_publish_attempts(bot_state: BotState) -> Iterator[dict]:
-    attempts = list(_publish_ledger(bot_state).values())
+def _retained_publish_attempts(ledger: dict) -> Iterator[dict]:
+    attempts = list(ledger.values())
     visited: set[int] = set()
     while attempts:
         row = attempts.pop()
@@ -403,7 +405,7 @@ def _retained_publish_attempts(bot_state: BotState) -> Iterator[dict]:
 
 def _confirmed_ledger_times(bot_state: BotState) -> Iterator[tuple[Any, datetime]]:
     # A confirmed send can outlive its draft or belong to an earlier revision.
-    for row in _retained_publish_attempts(bot_state):
+    for row in _retained_publish_attempts(_publish_ledger(bot_state)):
         if row.get("phase") != "confirmed" or not row.get("tweet_id"):
             continue
         raw_time = row.get("confirmed_at")
@@ -412,22 +414,41 @@ def _confirmed_ledger_times(bot_state: BotState) -> Iterator[tuple[Any, datetime
             yield row["tweet_id"], confirmed_at
 
 
+def _publish_clock(row: dict, key: str) -> datetime | None:
+    raw = row.get(key)
+    return _parse_iso_utc(raw) if isinstance(raw, str) else None
+
+
+def _possible_create_clocks(row: dict) -> tuple[datetime | None, datetime | None]:
+    phase = row.get("phase")
+    if phase not in ("submitted", "unknown"):
+        return None, None
+    outcome = row.get("delivery_outcome")
+    if phase == "unknown" and isinstance(outcome, dict) and outcome.get("stage") in ("upload", "alt"):
+        return None, None  # The retained transport stopped before Create.
+    return _publish_clock(row, "at"), _publish_clock(row, "outcome_unknown_at") if phase == "unknown" else None
+
+
 def _recent_possible_create(bot_state: BotState, now: datetime, spacing: timedelta) -> bool:
-    if not spacing:
-        return False
-    for row in _retained_publish_attempts(bot_state):
-        phase = row.get("phase")
-        if phase not in ("submitted", "unknown"):
-            continue
-        outcome = row.get("delivery_outcome")
-        if phase == "unknown" and isinstance(outcome, dict) and outcome.get("stage") in ("upload", "alt"):
-            continue  # The retained transport stopped before Create.
-        for key in ("at", "outcome_unknown_at") if phase == "unknown" else ("at",):
-            raw = row.get(key)
-            timestamp = _parse_iso_utc(raw) if isinstance(raw, str) else None
-            if timestamp is not None and now - timestamp < spacing:
-                return True
-    return False
+    return bool(spacing) and any(
+        timestamp is not None and now - timestamp < spacing
+        for row in _retained_publish_attempts(_publish_ledger(bot_state))
+        for timestamp in _possible_create_clocks(row)
+    )
+
+
+def _possible_creates_on(ledger: dict, day: date) -> int:
+    midnight = datetime.combine(day, datetime.min.time(), UTC)
+    count = 0
+    for row in _retained_publish_attempts(ledger):
+        started, unknown_at = _possible_create_clocks(row)
+        if ((unknown_at is not None and unknown_at.date() == day)
+                or (started is not None and (
+                    started.date() == day
+                    or (unknown_at is None and timedelta(0) < midnight - started <= _SEND_JOB_TIMEOUT)
+                ))):
+            count += 1
+    return count
 
 
 def _last_posted_at(bot_state: BotState):
@@ -460,7 +481,17 @@ def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:
                 receipt_ids.add(canonical_id)
                 if len(receipt_ids) >= _AUTOMATIC_DAILY_CAP:
                     return True
-    return False
+    counts = bot_state.get("daily_tweet_count", {})
+    counter = counts.get(current_day.isoformat(), 0)
+    remaining = _AUTOMATIC_DAILY_CAP - max(counter, len(receipt_ids))
+    if remaining <= 0:
+        return True
+    ledger = _publish_ledger(bot_state)
+    if _possible_creates_on(ledger, current_day) < remaining:
+        return False
+    # Use the same attempt reconciliation as storage. A duplicate or a
+    # superseded possible Create does not reserve a second slot.
+    return _possible_creates_on(_merge_publish_ledger({}, ledger), current_day) >= remaining
 
 
 def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:

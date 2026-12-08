@@ -135,7 +135,8 @@ def test_automatic_outcome_reports_fixed_disposition(external, monkeypatch, caps
     assert external[1].call_count == int(outcome in {"unknown", "rate_limited", "confirmed", "changed_revision"})
 
 
-def test_lost_create_reply_reserves_spacing_across_sender_runs(external, monkeypatch):
+@pytest.mark.parametrize("prior_receipts", [0, 5])
+def test_lost_create_reply_reserves_spacing_across_sender_runs(external, monkeypatch, prior_receipts):
     from src.posting import outbox_outcome
     from src.state import _merge_publish_ledger
 
@@ -148,6 +149,12 @@ def test_lost_create_reply_reserves_spacing_across_sender_runs(external, monkeyp
     expected_second = deepcopy(second)
     bot_state = _state(first)
     bot_state["drafts"].append(second)
+    bot_state["publish_ledger"] = {
+        f"prior-{index}": {"phase": "confirmed", "tweet_id": str(index), "confirmed_at": (
+            now - timedelta(hours=index * 2)
+        ).isoformat()}
+        for index in range(1, prior_receipts + 1)
+    }
 
     def lost_reply(_text, **_attachments):
         nonlocal now
@@ -185,8 +192,18 @@ def test_lost_create_reply_reserves_spacing_across_sender_runs(external, monkeyp
 
     now = returned_at + timedelta(minutes=120)
     posting.process_due_drafts(bot_state)
-    assert send.call_count == 2
-    assert posting.run_safety_pipeline.call_count == 2
+    if prior_receipts == 5:
+        assert send.call_count == posting.run_safety_pipeline.call_count == 1
+        assert second == expected_second
+        assert has_unresolved_publish(first, bot_state)
+        storage.increment_daily_count.assert_not_called()
+        now = datetime(2026, 12, 9, 0, 1, tzinfo=UTC)
+        # Refresh only time-dependent approved fixture evidence. The real draft
+        # remains unresolved and this fixture uses a distinct new-day candidate.
+        second = _draft("auto", suffix="day-two", temperature=42)
+        bot_state["drafts"] = [first, second]
+        posting.process_due_drafts(bot_state)
+    assert send.call_count == posting.run_safety_pipeline.call_count == 2
     assert second["tweet_id"] == "54321"
     assert has_unresolved_publish(first, bot_state)
     storage.increment_daily_count.assert_called_once()
@@ -217,6 +234,81 @@ def test_retained_possible_create_paces_other_stories_only_if_create_could_have_
     posting.process_due_drafts(bot_state)
     assert external[1].call_count == expected_sends
     assert posting.run_safety_pipeline.call_count == expected_sends
+
+
+@pytest.mark.parametrize("case,confirmed,aggregate,expected_sends", [
+    ("lost-create", 5, 1, 0),
+    ("lost-create", 3, 5, 0),
+    ("lost-create", 4, 4, 1),
+    ("duplicate", 4, 4, 1),
+    ("not-sent", 5, 5, 1),
+    ("earlier-day", 5, 5, 1),
+    ("across-midnight", 5, 5, 0),
+    ("submitted-across-midnight", 5, 5, 0),
+    ("submitted-before-crossing-window", 5, 5, 1),
+    ("pre-create", 5, 5, 1),
+    ("submitted", 5, 5, 0),
+    ("resolved-to-receipt", 4, 4, 1),
+    ("distinct-revision", 4, 4, 0),
+])
+def test_possible_create_reserves_daily_capacity_without_becoming_a_receipt(
+    external, monkeypatch, case, confirmed, aggregate, expected_sends,
+):
+    now = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    monkeypatch.delenv("THEHEAT_MIN_TWEET_SPACING_MIN", raising=False)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    bot_state = _state(_draft("auto"))
+    bot_state["daily_tweet_count"] = {now.date().isoformat(): aggregate}
+    receipt_time = "2026-12-08T07:00:00Z"
+    bot_state["publish_ledger"] = {
+        f"confirmed-{index}": {"phase": "confirmed", "tweet_id": str(index), "confirmed_at": receipt_time}
+        for index in range(1, confirmed + 1)
+    }
+    possible = {
+        "phase": "unknown", "tweet_id": None, "at": receipt_time,
+        "intent_id": "fixture-intent", "content_revision": 1,
+        "text": "Invented approved text", "text_sha256": "a" * 64, "evidence_sha256": "b" * 64,
+        "delivery_outcome": {"status": "unknown", "stage": "create"},
+    }
+    if case in {"earlier-day", "across-midnight"}:
+        possible["at"] = "2026-12-07T23:59:00Z"
+    if case == "earlier-day":
+        possible["outcome_unknown_at"] = "2026-12-07T23:59:30Z"
+    if case == "across-midnight":
+        possible["outcome_unknown_at"] = "2026-12-08T00:01:00Z"
+    if case == "pre-create":
+        possible["delivery_outcome"]["stage"] = "upload"
+    if case.startswith("submitted"):
+        possible["phase"] = "submitted"
+        del possible["delivery_outcome"]
+    if case == "submitted-across-midnight":
+        possible["at"] = "2026-12-07T23:40:00Z"
+    if case == "submitted-before-crossing-window":
+        possible["at"] = "2026-12-07T23:39:59Z"
+    row = possible
+    if case == "duplicate":
+        row = possible | {"attempt_conflicts": [deepcopy(possible)]}
+    elif case == "not-sent":
+        row = possible | {"phase": "not_sent", "attempt_conflicts": [deepcopy(possible)],
+                          "delivery_outcome": {"status": "not_sent", "stage": "create",
+                                               "proof": "complete_create_rate_limit_response"}}
+    elif case in {"resolved-to-receipt", "distinct-revision"}:
+        row = possible | {"phase": "confirmed", "tweet_id": "11111", "confirmed_at": receipt_time,
+                          "attempt_conflicts": [deepcopy(possible)]}
+        if case == "distinct-revision":
+            row["content_revision"] = 2
+    bot_state["publish_ledger"]["earlier-event"] = row
+    before = deepcopy(row)
+    approval = deepcopy(bot_state["drafts"][0])
+
+    posting.process_due_drafts(bot_state)
+
+    storage, transport = external
+    assert transport.call_count == posting.run_safety_pipeline.call_count == expected_sends
+    assert storage.increment_daily_count.call_count == expected_sends
+    assert bot_state["publish_ledger"]["earlier-event"] == before
+    if not expected_sends:
+        assert bot_state["drafts"] == [approval]
 
 
 @pytest.mark.parametrize("outcome", ["confirmed", "unknown", "exception", "rate_limited"])

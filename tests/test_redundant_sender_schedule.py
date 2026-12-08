@@ -6,6 +6,7 @@ import subprocess
 import pytest
 import yaml
 
+from src.orchestrator.posting import _SEND_JOB_TIMEOUT
 from tests.test_alerts_lane_catchup import _mode_step, _now_state, _select, _state
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,6 +37,7 @@ def test_exact_old_roles_and_eighteen_non_source_hour_checks_share_one_grid():
     gaps = [(ordered[(i + 1) % len(ordered)] - value) % 1440 for i, value in enumerate(ordered)]
     assert set(gaps) == {30}
     assert int(workflow["jobs"]["run"]["timeout-minutes"]) == 20
+    assert _SEND_JOB_TIMEOUT == timedelta(minutes=int(workflow["jobs"]["run"]["timeout-minutes"]))
     assert min(gaps) > int(workflow["jobs"]["run"]["timeout-minutes"])
 
 
