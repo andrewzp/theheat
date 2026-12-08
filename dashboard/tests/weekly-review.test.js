@@ -76,6 +76,20 @@ test("a second draft claiming same X ID cannot inflate or silently choose a winn
 test("explicit bound opinion displayed once; exact duplicate not independent",()=>{const s=state(),record=opinion(s),r=build(s,[record,record]);assert.equal(r.editorial_feedback.records_in_window,1);assert.equal(r.exclusions.duplicate_opinion_ids,1);assert.equal(r.delivery.posts[0].editorial_opinion.punch,4);assert.equal(r.editorial_feedback.preference_result,null)})
 test("conflicting ID including an invalid-schema record excludes both",()=>{const o=opinion();for(const changed of [{...o,punch:1},{...o,extra:"tamper"}]){const r=build(state(),[o,changed]);assert.equal(r.editorial_feedback.records_in_window,0);assert.equal(r.exclusions.conflicting_opinion_ids,1)}})
 test("latest explicit opinion per post, repeated saves never become independent raters",()=>{const a=opinion(),b={...opinion(state(),"c6f74042-dcc1-42e5-bc76-eab95ff9bc5a"),punch:2,received_at:"2026-10-17T14:00:00.000Z"};const r=build(state(),[a,b]);assert.equal(r.editorial_feedback.records_in_window,2);assert.equal(r.editorial_feedback.posts_with_latest_opinion,1);assert.equal(r.delivery.posts[0].editorial_opinion.punch,2)})
+test("latest opinion is selected by the retained instant before the request ID", () => {
+  const saved = state()
+  const older = { ...opinion(saved, "f6f74042-dcc1-42e5-bc76-eab95ff9bc5a"),
+    received_at: "2026-10-17T14:00:00.000001Z", punch: 4 }
+  const newer = { ...opinion(saved, "16f74042-dcc1-42e5-bc76-eab95ff9bc5a"),
+    received_at: "2026-10-17T15:00:00.000002+01:00", punch: 2 }
+  for (const records of [[older, newer], [newer, older]]) {
+    const report = build(saved, records)
+    assert.equal(report.editorial_feedback.records_in_window, 2)
+    assert.equal(report.delivery.posts[0].editorial_opinion.request_id, newer.request_id)
+  }
+  const equalInstant = { ...older, received_at: "2026-10-17T14:00:00.000002Z" }
+  assert.equal(build(saved, [newer, equalInstant]).delivery.posts[0].editorial_opinion.request_id, older.request_id)
+})
 test("stale/opinion-before-post/future/malformed feedback is excluded",()=>{const o=opinion();for(const altered of [{...o,target:{...o.target,posted_at:"2026-10-17T11:00:00Z"}},{...o,received_at:"2026-10-17T10:00:00Z"},{...o,received_at:asOf},{...o,punch:true}])assert.equal(build(state(),[altered]).editorial_feedback.records_in_window,0)})
 test("neither JSON nor Markdown leaks raw tweet, note, source or provider error text",()=>{const s=state();s.errors=[{msg:"PRIVATE PROVIDER EXCEPTION"}];const r=build(s,[opinion(s)]);const text=JSON.stringify(r)+weeklyReviewMarkdown(r);for(const privateText of [s.drafts[0].text,"PRIVATE OPINION NOTE","PRIVATE SOURCE TEXT","PRIVATE PROVIDER EXCEPTION"])assert.ok(!text.includes(privateText))})
 test("month context retains partial/unpriced usage; never divide it by weekly posts",()=>{const s=state();s.llm_usage={"2026-10-18":{writer:{usd:0.1,calls:2,priced_calls:1,unpriced_calls:1,missing_usage_calls:0,priced_usd:0.1}}};const r=build(s,[]);assert.equal(r.cost_context.known_cost_usd,0.1);assert.equal(r.cost_context.unpriced_calls,1);assert.equal(r.cost_context.pricing_coverage,"partial");assert.equal(r.cost_context.cost_per_post_usd,null);assert.equal(r.cost_context.period,"month_to_date_daily_buckets_not_weekly_total")})

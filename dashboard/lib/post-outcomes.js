@@ -3,11 +3,16 @@ import { bindingMatches, draftIdentity, fingerprint, hasUnresolvedPublish, merge
   publicationObservationStatus, textHash } from "./draft-revisions.js"
 import { summarizeUsageObservations, validUsageObservation } from "./usage-observations.js"
 
+import { retainedInstant as instant } from "./retained-timestamp.js"
+import { canonicalReceiptId, claimedReceiptIds, isReceiptId as postId } from "./retained-receipt-identity.js"
+import { isRevision, matchingFeedback, revisionFeedbackSummary } from "./feedback-records.js"
+
+// Preserve existing imports by cadence and post-age readers.
+export { instant as retainedInstant, canonicalReceiptId }
+
 export const OUTCOME_METRICS = ["likes", "retweets", "replies", "quotes", "impressions", "bookmarks"]
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
 const sha = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value)
-const postId = value => typeof value === "string" && /^[0-9]{1,30}$/.test(value)
-export const canonicalReceiptId = value => postId(value) && BigInt(value) > 0n ? BigInt(value).toString() : null
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null
 const nonblank = value => typeof value === "string" && value.trim().length > 0
 const emptyContext = status => ({ status, type: null, source: null })
@@ -94,23 +99,6 @@ function writerContexts(rows) {
     actor_status: "unknown", source_relation: "matches", variants: [{ sha256: digest, status, payload }] }
 }
 
-function instant(value, latest) {
-  if (typeof value !== "string") return null
-  const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,6}))?(Z|[+-](\d{2}):(\d{2}))$/.exec(value)
-  if (!match || Number(value.slice(0, 4)) < 1 || Number(match[2]) > 23 || Number(match[3]) > 59 || Number(match[4]) > 59 || Number(match[7] || 0) > 23 || Number(match[8] || 0) > 59) return null
-  const day = new Date(`${match[1]}T00:00:00Z`)
-  if (!Number.isFinite(day.getTime()) || day.toISOString().slice(0, 10) !== match[1]) return null
-  const parsed = Date.parse(value.replace(/\.\d+(?=Z|[+-])/, ""))
-  if (!Number.isFinite(parsed)) return null
-  const fraction = (match[5] || "").padEnd(6, "0")
-  const microseconds = BigInt(parsed) * 1000n + BigInt(fraction)
-  if (microseconds > latest) return null
-  return { microseconds, iso: new Date(parsed).toISOString().replace(".000Z", `.${fraction}Z`) }
-}
-
-// The cadence projection uses the same strict, microsecond-aware retained clock.
-export { instant as retainedInstant }
-
 function draftConfirmationKind(draft, receipt, cutoff) {
   if (!object(receipt) || receipt.tweet_id !== draft.tweet_id
       || (Object.hasOwn(receipt, "event_id") && receipt.event_id !== draft.event_id)
@@ -152,15 +140,7 @@ function attachedConfirmationsAgree(draft, root, cutoff) {
 }
 
 function claimsXId(root, id) {
-  const pending = [root], seen = new Set()
-  while (pending.length) {
-    const row = pending.pop()
-    if (!object(row) || seen.has(row)) continue
-    seen.add(row)
-    if (canonicalReceiptId(row.tweet_id) === id) return true
-    if (object(row.published_revision)) pending.push(row.published_revision)
-    if (Array.isArray(row.attempt_conflicts)) for (const attempt of row.attempt_conflicts) pending.push(attempt)
-  }
+  for (const claimed of claimedReceiptIds(root)) if (claimed === id) return true
   return false
 }
 
@@ -219,13 +199,12 @@ function evidenceNeeded(row) {
 }
 
 // Optional supplied joins. Absent inputs are "not_loaded", distinct from "none recorded".
-function feedbackFor(tweetId, records) {
-  if (!Array.isArray(records)) return { status: "not_loaded" }
-  const mine = records.filter(r => object(r) && object(r.target) && r.target.tweet_id === tweetId)
-  const opinions = mine.filter(r => r.kind === "dashboard_editorial_opinion").length
-  const tags = Object.fromEntries(["concise", "useful", "confusing", "incorrect"].map(tag => [tag, 0]))
-  for (const r of mine) if (r.kind === "dashboard_revision_feedback" && Array.isArray(r.tags)) for (const tag of r.tags) if (Object.hasOwn(tags, tag)) tags[tag]++
-  return { status: mine.length ? "recorded" : "none_recorded", editorial_opinions: opinions, revision_tags: tags, category: "human_feedback" }
+function feedbackFor(tweetId, hash, records) {
+  if (records === null) return { status: "not_loaded" }
+  const mine = records.filter(r => r.target.tweet_id === tweetId && r.target.text_sha256 === hash)
+  const notes = mine.filter(isRevision)
+  return { status: mine.length ? "recorded" : "none_recorded", editorial_opinions: mine.length - notes.length,
+    revision_tags: revisionFeedbackSummary(notes).tags, category: "human_feedback" }
 }
 function correctionsFor(tweetId, report) {
   if (!object(report) || !Array.isArray(report.candidates)) return { status: "not_loaded" }
@@ -372,6 +351,9 @@ export function postOutcomes(
   const state = object(rawState) ? rawState : {}
   const reportClock = BigInt(Math.floor(clock * 1000))
   const clockMicroseconds = reportClock - (strictObservationCutoff ? 1n : 0n)
+  const feedback = Array.isArray(feedbackRecords)
+    ? matchingFeedback(state, feedbackRecords, { through:clockMicroseconds })
+    : null
   const drafts = Array.isArray(state.drafts) ? state.drafts : []
   let inventoryKnown = Array.isArray(state.drafts) && state.drafts.every(object) && object(state.publish_ledger)
   const posts = new Map(), receipts = new Map(), contexts = retainedContexts(drafts)
@@ -513,7 +495,7 @@ export function postOutcomes(
       retained_text_versions: post.texts.size })
     const last = results.at(-1)
     last.evidence_needed = evidenceNeeded(last)
-    last.feedback = feedbackFor(tweet_id, feedbackRecords)
+    last.feedback = feedbackFor(tweet_id, hash, feedback)
     last.corrections = correctionsFor(tweet_id, correctionReport)
     const eventIds = new Set(postReceipts.map(row => row.event_id).filter(nonblank))
     last.generation_usage = costFor(eventIds, state.llm_usage_observations)

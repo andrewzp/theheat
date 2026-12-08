@@ -1,9 +1,10 @@
-import { feedbackRecord, feedbackTarget, revisionFeedbackSummary } from "./post-feedback.js"
+import { feedbackRecord, feedbackTarget, isRevision, matchingFeedback, revisionFeedbackSummary } from "./feedback-records.js"
 import { fingerprint, textHash } from "./draft-revisions.js"
 import { summarizeUsage } from "./usage-ledger.js"
 import { buildProductHealth } from "./product-health.js"
 import { reportTimestamp } from "./runtime-report.js"
 import { sameTypeImpressions } from "./post-age-comparison.js"
+import { retainedInstant } from "./retained-timestamp.js"
 import { coverageRow, sourceCheckWindow, sourceOutcome } from "./live-content-status.js"
 import { rainfallRecheckContext, sourceDetailsAreCurrent } from "./source-health.js"
 import { latestCollectionRun } from "./collection-history.js"
@@ -154,20 +155,26 @@ export function buildWeeklyReview({state, feedbackRecords = null, asOf, costReco
   const revisionRows=(feedbackRecords||[]).filter(row=>object(row)&&row.kind==="dashboard_revision_feedback")
   const opinionRows=(feedbackRecords||[]).filter(row=>object(row)&&typeof row.request_id==="string"&&row.kind!=="dashboard_revision_feedback")
   issues.invalid_opinions=(feedbackRecords||[]).length-opinionRows.length-revisionRows.length
-  const revisionValid=[];for(const row of revisionRows){try{revisionValid.push(feedbackRecord(row))}catch{issues.invalid_opinions++}}
+  for(const row of revisionRows){try{feedbackRecord(row)}catch{issues.invalid_opinions++}}
+  const feedbackCutoff = BigInt(end) * 1000n - 1n
+  const matchedFeedback = matchingFeedback(state, feedbackRecords || [], {
+    through:feedbackCutoff, since:BigInt(start) * 1000n,
+  })
+  const revisionValid = matchedFeedback.filter(isRevision)
+  const matchingOpinions = new Set(matchedFeedback.filter(row => !isRevision(row)).map(row => row.request_id))
   const opinions=unique(opinionRows,"request_id");issues.duplicate_opinion_ids=opinions.duplicates;issues.conflicting_opinion_ids=opinions.conflicts
   const validOpinions=[]
   for(const row of opinions.rows){try{validOpinions.push(feedbackRecord(row))}catch{issues.invalid_opinions++}}
   const selected=[]
   for(const row of validOpinions){
-    const t=time(row.received_at)
-    if(t===null||t>=end){issues.undated_or_future_opinions++;continue}
-    if(t<time(row.target.posted_at)){issues.opinions_before_post++;continue}
+    const received = retainedInstant(row.received_at, feedbackCutoff)
+    if(!received){issues.undated_or_future_opinions++;continue}
+    if(!retainedInstant(row.target.posted_at, received.microseconds)){issues.opinions_before_post++;continue}
     if(!targetMap.has(fingerprint(row.target))){issues.stale_opinion_targets++;continue}
-    if(inWindow(t))selected.push(row)
+    if(matchingOpinions.has(row.request_id))selected.push({ row, at: received.microseconds })
   }
-  selected.sort((a,b)=>Date.parse(b.received_at)-Date.parse(a.received_at)||b.request_id.localeCompare(a.request_id))
-  const latest=new Map();for(const row of selected)if(!latest.has(row.target.tweet_id))latest.set(row.target.tweet_id,row)
+  selected.sort((a, b) => Number(b.at - a.at) || b.row.request_id.localeCompare(a.row.request_id))
+  const latest=new Map();for(const {row} of selected)if(!latest.has(row.target.tweet_id))latest.set(row.target.tweet_id,row)
   const posts=weekly.map(({target,draft})=>{
     const opinion=latest.get(target.tweet_id)
     return {draft_id_sha256:textHash(target.draft_id),tweet_id:target.tweet_id,posted_at:target.posted_at,
@@ -192,7 +199,7 @@ export function buildWeeklyReview({state, feedbackRecords = null, asOf, costReco
       median_characters:n?(lengths[Math.floor((n-1)/2)]+lengths[Math.floor(n/2)])/2:null,
       manual_or_edited:posts.filter(p=>p.authorship==="manual_or_edited").length,verified_model_authorship:null,unverified_authorship:posts.filter(p=>p.authorship==="unverified").length},
     revision_feedback:feedbackRecords===null?{status:"unavailable"}:
-      {...revisionFeedbackSummary(revisionValid),note:"Optional human feedback on exact revisions; absence is not a negative score."},
+      {...revisionFeedbackSummary(revisionValid),note:"Human feedback matched to exact retained revisions and received within the review week."},
     editorial_feedback:{status:feedbackRecords===null?"unavailable":"supplied_records_only",records_in_window:feedbackRecords===null?null:selected.length,
       posts_with_latest_opinion:feedbackRecords===null?null:latest.size,
       new_weekly_posts_with_opinion:feedbackRecords===null?null:posts.filter(p=>p.editorial_opinion!==null).length,

@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { draftIdentity } from "../lib/draft-revisions.js"
-import { feedbackTarget, feedbackInput, readPostFeedback, savePostFeedback } from "../lib/post-feedback.js"
+import { feedbackTarget, feedbackInput, readPostFeedback, revisionTarget, savePostFeedback } from "../lib/post-feedback.js"
 import { GET, POST } from "../app/api/post-feedback/route.js"
 import { renderToStaticMarkup } from "react-dom/server"
 import React from "react"
@@ -114,6 +114,34 @@ test("capacity bounded without rewriting old files",async () => {
 test("changed current post never inherits old feedback",async () => {
   const state=fixture();state.drafts[0].posted_at="2026-10-18T09:01:00.000Z"
   await store(async()=>assert.equal((await readPostFeedback()).posts[0].ratings.length,0),{state,files:{[fileName()]:{content:JSON.stringify(record())}}})
+})
+test("feedback read orders notes and ratings by UTC instant to the microsecond", async () => {
+  const state = fixture()
+  const target = revisionTarget(state.drafts[0], state)
+  const files = {}
+  const ids = ["e6f74042", "d6f74042", "a6f74042", "c6f74042"].map(prefix => `${prefix}${id.slice(8)}`)
+  for (const [i, received_at] of ["2026-10-18T10:00:00.000001+01:00", "2026-10-18T09:00:00.000002Z"].entries()) {
+    const rating = { ...record({ ...ballot(), request_id:ids[i] }), received_at }
+    const note = { request_id:ids[i + 2], target, subject:"copy", tags:["useful"], note:"",
+      kind:"dashboard_revision_feedback", schema_version:2, category:"human_feedback", received_at }
+    for (const row of [rating, note]) files[fileName(row.request_id)] = { content:JSON.stringify(row) }
+  }
+  await store(async ({calls}) => {
+    const result = await readPostFeedback()
+    assert.deepEqual(result.posts[0].ratings.map(row => row.request_id), [ids[1], ids[0]])
+    assert.deepEqual(result.revisions[0].feedback.map(row => row.request_id), [ids[3], ids[2]])
+    assert.ok(calls.every(call => call.options.method !== "PATCH"))
+  }, {state, files})
+})
+test("a padded receipt nested elsewhere withholds saved ratings without writing", async () => {
+  const state = fixture()
+  state.publish_ledger.unrelated_attempt = { phase:"unknown",
+    attempt_conflicts:[{ published_revision:{ tweet_id:`0${state.drafts[0].tweet_id}` } }] }
+  await store(async ({calls}) => {
+    const result = await readPostFeedback()
+    assert.equal(result.posts[0].ratings.length, 0)
+    assert.ok(calls.every(call => call.options.method !== "PATCH"))
+  }, {state, files:{ [fileName()]:{ content:JSON.stringify(record()) } }})
 })
 test("auth precedes reads and same-origin JSON precedes writes",async () => store(async ({calls})=>{
   assert.equal((await GET(new Request("https://dashboard.example/api/post-feedback"))).status,401)
