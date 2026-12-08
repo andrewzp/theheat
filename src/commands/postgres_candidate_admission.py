@@ -102,6 +102,10 @@ def _document(value):
         refuse(isinstance(value[key], str) and re.fullmatch(r"[a-f0-9]{64}", value[key]), "invalid_admission_identity")
     utc_datetime(value["captured_at"])
     _save(value["save"], value["bundle"])
+    from src.commands.hko_comparison_generation import REFERENCE_KEY, comparison_family
+
+    refuse(not comparison_family(value["bundle"]) and REFERENCE_KEY not in (value["save"]["review_context"] or {}),
+           "hko_comparison_sync_enrollment_required")
     raw = p._canonical(value)
     refuse(len(raw) <= MAX_INPUT_BYTES, "admission_input_bound")
     return raw

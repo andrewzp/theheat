@@ -139,9 +139,11 @@ def prepare_batch_plan(
     experiment_id: str | None = None,
 ) -> bytes:
     """Freeze one event's request slate; one sample unless explicitly experimental."""
+    from src.commands.hko_comparison_generation import comparison_family
     from src.data.nwps_observed_stage import is_stage_bundle
 
     _require(not is_stage_bundle(bundle), "nwps_observed_stage_batch_unsupported")
+    _require(not comparison_family(bundle.to_dict()), "hko_comparison_sync_enrollment_required")
     try:
         _require(type(urgent) is bool and not urgent, "urgent_input_not_batchable")
         _require(

@@ -100,8 +100,10 @@ export async function applyDraftAction(draft, state, { runtimeReport = null, act
   assertMutable(draft, state)
   if (["approve", "auto_approve", "attach_graphic"].includes(action)
       && (draft.type === "hko_daily_minimum_record" || draft.event_id === "hko-hq-daily-minimum:2026-12-07"
+        || draft.type === "hko_daily_warm_low" || (typeof draft.event_id === "string" && draft.event_id.startsWith("hko-hq-warm-low:"))
         || Object.hasOwn(draft.review_context ?? {}, "hko_daily_minimum_report")
-        || draft.review_context?.two_bot?.bundle?.signal_kind === "hko_daily_minimum_record")) {
+        || Object.hasOwn(draft.review_context ?? {}, "hko_warm_low_report")
+        || ["hko_daily_minimum_record", "hko_daily_warm_low"].includes(draft.review_context?.two_bot?.bundle?.signal_kind))) {
     fail("This report is retained for local review only.", 409, "hko_daily_review_only")
   }
   const editorialPolicy = dashboardEditorialPolicy(state, { runtimeReport })

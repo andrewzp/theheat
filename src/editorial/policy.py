@@ -161,6 +161,7 @@ POLICY_FILES = (
     "src/commands/postgres_sourced_generation.py", "src/two_bot/sourced_generation.py",
     "src/commands/nws_rainfall_generation.py", "src/commands/prepare_nws_rainfall.py",
     "src/commands/hko_autumn_generation.py", "src/commands/hko_daily_generation.py",
+    "src/commands/hko_comparison_generation.py",
     "src/data/hko_daily_capture.py", "src/orchestrator/sources/hko_daily_comparison.py",
     "src/commands/fews_seasonal_generation.py",
     "src/commands/retain_fews_seasonal.py", "src/commands/postgres_fews_rank_map.py",

@@ -391,7 +391,10 @@ def inputs(authority, c, draft, policy, now, *, claim=None):
 
     A compact GHCN draft also needs ``claim``, resolved before this connection.
     """
+    from src.commands.hko_comparison_generation import review_target
     from src.two_bot.check_origin import SOURCE_NAMESPACE
+
+    refuse(not review_target(draft), "hko_daily_native_media_unavailable")
     refuse(generation.exists(c, SOURCE_NAMESPACE, fingerprint({"draft_id":draft["id"]})), "saved_source_origin_unavailable")
     ref, origin, captured = revisions.source(c, draft)
     config = generation.configuration(authority)

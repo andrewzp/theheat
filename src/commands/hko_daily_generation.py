@@ -282,13 +282,18 @@ def main() -> int:
     parser.add_argument("--user", required=True)
     parser.add_argument("--report-sha256", required=True)
     parser.add_argument("--review-until", required=True)
+    parser.add_argument("--comparison-day", help="Local date of a retained two-source warm-low comparison")
     args = parser.parse_args()
     try:
         safe_environment()
         authority = PostgresCommandAuthority(socket_directory=args.socket_directory, port=args.database_port,
             database=args.database, user=args.user, environment="local")
-        result = enroll(authority, {"lineage_id": LINEAGE, "report_sha256": args.report_sha256},
-                        useful_until=args.review_until, clock=lambda: datetime.now(UTC))
+        lineage, enroll_report = LINEAGE, enroll
+        if args.comparison_day is not None:
+            from src.commands import hko_comparison_generation as comparison
+            lineage, enroll_report = comparison.LINEAGE_PREFIX + args.comparison_day, comparison.enroll
+        result = enroll_report(authority, {"lineage_id": lineage, "report_sha256": args.report_sha256},
+                               useful_until=args.review_until, clock=lambda: datetime.now(UTC))
     except (OSError, ValueError):
         return 1
     print(json.dumps(result, sort_keys=True))

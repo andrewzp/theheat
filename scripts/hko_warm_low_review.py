@@ -18,15 +18,15 @@ from uuid import UUID
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.commands.hko_comparison_generation import NORMAL_METHOD, OBSERVATION_METHOD, retained_document  # noqa: E402
 from src.commands.hko_daily_generation import _unique_json, completed_day_low, normal_maxima  # noqa: E402
 from src.commands.preview_ingress import safe_environment  # noqa: E402
 from src.commands.schema import utc_datetime, utc_text  # noqa: E402
-from src.data.hko_daily_capture import DAILY_URL, NORMALS_BYTES, NORMALS_URL, OBSERVATION_BYTES, REVIEW_WINDOW, ZONE  # noqa: E402
+from src.data.hko_daily_capture import DAILY_URL, NORMALS_BYTES, NORMALS_URL, OBSERVATION_BYTES, REVIEW_WINDOW  # noqa: E402
 from src.evaluation.file_boundary import read_regular  # noqa: E402
-from src.storage.retained_reports import TIME_KEYS, RetainedReportSession, require, sha  # noqa: E402
+from src.storage.retained_reports import RetainedReportSession, require, sha  # noqa: E402
 
 _CAPTURES_MAX = 8
-_STATION = "Hong Kong Observatory"
 
 
 def _capture(ref: dict, *, url: str, limit: int) -> bytes:
@@ -154,40 +154,14 @@ def retain_review(authority, rows: list[dict], *, expected_selection: tuple[str,
     day = winner["day"]
     observed = anchor(winner["observed_source"], pair.observed, pair.observed_at, "application/json",
                       f'{day} · Observatory daily minimum: {winner["observed_low_c"]} °C',
-                      "Date and Observatory minimum parsed from the retained RYES JSON")
+                      OBSERVATION_METHOD)
     normal = anchor(winner["normal_source"], pair.normals, pair.normals_at, "text/html",
                     f'{day[5:]} · Normal daily maximum: {winner["normal_daily_max_c"]} °C',
-                    "Station and calendar-day mean maximum parsed from the retained climate normals table")
+                    NORMAL_METHOD)
 
-    def instant(value):
-        return dict(original=utc_datetime(value).astimezone(ZONE).isoformat(),
-                    utc=value, date=None, precision="instant", timezone=ZONE.key)
+    document = retained_document(winner, observed, normal, refs, expected_head=expected_head,
+                                 captured_at=utc_text(max(pair.observed_at, pair.normals_at)))
 
-    unknown_times = dict.fromkeys(TIME_KEYS)
-    day_times = unknown_times | dict(event_end=dict(original=day, utc=None, date=day, precision="calendar", timezone=ZONE.key))
-    common: dict[str, Any] = dict(original_language="en", attribution=_STATION,
-        geography=dict(reported_scope=_STATION, role="unknown", map_marker=None, geometry=None),
-        translation=dict(text=None, status="not_needed", decision_ref=None),
-        source_review=dict(status="pending", decision_ref=None), identity_reference=None, holds=[])
-    claims = [
-        dict(common, claim_id="observed-low", kind="source_reported_observation", summary="Provisional daily minimum",
-             times=day_times | dict(issued_at=instant(winner["bulletin_at"])),
-             anchors=[observed], quantity=dict(value=winner["observed_low_c"], unit="°C", operator="reported", scope="unknown")),
-        dict(common, claim_id="normal-high", kind="unclassified", summary="Normal daily maximum for this calendar date",
-             times=unknown_times,
-             anchors=[normal], quantity=dict(value=winner["normal_daily_max_c"], unit="°C", operator="mean maximum", scope="unknown")),
-        dict(common, claim_id="low-above-normal-high", kind="unclassified", summary="Daily low above the normal daytime high",
-             times=day_times,
-             anchors=[observed, normal], quantity=dict(value=winner["difference_c"], unit="°C", operator="difference", scope="unknown")),
-    ]
-    document = dict(schema_version=1, lineage_id=f"hko:warm-low:{day}", previous_report_sha256=expected_head,
-        publisher=_STATION, source_url=winner["observed_source"]["url"], hazards=["temperature"],
-        original_language="en", artifact_refs=refs, upstream_lineage_refs=[], claims=claims, legacy_metadata=None,
-        captured_at=utc_text(max(pair.observed_at, pair.normals_at)),
-        limits=["Provisional observation at one station.", "1991–2020 normal uses a five-day window centred on this date.",
-                f'Current comparison review ends {winner["review_until"]}.'],
-        reference_review=dict(candidate_id=None, adjudication="pending_human_and_source_review",
-                              benchmark_eligible=False, importance=None, detection_deadline=None, bot_match="not_evaluated"))
     def freshness():
         require(utc_datetime(slate["as_of"]) <= clock() < utc_datetime(winner["review_until"]), "hko_review_expired")
 

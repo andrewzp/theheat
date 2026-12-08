@@ -772,7 +772,7 @@
     "auto_publish_due"
   ],
   "referenced_code_sha256": {
-    "src/commands/hko_daily_generation.py": "9e4d250ae99ef38eeeffe245fb16fd9d155e2f5379b73603d5072da600d8a9d9",
+    "src/commands/hko_daily_generation.py": "5d3bedc0899e4dda42299db379289a9df4733c522be31d12ca5bbdf08f730a84",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
@@ -875,5 +875,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "4fcfcc4eada706c70fcca966cf6ae041cea80f15fc745a5ebfaa31025de606d3"
+  "registry_sha256": "d7818bec28138fdd2df308b5e8990768bd95b48a89406bb007bea6921be53f6b"
 }

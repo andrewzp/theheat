@@ -95,15 +95,17 @@ def document(value):
     for k in ("source_key", "source_revision"):
         refuse(isinstance(value[k], str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value[k]), "generation_source_invalid")
     from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
+    from src.commands import hko_comparison_generation as comparison
     from src.commands import hko_daily_generation as warm_low
     from src.commands.nws_rainfall_generation import KIND as NWS_KIND, SOURCE_KEY as NWS_KEY, validate_reference
     nws = value["source_key"] == NWS_KEY
     observatory = value["source_key"] == hko.SOURCE_KEY
     daily_minimum = value["source_key"] == warm_low.SOURCE_KEY
+    daily_comparison = value["source_key"] == comparison.SOURCE_KEY
     seasonal = value["source_key"] == fews.SOURCE_KEY
     bundle = value["bundle"]
     retained_kinds = {NWS_KEY: NWS_KIND, hko.SOURCE_KEY: hko.KIND, fews.SOURCE_KEY: fews.KIND,
-                      warm_low.SOURCE_KEY: warm_low.KIND}
+                      warm_low.SOURCE_KEY: warm_low.KIND, comparison.SOURCE_KEY: comparison.KIND}
     retained_kind = retained_kinds.get(value["source_key"])
     if retained_kind is not None or isinstance(bundle, dict) and bundle.get("signal_kind") in retained_kinds.values():
         refuse(retained_kind is not None and value["schema_version"] == 1 and value["urgent"] is True
@@ -113,6 +115,7 @@ def document(value):
             or value["schema_version"] == 1 and value["source_key"] != "__init__" and
             (Path(__file__).resolve().parents[1]/"orchestrator"/"sources"/(value["source_key"]+".py")).is_file(),
             "generation_source_unknown")
+        refuse(not isinstance(bundle, dict) or not comparison.comparison_family(bundle), "generation_source_unknown")
     refuse(type(value["urgent"]) is bool, "generation_input_invalid")
     refuse(utc_datetime(value["captured_at"]) < utc_datetime(value["useful_until"]), "generation_window_invalid")
     if value["schema_version"] == 2:
@@ -133,13 +136,17 @@ def document(value):
     elif daily_minimum:
         refuse(isinstance(context, dict) and set(context) == {warm_low.REFERENCE_KEY}, "hko_daily_report_reference")
         warm_low.validate_reference(context[warm_low.REFERENCE_KEY])
+    elif daily_comparison:
+        refuse(isinstance(context, dict) and set(context) == {comparison.REFERENCE_KEY}, "hko_comparison_reference")
+        comparison.validate_reference(context[comparison.REFERENCE_KEY])
     elif seasonal:
         refuse(isinstance(context, dict) and set(context) == {fews.REFERENCE_KEY}, "fews_report_reference")
         fews.validate_reference(context[fews.REFERENCE_KEY])
     else:
         dump = bundle.get("raw_signal_dump")
         evidence = dump.get("evidence") if isinstance(dump, dict) else None
-        refuse(not (context and any(key in context for key in (hko.REFERENCE_KEY, fews.REFERENCE_KEY, warm_low.REFERENCE_KEY)))
+        refuse(not (context and any(key in context for key in (
+                    hko.REFERENCE_KEY, fews.REFERENCE_KEY, warm_low.REFERENCE_KEY, comparison.REFERENCE_KEY)))
                and not value["save"]["event_id"].startswith("hko-hq-autumn:")
                and value["save"]["event_id"] not in {fews.EVENT_ID, warm_low.EVENT_ID}
                and not fews.names_reviewed_report(bundle, value["source_revision"])
@@ -206,6 +213,7 @@ def current(authority, c, identity, policy, now, *, resolved=None, require_reser
         and policy["flags"]["critic_enabled"] and policy["flags"]["safety_llm_enabled"], "generation_policy_unavailable")
     refuse(os.environ.get("THEHEAT_PRODUCTION_PAUSED") != "1", "production_paused")
     from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
+    from src.commands import hko_comparison_generation as comparison
     from src.commands import hko_daily_generation as warm_low
     from src.commands.nws_rainfall_generation import SOURCE_KEY as NWS_KEY, assert_current
     if value["source_key"] == NWS_KEY:
@@ -216,6 +224,8 @@ def current(authority, c, identity, policy, now, *, resolved=None, require_reser
         fews.assert_current(authority, c, value, now)
     elif value["source_key"] == warm_low.SOURCE_KEY:
         warm_low.assert_current(authority, c, value, now)
+    elif value["source_key"] == comparison.SOURCE_KEY:
+        comparison.assert_current(authority, c, value, now)
     reserve = config["reservations"]["synchronous" if value["urgent"] else "batch"] if "reservations" in config else config["reservation"]
     if require_reservation:
         current_reservation(c, reserve, identity, policy, now, synchronous=value["urgent"])
@@ -227,6 +237,7 @@ def current(authority, c, identity, policy, now, *, resolved=None, require_reser
 def retained_report_expiry(*, kind=None, source=None):
     """Named clock fence for retained, server-enrolled writer inputs."""
     from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
+    from src.commands import hko_comparison_generation as comparison
     from src.commands import hko_daily_generation as warm_low
     from src.commands.nws_rainfall_generation import KIND as NWS_KIND, SOURCE_KEY as NWS_KEY
 
@@ -236,6 +247,8 @@ def retained_report_expiry(*, kind=None, source=None):
         return "hko_report_review_expired"
     if kind == warm_low.KIND or source == warm_low.SOURCE_KEY:
         return warm_low.EXPIRY
+    if kind == comparison.KIND or source == comparison.SOURCE_KEY:
+        return comparison.EXPIRY
     if kind == NWS_KIND or source == NWS_KEY:
         return "nws_generation_window_changed"
     return None
