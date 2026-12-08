@@ -6,7 +6,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from hashlib import sha256
 import json
@@ -15,23 +15,18 @@ import re
 import sys
 from typing import Any
 from uuid import UUID
-from zoneinfo import ZoneInfo
-
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src.commands.hko_daily_generation import _unique_json, completed_day_low, normal_maxima  # noqa: E402
 from src.commands.preview_ingress import safe_environment  # noqa: E402
 from src.commands.schema import utc_datetime, utc_text  # noqa: E402
+from src.data.hko_daily_capture import DAILY_URL, NORMALS_BYTES, NORMALS_URL, OBSERVATION_BYTES, REVIEW_WINDOW, ZONE  # noqa: E402
 from src.evaluation.file_boundary import read_regular  # noqa: E402
 from src.storage.retained_reports import TIME_KEYS, RetainedReportSession, require, sha  # noqa: E402
 
-_DAILY = "https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=RYES&lang=en&date="
-_NORMALS = "https://www.weather.gov.hk/en/cis/normal/1991_2020/dnormal"
 _CAPTURES_MAX = 8
-_REVIEW_WINDOW = timedelta(hours=36)
 _STATION = "Hong Kong Observatory"
-_ZONE = ZoneInfo("Asia/Hong_Kong")
 
 
 def _capture(ref: dict, *, url: str, limit: int) -> bytes:
@@ -68,8 +63,8 @@ def _select_review(rows: list[dict], *, as_of: datetime) -> tuple[dict, _SourceP
     sources = {}
     for day, revisions in sorted(groups.items()):
         result: dict[str, Any] = {"day": day.isoformat()}
-        observed_url = f"{_DAILY}{day:%Y%m%d}"
-        normals_url = f"{_NORMALS}{day.month:02d}.htm"
+        observed_url = f"{DAILY_URL}{day:%Y%m%d}"
+        normals_url = f"{NORMALS_URL}{day.month:02d}.htm"
         try:
             prepared = []
             for candidate in revisions:
@@ -78,8 +73,8 @@ def _select_review(rows: list[dict], *, as_of: datetime) -> tuple[dict, _SourceP
                 normals_at = utc_datetime(normal_ref["retrieved_at"])
                 if max(observed_at, normals_at) > as_of:
                     continue
-                observed = _capture(obs_ref, url=observed_url, limit=64 * 1024)
-                normals = _capture(normal_ref, url=normals_url, limit=256 * 1024)
+                observed = _capture(obs_ref, url=observed_url, limit=OBSERVATION_BYTES)
+                normals = _capture(normal_ref, url=normals_url, limit=NORMALS_BYTES)
                 prepared.append(_SourcePair(observed, observed_at, normals, normals_at))
             if not prepared:
                 raise ValueError("hko_review_capture_after_as_of")
@@ -93,7 +88,7 @@ def _select_review(rows: list[dict], *, as_of: datetime) -> tuple[dict, _SourceP
             if day.day not in published:
                 raise ValueError("hko_daily_normal_date")
             high = published[day.day]
-            if as_of >= issued + _REVIEW_WINDOW:
+            if as_of >= issued + REVIEW_WINDOW:
                 raise ValueError("hko_review_expired")
             if low <= high:
                 raise ValueError("hko_review_low_not_above_normal_high")
@@ -105,7 +100,7 @@ def _select_review(rows: list[dict], *, as_of: datetime) -> tuple[dict, _SourceP
             sources[day.isoformat()] = pair
             [(observed_sha, normals_sha)] = evidence_ids
             result.update(status="available_for_review", bulletin_at=utc_text(issued),
-                review_until=utc_text(issued + _REVIEW_WINDOW), observed_low_c=str(low),
+                review_until=utc_text(issued + REVIEW_WINDOW), observed_low_c=str(low),
                 normal_daily_max_c=str(high), difference_c=str(low - high),
                 observed_source={"url": observed_url, "sha256": observed_sha},
                 normal_source={"url": normals_url, "sha256": normals_sha})
@@ -165,11 +160,11 @@ def retain_review(authority, rows: list[dict], *, expected_selection: tuple[str,
                     "Station and calendar-day mean maximum parsed from the retained climate normals table")
 
     def instant(value):
-        return dict(original=utc_datetime(value).astimezone(_ZONE).isoformat(),
-                    utc=value, date=None, precision="instant", timezone=_ZONE.key)
+        return dict(original=utc_datetime(value).astimezone(ZONE).isoformat(),
+                    utc=value, date=None, precision="instant", timezone=ZONE.key)
 
     unknown_times = dict.fromkeys(TIME_KEYS)
-    day_times = unknown_times | dict(event_end=dict(original=day, utc=None, date=day, precision="calendar", timezone=_ZONE.key))
+    day_times = unknown_times | dict(event_end=dict(original=day, utc=None, date=day, precision="calendar", timezone=ZONE.key))
     common: dict[str, Any] = dict(original_language="en", attribution=_STATION,
         geography=dict(reported_scope=_STATION, role="unknown", map_marker=None, geometry=None),
         translation=dict(text=None, status="not_needed", decision_ref=None),

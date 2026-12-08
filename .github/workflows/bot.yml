@@ -652,6 +652,8 @@ jobs:
           # reads retained packets from the named directory only (no provider fetch).
           THEHEAT_REGIONAL_OBSERVED: ${{ vars.THEHEAT_REGIONAL_OBSERVED || '0' }}
           THEHEAT_REGIONAL_OBSERVED_PACKETS: ${{ vars.THEHEAT_REGIONAL_OBSERVED_PACKETS || '' }}
+          # Dated HKO station comparison for source review. Default off; creates no draft.
+          THEHEAT_HKO_DAILY_COMPARISON: ${{ vars.THEHEAT_HKO_DAILY_COMPARISON || '0' }}
           # Rainfall window/product provenance on GPM bundles (W06) — default OFF; Root decides
           # after Earthdata access is renewed. Off keeps today's admission behaviour.
           THEHEAT_RAINFALL_WINDOW_PROVENANCE: ${{ vars.THEHEAT_RAINFALL_WINDOW_PROVENANCE || '0' }}

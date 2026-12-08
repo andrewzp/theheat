@@ -187,7 +187,7 @@ def test_observed_river_inventory_keeps_v14_byte_identical_and_cannot_be_archive
         "afbff0a58fe7dfb33076fd895478f6c0254ae09baa6359c699d46558ab827e21"
     )
     assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.OBSERVED_RIVER_SCHEMA)
     assert current["schema"] == "theheat.source-product-contracts/v15"
     old = {row["product_id"]: row for row in previous["products"]}
     new = {row["product_id"]: row for row in current["products"]}
@@ -201,6 +201,26 @@ def test_observed_river_inventory_keeps_v14_byte_identical_and_cannot_be_archive
     disguised = _rehashed({**current, "schema": products.AWC_COLLECTION_SCHEMA})
     with pytest.raises(ValueError, match="source_product_export_inventory"):
         products.decode_product_contract_document(disguised)
+
+
+def test_hko_inventory_keeps_the_exact_v15_export_and_separates_the_two_products():
+    previous = products.product_contract_document(schema=products.OBSERVED_RIVER_SCHEMA)
+    assert products.verify_product_contract_document(previous) == (
+        "e677e315d4ed0f2d4cca49b93b6439a07be1278469bdfa18ef46399478cea2c3"
+    )
+    current = products.product_contract_document()
+    assert current["schema"] == "theheat.source-product-contracts/v16"
+    old = {row["product_id"]: row for row in previous["products"]}
+    new = {row["product_id"]: row for row in current["products"]}
+    assert {key: new[key] for key in old} == old
+    scope = {key: (new[key]["role"], new[key]["data_kind"]) for key in new.keys() - old.keys()}
+    assert scope == {
+        "hko_daily_comparison.ryes": ("primary", "observed_station"),
+        "hko_daily_comparison.daily_normals": ("reference", "official_reference"),
+    }
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+    with pytest.raises(ValueError, match="source_product_export_inventory"):
+        products.decode_product_contract_document(_rehashed({**current, "schema": products.OBSERVED_RIVER_SCHEMA}))
 
 
 def test_nifc_report_contract_names_its_actual_clock_and_scoped_check():
@@ -243,12 +263,12 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 39
+    assert len(CONTRACTS) == 40
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison, completed rainfall and ocean
     # reports, and regional observations are additional configured adapters.
     assert len([row for row in CONTRACTS
-                if row.source_id not in ("official_warning", "nhc_advisory", "regional_observed",
+                if row.source_id not in ("official_warning", "nhc_advisory", "regional_observed", "hko_daily_comparison",
                                          "nwps_major_forecasts", "c3s_monthly", "awc_observed",
                                          "nws_lox_cli_cma", "nino12_monthly_record", "c3s_daily_record")]) == 30
     for row in CONTRACTS:

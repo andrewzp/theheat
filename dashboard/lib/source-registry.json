@@ -637,6 +637,26 @@
       ]
     },
     {
+      "source_id": "hko_daily_comparison",
+      "health_keys": [
+        "hko_daily_comparison"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/hko_daily_comparison.py:run_hko_daily_comparison",
+      "scope": "One completed Hong Kong Observatory station day and the same station's same-date mean daily maximum.",
+      "data_family": "station_points",
+      "provenance": "Hong Kong Observatory RYES daily readings and the 1991–2020 daily climate normals.",
+      "collection_rule": "Default off. Two fixed requests at most; no retries, redirects, writer or sender.",
+      "time_rule": "Previous completed Hong Kong calendar day; use the original issue time and separate retrieval times.",
+      "claim_limit": "A provisional minimum and its comparison with the mean daytime maximum. Source review only; no record, rank or wider area claim.",
+      "evidence_files": [
+        "src/orchestrator/sources/hko_daily_comparison.py",
+        "src/data/hko_daily_capture.py",
+        "src/commands/hko_daily_generation.py",
+        "src/data/bounded_http.py"
+      ]
+    },
+    {
       "source_id": "nsidc_snow",
       "health_keys": [
         "nsidc_snow"
@@ -752,10 +772,12 @@
     "auto_publish_due"
   ],
   "referenced_code_sha256": {
+    "src/commands/hko_daily_generation.py": "9e4d250ae99ef38eeeffe245fb16fd9d155e2f5379b73603d5072da600d8a9d9",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
     "src/data/awc_observed.py": "fb29227adf4da6c41a738a7b741a26a3eded4ad56969c6b59b7ebd4d482c56d4",
+    "src/data/bounded_http.py": "7686203716f3ad0492fe0f40b6cbe7ed09a0380543501199c20ab668d1c8f657",
     "src/data/c3s_daily_record.py": "1ab5ea75c5ec833eced09f08c906ce97856a6ed47b8d507673fe8b2e5beafb5f",
     "src/data/c3s_monthly.py": "babc1416c324b4edda24bdd0a7bd7a8a39ceda2bee7bf826ae4b5f54302d16c1",
     "src/data/climate_indices.py": "ee020029a91261d26ece8dd5ed27859b963e8cc8321d27c51afdce6ce3dc74d7",
@@ -775,6 +797,7 @@
     "src/data/ghcn_archive_order.py": "a4270ee69ea57f7d9657a92fdb64581846ce03e24319f42993daea491d5a62cb",
     "src/data/ghcn_discovery.py": "3806953a62265cc1788dcf3fc10b4bfc0cef9ec72da80bbb4f6554c35c44b291",
     "src/data/gpm_imerg.py": "105856224e59ef417f86d16615015a8ff037594821fe0368d9d72dbeca41b727",
+    "src/data/hko_daily_capture.py": "12a88b893f0c681fff393fa1c8fb7fd4e7e0a9a0bc2fb1f16886c7d99dda9a91",
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/jtwc.py": "1ad213e88299c9333c149cde0dbfd28d689e31b89e1c51440995536c64776e56",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
@@ -799,7 +822,7 @@
     "src/data/regional_observations.py": "468f4603ecb4b7ca1d360d85633cb8347a030338f7273c9a9fee0df5f62d7b13",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "5126ec7b82a8e2717741cdb90de535f449baea940ae07d9b1627d3c31671a669",
+    "src/data/source_registry.py": "5fd6b14ceb5bf7caaf7013430c91e0791b7bacc99eeb2b7cc8dca2dca429bb0d",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
@@ -813,7 +836,7 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "a857b35a78fe275e2854a1e8275de2a5f79a9678deecdaeca394355820563c7d",
-    "src/orchestrator/run_alerts.py": "94d4da2ae77657cea7a83331c385b56ba3070458c52b69c43c88271e1c58bb51",
+    "src/orchestrator/run_alerts.py": "de3b289754cad39afb61dbf93b3516b32876207c3c565f9bc0ebd9a87c53a8df",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/climate_indices.py": "e46485639d62d426b5d55b6f02191a47b0434bb31eb23e8f4a6bece33e980208",
@@ -826,6 +849,7 @@
     "src/orchestrator/sources/firms.py": "3f19c13d13f3466e3f8dc5f1468692c1e7015b36cce7a8678c75456b67a3ef51",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
     "src/orchestrator/sources/gpm_imerg.py": "0ffb9462482ab4d672eb9e9f1f242b4b5025389b48852b1119b84572ab38f91f",
+    "src/orchestrator/sources/hko_daily_comparison.py": "ba70314afb59f125d575fe577a779326f49562a4b8ff58f4a76f1ccb6c70cb8f",
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
     "src/orchestrator/sources/methane.py": "93647684e6a3c47e429cd9457d9fe806bfa9414bd4d6f3acfd095ded587396e6",
@@ -851,5 +875,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "f25e0c1000088d88cb59ee073fc0b8d062c1b200b7bd39cecf57147a8847f3c8"
+  "registry_sha256": "4fcfcc4eada706c70fcca966cf6ae041cea80f15fc745a5ebfaa31025de606d3"
 }

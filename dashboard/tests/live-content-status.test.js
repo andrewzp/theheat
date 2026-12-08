@@ -134,6 +134,50 @@ test("a changed saved source invalidates the stale review before scheduling", as
 
 // ---------------------------------------------------------------- E3/E4/F3 projections
 import { coverageRow, draftStatusCounts, sourceOutcome } from "../lib/live-content-status.js"
+
+test("the saved Hong Kong comparison is visible without implying drafting or a live source result", () => {
+  const comparison = {
+    station: "Hong Kong Observatory", timezone: "Asia/Hong_Kong", provisional: true,
+    day: "2026-12-07", observed_low_c: "25.2", normal_daily_max_c: "21.0",
+    difference_c: "4.2", status: "available_for_review",
+    baseline: "1991–2020, five-day window centered on this calendar date",
+    bulletin_at: "2026-12-07T16:15:00Z", review_until: "2026-12-09T04:15:00Z",
+    observed_source: {
+      url: "https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=RYES&lang=en&date=20261207",
+      sha256: "a".repeat(64), retrieved_at: "2026-12-08T00:36:16Z",
+    },
+    normal_source: {
+      url: "https://www.weather.gov.hk/en/cis/normal/1991_2020/dnormal12.htm",
+      sha256: "b".repeat(64), retrieved_at: "2026-12-08T00:36:17Z",
+    },
+  }
+  const row = {
+    source: "hko_daily_comparison", status: "success", observed: 1, promoted: 0, writer_attempted: 0,
+    drafted: 0, details: { hko_daily_comparison: comparison },
+  }
+  const saved = sourceOutcome(row)
+  assert.equal(saved.state, "hko_comparison_saved")
+  assert.match(saved.detail, /provisional low 25\.2°C, 4\.2°C above the normal daily high of 21\.0°C/)
+  assert.match(saved.detail, /saved no draft/)
+  for (const different of [
+    { ...row, status: "degraded" }, { ...row, drafted: 1 }, { ...row, details: {} },
+    { ...row, details: { hko_daily_comparison: { ...comparison, day: "2026-02-31" } } },
+    { ...row, details: { hko_daily_comparison: { ...comparison, difference_c: "5.2" } } },
+    { ...row, details: { hko_daily_comparison: { ...comparison, observed_source: null } } },
+    { ...row, details: { hko_daily_comparison: { ...comparison, review_until: "2026-12-10T04:15:00Z" } } },
+    { ...row, details: { hko_daily_comparison: { ...comparison, observed_source: {
+      ...comparison.observed_source, url: comparison.observed_source.url.replace("20261207", "20261206"),
+    } } } },
+    { ...row, details: { hko_daily_comparison: { ...comparison, normal_source: {
+      ...comparison.normal_source, retrieved_at: "2026-12-08T00:36:15Z",
+    } } } },
+  ]) {
+    assert.equal(sourceOutcome(different).state, "hko_comparison_held")
+  }
+  assert.equal(sourceOutcome({ ...row, details: { hko_daily_comparison: {
+    ...comparison, observed_low_c: "20.9", difference_c: "-0.1", status: "no_warm_low_comparison",
+  } } }).state, "no_event")
+})
 import { buildSourceHealthPayload } from "../lib/source-health.js"
 import { buildWeeklyReview } from "../lib/weekly-review.js"
 

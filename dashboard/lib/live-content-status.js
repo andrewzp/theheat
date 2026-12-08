@@ -18,6 +18,8 @@ const OUTCOMES = Object.freeze({
   reachable_unqualified: ["Reachable, not qualified", "The provider answered without qualified product rows; this is not recovery."],
   alternate_served: ["Served by an alternate leg", "The primary product is not recovered; an alternate leg of the same adapter is not independent corroboration."],
   regional_hold: ["Regional service held", "Each named national service needs its owner access and schema contract; supplied regions are unaffected and nothing is inferred for the held ones."],
+  hko_comparison_saved: ["Observatory comparison saved", "Recheck the source and open it for editorial review before drafting."],
+  hko_comparison_held: ["Observatory comparison held", "Inspect the daily readings and the same-date normal before another review."],
   unavailable: ["Source unavailable", "Retry on the next scheduled run; other sources are unaffected."],
   no_event: ["Checked, no qualifying event", "Nothing to do; an empty result is not proof of complete coverage."],
   policy_excluded: ["Excluded by observed-only policy", "Forecast air-quality collection was intentionally skipped. Current service availability is unverified; previous errors remain in history."],
@@ -47,6 +49,48 @@ const OUTCOMES = Object.freeze({
 
 function text(value) { return typeof value === "string" ? value : "" }
 function count(value) { return Number.isInteger(value) && value >= 0 ? value : null }
+
+const HKO_LOCAL_DAY = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit",
+})
+const HKO_DAY_MS = 24 * 60 * 60 * 1000
+
+function hkoReceipts(c) {
+  const day = reportTimestamp(`${c.day}T00:00:00Z`)
+  if (!Number.isFinite(day) || c.baseline !== "1991–2020, five-day window centered on this calendar date") return false
+  const sources = [c.observed_source, c.normal_source]
+  const urls = [
+    `https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=RYES&lang=en&date=${c.day.replaceAll("-", "")}`,
+    `https://www.weather.gov.hk/en/cis/normal/1991_2020/dnormal${c.day.slice(5, 7)}.htm`,
+  ]
+  if (sources.some((source, index) => source?.url !== urls[index] || !/^[0-9a-f]{64}$/.test(text(source.sha256)))) return false
+  const [issued, observed, normal, expiry] = [
+    c.bulletin_at, sources[0].retrieved_at, sources[1].retrieved_at, c.review_until,
+  ].map(value => text(value).endsWith("Z") ? reportTimestamp(value) : NaN)
+  if (!(issued <= observed && observed <= normal && normal < expiry && expiry - issued === 1.5 * HKO_DAY_MS)) return false
+  const following = new Date(day + HKO_DAY_MS).toISOString().slice(0, 10)
+  return [issued, observed, normal].every(at => HKO_LOCAL_DAY.format(at) === following)
+}
+
+function hkoComparisonOutcome(row, detail) {
+  const c = detail.hko_daily_comparison
+  const held = () => outcome("hko_comparison_held", row)
+  if (row.status === "skipped") return outcome("unknown", row)
+  if (row.status !== "success" || row.observed !== 1 || row.promoted !== 0
+      || row.writer_attempted !== 0 || row.drafted !== 0 || c?.station !== "Hong Kong Observatory"
+      || c.timezone !== "Asia/Hong_Kong" || c.provisional !== true
+      || !hkoReceipts(c)) return held()
+  const values = [c.observed_low_c, c.normal_daily_max_c, c.difference_c]
+  if (values.some(value => !/^-?\d{1,3}\.\d$/.test(text(value)))) return held()
+  const [low, high, excess] = values.map(value => Number(value.replace(".", "")))
+  if (low - high !== excess) return held()
+  if (excess <= 0 && c.status === "no_warm_low_comparison") {
+    return outcome("no_event", row, `The completed ${c.day} low did not exceed the normal daily high.`)
+  }
+  if (excess <= 0 || c.status !== "available_for_review") return held()
+  return outcome("hko_comparison_saved", row, `${c.day} at Hong Kong Observatory: provisional low ${c.observed_low_c}°C, `
+    + `${c.difference_c}°C above the normal daily high of ${c.normal_daily_max_c}°C. This run saved no draft`)
+}
 
 function fireReportStatus(row, current) {
   if (row.source !== "fire_footprint" || !["success", "degraded", "partial_failure"].includes(row.status)) return null
@@ -755,6 +799,7 @@ export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent 
   if (!row || typeof row !== "object") return outcome("unknown", row)
   if (row.source === "twitter_metrics") return twitterMetricsOutcome(row)
   const error = text(row.error), note = text(row.note), details = row.details && typeof row.details === "object" ? row.details : {}
+  if (row.source === "hko_daily_comparison") return hkoComparisonOutcome(row, details)
   const gate = details.rainfall_opportunity?.primary_gate
   if (gate === "credential_expired" || /token expired|credential_expired|expired \d{4}-\d{2}-\d{2}/i.test(error)) {
     return outcome("access_expired", row, row.source === "gpm_imerg" ? "GPM Earthdata token expired: a named access block." : null)
