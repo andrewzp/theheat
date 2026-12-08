@@ -72,6 +72,8 @@ class TestJTWCParsing:
             <link>https://s3.amazonaws.com/www.metoc.navy.mil/jtwc/jtwc.html</link>
             <description><![CDATA[
               <a href="https://www.metoc.navy.mil/jtwc/products/wp0226web.txt">WP0226 Warning</a>
+              <a href="https://www.metoc.navy.mil/jtwc/products/wp0226prog.txt">Prognostic Reasoning</a>
+              <a href="https://www.metoc.navy.mil/jtwc/products/wp0226fix.txt">Satellite Fix Bulletin</a>
             ]]></description>
             <pubDate>{FRESH_PUB_DATE}</pubDate>
           </item>
@@ -84,11 +86,26 @@ class TestJTWCParsing:
             body=WARNING_TEXT,
             status=200,
         )
+        for suffix in ("prog", "fix"):
+            responses.add(responses.GET, f"https://www.metoc.navy.mil/jtwc/products/wp0226{suffix}.txt",
+                          body=WARNING_TEXT, status=200)
 
         advisories = jtwc.fetch_active_cyclones()
 
         assert len(advisories) == 1
         assert advisories[0].storm_name == "Mawar"
+        assert len(responses.calls) == 2
+
+    @responses.activate
+    def test_direct_companion_link_cannot_fall_back_to_inline_warning(self):
+        companion_url = "https://www.metoc.navy.mil/jtwc/products/wp0226prog.txt"
+        rss = f"""<rss><channel><item>
+          <title>Prognostic reasoning for warning NR 012</title><link>{companion_url}</link>
+          <description>{WARNING_TEXT}</description><pubDate>{FRESH_PUB_DATE}</pubDate>
+        </item></channel></rss>"""
+        responses.add(responses.GET, companion_url, body=WARNING_TEXT, status=200)
+        assert jtwc.parse_rss(rss) == []
+        assert len(responses.calls) == 0
 
     @responses.activate
     def test_fetch_active_cyclones_tries_plain_rss_when_enhanced_feed_is_forbidden(self, capsys):

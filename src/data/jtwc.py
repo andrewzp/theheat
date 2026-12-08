@@ -90,9 +90,11 @@ def parse_rss(xml_text: str) -> list[CycloneAdvisory]:
             if _is_warning_product_link(product_link)
         ]
         if not warning_links and _looks_like_warning(title, description):
-            warning_links = [link] if link.lower().endswith(".txt") else []
+            warning_links = [link] if _is_warning_product_link(link) else []
 
         if not warning_links:
+            if _is_companion_product_link(link):
+                continue
             parsed = parse_warning_text(
                 "\n".join(part for part in [title, description] if part),
                 fallback_url=link,
@@ -193,6 +195,11 @@ def _extract_links(html: str) -> list[str]:
     return re.findall(r"""href=["']([^"']+)["']""", html or "", flags=re.IGNORECASE)
 
 
+def _is_companion_product_link(url: str) -> bool:
+    filename = url.lower().rsplit("/", 1)[-1]
+    return re.fullmatch(r"[a-z]{2}\d{4}(?:prog|fix)\.txt", filename) is not None
+
+
 def _is_warning_product_link(url: str) -> bool:
     lowered = url.lower()
     if not lowered.endswith(".txt"):
@@ -201,7 +208,9 @@ def _is_warning_product_link(url: str) -> bool:
     # Significant-weather outlooks are not active cyclone warnings.
     if filename.startswith(("abpw", "abio", "abio10", "abpw10")):
         return False
-    return True
+    # Prognostic reasoning and satellite fixes can contain winds and warning
+    # numbers, but they do not supply a second current advisory.
+    return not _is_companion_product_link(url)
 
 
 def _fetch_product_text(url: str) -> str:
