@@ -10,15 +10,15 @@ from pathlib import Path
 import subprocess
 import sys
 
+from freezegun import freeze_time
 import pytest
 import yaml
-from freezegun import freeze_time
 
-from src.state import _merge_run_history, finalize_run
 from tests.workflow_clock import install_clocked_python
 
 ROOT = Path(__file__).resolve().parents[1]
 from scripts import alerts_lane_catchup as catchup
+from src.state import _merge_run_history, finalize_run
 
 NOW = datetime(2026, 11, 4, 15, 41, tzinfo=timezone.utc)
 
