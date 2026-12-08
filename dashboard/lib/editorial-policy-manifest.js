@@ -67,7 +67,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/delivery_reconciliation.py": "23a784c0eb95ad5223d5c1121182fa9e8f8dae9c205ea47905277e5a5255911e",
     "src/commands/fews_seasonal_generation.py": "9ad68c6def10dbf7c42d763d8febc4b795f751db8926fe9b2381cd1b85d50567",
     "src/commands/hko_autumn_generation.py": "ddecb6f0202a509a31ac9e554aa0a9bcfc6246b1ba1683230c1a0b71dffcc1b0",
-    "src/commands/hko_daily_generation.py": "c35f1ff7d26083eca8c70a41b3205637f7a4cc679dce0e3709c1a9ebba64265f",
+    "src/commands/hko_daily_generation.py": "9e4d250ae99ef38eeeffe245fb16fd9d155e2f5379b73603d5072da600d8a9d9",
     "src/commands/hosted_fixture.py": "a175cef7da90b4487d7be8d50599d9715da83c73dc2b19c83945eccb0ffd232f",
     "src/commands/import_plan.py": "30d2722853b2d8e6e84508d6d982117f8531fc73092c68a9216a8143eed2a358",
     "src/commands/job_authority.py": "3fe36818c30ce537b98b5bd622e7863ba576e53a1dd6f8f1238d918d6feb8975",
@@ -361,5 +361,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "dd88b7236bece9887333ecd8daa3bc047d4236f9b2700874fcba4a0b6d5aeb71"
+  "source_sha256": "c6756a510433baa4ad7aa22f90ca9b08e6b0f6bceb46c3b8e965a52e403c94b5"
 }

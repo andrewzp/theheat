@@ -98,8 +98,8 @@ def normal_maxima(normals: bytes, month_number: int) -> dict[int, Decimal]:
     return output
 
 
-def daily_comparison(observed: bytes, normals: bytes, *, day: date, retrieved_at: datetime) -> tuple[Decimal, Decimal]:
-    """Return the completed Observatory low and its same-day 1991–2020 mean maximum."""
+def completed_day_low(observed: bytes, *, day: date, retrieved_at: datetime) -> tuple[Decimal, datetime]:
+    """Return the provisional Observatory low and the printed bulletin instant."""
     require(0 < len(observed) <= 64 * 1024, "hko_daily_observation_bound")
     row = json.loads(observed, object_pairs_hook=_unique_json)
     following = day + timedelta(days=1)
@@ -113,6 +113,12 @@ def daily_comparison(observed: bytes, normals: bytes, *, day: date, retrieved_at
             "hko_daily_observation_quality")
     low = _temperature(row.get("HKOReadingsMinTemp"))
     require(low <= _temperature(row.get("HKOReadingsMaxTemp")), "hko_daily_observation_order")
+    return low, dispatch
+
+
+def daily_comparison(observed: bytes, normals: bytes, *, day: date, retrieved_at: datetime) -> tuple[Decimal, Decimal]:
+    """Return the completed Observatory low and its same-day 1991–2020 mean maximum."""
+    low, _ = completed_day_low(observed, day=day, retrieved_at=retrieved_at)
     maximum = normal_maxima(normals, day.month)
     require(day.day in maximum, "hko_daily_normal_date")
     return low, maximum[day.day]
