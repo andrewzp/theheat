@@ -1,6 +1,20 @@
 "use client"
 import { createElement as h, useCallback, useEffect, useState } from "react"
-import { commandRequestSHA } from "../../lib/local-command-recovery.js"
+import { clearCommandReference, commandRequestSHA, readCommandReference, recoveryKey,
+  saveCommandReference, withCommandReference } from "../../lib/local-command-recovery.js"
+
+function reportRecoveryKey(subject) {
+  const key = recoveryKey(window.location.origin, subject)
+  return key && `${key}:reports`
+}
+
+function reportStorage() {
+  try { return window.sessionStorage } catch { return null }
+}
+
+function reportsMessage(reports) {
+  return reports.length ? "Review a report’s evidence, even when there is no sensor alert." : "No retained reports are configured."
+}
 
 export function reportCommand(report, now = new Date()) {
   return { command_id: crypto.randomUUID(), action: "open_report_evidence", targets: [],
@@ -115,10 +129,18 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
     if (!res.ok) throw new Error(data.error || "Retained reports are unavailable.")
     if (!Array.isArray(data.reports)) throw new Error("Retained reports could not be read.")
     setReports(data.reports)
-    setMessage(data.reports.length ? "Review a report’s evidence, even when there is no sensor alert." : "No retained reports are configured.")
     return data.reports
   }, [])
-  useEffect(() => { load().catch(error => setMessage(error.message)) }, [load])
+  useEffect(() => {
+    const saved = readCommandReference(reportStorage(), reportRecoveryKey(operatorSubject))
+    const restored = saved?.original_action === "open_report_evidence" && saved.action === "open_report_evidence"
+    if (restored) {
+      setPending({ ...saved, accepted: true, result: null })
+      setSelected(saved.draftId)
+    }
+    load().then(rows => setMessage(restored ? "Previous evidence request restored. Refresh to check its result." : reportsMessage(rows)))
+      .catch(error => setMessage(error.message))
+  }, [load, operatorSubject])
   useEffect(() => {
     if (selectedLineage && !busy && !pending && reports.some(row => row.lineage_id === selectedLineage)) {
       setSelected(selectedLineage)
@@ -127,18 +149,27 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
   }, [selectedLineage, reports, busy, pending, onSelectionConsumed])
   const report = reports.find(row => row.lineage_id === selected)
   async function open() {
-    if (busy || readOnly || !operatorSubject || pending?.result || !pending && (!report || report.development_status === "unavailable")) return
+    if (busy || readOnly || !operatorSubject || pending?.result || pending && !pending.command.payload ||
+        !pending && (!report || report.development_status === "unavailable")) return
     const command = pending?.command || reportCommand(report)
-    setPending({ command, result: null })
     setBusy(true)
     try {
+      const reference = await withCommandReference({ ...pending, command, result: null, action: command.action,
+        draftId: command.payload.lineage_id })
+      setPending(reference)
       const res = await fetch("/api/reports", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(command) })
       const result = await res.json()
       if (!res.ok) {
-        if ([400, 401, 403, 409, 413, 415, 422].includes(res.status)) setPending(null)
+        if (!reference.accepted && [400, 401, 403, 409, 413, 415, 422].includes(res.status)) setPending(null)
         throw new Error(result.error || "Status is unknown. Retry the same request.")
       }
-      setMessage("Request accepted. Refresh to see the evidence-review item.")
+      if (res.status !== 202 || result.receipt?.command_id !== command.command_id) {
+        throw new Error("The acceptance receipt does not match this request. Refresh to check its result.")
+      }
+      setPending({ ...reference, accepted: true })
+      const saved = saveCommandReference(reportStorage(), reportRecoveryKey(operatorSubject), reference)
+      setMessage(saved ? "Request accepted. Refresh to see the evidence-review item."
+        : "Request accepted. Keep this tab open to check its result.")
     } catch (error) { setMessage(error.message) }
     finally { setBusy(false) }
   }
@@ -147,24 +178,33 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
     setBusy(true)
     try {
       if (!pending) {
-        await load()
+        setMessage(reportsMessage(await load()))
         return
       }
-      const { command } = pending
-      const requested = command.payload
+      let { command } = pending
       let result = pending.result
       if (!result) {
         const res = await fetch(`/api/drafts?commandId=${command.command_id}`, { cache: "no-store" })
         const status = await res.json()
         if (!res.ok) throw new Error(status.error || "Status is unavailable. Keep this request for retry.")
+        if (!command.payload) {
+          const recovered = status.recoverable_command
+          if (recovered?.command_id !== command.command_id || recovered.action !== pending.original_action ||
+              recovered.payload?.lineage_id !== pending.draftId ||
+              await commandRequestSHA(recovered) !== pending.request_sha256) {
+            throw new Error("The restored request does not match the saved reference.")
+          }
+          command = recovered
+        }
         result = await reportReadback(command, status, operatorSubject)
+        setPending({ ...pending, command, result })
         if (result === null) {
           setMessage("Accepted. Waiting for evidence review to open.")
           return
         }
-        setPending({ command, result })
       }
 
+      const requested = command.payload
       const current = (await load()).find(row => row.lineage_id === requested.lineage_id)
       if (result.status === "rejected") {
         setMessage(result.message || "The report request was declined. Review the latest evidence.")
@@ -183,6 +223,7 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
           ? "Evidence review is open for this revision."
           : "This report’s review has changed. Open the current evidence to review it.")
       }
+      clearCommandReference(reportStorage(), reportRecoveryKey(operatorSubject))
       setPending(null)
     } catch (error) { setMessage(error.message) }
     finally { setBusy(false) }
@@ -197,8 +238,9 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
     report && h(ReportDetail, { report }),
     h("div", { className: "preview-actions" },
       h("button", { type: "button", className: "btn", style: { minHeight: 44 }, onClick: open,
-        disabled: busy || readOnly || !operatorSubject || !!pending?.result || !pending && (!report || report.development_status === "unavailable") },
-        pending?.result ? "Awaiting report readback" : pending ? "Retry same request" : "Open evidence"),
+        disabled: busy || readOnly || !operatorSubject || !!pending?.result || pending && !pending.command.payload ||
+          !pending && (!report || report.development_status === "unavailable") },
+        pending && (!pending.command.payload || pending.result) ? "Awaiting report readback" : pending ? "Retry same request" : "Open evidence"),
       h("button", { type: "button", className: "btn", style: { minHeight: 44 }, onClick: refresh, disabled: busy }, "Refresh")),
     h("p", { role: "status", "aria-live": "polite" }, message))
 }

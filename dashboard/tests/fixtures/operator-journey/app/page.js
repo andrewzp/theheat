@@ -7,6 +7,7 @@
 // send a command. Nothing here is source, check, review or approval authority.
 import { useEffect, useState } from "react"
 import { DraftWorkbench } from "../../../../app/components/DraftWorkbench.js"
+import ReportsForReview from "../../../../app/components/ReportsForReview.js"
 
 const record = { calls: [], urls: [], revoked: [], errors: [] }
 
@@ -98,7 +99,7 @@ export default function OperatorJourney() {
   return (
     <main className="container" data-scenario={scenario}>
       <h1 className="operator-journey-title">Invented operator media journey</h1>
-      {mounted && (
+      {scenario === "report-recovery" ? <ReportsForReview operatorSubject="invented-report-editor" /> : mounted && (
         <DraftWorkbench
           drafts={drafts}
           localCandidates={[]}

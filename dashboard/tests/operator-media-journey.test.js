@@ -13,6 +13,7 @@ import { graphicRequest, mediaPNGRequest, validateGraphicResponse } from "../lib
 import { validGistMedia } from "../lib/gist-media.js"
 import { episodeView } from "../lib/hazard-episodes.js"
 import { boundRetainedMediaBlob, jointConfirmations } from "../lib/editor-media.js"
+import { commandRequestSHA } from "../lib/local-command-recovery.js"
 import { fingerprint, initializeRevision, policy, projectDraft } from "./helpers/review-policy.js"
 import { readableDraft as readableDisplayDraft } from "./helpers/ghcn-readable.js"
 import { JOURNEY_TIMEOUT_MS, READY_PATH, options as launcherOptions, startOwned, superviseJourney, waitOwnedReady }
@@ -414,7 +415,7 @@ test("mounted operator media journey with invented API replies", {
   async function scenario(name, setup, run, { width = 1280, transport = null } = {}) {
     assert.ok(Date.now() < deadline, "journey time budget exhausted")
     const api = { name, drafts: setup.drafts, selected: setup.selected, previews: new Map(), views: new Map(), images: new Map(),
-      previewRequests: [], viewReads: new Map(), imageReads: 0, injected: [] }
+      previewRequests: [], viewReads: new Map(), imageReads: 0, injected: [], reportOpens: [] }
     const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", acceptDownloads: false, permissions: [] })
     const page = await context.newPage(); page.setDefaultTimeout(10000)
     const failures = [], consoles = []
@@ -431,6 +432,14 @@ test("mounted operator media journey with invented API replies", {
       if (url.origin !== origin) { evidence.denied.push({ name, url: url.origin }); return route.abort("blockedbyclient") }
       if (!url.pathname.startsWith("/api/")) return route.continue()
       try {
+        if (api.report && url.pathname === "/api/reports") {
+          if (request.method() === "GET") return await json(route, 200, { reports: [api.report] })
+          assert.equal(request.method(), "POST")
+          const command = request.postDataJSON()
+          assert.equal(command.action, "open_report_evidence")
+          api.reportOpens.push(command)
+          return await json(route, 202, { status: "pending", receipt: { command_id: command.command_id } })
+        }
         if (request.method() === "POST" && url.pathname === "/api/graphic_preview") {
           // A preview build, not a state mutation; replies are invented here.
           assert.ok(++evidence.preview_posts <= 80, "bounded preview requests")
@@ -454,6 +463,14 @@ test("mounted operator media journey with invented API replies", {
         }
         if (url.pathname === "/api/drafts" && url.searchParams.toString() === "delivered=1") {
           return await json(route, 200, { delivered: [] })
+        }
+        if (api.report && url.pathname === "/api/drafts" && url.searchParams.has("commandId")) {
+          const command = api.reportOpens[0]
+          assert.equal(url.searchParams.get("commandId"), command.command_id)
+          const result = api.reportResult ?? null
+          return await json(route, 200, { status: result ? "completed" : "pending", result,
+            receipt: { command_id: command.command_id }, recoverable_command: command,
+            submission_reference: { original_action: command.action, request_sha256: await commandRequestSHA(command) } })
         }
         if (url.pathname === "/api/editor-media") {
           const draftId = url.searchParams.get("draftId"), wanted = url.searchParams.get("proposal")
@@ -506,7 +523,8 @@ test("mounted operator media journey with invented API replies", {
       }
       assert.deepEqual(failures, [])
       evidence.cases.push({ name, width, transport, passed: true, preview_requests: api.previewRequests.length, image_reads: api.imageReads,
-        view_reads: Object.fromEntries(api.viewReads), injected: api.injected, spy_calls: record.calls.map((call) => call.name) })
+        view_reads: Object.fromEntries(api.viewReads), injected: api.injected, report_open_requests: api.reportOpens.length,
+        spy_calls: record.calls.map((call) => call.name) })
     } catch (error) {
       evidence.cases.push({ name, width, transport, passed: false, failure: String(error?.message || error).slice(0, 2000) })
       throw error
@@ -526,6 +544,31 @@ test("mounted operator media journey with invented API replies", {
   const sideEffects = async (journal) => (await journal()).calls.filter((call) => ["draftAct", "submitLocalCommand"].includes(call.name))
 
   try {
+    await t.test("an accepted report request survives reload without a second submission", () => scenario("report-recovery", {
+      drafts: [], selected: null,
+      configure: (api) => { api.report = { lineage_id: "fixture:report", report_sha256: "a".repeat(64),
+        source_label: "Invented coastal source", development_status: "not_opened", episode_reference: null,
+        expected_policy_sha256: "b".repeat(64), claims: [] } },
+    }, async ({ page, api }) => {
+      await page.getByLabel("Retained report").selectOption(api.report.lineage_id)
+      await page.getByRole("button", { name: "Open evidence" }).press("Enter")
+      await page.getByText("Request accepted. Refresh to see the evidence-review item.").waitFor()
+      await page.reload()
+      await page.getByText("Previous evidence request restored. Refresh to check its result.").waitFor()
+      assert.equal(await page.getByRole("button", { name: "Awaiting report readback" }).isDisabled(), true)
+      const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem(sessionStorage.key(0))))
+      assert.deepEqual(Object.keys(stored).sort(), ["action", "command_id", "draftId", "original_action", "request_sha256"])
+      await page.getByRole("button", { name: "Refresh" }).press("Enter")
+      await page.getByText("Accepted. Waiting for evidence review to open.").waitFor()
+      const item = { lineage_id: api.report.lineage_id, report_sha256: api.report.report_sha256, item_sha256: "c".repeat(64) }
+      api.reportResult = { status: "applied", command_id: api.reportOpens[0].command_id,
+        actor_subject: "invented-report-editor", report_development: item }
+      api.report = { ...api.report, development_status: "evidence_review_required", development: { ...item, current: true } }
+      await page.getByRole("button", { name: "Refresh" }).press("Enter")
+      await page.getByText("Evidence review is open for this revision.").waitFor()
+      assert.equal(api.reportOpens.length, 1)
+      assert.equal(await page.evaluate(() => sessionStorage.length), 0)
+    }, { width: 390 }))
     for (const width of [1280, 390, 320]) {
       await t.test(`complete readable archive is collapsed, keyboard usable and contained at ${width}px`, () => scenario(`ghcn-readable-${width}`, {
         drafts: [{ ...sourceDraft("readable"), type: "all_time_high", review_context: readableDisplayDraft().review_context }, previewA], selected: "readable",
