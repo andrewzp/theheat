@@ -387,8 +387,7 @@ def _min_tweet_spacing() -> timedelta:
     return timedelta(minutes=minutes)
 
 
-def _confirmed_ledger_times(bot_state: BotState) -> Iterator[tuple[Any, datetime]]:
-    # A confirmed send can outlive its draft or belong to an earlier revision.
+def _retained_publish_attempts(bot_state: BotState) -> Iterator[dict]:
     attempts = list(_publish_ledger(bot_state).values())
     visited: set[int] = set()
     while attempts:
@@ -399,12 +398,36 @@ def _confirmed_ledger_times(bot_state: BotState) -> Iterator[tuple[Any, datetime
         conflicts = row.get("attempt_conflicts")
         if isinstance(conflicts, list):
             attempts.extend(conflicts)
+        yield row
+
+
+def _confirmed_ledger_times(bot_state: BotState) -> Iterator[tuple[Any, datetime]]:
+    # A confirmed send can outlive its draft or belong to an earlier revision.
+    for row in _retained_publish_attempts(bot_state):
         if row.get("phase") != "confirmed" or not row.get("tweet_id"):
             continue
         raw_time = row.get("confirmed_at")
         confirmed_at = _parse_iso_utc(raw_time) if isinstance(raw_time, str) else None
         if confirmed_at is not None:
             yield row["tweet_id"], confirmed_at
+
+
+def _recent_possible_create(bot_state: BotState, now: datetime, spacing: timedelta) -> bool:
+    if not spacing:
+        return False
+    for row in _retained_publish_attempts(bot_state):
+        phase = row.get("phase")
+        if phase not in ("submitted", "unknown"):
+            continue
+        outcome = row.get("delivery_outcome")
+        if phase == "unknown" and isinstance(outcome, dict) and outcome.get("stage") in ("upload", "alt"):
+            continue  # The retained transport stopped before Create.
+        for key in ("at", "outcome_unknown_at") if phase == "unknown" else ("at",):
+            raw = row.get(key)
+            timestamp = _parse_iso_utc(raw) if isinstance(raw, str) else None
+            if timestamp is not None and now - timestamp < spacing:
+                return True
+    return False
 
 
 def _last_posted_at(bot_state: BotState):
@@ -687,6 +710,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     tweet_id = str((result or {}).get("id") or "") if outcome["status"] == "confirmed" else ""
     if not tweet_id:
         row["phase"] = "unknown"
+        row["outcome_unknown_at"] = _utc_now_iso()
         draft["publish_outcome"] = "unknown"
         draft["post_error"] = "Publication outcome unknown; reconcile before another attempt"
         _touch_draft(draft)
@@ -950,7 +974,8 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
         now = _utc_now()
         cap_reached = _automatic_daily_cap_reached(bot_state, now)
         last_post = None if cap_reached else _last_posted_at(bot_state)
-        if cap_reached or (last_post is not None and now - last_post < spacing):
+        if (cap_reached or (last_post is not None and now - last_post < spacing)
+                or _recent_possible_create(bot_state, now, spacing)):
             deferred = sum(
                 1 for remaining in due_drafts[idx:]
                 if remaining.get("status") == "pending"

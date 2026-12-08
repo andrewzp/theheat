@@ -1,6 +1,7 @@
 """P02: exact revision authorization at the Python publication boundary."""
 
 from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 import importlib
 from unittest.mock import MagicMock
 from types import SimpleNamespace
@@ -25,15 +26,15 @@ from tests.revision_helpers import bind_reviewed_draft, model_review_context
 from tests.test_publication_uncertainty import MALFORMED
 
 
-def _draft(mode="manual"):
+def _draft(mode="manual", *, suffix="revision", temperature=40):
     draft = {
-        "id": "draft_revision", "event_id": "event_revision", "type": "monthly_high",
-        "text": "A measured temperature was 40 C.",
+        "id": f"draft_{suffix}", "event_id": f"event_{suffix}", "type": "monthly_high",
+        "text": f"A measured temperature was {temperature} C.",
         "created_at": posting._utc_now_iso(), "updated_at": posting._utc_now_iso(),
         "approval_policy": {"mode": "armed_auto", "can_auto_approve": True},
         "review_context": {"two_bot": {"bundle": {
-            "event_id": "event_revision", "signal_kind": "monthly_high",
-            "current_facts": [{"label": "temperature", "value": 40}],
+            "event_id": f"event_{suffix}", "signal_kind": "monthly_high",
+            "current_facts": [{"label": "temperature", "value": temperature}],
         }}},
     }
     if mode == "auto":
@@ -132,6 +133,90 @@ def test_automatic_outcome_reports_fixed_disposition(external, monkeypatch, caps
     posting.process_due_drafts(bot_state)
     assert _automatic_outcome(capsys) == {"due": "1", "waiting": "0", "unscheduled": "0", expected: "1"}
     assert external[1].call_count == int(outcome in {"unknown", "rate_limited", "confirmed", "changed_revision"})
+
+
+def test_lost_create_reply_reserves_spacing_across_sender_runs(external, monkeypatch):
+    from src.posting import outbox_outcome
+    from src.state import _merge_publish_ledger
+
+    now = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    monkeypatch.delenv("THEHEAT_MIN_TWEET_SPACING_MIN", raising=False)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setattr(posting, "_utc_now_iso", lambda: now.isoformat())
+    first = _draft("auto")
+    second = _draft("auto", suffix="second", temperature=41)
+    expected_second = deepcopy(second)
+    bot_state = _state(first)
+    bot_state["drafts"].append(second)
+
+    def lost_reply(_text, **_attachments):
+        nonlocal now
+        outbox_outcome.begin("create")
+        now += timedelta(minutes=1)
+        raise TimeoutError("Invented lost Create response")
+
+    storage, send = external
+    saved_intent = {}
+
+    def save(state, **_expected):
+        saved_intent.update(deepcopy(state["publish_ledger"]))
+        return True
+
+    storage.write_state.side_effect = save
+    send.side_effect = lost_reply
+    posting.process_due_drafts(bot_state)
+    assert send.call_count == 1
+    assert posting.run_safety_pipeline.call_count == 1
+    assert second == expected_second
+    assert first["publish_outcome"] == "unknown"
+    assert bot_state["publish_ledger"][first["event_id"]]["tweet_id"] is None
+    assert saved_intent[first["event_id"]]["phase"] == "submitted"
+    storage.increment_daily_count.assert_not_called()
+
+    returned_at = now
+    bot_state["publish_ledger"] = _merge_publish_ledger(saved_intent, bot_state["publish_ledger"])
+    send.side_effect = None
+    send.return_value = {"id": "54321"}
+    now = returned_at + timedelta(minutes=119)
+    posting.process_due_drafts(bot_state)
+    assert send.call_count == 1
+    assert posting.run_safety_pipeline.call_count == 1
+    assert second == expected_second
+
+    now = returned_at + timedelta(minutes=120)
+    posting.process_due_drafts(bot_state)
+    assert send.call_count == 2
+    assert posting.run_safety_pipeline.call_count == 2
+    assert second["tweet_id"] == "54321"
+    assert has_unresolved_publish(first, bot_state)
+    storage.increment_daily_count.assert_called_once()
+
+
+@pytest.mark.parametrize("phase,stage,seconds_ago,expected_sends", [
+    ("submitted", None, 1800, 0),
+    ("submitted", None, -1, 0),
+    ("unknown", "create", 1800, 0),
+    ("unknown", "upload", 1800, 1),
+    ("unknown", "alt", 1800, 1),
+    ("not_sent", "create", 1800, 1),
+])
+def test_retained_possible_create_paces_other_stories_only_if_create_could_have_run(
+    external, monkeypatch, phase, stage, seconds_ago, expected_sends,
+):
+    now = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    monkeypatch.delenv("THEHEAT_MIN_TWEET_SPACING_MIN", raising=False)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    bot_state = _state(_draft("auto"))
+    bot_state["publish_ledger"]["other_event"] = {
+        "phase": "not_sent",
+        "attempt_conflicts": [{
+            "phase": phase, "at": (now - timedelta(seconds=seconds_ago)).isoformat(),
+            "delivery_outcome": {"stage": stage},
+        }],
+    }
+    posting.process_due_drafts(bot_state)
+    assert external[1].call_count == expected_sends
+    assert posting.run_safety_pipeline.call_count == expected_sends
 
 
 @pytest.mark.parametrize("outcome", ["confirmed", "unknown", "exception", "rate_limited"])
