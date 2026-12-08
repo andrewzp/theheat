@@ -21,11 +21,13 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 import csv
 import os
+import re
 import secrets
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from src.data import open_meteo
+from src.data.cyclones import event_key, saffir_simpson_category
 from src.data.places import country_key
 from src.editorial.format_spacing import is_context_comparison
 from src.orchestrator.finalize import MAX_DRAFTS_PER_CYCLE
@@ -639,6 +641,47 @@ def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
+def _jtwc_cap_review(candidate: "TriageCandidateBundle", selected_at: str) -> dict | None:
+    """Keep the advisory identity for a reviewed cap omission; never requeue it."""
+    bundle = candidate.bundle
+    if (candidate.observed_jtwc_warning is not True or candidate.source != "jtwc"
+            or candidate.legacy_type != "cyclone_tier_crossing"
+            or bundle.signal_kind != "cyclone_tier_crossing"):
+        return None
+    event = bundle.raw_signal_dump
+    if not isinstance(event, dict) or event.get("source") != "jtwc":
+        return None
+    storm, advisory = event.get("storm_id"), event.get("advisory_number")
+    if (not isinstance(storm, str) or not re.fullmatch(r"[0-9]{2}[ABPSW]", storm)
+            or not isinstance(advisory, str) or not re.fullmatch(r"[0-9]{1,4}", advisory)):
+        return None
+    before, after, wind = (event.get(key) for key in ("from_category", "to_category", "wind_kt"))
+    if (type(before) is not int or type(after) is not int or type(wind) is not int
+            or not 1 <= before < after <= 5 or not 0 < wind <= 250
+            or saffir_simpson_category(wind) != after):
+        return None
+    expected = event_key("jtwc", "tier", storm, advisory, f"cat{after}")
+    if candidate.event_id != expected or bundle.event_id != expected or event.get("event_id") != expected:
+        return None
+    issued = event.get("issued_at")
+    if not isinstance(issued, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", issued):
+        return None
+    try:
+        issue_clock = datetime.fromisoformat(issued)
+        if issue_clock > datetime.fromisoformat(selected_at):
+            return None
+    except (ValueError, TypeError):
+        return None
+    prefix = {"A": "io", "B": "io", "P": "sh", "S": "sh", "W": "wp"}[storm[-1]]
+    # JTWC names Southern Hemisphere seasons for the year they end in.
+    season = issue_clock.year + (prefix == "sh" and issue_clock.month >= 7)
+    url = event.get("public_advisory_url")
+    if url != f"https://www.metoc.navy.mil/jtwc/products/{prefix}{storm[:2]}{season % 100:02d}web.txt":
+        return None
+    return dict(advisory_number=advisory, issued_at=issued, from_category=before,
+                to_category=after, wind_kt=wind, url=url)
+
+
 def _record_triage_suppression(
     bot_state: Any,
     candidate: "TriageCandidateBundle",
@@ -668,7 +711,7 @@ def _record_triage_suppression(
 
     if reason == "context_comparison_fallback":
         reasons_field = [f"global_cap={global_cap}", "context_comparison_fallback"]
-    elif reason == "global_cap":
+    elif reason in {"global_cap", "global_cap_reviewable"}:
         reasons_field = [f"global_cap={global_cap}"]
     elif reason == "pending_type_cap":
         reasons_field = [f"pending_type_cap={_pending_type_cap()}"]
@@ -694,6 +737,10 @@ def _record_triage_suppression(
         "reasons": reasons_field,
         "summary": getattr(getattr(candidate, "bundle", None), "where", None) or candidate.city or None,
     }
+    if reason == "global_cap_reviewable":
+        review = _jtwc_cap_review(candidate, ts)
+        if review is not None:
+            row["cyclone_cap_review"] = review
     # Shared with suppression.py's writers (codex r2 P2): the cap trim
     # replaces the list object, so unsynchronized appends can drop rows.
     if retained_rows is not None:
@@ -835,7 +882,12 @@ def select_survivors(
                          and candidate is score_ranked[0] and is_context_comparison(candidate)
                          and not is_context_comparison(survivors[0]))
             for offset, remaining in enumerate(ranked[i:]):
-                reason = "context_comparison_fallback" if displaced and offset == 0 else "global_cap"
+                reason = "global_cap"
+                if offset == 0 and displaced:
+                    reason = "context_comparison_fallback"
+                elif offset == 0 and global_cap == 1:
+                    # Only the row we actually walked cleared individual caps.
+                    reason = "global_cap_reviewable"
                 spilled.append((remaining, reason))
             break
         survivors.append(candidate)

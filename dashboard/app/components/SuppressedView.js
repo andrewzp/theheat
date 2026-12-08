@@ -124,6 +124,20 @@ export function SuppressedView({ suppressions, stats, sourceFilter, setSourceFil
                     ))}
                   </div>
                 )}
+                {s.cyclone_cap_review && (
+                  <details className="supp-rejected-copy">
+                    <summary>Review cyclone held by the cycle limit</summary>
+                    <p>Category {s.cyclone_cap_review.to_category} equivalent · {s.cyclone_cap_review.wind_kt} kt
+                      {" · Earlier recorded tier "}{s.cyclone_cap_review.from_category}</p>
+                    <p>JTWC warning {s.cyclone_cap_review.advisory_number} issued{" "}
+                      <time dateTime={s.cyclone_cap_review.issued_at}>
+                        {s.cyclone_cap_review.issued_at.replace("T", " ").replace("Z", " UTC")}
+                      </time></p>
+                    <a href={s.cyclone_cap_review.url} target="_blank" rel="noreferrer noopener">
+                      Compare with the current JTWC warning (opens in a new tab)
+                    </a>
+                  </details>
+                )}
                 {s.rejected_copy?.status === "retained" ? (
                   <details className="supp-rejected-copy">
                     <summary>Read rejected draft · {s.rejected_copy.characters} characters</summary>

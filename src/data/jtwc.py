@@ -121,6 +121,29 @@ def parse_rss(xml_text: str) -> list[CycloneAdvisory]:
     return advisories
 
 
+_SUSTAINED_WIND = (
+    r"MAX(?:IMUM)?\s+SUSTAINED(?:\s+SURFACE)?\s+WINDS?\s*(?:-|ARE ESTIMATED AT)?\s*(\d+)\s*(?:KT|KNOTS)"
+)
+
+
+def has_observed_warning_witness(advisory: CycloneAdvisory) -> bool:
+    """Confirm the bulletin's own issue clock and the warned one-minute wind."""
+    text = advisory.advisory_text
+    if not _WMO_HEADER.search(text) or _warning_issued_at(text, advisory.issued_at) != advisory.issued_at:
+        return False
+    current, *_ = re.split(
+        r"(?im)^[ \t]*(?:FORECAST(?:S| POSITIONS?)?\s*:|[0-9]{1,3}\s+(?:HRS?|HOURS?)\b|VALID\s+AT\s*:)",
+        text, maxsplit=1,
+    )
+    if not re.search(r"\bONE[- ]MINUTE\s+AVERAGE\b", current, re.IGNORECASE):
+        return False
+    position, wind_section, body = current.upper().partition("PRESENT WIND DISTRIBUTION:")
+    if not wind_section or "WARNING POSITION:" not in position:
+        return False
+    winds = re.findall(_SUSTAINED_WIND, body, re.IGNORECASE)
+    return len(winds) == 1 and parse_int(winds[0]) == advisory.wind_kt
+
+
 def parse_warning_text(
     text: str,
     *,
@@ -143,10 +166,7 @@ def parse_warning_text(
     storm_name = header.group(2).title() if header else ""
     warning_match = re.search(r"WARNING\s+NR\s+(\d+)", clean, re.IGNORECASE)
     advisory_number = warning_match.group(1) if warning_match else ""
-    wind = parse_int(_regex_group(
-        clean,
-        r"MAX(?:IMUM)?\s+SUSTAINED(?:\s+SURFACE)?\s+WINDS?\s*(?:-|ARE ESTIMATED AT)?\s*(\d+)\s*(?:KT|KNOTS)",
-    ))
+    wind = parse_int(_regex_group(clean, _SUSTAINED_WIND))
     if wind is None:
         wind = parse_int(_regex_group(clean, r"(\d+)\s*KT"))
     if wind is None:

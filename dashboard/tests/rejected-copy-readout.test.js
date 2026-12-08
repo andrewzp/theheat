@@ -93,6 +93,43 @@ function component(filename) {
   return module.exports
 }
 const { SuppressedView } = component(resolve(dirname(fileURLToPath(import.meta.url)), "../app/components/SuppressedView.js"))
+test("a cyclone cut by the writer limit retains its exact warning in both authenticated views", async () => {
+  const review = { advisory_number: "013", issued_at: "2026-05-17T18:00:00Z",
+    from_category: 3, to_category: 4, wind_kt: 125, url: "https://www.metoc.navy.mil/jtwc/products/sh0526web.txt" }
+  const record = { id: "invented-cap-review", ts: "2026-05-17T19:00:00Z", source: "jtwc",
+    stage: "triage_cap", category: "cyclone_tier_crossing", event_id: "jtwc_tier_05s_013_cat4",
+    reasons: ["global_cap=1"], cyclone_cap_review: review }
+  const invalid = [
+    { ...record, stage: "factual" },
+    { ...record, reasons: ["per_category_cap=1"] },
+    { ...record, reasons: ["global_cap=1", "context_comparison_fallback"] },
+    { ...record, cyclone_cap_review: { ...review, advisory_number: "014" } },
+    { ...record, cyclone_cap_review: { ...review, wind_kt: 137 } },
+    { ...record, cyclone_cap_review: { ...review, issued_at: "2026-05-17T20:00:00Z" } },
+    { ...record, cyclone_cap_review: { ...review, url: "https://www.metoc.navy.mil/jtwc/products/sh0627web.txt" } },
+    { ...record, cyclone_cap_review: { ...review, url: "https://www.metoc.navy.mil/jtwc/products/sh0527web.txt" } },
+    { ...record, cyclone_cap_review: { ...review, url: "https://www.metoc.navy.mil.example/sh0527web.txt" } },
+  ]
+  for (const route of ["dashboard", "suppressions"]) {
+    const result = await apiRows(route, [record, ...invalid.map((value, i) => ({ ...value, id: `invalid-${i}` }))])
+    assert.equal(result.status, 200)
+    assert.deepEqual(result.rows[0].cyclone_cap_review, review)
+    assert.ok(result.rows.slice(1).every(value => value.cyclone_cap_review === undefined))
+    const html = renderToStaticMarkup(createElement(SuppressedView, { suppressions: result.rows, stats: {},
+      sourceFilter: "", stageFilter: "", setSourceFilter() {}, setStageFilter() {} }))
+    assert.equal((html.match(/Review cyclone held by the cycle limit/g) || []).length, 1)
+    assert.match(html, /Category 4 equivalent · 125 kt/)
+    assert.match(html, /JTWC warning 013 issued/)
+    assert.match(html, /dateTime="2026-05-17T18:00:00Z"/)
+    assert.ok(html.includes(`href="${review.url}"`))
+    assert.doesNotMatch(html, /href="https:\/\/www\.metoc\.navy\.mil\.example|Approve|Request draft/)
+  }
+  const southernRollover = { ...review, issued_at: "2026-07-01T00:00:00Z",
+    url: "https://www.metoc.navy.mil/jtwc/products/sh0527web.txt" }
+  assert.deepEqual(projectSuppression({ ...record, ts: "2026-07-01T00:30:00Z",
+    cyclone_cap_review: southernRollover }).cyclone_cap_review, southernRollover)
+})
+
 test("actual Suppressed view discloses escaped rejected text with no publishing action", () => {
   const record = row()
   record.rejected_copy = { status: "retained", stage: "critic", attempt: 1, text: record.rejected_candidate.text,

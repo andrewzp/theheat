@@ -236,6 +236,19 @@ def _process_cyclone_source(
                 current_run=current_run,
             )
             bundle = _bundle_for_cyclone_event(event)
+            observed_jtwc_warning = False
+            if isinstance(event, TierCrossingEvent) and event.source == source_key == "jtwc":
+                from src.data.jtwc import has_observed_warning_witness
+
+                same_issue = [advisory for advisory in advisories
+                              if advisory.source == event.source and advisory.storm_id == event.storm_id
+                              and advisory.issued_at == event.issued_at]
+                if len(same_issue) == 1:
+                    [advisory] = same_issue
+                    observed_jtwc_warning = (advisory.advisory_number == event.advisory_number
+                                            and advisory.wind_kt == event.wind_kt
+                                            and advisory.public_advisory_url == event.public_advisory_url
+                                            and has_observed_warning_witness(advisory))
             _event = event
 
             def _on_success(
@@ -260,6 +273,7 @@ def _process_cyclone_source(
                 review_context=review_context,
                 cooldown_exempt=True,
                 on_draft_success=_on_success,
+                observed_jtwc_warning=observed_jtwc_warning,
             )
 
         # Land-threat detection (#375): a warned storm whose OFFICIAL forecast

@@ -84,6 +84,7 @@ def _enqueue_story_candidate(
     intake_identity: tuple[str, str, str] | None = None,
     admission_out: dict | None = None,
     nominated_at: str | None = None,
+    observed_jtwc_warning: bool = False,
 ) -> bool:
     """Audit and enqueue one writer candidate.
 
@@ -161,6 +162,7 @@ def _enqueue_story_candidate(
         draft_metadata=draft_metadata,
         on_draft_success=on_draft_success,
         annual_cap_check=annual_cap_check,
+        observed_jtwc_warning=observed_jtwc_warning,
     )
     if intake_identity is None:
         _enqueue_candidate(bot_state, candidate)

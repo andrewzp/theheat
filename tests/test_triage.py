@@ -197,6 +197,41 @@ class TestSelectSurvivors:
             f"expected per_category_cap=... reason, got {supps[0]['reasons']}"
         )
 
+    def test_single_slot_retains_review_for_the_visited_cyclone_only(self, monkeypatch):
+        from dataclasses import replace
+
+        from src.data.cyclones import CycloneAdvisory, detect_tier_crossings
+        from src.orchestrator import triage
+        from src.two_bot.intern.disasters import build_cyclone_tier_crossing_bundle
+
+        monkeypatch.setattr(triage, "_utc_now_iso", lambda: "2026-05-17T19:00:00Z")
+        monkeypatch.setenv("THEHEAT_PER_CATEGORY_CAP", "2")
+        storms = [
+            CycloneAdvisory("jtwc", "05S", "First", "Southern Hemisphere", "013",
+                            "2026-05-17T18:00:00Z", 125,
+                            public_advisory_url="https://www.metoc.navy.mil/jtwc/products/sh0526web.txt"),
+            CycloneAdvisory("jtwc", "06S", "Second", "Southern Hemisphere", "014",
+                            "2026-05-17T18:00:00Z", 125,
+                            public_advisory_url="https://www.metoc.navy.mil/jtwc/products/sh0626web.txt"),
+        ]
+        events = detect_tier_crossings(storms, {advisory.tracking_key: 3 for advisory in storms})
+        candidates = [
+            replace(_candidate(signal_kind=event.kind, total=90 - index, source="jtwc", event_id=event.event_id),
+                    bundle=build_cyclone_tier_crossing_bundle(event), observed_jtwc_warning=True)
+            for index, event in enumerate(events)
+        ]
+        state = _fresh_state()
+        winner = _candidate(total=100, event_id="winner")
+        assert triage.select_survivors(state, [winner, *candidates], global_cap=1) == [winner]
+        first, tail = state["suppressions"]
+        assert first["cyclone_cap_review"]["advisory_number"] == "013"
+        assert "cyclone_cap_review" not in tail
+        assert first["reasons"] == tail["reasons"] == ["global_cap=1"]
+        state = _fresh_state()
+        no_source_proof = replace(candidates[0], observed_jtwc_warning=False)
+        assert triage.select_survivors(state, [winner, no_source_proof], global_cap=1) == [winner]
+        assert "cyclone_cap_review" not in state["suppressions"][0]
+
     def test_spill_reason_distinguishes_global_cap(self, monkeypatch):
         """A1: global-capped spills emit reasons=['global_cap=N']."""
         monkeypatch.delenv("THEHEAT_PER_CATEGORY_CAP", raising=False)

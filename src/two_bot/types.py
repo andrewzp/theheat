@@ -246,16 +246,9 @@ class FactCheckResult:
 
 @dataclass(frozen=True)
 class TriageCandidateBundle:
-    """A scored bundle queued for the triage stage. Source runners build
-    these and append to bot_state['_triage_queue']; the triage stage
-    ranks/caps them and the survivors enter the writer pipeline.
+    """Scored writer inputs for the transient pre-LLM triage queue.
 
-    Carries all the arguments _try_two_bot_draft() needs so the writer
-    call site stays unchanged.
-
-    NOTE: This is distinct from src.editorial.candidates.CandidateBundle
-    which is the voice-generator's multi-candidate evaluator type. This
-    type is for the pre-LLM triage queue.
+    Distinct from the voice evaluator's CandidateBundle.
     """
     bundle: Any  # StoryBundle — use Any to avoid circular import
     score: Any   # EditorialScore — use Any to avoid circular import
@@ -281,6 +274,9 @@ class TriageCandidateBundle:
     # the cap by the source's own logic (event-date year, per-index counter), which
     # a static legacy_type map can't. Defaults to None = uncapped.
     annual_cap_check: Callable[[], bool] | None = None
+    # Transient evidence from the actual JTWC warning, used only when triage
+    # records a writer-cap omission. Never enters prompts or saved draft inputs.
+    observed_jtwc_warning: bool = False
 
 
 @dataclass
