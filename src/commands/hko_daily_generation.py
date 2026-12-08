@@ -1,6 +1,7 @@
 """Enroll the reviewed December 7 Hong Kong daily minimum in the local writer."""
 
 import argparse
+from calendar import monthrange
 from collections.abc import Callable
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -60,23 +61,10 @@ def _unique_json(pairs):
     return result
 
 
-def daily_comparison(observed: bytes, normals: bytes, *, day: date, retrieved_at: datetime) -> tuple[Decimal, Decimal]:
-    """Return the completed Observatory low and its same-day 1991–2020 mean maximum."""
-    require(0 < len(observed) <= 64 * 1024, "hko_daily_observation_bound")
-    row = json.loads(observed, object_pairs_hook=_unique_json)
-    following = day + timedelta(days=1)
-    require(isinstance(row, dict) and row.get("ReportTimeInfoDate") == day.strftime("%Y%m%d")
-            and row.get("BulletinDate") == following.strftime("%Y%m%d"), "hko_daily_observation_date")
-    clock = row.get("BulletinTime")
-    require(isinstance(clock, str) and re.fullmatch(r"[0-9]{4}", clock), "hko_daily_observation_clock")
-    dispatch = datetime.combine(following, time(int(clock[:2]), int(clock[2:])), _HK)
-    require(retrieved_at.tzinfo is not None and retrieved_at >= dispatch, "hko_daily_observation_clock")
-    require(row.get("NoteDesc3") == "The data displayed is provisional. Only limited data validation has been carried out.",
-            "hko_daily_observation_quality")
-    low = _temperature(row.get("HKOReadingsMinTemp"))
-    require(low <= _temperature(row.get("HKOReadingsMaxTemp")), "hko_daily_observation_order")
-
-    month = _MONTHS[day.month - 1]
+def normal_maxima(normals: bytes, month_number: int) -> dict[int, Decimal]:
+    """Read the dated HKO normal maxima present in one official monthly table."""
+    require(type(month_number) is int and 1 <= month_number <= 12, "hko_daily_normal_date")
+    month = _MONTHS[month_number - 1]
     require(_NORMAL in _text(normals), "hko_daily_normal_period")
     parser = HkoTable("title", f"This table lists Daily Normals of the meteorological elements for Hong Kong, {month} 1991-2020",
                       shape_error="hko_daily_normal_table")
@@ -97,10 +85,37 @@ def daily_comparison(observed: bytes, normals: bytes, *, day: date, retrieved_at
     days = body[:-1]
     require(all(len(line) == 10 and all("rowspan" not in attrs and "colspan" not in attrs for attrs, _ in line)
                 for line in days), "hko_daily_normal_date")
-    date_label = f"{day.day}-{month[:3]}"
-    found = [line for line in days if line[0][1] == date_label]
-    require(len(found) == 1, "hko_daily_normal_date")
-    return low, _temperature(found[0][2][1])
+    labels = {f"{day}-{month[:3]}": day for day in range(1, monthrange(2000, month_number)[1] + 1)}
+    if month_number == 2:
+        # The Observatory spells just this calendar row with a space.
+        labels["29 Feb"] = 29
+    output = {}
+    for line in days:
+        day = labels.get(line[0][1])
+        require(day is not None and day not in output, "hko_daily_normal_date")
+        assert day is not None
+        output[day] = _temperature(line[2][1])
+    return output
+
+
+def daily_comparison(observed: bytes, normals: bytes, *, day: date, retrieved_at: datetime) -> tuple[Decimal, Decimal]:
+    """Return the completed Observatory low and its same-day 1991–2020 mean maximum."""
+    require(0 < len(observed) <= 64 * 1024, "hko_daily_observation_bound")
+    row = json.loads(observed, object_pairs_hook=_unique_json)
+    following = day + timedelta(days=1)
+    require(isinstance(row, dict) and row.get("ReportTimeInfoDate") == day.strftime("%Y%m%d")
+            and row.get("BulletinDate") == following.strftime("%Y%m%d"), "hko_daily_observation_date")
+    clock = row.get("BulletinTime")
+    require(isinstance(clock, str) and re.fullmatch(r"[0-9]{4}", clock), "hko_daily_observation_clock")
+    dispatch = datetime.combine(following, time(int(clock[:2]), int(clock[2:])), _HK)
+    require(retrieved_at.tzinfo is not None and retrieved_at >= dispatch, "hko_daily_observation_clock")
+    require(row.get("NoteDesc3") == "The data displayed is provisional. Only limited data validation has been carried out.",
+            "hko_daily_observation_quality")
+    low = _temperature(row.get("HKOReadingsMinTemp"))
+    require(low <= _temperature(row.get("HKOReadingsMaxTemp")), "hko_daily_observation_order")
+    maximum = normal_maxima(normals, day.month)
+    require(day.day in maximum, "hko_daily_normal_date")
+    return low, maximum[day.day]
 
 
 def validate_reference(value):

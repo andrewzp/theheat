@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from src.commands.hko_daily_generation import daily_comparison
+from src.commands.hko_daily_generation import daily_comparison, normal_maxima
 
 DAY = date(2026, 12, 7)
 RETRIEVED = datetime.fromisoformat("2026-12-07T16:30:00Z")
@@ -67,3 +67,26 @@ def test_duplicate_or_error_response_cannot_supply_observation():
         daily_comparison(competing, NORMALS.encode(), day=DAY, retrieved_at=RETRIEVED)
     with pytest.raises(json.JSONDecodeError):
         daily_comparison(b"<html>Data unavailable.</html>", NORMALS.encode(), day=DAY, retrieved_at=RETRIEVED)
+
+
+def test_normal_inventory_binds_each_value_to_its_own_calendar_day():
+    preceding = DATE_ROW.replace("7-Dec", "6-Dec").replace("21.0", "21.3")
+    two_days = NORMALS.replace(DATE_ROW, preceding + DATE_ROW).encode()
+    assert normal_maxima(two_days, 12) == {6: Decimal("21.3"), 7: Decimal("21.0")}
+    with pytest.raises(ValueError, match="hko_daily_normal_date"):
+        normal_maxima(NORMALS.replace("7-Dec", "7-Jan").encode(), 12)
+
+
+def test_leap_day_without_a_published_row_does_not_inherit_an_adjacent_normal():
+    february = NORMALS.replace("December", "February").replace("7-Dec", "28-Feb").encode()
+    with pytest.raises(ValueError, match="hko_daily_normal_date"):
+        daily_comparison(observed(ReportTimeInfoDate="20240229", BulletinDate="20240301"),
+                         february, day=date(2024, 2, 29), retrieved_at=datetime.fromisoformat("2024-03-01T00:00:00Z"))
+
+
+def test_publisher_leap_day_spelling_binds_to_29_and_cannot_supply_a_duplicate():
+    february = NORMALS.replace("December", "February")
+    exact = DATE_ROW.replace("7-Dec", "29 Feb").replace("21.0", "20.7")
+    assert normal_maxima(february.replace(DATE_ROW, exact).encode(), 2) == {29: Decimal("20.7")}
+    with pytest.raises(ValueError, match="hko_daily_normal_date"):
+        normal_maxima(february.replace(DATE_ROW, exact + exact.replace("29 Feb", "29-Feb")).encode(), 2)
