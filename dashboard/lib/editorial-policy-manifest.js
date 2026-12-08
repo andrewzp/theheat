@@ -36,8 +36,8 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "dashboard/lib/observed-weather.js": "c5106d5a1676b7cb831c7365215252b16951e7644adfc1c9da2f8b8116408ddb",
     "dashboard/lib/official-warning-evidence.js": "5e31944d527d340d9e963b809eaec830dd7a3f602c3cca7f1f4771c7ecc7c38e",
     "dashboard/lib/official-warning-validation.js": "511df69e0ffbf94a5b79e4ebd2f8d51b703c1db63cfe02d606d4bd4050bf6a94",
-    "dashboard/lib/operator-claim-reference-input.js": "f193574eb26f250f75a9d6b562e7efc4899ff87e9775f967f022724e73866b60",
-    "dashboard/lib/operator-claim-references.js": "5a902d2b65e2f191b34e50f9e00cb131962f377794edc8e7bf5a5346611e1cc9",
+    "dashboard/lib/operator-claim-reference-input.js": "f56c4e3338eeb8fe98c94ade7cce3e7e99c0e2a77fa9df98d6f064f01947b549",
+    "dashboard/lib/operator-claim-references.js": "7e79b6ee632da65dc179bba44edefa98d05f8dcce3232eb0014740bd8fc28117",
     "dashboard/lib/publication-control.js": "3bb989dac6b3fa8335afc5df58d82b51e192018a8d72fb76e0f589eedfec1b4b",
     "dashboard/lib/rainfall-source-timing.js": "9ced812b136b69ec1dee71436b4864fa886663fc36ae21c51625c483ea5538c5",
     "dashboard/lib/request-json.js": "eb40bfc6979bd0e1b97a0f12cfdfedb7673b75ae796f4b08d02949ad8ca5953a",
@@ -365,5 +365,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "18e3ba81951e446baa53cd1e2c4bbfdc83823ce793ea58f372dc242b6f935af5"
+  "source_sha256": "d9fd7c097e7a821d4fd97eb143024d41c9c47bdfed26d2f928b65719c510ce9a"
 }

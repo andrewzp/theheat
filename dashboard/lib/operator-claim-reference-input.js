@@ -1,4 +1,6 @@
 // Browser-safe quote/fact validation. No checks, review or source fetching.
+import { IMERG_SCHEMA, IMERG_SIGNAL } from "./imerg-graphic.js"
+
 export const MAX_ITEMS = 32, MAX_FACTS = 64, MAX_LIST = 64, MAX_BYTES = 16384, MAX_RECORD_FIELDS = 16
 // A scalar fact is referenced whole; a list-valued fact only by one exact element.
 // An element is a scalar or one flat record of scalars (e.g. one ranked Hot10 row);
@@ -117,6 +119,68 @@ export function quoteFromSelection(text, start, end) {
   return { start: [...prefix].length, end: [...prefix].length + [...quote].length, text: quote }
 }
 
+const emptyReferenceContext = { source_type: null, scope: null, issued_at: null, valid_start: null, valid_end: null }
+const utcSecond = value => typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)
+  && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value.replace(/Z$/, ".000Z")
+
+// Passive scope and timing labels for sources whose retained context lives
+// alongside, rather than inside, the generic evidence object.
+export function operatorReferenceContext(bundle) {
+  const string = (value, max) => validString(value, max) ? value : null
+  if (bundle.signal_kind !== "coastal_observed_report" && bundle.signal_kind !== IMERG_SIGNAL) {
+    const evidence = bundle.evidence && typeof bundle.evidence === "object" && !Array.isArray(bundle.evidence)
+      ? bundle.evidence : {}
+    return { source_type: string(evidence?.evidence_type, 80), scope: string(evidence?.spatial_scope, 160),
+      issued_at: string(evidence?.issued_at, 128), valid_start: string(evidence?.valid_start, 128), valid_end: string(evidence?.valid_end, 128) }
+  }
+  const raw = bundle.raw_signal_dump, evidence = raw?.evidence
+  const facts = retainedClaimFacts(bundle)
+  const fact = label => {
+    const matches = facts.filter(row => row.label === label)
+    return matches.length === 1 ? matches[0].value : null
+  }
+  if (bundle.signal_kind === "coastal_observed_report") {
+    const at = evidence?.valid_time, quality = evidence?.quality_status
+    if (raw?.report_schema !== "noaa-coops-observed-point-v1"
+        || evidence?.source_product !== "noaa-coops-water-level-v1" || evidence.evidence_type !== "observed"
+        || evidence.source_url !== "https://api.tidesandcurrents.noaa.gov/api/prod/datagetter"
+        || !validString(evidence.station_id, 16) || fact("station_id") !== evidence.station_id
+        || evidence.prediction_product !== "predictions"
+        || !utcSecond(at) || bundle.when !== at || fact("valid_time_utc") !== at || evidence.prediction_valid_time !== at
+        || evidence.valid_date !== at.slice(0, 10) || !["preliminary", "verified"].includes(quality) || fact("quality") !== quality)
+      return { ...emptyReferenceContext }
+    return { ...emptyReferenceContext, source_type: quality === "preliminary" ? "Preliminary NOAA gauge observation" : "Verified NOAA gauge observation",
+      scope: "One gauge compared with the astronomical tide prediction at the same time", valid_start: at, valid_end: at }
+  }
+  const cell = raw?.report_schema === IMERG_SCHEMA
+  const window = raw?.rainfall_window
+  const start = window?.accumulation_start, end = window?.accumulation_end
+  const center = window?.footprint?.center
+  const day = cell ? evidence?.source_date : evidence?.reading?.date
+  const product = cell ? evidence?.source_product : evidence?.reading?.source_product
+  if ((!cell && raw?.report_schema !== "nasa-imerg-late-daily-point-v1") || evidence?.schema !== raw.report_schema
+      || evidence.source_url !== "https://gpm.nasa.gov/data/imerg" || product !== "late"
+      || (cell ? evidence.product_version !== "V07C" : evidence.reading.source_leg !== null)
+      || window?.schema !== "theheat.rainfall-window/v1" || window.evidence_type !== "satellite_derived"
+      || window.source_product !== "IMERG Late daily (3IMERGDL)"
+      || window.product_version !== "V07"
+      || window.footprint?.kind !== "grid_cell" || window.footprint.members !== 1 || window.integration_interval_hours !== 24
+      || !dense(center, 2) || center.length !== 2 || !center.every(Number.isFinite)
+      || !utcSecond(start) || !utcSecond(end) || start !== `${day}T00:00:00Z`
+      || Date.parse(end) - Date.parse(start) !== 86400000
+      || fact("accumulation_start") !== start || fact("accumulation_end") !== end || bundle.when !== end)
+    return { ...emptyReferenceContext }
+  if (cell) {
+    // The native cell coordinates are defined in hundredths of a degree.
+    const { row, column } = evidence
+    if (!Number.isInteger(row) || row < 0 || row >= 1800 || !Number.isInteger(column) || column < 0 || column >= 3600
+        || center[0] !== (10 * row - 8995) / 100 || center[1] !== (10 * column - 17995) / 100
+        || center[0] !== fact("latitude") || center[1] !== fact("longitude")) return { ...emptyReferenceContext }
+  } else if (center[0] !== evidence.reading.lat || center[1] !== evidence.reading.lon) return { ...emptyReferenceContext }
+  return { ...emptyReferenceContext, source_type: "NASA satellite precipitation estimate",
+    scope: cell ? "One satellite grid cell" : "One satellite grid cell near the named place", valid_start: start, valid_end: end }
+}
+
 export function operatorReferencesForDisplay(draft) {
   const view = draft?.operator_claim_reference_view, identity = draft?.revision_identity
   const unavailable = { status: "unavailable", items: [] }
@@ -140,8 +204,8 @@ export function operatorReferencesForDisplay(draft) {
     })
     validateReferenceItems(draft.text, bundle, items)
     const string = (value, max) => validString(value, max) ? value : null
-    return { status: "saved", items: structuredClone(view.items), where: string(view.where, 512), when: string(view.when, 128), source_label: string(view.source_label, 80),
-      source_type: string(view.source_type, 80), scope: string(view.scope, 160), issued_at: string(view.issued_at, 128),
-      valid_start: string(view.valid_start, 128), valid_end: string(view.valid_end, 128) }
+    return { status: "saved", items: structuredClone(view.items), where: string(bundle.where, 512), when: string(bundle.when, 128),
+      source_label: string(draft.review_context.source, 80),
+      ...operatorReferenceContext(bundle) }
   } catch { return unavailable }
 }

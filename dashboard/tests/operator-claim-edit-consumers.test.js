@@ -1,6 +1,12 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import { observedBundles, referenceUnit } from "./helpers/observed-reference-bundles.js"
+import React from "react"
+import { renderToStaticMarkup } from "react-dom/server"
+import { OperatorClaimReferences } from "../app/components/OperatorClaimReferences.js"
+import { operatorReferencesForDisplay } from "../lib/operator-claim-reference-input.js"
+import { buildOperatorClaimReferences } from "../lib/operator-claim-references.js"
 import { importFresh } from "./helpers/import-fresh.js"
 import { createDraftCommand } from "../lib/draft-command-request.js"
 import { draftIdentity, initializeRevision, invalidateText, projectDraft } from "../lib/draft-revisions.js"
@@ -61,7 +67,7 @@ async function withStore(run, hooks = {}) {
   const env = { ...process.env }, original = globalThis.fetch
   Object.assign(process.env, { NODE_ENV: "production", DASHBOARD_USERNAME: "fixture", DASHBOARD_PASSWORD: "invented", THEHEAT_STATE_BACKEND: "gist", GIST_ID: "invented-reference-store" })
   delete process.env.THEHEAT_LOCAL_COMMAND_URL
-  let state = { drafts: [draft()], publish_ledger: {}, run_history: [] }, writes = 0, reads = 0
+  let state = { drafts: [hooks.initialDraft ?? draft()], publish_ledger: {}, run_history: [] }, writes = 0, reads = 0
   globalThis.fetch = async (url, request = {}) => {
     assert.equal(new URL(url).hostname, "api.github.com")
     assert.ok(!String(url).includes("dispatches"), "edits must never dispatch publication")
@@ -89,6 +95,90 @@ async function withStore(run, hooks = {}) {
   }
 }
 function edit(d, more = {}) { return { action: "edit", draftId: d.id, editedText: d.text, expectedRevision: expected(d), ...more } }
+
+
+const observedDraft = bundle => initializeRevision({ id: "invented-observed-reference", type: bundle.signal_kind,
+  event_id: bundle.event_id, text: "Invented observed comparison.", status: "pending", review_context: {
+    source: "Invented source fixture", two_bot: { bundle },
+  } })
+const referenceFor = (draft, fact) => [{ claim: { start: 0, end: 8, text: "Invented" },
+  sources: [{ pointer: `/current_facts/${draft.review_context.two_bot.bundle.current_facts.findIndex(row => row.label === fact)}` }],
+}]
+const renderReferences = projected => renderToStaticMarkup(React.createElement(OperatorClaimReferences, { draft: projected }))
+
+test("actual edits and readback bind claim references to the coastal instant and NASA source day", async () => {
+  for (const [kind, bundle] of Object.entries(observedBundles())) {
+    const expectedContext = referenceUnit[kind], initial = observedDraft(bundle)
+    await withStore(async ({ post, get, state, writes }) => {
+      const items = referenceFor(initial, expectedContext.fact)
+      const original = structuredClone(initial)
+      assert.equal((await post(edit(initial, { operator_claim_references: items }))).status, 200)
+      const [saved] = state().drafts
+      assert.equal(writes(), 1)
+      assert.equal(saved.content_revision, original.content_revision + 1)
+      assert.deepEqual(saved.review_context.two_bot.bundle, original.review_context.two_bot.bundle)
+      assert.equal(saved.approval_binding, undefined)
+      assert.equal(saved.review_binding, undefined)
+      const [{ operator_claim_reference_view: view, ...partial }] = (await get()).drafts
+      const projected = { ...partial, operator_claim_reference_view: view }
+      const html = renderReferences(projected)
+      assert.equal(view.status, "saved")
+      assert.equal(view.source_type, expectedContext.type, kind)
+      assert.equal(view.scope, expectedContext.scope, kind)
+      assert.equal(view.valid_start, expectedContext.start, kind)
+      assert.equal(view.valid_end, expectedContext.end, kind)
+      assert.equal(view.issued_at, null, kind)
+      assert.ok(html.includes(expectedContext.type) && html.includes(expectedContext.scope), kind)
+      assert.ok(html.includes(`Valid time: ${expectedContext.start}${kind === "coast" ? "" : ` to ${expectedContext.end}`}`), kind)
+      assert.ok(!html.includes("checks current"))
+      const replaced = structuredClone(projected)
+      replaced.operator_claim_reference_view.valid_start = "2032-01-01T00:00:00Z"
+      assert.equal(operatorReferencesForDisplay(replaced).valid_start, expectedContext.start, kind)
+      assert.equal((await post(edit(saved, { editedText: saved.text + " Changed." }))).status, 200)
+      const [edited] = (await get()).drafts
+      assert.equal(writes(), 2)
+      assert.equal(operatorReferencesForDisplay(edited).status, "missing")
+      const retained = edited.operator_claim_reference_history.at(-1)
+      assert.equal(operatorReferencesForDisplay(retained).valid_start, expectedContext.start, kind)
+    }, { initialDraft: initial })
+  }
+})
+
+test("contradictory retained scope cannot borrow observation context from another view", async (t) => {
+  const { coast, point, cell } = observedBundles()
+  const changes = [
+    ["different tide clock", coast, bundle => { bundle.raw_signal_dump.evidence.prediction_valid_time = "2026-11-13T07:30:00Z" }],
+    ["different tide product", coast, bundle => { bundle.raw_signal_dump.evidence.prediction_product = "water_level" }],
+    ["different gauge", coast, bundle => { bundle.raw_signal_dump.evidence.station_id = "1234567" }],
+    ["ambiguous clock", coast, bundle => { bundle.current_facts.push(bundle.current_facts.find(row => row.label === "valid_time_utc")) }],
+    ["foreign gauge source", coast, bundle => { bundle.raw_signal_dump.evidence.source_url = "https://invalid.example/" }],
+    ["different source day", point, bundle => { bundle.raw_signal_dump.evidence.reading.date = "2026-11-16" }],
+    ["different point product", point, bundle => { bundle.raw_signal_dump.evidence.reading.source_product = "model" }],
+    ["different point location", point, bundle => { bundle.raw_signal_dump.rainfall_window.footprint.center = [-42, 121] }],
+    ["different cell location", cell, bundle => { bundle.raw_signal_dump.evidence.column += 1 }],
+    ["multiple cells", cell, bundle => { bundle.raw_signal_dump.rainfall_window.footprint.members = 2 }],
+    ["foreign rainfall source", cell, bundle => { bundle.raw_signal_dump.evidence.source_url = "https://invalid.example/" }],
+    ["different window", cell, bundle => { bundle.raw_signal_dump.rainfall_window.accumulation_start = "2026-11-14T00:00:00Z" }],
+  ]
+  for (const [name, original, change] of changes) {
+    await t.test(name, () => {
+      const bundle = structuredClone(original)
+      change(bundle)
+      bundle.evidence = { evidence_type: "forecast", spatial_scope: "unrelated area",
+        valid_start: "2035-01-01T00:00:00Z", valid_end: "2035-01-02T00:00:00Z" }
+      const draft = observedDraft(bundle)
+      const items = referenceFor(draft, bundle.signal_kind === "coastal_observed_report" ? "difference_m" : "precipitation_mm")
+      draft.review_context.operator_claim_references = buildOperatorClaimReferences(draft.text, bundle, items)
+      const projected = projectDraft(draft), view = operatorReferencesForDisplay(projected)
+      assert.equal(view.status, "saved")
+      assert.equal(view.source_type, null)
+      assert.equal(view.scope, null)
+      assert.equal(view.valid_start, null)
+      assert.equal(view.valid_end, null)
+      assert.ok(!renderReferences(projected).includes("unrelated area"))
+    })
+  }
+})
 
 test("real Gist edit/GET handlers save, refresh, remove and retain historical references without dispatch", async () => {
   await withStore(async ({ post, state, get }) => {
