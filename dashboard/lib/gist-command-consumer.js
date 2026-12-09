@@ -23,7 +23,7 @@ import { applyBulkReject, applyDraftAction, assertExpected, bulkRejectSelected, 
 import { draftMutationSnapshot, mergeDraftIntoState, numericIdentitySha256, patchStateGistFiles, readStateGistResults, readStateGistSnapshot,
   reconciliationNumericSha256, reconciliationSnapshot, reparseGistState, revisionConflict } from "./state-store.js"
 import { feedbackFilename, feedbackInputOf, loadFeedbackStores, patchFeedbackGist, planFeedbackSave } from "./post-feedback.js"
-import { CODE_GENERATION, configuredRouteMode, FEEDBACK_ACTIONS, parseCommandRaw, ROUTE_CONTROL_ACTIONS, producerGenerationCode, RESULTS_FILE, ROUTE_FILE,
+import { assertDirectGistWrite, CODE_GENERATION, configuredRouteMode, FEEDBACK_ACTIONS, parseCommandRaw, ROUTE_CONTROL_ACTIONS, producerGenerationCode, RESULTS_FILE, ROUTE_FILE,
   resultsDocumentFromFiles, resultsFileContent, RouteError, routeActive, routeApplyCode, routeCredentialCode, serializedWriterMarker } from "./gist-write-route.js"
 import { openEnvelope, sealKey } from "./gist-command-seal.js"
 import { controlKey, verifyRouteControl } from "./gist-route-control.js"
@@ -439,6 +439,7 @@ export async function runSenderOutbox({ env = process.env, now = () => new Date(
   if (!routeActive(snapshot.route, env)) return { ...report, status: "route_not_active" }
   const credentialCode = routeCredentialCode(env)
   if (credentialCode) return { ...report, status: credentialCode }
+  assertDirectGistWrite(snapshot.route, env)
   const document0 = snapshot.resultsDocument
   if (!Object.keys(document0.outbox).length) return report
   const at = now()

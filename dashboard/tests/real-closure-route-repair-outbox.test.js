@@ -8,7 +8,7 @@ import { withIMERGTiming } from "./fixtures/imerg-timing.js"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { runSenderOutbox } from "../lib/gist-command-consumer.js"
-import { RESULTS_FILE } from "../lib/gist-write-route.js"
+import { CODE_GENERATION, RESULTS_FILE, ROUTE_FILE } from "../lib/gist-write-route.js"
 import { ledgerEvidence, OUTBOX_MAX_ACTIVE, OUTBOX_MAX_ATTEMPTS, RUN_TITLE_PREFIX } from "../lib/gist-sender-outbox.js"
 import { NINO12_PRODUCT, NINO12_SIGNAL } from "../lib/nino12-graphic.js"
 import { admit, byId, commandStatus, consume, entry, identity, post, resultsDoc, seed, stateOf, withConsumerEnv, withRoute } from "./helpers/route-repair-fixture.js"
@@ -27,6 +27,45 @@ async function approved(gist, draftId = "draft_route_1") {
   assert.equal(report.applied.length, 1, JSON.stringify(report.refused))
   return { commandId: response.body.command_id, intent: byId(gist, draftId).publish_intent_id }
 }
+
+test("a retired sender outbox generation cannot dispatch or change a queued approval", async () => {
+  await withRoute(seed(1), async gist => {
+    const { intent } = await approved(gist)
+    const files = gist.store.routestategist
+    const originalRoute = files[ROUTE_FILE]
+    files[ROUTE_FILE] = JSON.stringify({ ...JSON.parse(originalRoute), generation: CODE_GENERATION + 1 })
+    const before = {
+      state: files["state.json"], results: files[RESULTS_FILE],
+      patches: gist.patches.length, gets: gist.gets.length,
+    }
+    const workflowRequests = []
+    const transport = globalThis.fetch
+    const fetchImpl = (url, options) => {
+      workflowRequests.push([url, options?.method ?? "GET"])
+      return transport(url, options)
+    }
+
+    let refusal
+    try {
+      await withConsumerEnv({}, () => runSenderOutbox({ token: "invented", repo, fetchImpl }))
+    } catch (error) {
+      refusal = error
+    }
+    assert.deepEqual(workflowRequests, [])
+    assert.equal(gist.gets.length, before.gets + 1)
+    assert.equal(gist.patches.length, before.patches)
+    assert.equal(files["state.json"], before.state)
+    assert.equal(files[RESULTS_FILE], before.results)
+    assert.equal(entryOf(gist, intent).state, "queued")
+    assert.deepEqual(bot(gist), [])
+    assert.equal(refusal?.code, "stale_writer_generation")
+
+    files[ROUTE_FILE] = originalRoute
+    const resumed = await outbox()
+    assert.equal(resumed.dispatches.length, 1)
+    assert.equal(bot(gist).length, 1)
+  })
+})
 
 function noaaSeed(now, eventMonth = null) {
   const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0))
