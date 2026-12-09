@@ -832,7 +832,7 @@
     "src/editorial/nino12_monthly_story.py": "1b9e5de90da8eae1910e1a4b44875cfbc22ebf5e37f4c195169fce36b7e9c081",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
     "src/editorial/warning_runtime.py": "7c000ae5cf65b06d063ff0ae5092c2b3711d0eaff166521b8bb70ff388171f1c",
-    "src/orchestrator/cyclones.py": "b6eb50cfaa8659b79bfb253cd45de79c013cebe59c64fb2329a5afdb85c9aff7",
+    "src/orchestrator/cyclones.py": "3eb62edf721d4421ad6d87ac20322734d31a3bf9c4bf6f61bc1ea85cb3d425f0",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "a857b35a78fe275e2854a1e8275de2a5f79a9678deecdaeca394355820563c7d",
@@ -875,5 +875,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "db2acb7436ebb72962f8d0011f7ec14c2954e6150dadfb60b21208849a5fd7c1"
+  "registry_sha256": "b951b9005c8fc6e25b97689fbabcc1b70948017179921897951ce00b29793533"
 }

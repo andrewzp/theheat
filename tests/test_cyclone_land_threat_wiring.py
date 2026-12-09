@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime
+
+import pytest
 
 from src.data import jtwc
 from src.data.cyclones import CycloneAdvisory, ForecastPoint
+from src.orchestrator import cyclones
 from src.orchestrator.cyclones import _process_cyclone_source
 from src.state import DEFAULT_STATE
 
@@ -89,3 +93,26 @@ def test_land_threat_respects_recorded_pair(monkeypatch):
     captured = _run(monkeypatch, bot_state, enqueue_returns=True)
 
     assert not any(c.get("legacy_type") == "cyclone_land_threat" for c in captured)
+
+
+@pytest.mark.parametrize("previous_category,evidence_complete,expected", [(4, True, 0), (3, True, 1), (3, False, 0)])
+def test_cyclone_promotions_count_only_accepted_queue_entries(
+        monkeypatch, previous_category, evidence_complete, expected):
+    monkeypatch.setenv("THEHEAT_OBSERVED_WEATHER_ONLY", "1")
+    monkeypatch.setattr(cyclones, "load_cities", lambda: _TAIPEI)
+    if not evidence_complete:
+        build = cyclones._bundle_for_cyclone_event
+        monkeypatch.setattr(cyclones, "_bundle_for_cyclone_event", lambda event: replace(build(event), where=""))
+    bot_state = _fresh_state()
+    bot_state["cyclone_tiers"]["jtwc:05w"] = previous_category
+    run = {"sources": []}
+
+    _process_cyclone_source(bot_state, run, source_key="jtwc", source_label="JTWC",
+                            fetch_fn=lambda: [_bavi_advisory()], detect_module=jtwc)
+
+    queued = bot_state.get("_triage_queue", [])
+    assert [row.legacy_type for row in queued] == ["cyclone_tier_crossing"] * expected
+    source, = run["sources"]
+    assert (source["observed"], source["promoted"], source["drafted"]) == (1, expected, 0)
+    health, = bot_state["source_health"]["jtwc"]["runs"]
+    assert health.get("promoted", 0) == expected

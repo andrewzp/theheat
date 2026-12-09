@@ -228,7 +228,6 @@ def _process_cyclone_source(
             score = _score_cyclone_event(event)
             if not _should_draft(score, event.event_id):
                 continue
-            source_promoted += 1
             review_context = _cyclone_review_context(
                 event,
                 source_label=source_label,
@@ -263,7 +262,7 @@ def _process_cyclone_source(
                     )
                 state.increment_cyclone_annual_count(_bs)
 
-            _enqueue_story_candidate(
+            if _enqueue_story_candidate(
                 bot_state,
                 bundle=bundle,
                 score=score,
@@ -274,7 +273,8 @@ def _process_cyclone_source(
                 cooldown_exempt=True,
                 on_draft_success=_on_success,
                 observed_jtwc_warning=observed_jtwc_warning,
-            )
+            ):
+                source_promoted += 1
 
         # Land-threat detection (#375): a warned storm whose OFFICIAL forecast
         # track approaches a named landmass. Separate from the events loop —
@@ -297,7 +297,6 @@ def _process_cyclone_source(
             )
             if not _should_draft(lt_score, lt.event_id):
                 continue
-            source_promoted += 1
             from src.two_bot.intern import build_cyclone_land_threat_bundle
 
             lt_bundle = build_cyclone_land_threat_bundle(lt)
@@ -318,7 +317,7 @@ def _process_cyclone_source(
                 state.record_land_threat_pair(_bs, _k, _s)
                 state.increment_cyclone_annual_count(_bs)
 
-            _enqueue_story_candidate(
+            if _enqueue_story_candidate(
                 bot_state,
                 bundle=lt_bundle,
                 score=lt_score,
@@ -327,7 +326,8 @@ def _process_cyclone_source(
                 event_id=lt.event_id,
                 review_context=_lt_review_context,
                 on_draft_success=_on_lt_success,
-            )
+            ):
+                source_promoted += 1
 
         for advisory in advisories:
             state.record_cyclone_wind_observation(

@@ -245,7 +245,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/cli.py": "2a6ec04e19a897c6e564c12cb19e62a9bd5c21ce47156312d33a2979e482bd4b",
     "src/orchestrator/common.py": "ffa903d78a86aca43fbde030a49e332a578d13287e667ac297f17c934b39c598",
     "src/orchestrator/cyclone_episodes.py": "92a9fc41d5b1bdc67ed0e210243825d354c5f3579b1f0b885a12f0e78bbcdf0e",
-    "src/orchestrator/cyclones.py": "b6eb50cfaa8659b79bfb253cd45de79c013cebe59c64fb2329a5afdb85c9aff7",
+    "src/orchestrator/cyclones.py": "3eb62edf721d4421ad6d87ac20322734d31a3bf9c4bf6f61bc1ea85cb3d425f0",
     "src/orchestrator/dedup.py": "6c916690218c3e25ffca68ea7fc4df9d5c503e1291f9f3ee61c58ea2190013ea",
     "src/orchestrator/draft_save.py": "3f9f3f92dc7f6f52e38d681917ee0c27db3db96733893d758dbc64099cfd98d2",
     "src/orchestrator/fire_episodes.py": "5908990bc93dc5b7810101be6138765a29a60b0e735aef338cb869bc6cebf6a1",
@@ -365,5 +365,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "26fdf3db7851751f6ce99a70fa5c1c5ba8f87891e09572340d027a9ab5148e62"
+  "source_sha256": "7392802aacdf80c8f760927a9f40f3213eaf0a81332b1d254783c674b379990b"
 }
