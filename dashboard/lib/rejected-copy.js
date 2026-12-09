@@ -105,10 +105,9 @@ export function rejectedCopyPreview(row) {
   } catch { return { status: "invalid" } }
 }
 
-function cycloneCapReview(row) {
-  const review = row.cyclone_cap_review
-  if (row.source !== "jtwc" || row.stage !== "triage_cap" || row.category !== "cyclone_tier_crossing"
-      || !Array.isArray(row.reasons) || row.reasons.length !== 1 || row.reasons[0] !== "global_cap=1"
+function cycloneWarningReview(row, review, reason) {
+  if (row.source !== "jtwc" || row.category !== "cyclone_tier_crossing"
+      || !Array.isArray(row.reasons) || row.reasons.length !== 1 || row.reasons[0] !== reason
       || !exact(review, ["advisory_number", "issued_at", "from_category", "to_category", "wind_kt", "url"]))
     return null
   const identity = typeof row.event_id === "string"
@@ -132,7 +131,12 @@ function cycloneCapReview(row) {
 
 export function projectSuppression(row) {
   const result = { ...row, rejected_copy: rejectedCopyPreview(row) }
-  const review = object(row) ? cycloneCapReview(row) : null
-  if (!review) delete result.cyclone_cap_review
+  if (!object(row) || row.stage !== "triage_cap" || !cycloneWarningReview(row, row.cyclone_cap_review, "global_cap=1")) {
+    delete result.cyclone_cap_review
+  }
+  if (!object(row) || row.stage !== "automatic_policy"
+      || !cycloneWarningReview(row, row.cyclone_warning_review, "pre-writer: type_has_no_automatic_arming_route")) {
+    delete result.cyclone_warning_review
+  }
   return result
 }

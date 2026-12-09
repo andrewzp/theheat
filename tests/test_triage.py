@@ -232,6 +232,51 @@ class TestSelectSurvivors:
         assert triage.select_survivors(state, [winner, no_source_proof], global_cap=1) == [winner]
         assert "cyclone_cap_review" not in state["suppressions"][0]
 
+    @pytest.mark.parametrize("proof", [True, False])
+    def test_scheduled_manual_cyclone_keeps_reviewable_warning_without_spending(self, monkeypatch, proof):
+        from dataclasses import replace
+
+        from freezegun import freeze_time
+
+        from src.data.cyclones import CycloneAdvisory, detect_tier_crossings
+        from src.orchestrator import triage_queue
+        from src.orchestrator.candidate_budget import CandidateBudget
+        from src.two_bot.intern.disasters import build_cyclone_tier_crossing_bundle
+
+        settings = {
+            "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+            "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED": "1", "THEHEAT_AUTOSHIP_ON_CRITIC_PASS": "1",
+            "THEHEAT_AUTOMATIC_PUBLICATION_EPOCH": "invented-ordinary-warning",
+            "THEHEAT_AUTOMATIC_SELECTION_ONLY": "0", "THEHEAT_OBSERVED_WEATHER_ONLY": "1",
+        }
+        for key, value in settings.items():
+            monkeypatch.setenv(key, value)
+        warning = CycloneAdvisory("jtwc", "05S", "Test storm", "Southern Hemisphere", "013",
+            "2026-05-17T18:00:00Z", 125,
+            public_advisory_url="https://www.metoc.navy.mil/jtwc/products/sh0526web.txt")
+        [event] = detect_tier_crossings([warning], {warning.tracking_key: 3})
+        state = _fresh_state()
+        state["_triage_queue"] = [replace(
+            _candidate(signal_kind=event.kind, source="jtwc", event_id=event.event_id),
+            bundle=build_cyclone_tier_crossing_bundle(event), observed_jtwc_warning=proof,
+        )]
+        monkeypatch.setattr("src.orchestrator.common._try_two_bot_draft",
+                            lambda *a, **kw: pytest.fail("editorial review must not buy a draft"))
+        budget = CandidateBudget("invented-ordinary-warning", 1)
+        with freeze_time("2026-05-17T19:00:00Z"):
+            assert triage_queue._drain_and_write_triage_queue(state, {"mode": "alerts", "sources": []},
+                candidate_budget=budget) == 0
+        [row] = state["suppressions"]
+        assert row["stage"] == "automatic_policy" and not state["drafts"]
+        assert budget.attempts == 0 and "cyclone_cap_review" not in row
+        if proof:
+            assert row["cyclone_warning_review"] == {
+                "advisory_number": "013", "issued_at": "2026-05-17T18:00:00Z", "from_category": 3,
+                "to_category": 4, "wind_kt": 125, "url": warning.public_advisory_url,
+            }
+        else:
+            assert "cyclone_warning_review" not in row
+
     def test_spill_reason_distinguishes_global_cap(self, monkeypatch):
         """A1: global-capped spills emit reasons=['global_cap=N']."""
         monkeypatch.delenv("THEHEAT_PER_CATEGORY_CAP", raising=False)

@@ -1306,6 +1306,7 @@ def _drain_and_write_triage_queue(
                 event_id=candidate.event_id, score=candidate.score,
                 kill_stage=stage, kill_reason=f"pre-writer: {reason}",
                 summary=getattr(candidate.bundle, "where", None) or candidate.city or None,
+                cyclone_review_candidate=candidate if stage == "automatic_policy" and candidate.source == "jtwc" else None,
             )
             if funnel_sink is not None and candidate.event_id not in funnel_sink.get("_slate_terminal", {}):
                 from src.orchestrator import funnel as _funnel

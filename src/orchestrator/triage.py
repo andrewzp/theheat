@@ -641,8 +641,8 @@ def _utc_now_iso() -> str:
     return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
-def _jtwc_cap_review(candidate: "TriageCandidateBundle", selected_at: str) -> dict | None:
-    """Keep the advisory identity for a reviewed cap omission; never requeue it."""
+def _jtwc_warning_review(candidate: "TriageCandidateBundle", selected_at: str) -> dict | None:
+    """Keep a verified advisory identity for review; never requeue it."""
     bundle = candidate.bundle
     if (candidate.observed_jtwc_warning is not True or candidate.source != "jtwc"
             or candidate.legacy_type != "cyclone_tier_crossing"
@@ -738,7 +738,7 @@ def _record_triage_suppression(
         "summary": getattr(getattr(candidate, "bundle", None), "where", None) or candidate.city or None,
     }
     if reason == "global_cap_reviewable":
-        review = _jtwc_cap_review(candidate, ts)
+        review = _jtwc_warning_review(candidate, ts)
         if review is not None:
             row["cyclone_cap_review"] = review
     # Shared with suppression.py's writers (codex r2 P2): the cap trim
