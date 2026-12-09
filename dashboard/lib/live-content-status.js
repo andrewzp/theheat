@@ -22,7 +22,7 @@ const OUTCOMES = Object.freeze({
   hko_comparison_held: ["Observatory comparison held", "Inspect the daily readings and the same-date normal before another review."],
   jma_highs_saved: ["Japan station comparisons saved", "Use a current completed-day run to open source review."],
   jma_highs_held: ["Japan station comparisons held", "Check the saved source result or the flagged station data."],
-  cwa_taipei_saved: ["Taipei streak saved", "Reopen the exact captured edition for source review."],
+  cwa_taipei_saved: ["Taipei streak saved", "Wait for a current Taipei capture to open source review."],
   cwa_taipei_held: ["Taipei source held", "Check the saved capture result."],
   unavailable: ["Source unavailable", "Retry on the next scheduled run; other sources are unaffected."],
   no_event: ["Checked, no qualifying event", "Nothing to do; an empty result is not proof of complete coverage."],

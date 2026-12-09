@@ -550,7 +550,12 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
         && sourceDetailsAreCurrent(state, run, latest, clock, source.source,
           ["observed", "promoted", "writer_attempted", "drafted"])) {
       const receipt = cwaReviewReceipt(latest, run, asOf)
-      if (receipt) source.cwa_review = receipt
+      if (receipt) {
+        source.cwa_review = receipt
+        source.outcome.next_action = source.outcome.state === "no_event"
+          ? "If a prior Taipei report is open, use this receipt to check whether it needs a correction."
+          : "Use this receipt to verify the exact edition for source review."
+      }
     }
     source.coverage_row = latest ? coverageRow(latest) : null
     source.incidents = sourceIncidents(state?.run_history, source.source)

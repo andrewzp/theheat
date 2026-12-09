@@ -23,12 +23,15 @@ test("Taipei receipt comes from the current collection and contains no access qu
   const result = (input = run, asOf = "2026-12-09T07:00:00Z") => buildSourceHealthPayload({ run_history: [input] }, { asOf })
     .sources.find(source => source.source === key)
   assert.deepEqual(result().cwa_review, expected)
+  assert.match(result().outcome.next_action, /verify the exact edition/)
   const quiet = structuredClone(run)
   const quietDetail = { ...detail, latest_maximum_c: "29.9", streak_days: 0, status: "no_qualifying_streak" }
   quiet.sources[0].details[key] = quietDetail
   assert.equal(result(quiet).outcome.state, "no_event")
+  assert.match(result(quiet).outcome.next_action, /prior Taipei report/)
   assert.deepEqual(result(quiet).cwa_review, { ...expected, details: { [key]: quietDetail } })
   assert.equal(result(run, "2026-12-09T16:00:00Z").cwa_review, undefined)
+  assert.match(result(run, "2026-12-09T16:00:00Z").outcome.next_action, /Wait for a current/)
   for (const change of [
     (r) => { r.mode = "auto_publish_due" },
     (r) => { r.retention_conflict = true },
