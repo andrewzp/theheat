@@ -83,11 +83,16 @@ def run_firms(bot_state: BotState, current_run: dict | None) -> None:
         # primary is down even while backup drafts still flow. A healthy primary
         # leaves source_leg unset -> success.
         served = degraded_via(fires)
+        partial_coverage = _incident_error_class(attempts) is not None
+        if partial_coverage and not served:
+            served = "FIRMS collection incomplete: some requested products failed"
         _record_source_run(
             current_run, bot_state, "firms", firms_start,
             status="degraded" if served else "success",
             observed=len(fires), promoted=source_promoted, drafted=0,
-            note=served, details=_incident_details(attempts),
+            note=served,
+            error_class="firms_partial_coverage" if partial_coverage else None,
+            details=_incident_details(attempts),
         )
     except SourceSkipped as e:
         print(f"[alerts] FIRMS skipped: {e}")
