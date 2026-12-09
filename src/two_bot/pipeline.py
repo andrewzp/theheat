@@ -511,7 +511,8 @@ def generate_draft(
             if not nino12.nomination_context_matches(bundle.when[:7]):
                 _record_kill("nino12_source", "nino12_explicit_report_run_required")
                 return None
-            if hold := nino12.current_bundle_hold(bundle, live=True, clock=_utc_now):
+            if hold := (nino12.operation_hold(bundle.event_id, state)
+                        or nino12.current_bundle_hold(bundle, live=True, clock=_utc_now)):
                 _record_kill("nino12_source", hold)
                 return None
         from src.data import coastal_observed
@@ -637,6 +638,9 @@ def generate_draft(
                         or c3s_daily_record.current_bundle_hold(bundle, clock=_utc_now, live=False)):
                 _record_kill("c3s_daily_source", hold)
                 return None
+        if monthly_nino12 and (hold := nino12.operation_hold(bundle.event_id, state)):
+            _record_kill("nino12_source", hold)
+            return None
         if observed_report_delivery_held(state, bundle.signal_kind, bundle.event_id):
             _record_kill("publication_history", "event_has_retained_delivery_history")
             return None

@@ -61,13 +61,6 @@ def run_observed_report(bot_state: BotState, current_run: dict | None = None) ->
                                        note="Complete finalized archive, no current record streak")
                     return bot_state
                 bundle = c3s_daily_record.build_bundle(finding)
-                if hold := c3s_daily_record.operation_hold(bundle.event_id, bot_state):
-                    _record_source_run(
-                        current_run, bot_state, source, started, status="success", observed=1,
-                        promoted=0, drafted=0, note="Current record held by retained draft or delivery evidence",
-                        details={"admission_hold": hold},
-                    )
-                    return bot_state
                 headline = "Finalized global daily temperature streak"
                 publisher, source_url = c3s_daily_record.PUBLISHER, c3s_daily_record.ARCHIVE
                 period_label = "Streak ended" if "finalized_through" in finding else "Finalized through"
@@ -80,6 +73,15 @@ def run_observed_report(bot_state: BotState, current_run: dict | None = None) ->
                 publisher, source_url = report["publisher"], report["source_url"]
                 period_label, period = "Month", report["report_month"]
                 note = "Attributed retrospective ERA5 report; no annual forecast"
+            if manual_report:
+                report_owner = nino12 if monthly_nino12 else c3s_daily_record
+                if hold := report_owner.operation_hold(bundle.event_id, bot_state):
+                    _record_source_run(
+                        current_run, bot_state, source, started, status="success", observed=1,
+                        promoted=0, drafted=0, note="Current record held by retained draft or delivery evidence",
+                        details={"admission_hold": hold},
+                    )
+                    return bot_state
             score = _build_score(bundle.signal_kind, severity=96, novelty=92, timeliness=84,
                                  confidence=90, shareability=90, sensitivity=4, threshold=80,
                                  reasons=[headline if manual_report else

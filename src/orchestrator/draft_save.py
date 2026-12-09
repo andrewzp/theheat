@@ -315,7 +315,7 @@ def save_draft(
 
     if hold := nino12_monthly_story.direct_draft_hold(
             {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context},
-            clock=_utc_now):
+            bot_state, clock=_utc_now):
         _record_save_rejection(bot_state=bot_state, event_id=event_id, score=score,
                                kill_stage="nino12_save_source", kill_reason=hold, summary=None)
         return False

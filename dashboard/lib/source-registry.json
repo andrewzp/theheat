@@ -849,13 +849,13 @@
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
     "src/editorial/nhc_advisory.py": "ffa814251ed31011de5642d9fc3fc1a4aec92ea7ddd82d0a733ce49741400f7b",
     "src/editorial/nhc_advisory_runtime.py": "aae58135f5f89026b01b9bcfe0e873bc48bbf25694d412af80643be23c9d242c",
-    "src/editorial/nino12_monthly_story.py": "1b9e5de90da8eae1910e1a4b44875cfbc22ebf5e37f4c195169fce36b7e9c081",
+    "src/editorial/nino12_monthly_story.py": "adb19134aabdc75c3e92b3118d60a14d6febe04c0b9730184afc886e826bbac4",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
     "src/editorial/warning_runtime.py": "7c000ae5cf65b06d063ff0ae5092c2b3711d0eaff166521b8bb70ff388171f1c",
     "src/orchestrator/cyclones.py": "3eb62edf721d4421ad6d87ac20322734d31a3bf9c4bf6f61bc1ea85cb3d425f0",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
-    "src/orchestrator/observed_report.py": "eb00beb73970208b2fcd8dc7ee9229020aa0b5dfec12545f0592e18adc6139eb",
+    "src/orchestrator/observed_report.py": "a404354be218f0741585dcc1121d024f26fd3ef0d5241a33164dc804134d75d4",
     "src/orchestrator/run_alerts.py": "530086bdbf4aec673e978200adf8314a2c3440819ea20c4f453cc8c82e1ad08d",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
@@ -896,5 +896,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "0d8cf9e62d65e2b5895bab744673e7c11daf05073f1309750e98296609dd2188"
+  "registry_sha256": "0fb8055a6d9e1fcb17ab1f4f24cac46b06c6d758b6e537ae55d98c7b0c8bc1e0"
 }

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -100,6 +100,22 @@ def nomination_context_matches(month: str) -> bool:
     return explicit_report_matches(f"{NOMINATION_PREFIX}{month}")
 
 
+def operation_hold(event_id: str, state: Mapping[str, object]) -> str | None:
+    from src.editorial.revisions import has_pending_delivery_evidence
+
+    reason = "nino12_event_retained_or_unresolved"
+    if has_pending_delivery_evidence({"event_id": event_id}, state):
+        return reason
+    ledger = state.get("publish_ledger")
+    if isinstance(ledger, dict):
+        for key, row in ledger.items():
+            if isinstance(key, str) and key != event_id and key.strip() == event_id:
+                # Apply the exact-key evidence rules to a legacy spelling too.
+                if has_pending_delivery_evidence({"event_id": key}, {"publish_ledger": {key: row}}):
+                    return reason
+    return None
+
+
 def is_direct(bundle: StoryBundle) -> bool:
     raw = bundle.raw_signal_dump
     source = raw.get("evidence") if isinstance(raw, dict) else None
@@ -139,7 +155,7 @@ def current_bundle_hold(bundle: StoryBundle, *, live: bool, clock: Callable[[], 
     return None
 
 
-def direct_draft_hold(draft: dict, *, clock: Callable[[], datetime]) -> str | None:
+def direct_draft_hold(draft: dict, state: Mapping[str, object], *, clock: Callable[[], datetime]) -> str | None:
     """Recheck a directly nominated report when the draft is about to be saved."""
     if draft.get("type") != KIND and not str(draft.get("event_id", "")).startswith(LINEAGE_PREFIX):
         return None
@@ -157,7 +173,9 @@ def direct_draft_hold(draft: dict, *, clock: Callable[[], datetime]) -> str | No
         return "nino12_direct_report_required"
     if not nomination_context_matches(bundle.when[:7]):
         return "nino12_explicit_report_run_required"
-    return current_bundle_hold(bundle, live=True, clock=clock)
+    return (operation_hold(bundle.event_id, state)
+            or current_bundle_hold(bundle, live=True, clock=clock)
+            or operation_hold(bundle.event_id, state))
 
 
 def current_draft_hold(draft: dict, *, live: bool, clock: Callable[[], datetime]) -> str | None:
