@@ -18,7 +18,7 @@ from tests.workflow_clock import install_clocked_python
 
 ROOT = Path(__file__).resolve().parents[1]
 from scripts import alerts_lane_catchup as catchup
-from src.state import _merge_run_history, finalize_run
+from src.state import _merge_run_history, finalize_run, init_run
 
 NOW = datetime(2026, 11, 4, 15, 41, tzinfo=timezone.utc)
 
@@ -65,6 +65,51 @@ def test_both_mode_and_failed_collection_runs_still_reset_the_clock(tmp_path):
     assert _run(_state(("both", NOW - timedelta(hours=1), "success")), tmp_path) == 1
     assert _run(_state(("alerts", NOW - timedelta(hours=1), "failed")), tmp_path) == 1
     assert _run(_state(("leaderboard", NOW - timedelta(hours=1), "success")), tmp_path) == 2
+
+
+def test_two_collections_started_on_the_same_clock_are_saved_separately(tmp_path):
+    with freeze_time(NOW - timedelta(hours=9)):
+        first, second = init_run("alerts"), init_run("alerts")
+        earlier = finalize_run({}, first)["run_history"]
+    with freeze_time(NOW - timedelta(hours=9) + timedelta(microseconds=1)):
+        later = finalize_run({}, second)["run_history"]
+    assert first["started_at"] == second["started_at"]
+    assert first["id"] != second["id"]
+    merged = _merge_run_history(earlier, later)
+    assert len(merged) == 2
+    assert {row["id"] for row in merged} == {first["id"], second["id"]}
+    assert _run({"run_history": merged}, tmp_path) == 0
+
+
+@pytest.mark.parametrize("variant", ["changed_start", "running", "missing_status", "sender_copy", "paused_copy"])
+def test_conflicting_legacy_run_starts_cannot_decide_recovery(tmp_path, variant):
+    boundary = NOW.replace(microsecond=500_000)
+    original_start = boundary - timedelta(minutes=285, microseconds=1)
+    current = {"id": "run_alerts_20261104T105600Z", "mode": "alerts", "status": "success",
+               "started_at": _iso(original_start), "ended_at": _iso(original_start + timedelta(minutes=1)), "sources": []}
+    other = {**current, "started_at": _iso(original_start + timedelta(microseconds=1))}
+    if variant == "running":
+        other["status"] = "running"
+    elif variant == "missing_status":
+        other.pop("status")
+    elif variant == "sender_copy":
+        other["mode"] = "auto_publish_due"
+    elif variant == "paused_copy":
+        other = {**current, "status": "running", "collection_paused": True}
+    equivalent = {**current, "started_at": original_start.astimezone(timezone(timedelta(hours=-5))).isoformat()}
+
+    with freeze_time(boundary):
+        for first, second in ((current, other), (other, current)):
+            retained = _merge_run_history([first], [second])
+            assert len(retained) == 1 and retained[0].get("retention_conflict") is True
+            assert retained[0]["mode"] == "alerts"
+            assert _merge_run_history(retained, [second])[0].get("retention_conflict") is True
+            state = tmp_path / "conflict.json"
+            state.write_text(json.dumps({"run_history": retained}))
+            assert catchup.main([str(state)], now=boundary) == 2
+        retained = _merge_run_history([current], [equivalent])
+        assert "retention_conflict" not in retained[0]
+        assert catchup.catchup_due({"run_history": retained}, now=boundary, max_age=timedelta(minutes=285))
 
 
 def test_no_collection_history_keeps_sender_role(tmp_path):

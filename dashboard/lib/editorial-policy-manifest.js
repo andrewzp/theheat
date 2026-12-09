@@ -44,7 +44,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "dashboard/lib/runtime-inventory.js": "f830344e61efc5f05908f44fc523e40de5256d094ceb41cdbd627934b4091321",
     "dashboard/lib/runtime-report.js": "bd1b84fa6f874ae831f348554fc54cc4af9aee396aebc8d85fd0cbc83e89b9d9",
     "dashboard/lib/saved-claim-evidence.js": "4ae8ac7b809fdf97bdcc1af489cdf63188d3276256f871bab5feffcfd98bf5ec",
-    "dashboard/lib/state-store.js": "90086adf6f4493dfe783e54f20553e069dbb0e5c24cb4fcdef343f7a771131d1",
+    "dashboard/lib/state-store.js": "fa272a2286011fd80da9096e54800dcb5b9a5372831da259dedeff5fbf1112b7",
     "dashboard/lib/temperature-media-timing.js": "00d8c9fb5e595bfe0cf0436a5fa330c2715d90679a9868345e02a385c674e191",
     "data/cities.csv": "f44979e72a1023ba77555264a961ef64db53bff686655acb8cce28b88542f5f8",
     "data/country_codes.json": "563fd9c963633bb169c88bac593ec0ccb4694e31ae0613e37d31d1c07e276a9d",
@@ -288,7 +288,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/posting/twitter.py": "e4a18de7c968b1f53edf008979c937bcc0d296f8230b2f2ea43c94d8ea4a47e5",
     "src/posting/x_media.py": "bb1eedb176b4508fb261788151a5c823860c99cb804c0820ba6695d6b0754cb4",
     "src/runtime_inventory.py": "05370b7b1812a1a5bb17256bd9a5fbc2c3b58690f07acd8c42a418fb2b59bf4b",
-    "src/state.py": "339d2b17e0a524252a6b4fc459b6cd519c89d60f70eb55163cb23258de1f27f8",
+    "src/state.py": "6d59937f165dd3a6b9dffc5fe3aa9c74432532ea93314953a740ddaf6b8819ac",
     "src/storage/cyclone_supply.py": "5bb79fe881f4453c4d526e855fd82ec18f787a77cdd9a89214270259ddaa0f8d",
     "src/storage/fire_episodes.py": "c77e1fd8defe4e1916b5e73e6ebbcdc6ca52dec7324dbc5b6482eeb41c80644b",
     "src/storage/ghcn_runtime_inputs.py": "bd8d06145e6385c7a92893162c5d82a7f3c82e9cc72999fe43efa3adabe8a6ac",
@@ -367,5 +367,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "5d654658f8abcc3706ed675be22117d81872ae26ab4d5555de0d9ff75edbcce0"
+  "source_sha256": "290513c02d1f615a277037cc6f4f2d51e3d3cf326e01dc88c6fe3e20c34dcd75"
 }

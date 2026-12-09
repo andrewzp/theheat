@@ -11,6 +11,7 @@ import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Callable, cast
 from urllib.parse import unquote
+from uuid import uuid4
 
 import requests
 
@@ -554,9 +555,23 @@ def _synthesis_run_outcome(run: dict) -> bool | None:
 def _run_retention_conflict(current: dict, incoming: dict) -> bool:
     if any(run.get("retention_conflict", False) is not False for run in (current, incoming)):
         return True
+    from scripts.alerts_lane_catchup import ALERT_MODES, collection_clock
+
+    # The recovery reader uses both incomplete and completed collector clocks.
+    current_mode, incoming_mode = current.get("mode"), incoming.get("mode")
+    exclusions_differ = _run_excludes_retention(current) != _run_excludes_retention(incoming)
+    if current_mode in ALERT_MODES or incoming_mode in ALERT_MODES:
+        if current_mode != incoming_mode or exclusions_differ:
+            return True
+        if current.get("started_at") != incoming.get("started_at"):
+            try:
+                if collection_clock(current) != collection_clock(incoming):
+                    return True
+            except (ValueError, OverflowError):
+                return True
     if any(run.get("status") not in _COMPLETED_RUN_STATUSES for run in (current, incoming)):
         return False
-    if _run_excludes_retention(current) != _run_excludes_retention(incoming):
+    if exclusions_differ:
         return True
     earlier, later = _synthesis_run_outcome(current), _synthesis_run_outcome(incoming)
     return earlier is not None and later is not None and earlier != later
@@ -609,6 +624,8 @@ def retain_run_history(ordered: list[dict], max_items: int = 20) -> list[dict]:
 
 
 def _merge_run_history(current: list[dict], incoming: list[dict], max_items: int = 20) -> list[dict]:
+    from scripts.alerts_lane_catchup import ALERT_MODES
+
     merged: dict[str, dict] = {}
     anonymous: list[dict] = []
     for run in [*(current or []), *(incoming or [])]:
@@ -633,6 +650,11 @@ def _merge_run_history(current: list[dict], incoming: list[dict], max_items: int
         # Preserve the chosen run detail and retain conflicting expiry evidence
         # through later saves, even when they carry just one copy of this run.
         if _run_retention_conflict(existing, run_copy):
+            existing_collector = existing.get("mode") in ALERT_MODES
+            incoming_collector = run_copy.get("mode") in ALERT_MODES
+            if existing_collector != incoming_collector:
+                # A sender-only row cannot carry visible collector uncertainty.
+                selected = existing if existing_collector else run_copy
             selected["retention_conflict"] = True
         merged[run_id] = selected
 
@@ -2396,7 +2418,7 @@ def log_error(state: BotState, source: str, msg: str) -> BotState:
 def init_run(mode: str) -> dict:
     """Create an in-memory run record."""
     started_at = datetime.now(UTC)
-    run_id = f"run_{mode}_{started_at.strftime('%Y%m%dT%H%M%SZ')}"
+    run_id = f"run_{mode}_{started_at.strftime('%Y%m%dT%H%M%SZ')}_{uuid4().hex}"
     return {
         "id": run_id,
         "mode": mode,

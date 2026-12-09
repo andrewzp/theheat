@@ -432,8 +432,17 @@ function runRetentionConflict(current, incoming) {
   const excluded = run => flagged(run, "configuration_only") || flagged(run, "collection_paused")
   const completed = run => ["success", "partial_failure", "failed"].includes(run.status)
   if (flagged(current, "retention_conflict") || flagged(incoming, "retention_conflict")) return true
+  const exclusionsDiffer = excluded(current) !== excluded(incoming)
+  if (ALERT_RUN_MODES.has(current.mode) || ALERT_RUN_MODES.has(incoming.mode)) {
+    if (current.mode !== incoming.mode || exclusionsDiffer) return true
+    if (current.started_at !== incoming.started_at) {
+      const previousStart = retainedCollectionInstant(current.started_at)
+      const incomingStart = retainedCollectionInstant(incoming.started_at)
+      if (!previousStart || !incomingStart || previousStart.microseconds !== incomingStart.microseconds) return true
+    }
+  }
   if (!completed(current) || !completed(incoming)) return false
-  if (excluded(current) !== excluded(incoming)) return true
+  if (exclusionsDiffer) return true
   const outcome = run => {
     if (!Array.isArray(run.sources)) return null
     const stages = run.sources.filter(stage => stage?.source === "synthesis_fire_drought_heat")
@@ -467,8 +476,13 @@ function mergeRunHistory(current = [], incoming = [], maxItems = 20) {
       parseTimestamp(copy.ended_at || copy.started_at),
       copy.sources?.length || 0,
     ]
-    const selected = compareTuple(candidateKey, existingKey) >= 0 ? copy : existing
-    if (runRetentionConflict(existing, copy)) selected.retention_conflict = true
+    let selected = compareTuple(candidateKey, existingKey) >= 0 ? copy : existing
+    if (runRetentionConflict(existing, copy)) {
+      const existingCollector = ALERT_RUN_MODES.has(existing.mode)
+      const incomingCollector = ALERT_RUN_MODES.has(copy.mode)
+      if (existingCollector !== incomingCollector) selected = existingCollector ? existing : copy
+      selected.retention_conflict = true
+    }
     merged.set(copy.id, selected)
   })
 

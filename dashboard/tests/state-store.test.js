@@ -322,6 +322,29 @@ test("dashboard state saves preserve bounded collection evidence and daily post 
     assert.deepEqual(saved.run_history, [{ ...completed, retention_conflict: true }])
   }
 
+  const changedStart = { ...completed, started_at: "2026-11-30T10:00:00.000001Z" }
+  const missingStatus = { ...changedStart }
+  delete missingStatus.status
+  for (const conflict of [
+    changedStart, { ...changedStart, status: "running" }, missingStatus,
+    { ...changedStart, mode: "auto_publish_due" }, { ...completed, status: "running", collection_paused: true },
+  ]) {
+    for (const [first, second] of [[completed, conflict], [conflict, completed]]) {
+      saved = { run_history: [first] }
+      await writeStateStore({ run_history: [second] })
+      assert.equal(saved.run_history.length, 1)
+      assert.equal(saved.run_history[0].mode, "alerts")
+      assert.equal(saved.run_history[0].retention_conflict, true)
+      assert.deepEqual(recordedBotLaneStarts(saved.run_history), { alerts: null, dueSender: null })
+      await writeStateStore({ run_history: [second] })
+      assert.equal(saved.run_history[0].retention_conflict, true)
+    }
+  }
+  saved = { run_history: [completed] }
+  await writeStateStore({ run_history: [{ ...completed, started_at: "2026-11-30T05:00:00-05:00" }] })
+  assert.equal(saved.run_history[0].retention_conflict, undefined)
+  assert.equal(recordedBotLaneStarts(saved.run_history).alerts, "2026-11-30T10:00:00.000Z")
+
   const newer = Array.from({ length: 20 }, (_, index) => ({
     id: `noncollection_${index}`,
     mode: index % 2 ? "auto_publish_due" : "both",
