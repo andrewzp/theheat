@@ -245,7 +245,7 @@ def test_alternate_rainfall_holds_retained_non_send(world):
     assert not called
 
 
-def coastal_peer(monkeypatch, world):
+def coastal_peer(monkeypatch, world, *, observation_hour=None):
     from src.data import water_levels
     from src.orchestrator.sources.co_ops import run_water_levels
     from tests.test_coastal_observed_automatic import COPY as COASTAL_COPY
@@ -255,9 +255,10 @@ def coastal_peer(monkeypatch, world):
     monkeypatch.setattr(water_levels, "STATIONS", [STATION])
     monkeypatch.setattr(module, "run_water_levels", run_water_levels)
     coastal = CoastalTransport()
+    hour = observation_hour or NOW.replace(hour=15)
     for product, rows in ((coastal.observed, "data"), (coastal.predicted, "predictions")):
         for row in product[rows]:
-            row["t"] = row["t"].replace("2026-11-13 07:", "2026-09-29 15:")
+            row["t"] = row["t"].replace("2026-11-13 07:", hour.strftime("%Y-%m-%d %H:"))
 
     nws_send = transport.send
 
@@ -267,7 +268,8 @@ def coastal_peer(monkeypatch, world):
 
     monkeypatch.setattr(transport, "send", send_fixture)
     transport.install(monkeypatch.setattr)
-    return COASTAL_COPY.replace("07:24 UTC on 13 Nov", "15:24 UTC on 29 Sep")
+    observed = (hour + timedelta(minutes=24)).strftime("%H:%M UTC on %d %b")
+    return COASTAL_COPY.replace("07:24 UTC on 13 Nov", observed)
 
 
 @pytest.mark.parametrize("triage", [False, True])
@@ -317,6 +319,78 @@ def scheduled_selection(monkeypatch, run_attempt="1"):
         "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
     }.items():
         monkeypatch.setenv(key, value)
+
+
+@pytest.mark.parametrize(("workflow", "change"), [
+    ("schedule", None), ("recovery", None), ("schedule", "rerun"), ("schedule", "expired_peer"),
+    ("schedule", "add_intent"), ("recovery", "remove_intent"),
+])
+def test_completed_rainfall_cutoff_keeps_one_current_alternate(monkeypatch, world, workflow, change):
+    from src.orchestrator import triage
+
+    transport, state, run, called, module = world
+    scheduled_selection(monkeypatch)
+    monkeypatch.setenv("THEHEAT_ENGAGEMENT_WINDOW_ENABLED", "0")
+    if workflow == "recovery":
+        monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+        monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "1")
+        monkeypatch.setenv("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP", "true")
+    cutoff = daily.parse_capture(transport.report).deadline
+    started = cutoff - timedelta(minutes=6)
+    coastal_hour = cutoff - timedelta(hours=1)
+    peer_copy = coastal_peer(monkeypatch, world, observation_hour=coastal_hour)
+    peer_writer, *_ = stage_fakes(called, copy=peer_copy)
+    nws_writer = pipeline.writer.write_tweet
+
+    def write(bundle, *args, **kwargs):
+        writer = nws_writer if bundle.signal_kind == source.KIND else peer_writer
+        return writer(bundle, *args, **kwargs)
+
+    selected = []
+    select = triage.select_survivors
+    monkeypatch.setattr(pipeline.writer, "write_tweet", write)
+    run["started_at"] = started.isoformat()
+    with freeze_time(started) as clock:
+        def move_after_selection(*args, **kwargs):
+            choices = select(*args, **kwargs)
+            selected.extend(row.legacy_type for row in choices)
+            if selected == [source.KIND]:
+                clock.move_to(cutoff - timedelta(seconds=30))
+            elif change == "expired_peer":
+                clock.move_to(coastal_hour + timedelta(hours=6, minutes=25))
+            elif change == "rerun":
+                monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+            elif change == "add_intent":
+                monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "1")
+            elif change == "remove_intent":
+                monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
+            return choices
+
+        monkeypatch.setattr(triage, "select_survivors", move_after_selection)
+        assert module.run_alerts(state, run) is state
+
+    assert selected == [source.KIND, "coastal_observed_report"], (selected, state["suppressions"])
+    rows = {row["source"]: row for row in run["sources"]}
+    assert rows[source.SOURCE_KEY]["promoted"] == rows["water_levels"]["promoted"] == 1
+    assert rows[source.SOURCE_KEY]["writer_attempted"] == 0
+    assert rows["water_levels"]["writer_attempted"] == rows["water_levels"]["drafted"] == int(change is None)
+    assert transport.calls == [daily._INDEX_URL, transport.url]
+    assert transport.x_posts == []
+    [held] = [row for row in state["suppressions"] if row["source"] == source.SOURCE_KEY]
+    assert held["reasons"] == ["nws_completed_rainfall_window_closed"]
+    if change is None:
+        assert called == ["writer", "safety", "fact_check", "critic"]
+        [draft] = state["drafts"]
+        assert draft["type"] == "coastal_observed_report"
+        send(monkeypatch, world, at=cutoff + timedelta(minutes=2))
+        send(monkeypatch, world, at=cutoff + timedelta(minutes=4))
+        assert transport.x_posts == [draft["text"]]
+        assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
+    else:
+        assert called == state["drafts"] == []
+        [peer_hold] = [row for row in state["suppressions"] if row["source"] == "water_levels"]
+        expected = "coastal_source_expired" if change == "expired_peer" else "source_alternate_context_changed"
+        assert peer_hold["reasons"] == [f"pre-writer: {expected}"]
 
 
 @pytest.mark.parametrize(("failure", "product_read", "run_attempt", "uses_peer"), [

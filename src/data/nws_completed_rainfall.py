@@ -21,6 +21,7 @@ KIND = daily.KIND
 AUTO_DELAY_MINUTES = 1
 REVISION = "public_product_sha256"
 REREAD_TRANSPORT_UNAVAILABLE = "nws_completed_rainfall_transport_unavailable"
+WINDOW_CLOSED = "nws_completed_rainfall_window_closed"
 _EVENT_PREFIX = "nws-lox-cli:cma:"
 
 
@@ -132,7 +133,7 @@ def _window(bundle: StoryBundle, now: datetime, *, pending_delay: bool) -> tuple
     deadline = datetime.combine(day + timedelta(days=2), time(), daily._PACIFIC).astimezone(UTC)
     effective = automatic_review_time(now + timedelta(minutes=AUTO_DELAY_MINUTES)) if pending_delay else now
     if effective >= deadline:
-        raise SourceHold("nws_completed_rainfall_window_closed")
+        raise SourceHold(WINDOW_CLOSED)
     if effective - issued > timedelta(hours=autoship_max_age_hours()):
         raise SourceHold("nws_completed_rainfall_automatic_age_exceeded")
     return citation, issued

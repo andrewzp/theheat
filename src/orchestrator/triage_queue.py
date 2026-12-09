@@ -606,7 +606,9 @@ def _ordinary_post_collection_context(current_run: dict | None) -> bool:
 
 
 def _alternate_cycle_current(bot_state: BotState, current_run: dict | None, *, automatic_only: bool) -> bool:
-    return (_ordinary_post_collection_context(current_run)
+    expected_intent = "1" if automatic_only else "0"
+    return (os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0") == expected_intent
+            and _ordinary_post_collection_context(current_run)
             and (not _automatic_selection_intent_hold(bot_state, current_run) if automatic_only
                  else _scheduled_automatic_drain(bot_state, current_run)))
 
@@ -1474,7 +1476,9 @@ def _drain_and_write_triage_queue(
             coastal_observed.enabled,
         ),
         (nws_completed_rainfall.SOURCE_KEY, nws_completed_rainfall.KIND): (
-            "nws_completed_rainfall_source", (nws_completed_rainfall.REREAD_TRANSPORT_UNAVAILABLE,),
+            "nws_completed_rainfall_source", (
+                nws_completed_rainfall.REREAD_TRANSPORT_UNAVAILABLE, nws_completed_rainfall.WINDOW_CLOSED,
+            ),
             lambda: nws_completed_rainfall.settings_hold() is None,
         ),
     }
