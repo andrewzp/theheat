@@ -53,10 +53,8 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
     const receipt = receipts.get(id)
     if (row.tweet_id !== id) receipt.noncanonical = true
     const modernAttempt = kind === "ledger" && (Object.hasOwn(row, "phase") || Object.hasOwn(row, "intent_id"))
-    if (modernAttempt) {
-      const attempt = retainedInstant(row.at, latest)
-      if (attempt) receipt.attempts.add(attempt.microseconds.toString())
-    }
+    const attempt = modernAttempt ? retainedInstant(row.at, latest) : null
+    if (attempt) receipt.attempts.add(attempt.microseconds.toString())
     const value = kind === "draft" ? row.posted_at
       : modernAttempt ? (row.phase === "confirmed" ? row.confirmed_at : undefined)
         : row.confirmed_at ?? row.at
@@ -64,7 +62,10 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
     // retained as uncertainty, never silently replaced by a later good spelling.
     if (value == null || value === "") continue
     const time = retainedInstant(value, latest)
-    if (!time) receipt.invalid = true
+    // A local acknowledgement must follow its own recorded send attempt.
+    const inconsistentAttempt = modernAttempt && row.at != null && row.at !== ""
+      && (!attempt || (time && attempt.microseconds > time.microseconds))
+    if (!time || inconsistentAttempt) receipt.invalid = true
     else {
       const key = time.microseconds.toString()
       receipt.times.set(key, time)

@@ -299,6 +299,40 @@ test("an unresolved attempt cannot use a stray confirmation timestamp to meet th
   }
 })
 
+test("a confirmation before its recorded send cannot meet the daily goal", () => {
+  const known = [draft("10002"), draft("10003"), draft("10004")]
+  const confirmedAt = "2026-11-24T11:00:00Z"
+  const receipt = { phase: "confirmed", tweet_id: "10001", confirmed_at: confirmedAt }
+  for (const at of ["2026-11-24T06:00:00.000001-05:00", "not-a-clock", "2026-11-25T00:00:00Z"]) {
+    for (const matchingDraft of [[], [draft()]]) {
+      const data = state([...known, ...matchingDraft], { event: { ...receipt, at } })
+      const before = structuredClone(data)
+      const cadence = buildProductHealth(data, { now }).publication_cadence
+      assert.deepEqual(cadence.today, {
+        status: "partial", minimum_count: 3, uncertain_receipt_count: 1, target_met: null,
+      })
+      assert.equal(cadence.latest_dated_receipt.tweet_id, "10002")
+      assert.deepEqual(data, before)
+      const nextDay = postingCadence(data, { now: Date.parse("2026-11-25T12:00:00Z") })
+      assert.deepEqual(nextDay.completed_utc_days.at(-1), { date_utc: "2026-11-24", ...cadence.today })
+    }
+  }
+  for (const at of [undefined, "2026-11-24T06:00:00-05:00", "2026-11-24T10:59:59.999999Z"]) {
+    const ledger = { event: { ...receipt, at } }
+    assert.equal(read(state(known, ledger)).today.target_met, true)
+  }
+})
+
+test("independent X creation evidence can date a receipt with contradictory local clocks", () => {
+  const receipt = { phase: "confirmed", tweet_id: "10001", at: "2026-11-24T11:00:00Z",
+    confirmed_at: "2026-11-24T10:00:00Z" }
+  const data = withSamples(state([draft()], { event: receipt }), { observed: sample() })
+  const cadence = read(data)
+  assert.equal(cadence.today.minimum_count, 0)
+  assert.equal(cadence.last_24h.minimum_count, 1)
+  assert.equal(cadence.latest_dated_receipt.at, "2026-11-23T12:00:00.000Z")
+})
+
 test("the last seven completed UTC days keep their own counts and uncertain boundaries", () => {
   const result = read(state([
     draft("10001", "2026-11-17T00:00:00Z"),
