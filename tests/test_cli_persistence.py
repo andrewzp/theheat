@@ -14,7 +14,7 @@ def prepare(monkeypatch, outcomes, *, source_status="skipped"):
     monkeypatch.setattr("sys.argv", ["theheat", "auto_publish_due"])
     monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "0")
     monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_EPOCH", "paused-test-fixture")
-    monkeypatch.setattr(state, "read_state", lambda: deepcopy(initial))
+    monkeypatch.setattr(state, "read_state", lambda *, gist_writer: deepcopy(initial))
     monkeypatch.setattr(cli.runtime_inventory, "collect_runtime_inventory", lambda *args, **kwargs: {"git_sha": "fixture-sha", "mode": "auto_publish_due"})
     monkeypatch.setattr(cli.credentials, "collect_credential_expiry", lambda: {})
     monkeypatch.setattr(cli.usage_ledger, "drain_into_state", lambda value: 0)

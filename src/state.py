@@ -2104,10 +2104,19 @@ def _read_sqlite_state() -> BotState:
         raise StateReadError(f"Failed to read SQLite state store: {exc}") from exc
 
 
-def read_state() -> BotState:
+def read_state(*, gist_writer: str | None = None) -> BotState:
+    """Read state and optionally check the saved Gist route before writer work."""
     if _configured_backend() == "sqlite":
         return _read_sqlite_state()
-    return _read_gist_state(strict=True)
+    if gist_writer is None:
+        return _read_gist_state(strict=True)
+    from src.commands import gist_route
+
+    route_files: list[dict] = []
+    current = _read_gist_state(strict=True, route_sink=route_files)
+    record = gist_route.record_from_files(route_files[0] if route_files else {})
+    gist_route.check_writer(record, writer=gist_writer)
+    return current
 
 
 def _state_rev_value(snapshot: BotState | dict | None) -> int:
