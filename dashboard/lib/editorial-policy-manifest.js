@@ -257,7 +257,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/nws_publication.py": "42a9e2577a2910ea21dbdf517f63a174cb816f3b1f92ad2c6610ab4c944ea132",
     "src/orchestrator/observed_report.py": "a404354be218f0741585dcc1121d024f26fd3ef0d5241a33164dc804134d75d4",
     "src/orchestrator/portfolio_selection.py": "63f9214d3639f56acec02972d10869c0781fa27acb3ffd15042c3520a07ed3fe",
-    "src/orchestrator/posting.py": "e73c5757e4e2886e648205d1eef163d22d367548f048caabc9ea54cfe05cfa1b",
+    "src/orchestrator/posting.py": "113cd064c12f10ef915290392fc8b70c5af36366c3ebfee452e71480f4379e0c",
     "src/orchestrator/run_alerts.py": "0b73538987bc3fd8de3e759a4a4350300c3372a07783b86f2a2db21ee28f044a",
     "src/orchestrator/source_result_client.py": "c1c8ae63f62169dcc26f87c8746b1994302cd36e26d6cb2146ff8a803fe089fb",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
@@ -367,5 +367,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "ed66fea6297ced9a755a0120fbaf2111dcf84f0abd8fd748e2bc8ea3f790dbb1"
+  "source_sha256": "582cc32906aa7635187d6e63b257432c4933ca44e320ebcc2550132778674293"
 }

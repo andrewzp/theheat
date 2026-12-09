@@ -74,6 +74,71 @@ def _automatic_outcome(capsys):
     return dict(field.split("=", 1) for field in line.split())
 
 
+def _legacy_receipt(state, *, conflicting=""):
+    event_id = "legacy-event"
+    posted = {
+        "id": "legacy-draft", "event_id": event_id, "status": "posted",
+        "publish_outcome": "confirmed", "tweet_id": "0006",
+        "posted_at": "2026-12-08T00:01:00.600Z", "last_publish_attempt_at": "2026-12-08T00:01:00.500Z",
+    }
+    row = {"intent_id": "legacy-intent", "tweet_id": "0006", "at": "2026-12-07T23:59:59Z"}
+    if conflicting == "intent_clock":
+        posted["posted_at"] = posted["last_publish_attempt_at"] = row["at"]
+    elif conflicting == "crossed_after_return":
+        posted["last_publish_attempt_at"] = "2026-12-07T23:59:59.800Z"
+    elif conflicting == "future_post_clock":
+        posted["posted_at"] = "2026-12-08T15:00:00Z"
+    elif conflicting == "no_post_clock":
+        posted.pop("posted_at")
+    elif conflicting == "draft_only":
+        state["drafts"].append(posted)
+        return
+    elif conflicting == "receipt_mismatch":
+        posted["tweet_id"] = "600"
+    elif conflicting == "missing_utc_offset":
+        posted["posted_at"] = posted["posted_at"].removesuffix("Z")
+    elif conflicting == "contradictory_schema":
+        row["phase"] = "not_sent"
+    elif conflicting == "repeated_x_id":
+        row["tweet_id"] = posted["tweet_id"] = "0005"
+    elif conflicting == "foreign_event":
+        posted["event_id"] = "different-event"
+    elif conflicting == "conflicting_post_day":
+        state["drafts"].append({**posted, "posted_at": "2026-12-07T23:59:59.500Z",
+                                "last_publish_attempt_at": "2026-12-07T23:59:59.400Z"})
+    state["publish_ledger"][event_id] = row
+    state["drafts"].append(posted)
+
+
+@pytest.mark.parametrize("conflicting", [
+    "", "intent_clock", "crossed_after_return", "future_post_clock", "no_post_clock", "draft_only", "receipt_mismatch", "missing_utc_offset",
+    "contradictory_schema", "repeated_x_id", "foreign_event", "conflicting_post_day",
+])
+def test_legacy_receipt_with_separate_posted_clock_reserves_existing_cap(external, monkeypatch, capsys, conflicting):
+    now = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    draft = _draft("auto")
+    bot_state = _state(draft)
+    bot_state["daily_tweet_count"] = {now.date().isoformat(): 1}
+    bot_state["publish_ledger"] = {
+        f"confirmed-{index}": {"phase": "confirmed", "tweet_id": str(index), "confirmed_at": "2026-12-08T07:00:00Z"}
+        for index in range(1, 6)
+    }
+    _legacy_receipt(bot_state, conflicting=conflicting)
+    before = deepcopy(bot_state)
+    assert posting._automatic_confirmed_slots_remaining(bot_state, now) == int(bool(conflicting))
+    assert posting._automatic_confirmed_cap_outlasts(bot_state, now, now + timedelta(hours=1)) is (not conflicting)
+    assert not posting._automatic_confirmed_cap_outlasts(bot_state, now, now + timedelta(days=1))
+    posting.process_due_drafts(bot_state)
+    expected_sends = int(bool(conflicting) and conflicting != "future_post_clock")
+    assert posting.run_safety_pipeline.call_count == external[1].call_count == expected_sends
+    if not conflicting:
+        assert bot_state["drafts"] == before["drafts"] and bot_state["publish_ledger"] == before["publish_ledger"]
+        assert _automatic_outcome(capsys)["daily_cap_deferred"] == "1"
+    if conflicting == "future_post_clock":
+        assert _automatic_outcome(capsys)["spacing_deferred"] == "1"
+
+
 @pytest.mark.parametrize("mode", ["direct_manual", "direct_auto", "queued_manual", "due_auto"])
 @pytest.mark.parametrize("family", ["hko_daily_minimum_record", "hko_daily_warm_low", "hko_observed_december_thunder"])
 @pytest.mark.parametrize("marker", ["kind", "event", "reference", "bundle", "bundle_event", "source_product"])
@@ -1054,7 +1119,9 @@ def test_delegated_manual_review_keeps_required_final_safety_and_x_receipt(exter
 
 @pytest.mark.parametrize(("pacing", "expected"), [
     ("spacing", "spacing_deferred"), ("possible_create", "spacing_deferred"),
-    ("daily_cap", "daily_cap_deferred"), ("split_cap", "daily_cap_deferred"),
+    ("daily_cap", "daily_cap_deferred"), ("split_cap", "daily_cap_deferred"), ("legacy_cap", "daily_cap_deferred"),
+    ("legacy_cap_primary", "daily_cap_deferred"), ("legacy_cap_nested", "daily_cap_deferred"),
+    ("legacy_cap_midnight_return", None),
     ("counter_hold", "daily_cap_deferred"), ("counter_send", None), ("clear", None),
 ])
 def test_newly_retained_delivery_rechecks_pacing_before_intent(external, monkeypatch, capsys, pacing, expected):
@@ -1075,7 +1142,8 @@ def test_newly_retained_delivery_rechecks_pacing_before_intent(external, monkeyp
     prior = {"phase": "not_sent", "intent_id": "previous-attempt", "tweet_id": None}
     queue["publish_ledger"][draft["event_id"]] = prior
     loaded = deepcopy(queue)
-    count = {"daily_cap": 6, "split_cap": 5, "counter_hold": 0, "counter_send": 0}.get(pacing, 1)
+    count = {"daily_cap": 6, "split_cap": 5, "legacy_cap": 5, "legacy_cap_primary": 4, "legacy_cap_nested": 4,
+             "legacy_cap_midnight_return": 5, "counter_hold": 0, "counter_send": 0}.get(pacing, 1)
     for index in range(1, count + 1):
         clock = now - (timedelta(minutes=1) if pacing == "spacing" else timedelta(hours=3))
         loaded["publish_ledger"][f"other-{index}"] = {
@@ -1087,6 +1155,24 @@ def test_newly_retained_delivery_rechecks_pacing_before_intent(external, monkeyp
         queue["publish_ledger"]["other-6"] = {
             "phase": "confirmed", "tweet_id": "6", "confirmed_at": (now - timedelta(hours=3)).isoformat(),
         }
+    if pacing.startswith("legacy_cap"):
+        _legacy_receipt(loaded)
+        posted = loaded["drafts"][-1]
+        posted["posted_at"] = "2026-12-09T01:00:00.010Z"
+        posted["last_publish_attempt_at"] = "2026-12-09T01:00:00Z"
+        event = posted["event_id"]
+        loaded["publish_ledger"][event]["at"] = "2026-12-09T00:59:59Z"
+        if pacing == "legacy_cap_midnight_return":
+            loaded["publish_ledger"][event]["at"] = "2026-12-08T23:59:50Z"
+            posted["last_publish_attempt_at"] = "2026-12-08T23:59:59Z"
+            posted["posted_at"] = "2026-12-09T00:00:00Z"
+        if pacing in ("legacy_cap_primary", "legacy_cap_nested"):
+            clock = "2026-12-09T00:30:00Z" if pacing == "legacy_cap_primary" else "2026-12-09T02:30:00Z"
+            queue["publish_ledger"][event] = {"phase": "confirmed", "tweet_id": "5", "intent_id": "different-intent",
+                                             "at": clock, "confirmed_at": clock}
+            merged = storage._merge_publish_ledger(loaded["publish_ledger"], queue["publish_ledger"])[event]
+            assert "attempt_conflicts" in merged
+            assert (merged["tweet_id"] == "0006") is (pacing == "legacy_cap_primary")
     day = now.date().isoformat()
     if pacing in ("counter_hold", "counter_send"):
         value = 6 if pacing == "counter_hold" else 5

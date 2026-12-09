@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 from collections import Counter
 from collections.abc import Callable, Iterator
-from datetime import UTC
+from datetime import UTC, date
+from src.commands.schema import CommandError, utc_datetime
 from src.data import c3s_daily_record
 from src.data.fire_identity import legacy_history_reason
 from src.data.places import has_unregistered_identity, legacy_publication_status, requires_identity_review
@@ -461,6 +462,47 @@ def _confirmed_receipts_on(ledger: object, now: datetime) -> set[str]:
     }
 
 
+def _legacy_draft_post_day(draft: dict, row: dict, now: datetime) -> date | None:
+    conflicts = row.get("attempt_conflicts", [])
+    if (set(row) - {"attempt_conflicts"} != {"intent_id", "tweet_id", "at"}
+            or not isinstance(conflicts, list) or any(not isinstance(item, dict) for item in conflicts)
+            or not isinstance(row["intent_id"], str) or not row["intent_id"].strip()):
+        return None
+    try:
+        submitted = utc_datetime(row["at"])
+        returned = utc_datetime(draft.get("last_publish_attempt_at"))
+        posted = utc_datetime(draft.get("posted_at"))
+    except CommandError:
+        return None
+    # The old repair copied the pre-send intent clock into both draft fields.
+    # Separately saved post-send clocks must agree on the UTC day.
+    if submitted < returned <= posted <= now and returned.date() == posted.date():
+        return posted.date()
+    return None
+
+
+def _legacy_confirmed_receipts_on(bot_state: BotState, now: datetime) -> set[str]:
+    """Use the separate posted clock from the original three-field ledger format."""
+    ledger = bot_state.get("publish_ledger")
+    if not isinstance(ledger, dict):
+        return set()
+    dates: dict[str, set[date]] = {}
+    for draft in bot_state.get("drafts", []):
+        if not isinstance(draft, dict) or draft.get("status") != "posted" or draft.get("publish_outcome") != "confirmed":
+            continue
+        event = draft.get("event_id") or draft.get("id")
+        value = draft.get("tweet_id")
+        if not isinstance(event, str) or event not in ledger or not (receipt := _canonical_x_id(value)):
+            continue
+        for row in _retained_publish_attempts({event: ledger[event]}):
+            if value == row.get("tweet_id") and (day := _legacy_draft_post_day(draft, row, now)) is not None:
+                dates.setdefault(receipt, set()).add(day)
+    if not dates:
+        return set()
+    claims = Counter(_canonical_x_id(row.get("tweet_id")) for row in _retained_publish_attempts(ledger))
+    return {receipt for receipt, days in dates.items() if claims[receipt] == 1 and days == {now.date()}}
+
+
 def _possible_create_clocks(row: dict) -> tuple[datetime | None, datetime | None]:
     phase = row.get("phase")
     if phase == "confirmed" and row.get("tweet_id"):
@@ -556,7 +598,8 @@ def _automatic_confirmed_slots_remaining(bot_state: BotState, now: datetime) -> 
         return 0
     # Confirmations can survive a lost aggregate counter. The two sources
     # overlap, so use the larger count instead of adding them.
-    receipt_ids = _confirmed_receipts_on(bot_state.get("publish_ledger"), now)
+    receipt_ids = (_confirmed_receipts_on(bot_state.get("publish_ledger"), now)
+                   | _legacy_confirmed_receipts_on(bot_state, now))
     return max(0, _AUTOMATIC_DAILY_CAP - max(counter, len(receipt_ids)))
 
 
