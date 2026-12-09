@@ -55,6 +55,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     # independently current input this family stops before paid safety/transport.
     from src.commands.hko_comparison_generation import review_target as hko_comparison_review
     from src.commands.hko_daily_generation import review_target as hko_daily_review
+    from src.commands.hko_thunder_generation import review_target as hko_thunder_review
     from src.editorial.nhc_advisory_runtime import current_advisory_source
     from src.editorial.warning_runtime import current_warning_source
     from src.two_bot.intern.nwps_forecast import current_nwps_forecast
@@ -63,7 +64,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
                           nws_completed_rainfall, nwps_observed_stage, regional_observations)
     from src.editorial.coastal_copy import current_draft_hold as coastal_draft_hold
 
-    if isinstance(draft, dict) and (hko_daily_review(draft) or hko_comparison_review(draft)):
+    if isinstance(draft, dict) and (hko_daily_review(draft) or hko_comparison_review(draft) or hko_thunder_review(draft)):
         return "hko_daily_review_only"
     if nwps_observed_stage.review_only(draft):
         return "nwps_observed_stage_review_only"

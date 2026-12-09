@@ -146,7 +146,9 @@ def intake(connection, payload, *, now):
         )
     _require(isinstance(payload["checker_state"], dict), "missing_checker_state")
     from src.commands.hko_comparison_generation import comparison_family
+    from src.commands.hko_thunder_generation import names_reviewed_report as thunder_report
 
+    _require(not thunder_report(payload["bundle"]), "hko_thunder_sync_enrollment_required")
     _require(not comparison_family(payload["bundle"]), "hko_comparison_sync_enrollment_required")
     _encoded(payload["checker_state"], MAX_INPUT_BYTES)
     review_input = {k: payload[k] for k in _REVIEW_FIELDS}
@@ -235,7 +237,9 @@ def _packet(connection, identity):
         expected = packet["checker_state_sha256"] if name == "checker_state" else packet["current_context"][name + "_sha256"]
         _require(fingerprint(packet[name]) == expected, "changed_check_set")
     from src.commands.hko_comparison_generation import comparison_family
+    from src.commands.hko_thunder_generation import names_reviewed_report as thunder_report
 
+    _require(not thunder_report(packet["bundle"]), "hko_thunder_sync_enrollment_required")
     _require(not comparison_family(packet["bundle"]), "hko_comparison_sync_enrollment_required")
     packet_verification(packet)
     return packet

@@ -482,13 +482,14 @@ class PostgresCommandAuthority:
         from src.commands.hko_autumn_generation import SOURCE_KEY as HKO_SOURCE
         from src.commands.hko_comparison_generation import SOURCE_KEY as HKO_COMPARISON_SOURCE
         from src.commands.hko_daily_generation import SOURCE_KEY as HKO_DAILY_SOURCE
+        from src.commands.hko_thunder_generation import SOURCE_KEY as HKO_THUNDER_SOURCE
         from src.commands import postgres_sourced_generation as generation
         from src.commands.nws_rainfall_generation import SOURCE_KEY as NWS_KEY
         value = p._decode(p._canonical(value))
         generation.document(value)
         generation.refuse(value["schema_version"] == 1, "ghcn_server_enrollment_required")
         generation.refuse(value["source_key"] != NWS_KEY, "nws_server_enrollment_required")
-        generation.refuse(value["source_key"] not in (HKO_SOURCE, HKO_DAILY_SOURCE, HKO_COMPARISON_SOURCE),
+        generation.refuse(value["source_key"] not in (HKO_SOURCE, HKO_DAILY_SOURCE, HKO_COMPARISON_SOURCE, HKO_THUNDER_SOURCE),
                           "hko_server_enrollment_required")
         generation.refuse(value["source_key"] != FEWS_SOURCE, "fews_server_enrollment_required")
         identity = p._sha(p._canonical(value))
@@ -969,9 +970,11 @@ class PostgresCommandAuthority:
                             from src.commands.hko_autumn_generation import review_target as hko_review_target
                             from src.commands.hko_comparison_generation import review_target as hko_comparison_review_target
                             from src.commands.hko_daily_generation import review_target as hko_daily_review_target
+                            from src.commands.hko_thunder_generation import review_target as hko_thunder_review_target
                             if command.action != "remove_media_revision":
                                 if any(isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
-                                       and hko_daily_review_target(d) for d in state["drafts"]):
+                                       and (hko_daily_review_target(d) or hko_thunder_review_target(d))
+                                       for d in state["drafts"]):
                                     raise CommandError("hko_daily_native_media_unavailable", "Only the checked text is available for this record")
                                 hko_media = any(isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
                                                 and (hko_review_target(d) or hko_comparison_review_target(d))
@@ -1000,7 +1003,8 @@ class PostgresCommandAuthority:
                                              if isinstance(d, dict) and d.get("id") == command.targets[0].draft_id)
                                 from src.commands import hko_daily_generation as warm_low
                                 from src.commands import hko_comparison_generation as comparison
-                                reviewer = next((module for module in (comparison, warm_low, fews, hko)
+                                from src.commands import hko_thunder_generation as thunder
+                                reviewer = next((module for module in (comparison, warm_low, thunder, fews, hko)
                                                  if module.review_target(draft)), None)
                                 if reviewer is not None:
                                     expiry = "hko_report_review_expired" if reviewer is hko else reviewer.EXPIRY

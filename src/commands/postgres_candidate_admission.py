@@ -103,7 +103,11 @@ def _document(value):
     utc_datetime(value["captured_at"])
     _save(value["save"], value["bundle"])
     from src.commands.hko_comparison_generation import REFERENCE_KEY, comparison_family
+    from src.commands import hko_thunder_generation as thunder
 
+    refuse(not thunder.names_reviewed_report(value["bundle"])
+           and thunder.REFERENCE_KEY not in (value["save"]["review_context"] or {}),
+           "hko_thunder_sync_enrollment_required")
     refuse(not comparison_family(value["bundle"]) and REFERENCE_KEY not in (value["save"]["review_context"] or {}),
            "hko_comparison_sync_enrollment_required")
     raw = p._canonical(value)

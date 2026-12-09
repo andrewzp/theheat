@@ -137,7 +137,9 @@ def _packet(c, identity, environment):
         expected = packet["checker_state_sha256"] if name == "checker_state" else packet["current_context"][name + "_sha256"]
         checks._require(fingerprint(packet[name]) == expected, "changed_check_set")
     from src.commands.hko_comparison_generation import comparison_family
+    from src.commands.hko_thunder_generation import names_reviewed_report as thunder_report
 
+    checks._require(not thunder_report(packet["bundle"]), "hko_thunder_sync_enrollment_required")
     checks._require(not comparison_family(packet["bundle"]), "hko_comparison_sync_enrollment_required")
     checks.packet_verification(packet)
     s._sha(packet["candidate_id"])
@@ -253,7 +255,9 @@ def _intake(c, payload, at, environment):
         checks._require(isinstance(payload[key], dict), "missing_check_input")
         checks._require(fingerprint(payload[key]) == payload["current_context"].get(key + "_sha256"), "changed_check_input")
     from src.commands.hko_comparison_generation import comparison_family
+    from src.commands.hko_thunder_generation import names_reviewed_report as thunder_report
 
+    checks._require(not thunder_report(payload["bundle"]), "hko_thunder_sync_enrollment_required")
     checks._require(not comparison_family(payload["bundle"]), "hko_comparison_sync_enrollment_required")
     checks._require(isinstance(payload["checker_state"], dict), "missing_checker_state")
     review_input = {key: payload[key] for key in checks._REVIEW_FIELDS}
@@ -308,10 +312,19 @@ def apply(c, action, payload, *, now, environment, request=None, receipt=None, r
         return _intake(c, payload, at, environment)
     packet, enrolled_at = _packet(c, payload["check_set_id"], environment)
     from src.commands.hko_comparison_generation import comparison_family
+    from src.commands.hko_thunder_generation import names_reviewed_report as thunder_report
 
     stages, attempts = _stages(c, payload["check_set_id"], packet, enrolled_at)
-    if scoped_candidate is not True and packet.get("schema_version") in (4, 5) and comparison_family(packet["bundle"]):
-        scoped_hold = "hko_comparison_scoped_check_required"
+    if scoped_candidate is not True and packet.get("schema_version") in (4, 5):
+        if thunder_report(packet["bundle"]):
+            scoped_hold = "hko_thunder_scoped_check_required"
+        elif comparison_family(packet["bundle"]):
+            scoped_hold = "hko_comparison_scoped_check_required"
+        else:
+            scoped_hold = None
+    else:
+        scoped_hold = None
+    if scoped_hold:
         checks._require(action == "status", scoped_hold)
         return dict(check_set_id=payload["check_set_id"], stages=stages, blocked_reason=scoped_hold,
                     required_checks_completed=False, publication_approved=False, dispatch_granted=False,

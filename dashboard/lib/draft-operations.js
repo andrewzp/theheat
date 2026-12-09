@@ -99,14 +99,23 @@ export async function applyDraftAction(draft, state, { runtimeReport = null, act
   const editedText = body.editedText, delayMinutes = body.delayMinutes, candidateRank = body.candidateRank
   assertMutable(draft, state)
   const sourceBundle = draft.review_context?.two_bot?.bundle
+  const eventIds = [draft.event_id, sourceBundle?.event_id]
+  const hkoProduct = sourceBundle?.raw_signal_dump?.evidence?.source_product
+  const hkoThunder = [draft.type, sourceBundle?.signal_kind].includes("hko_observed_december_thunder")
+    || eventIds.includes("hko-hq-december-thunder:2026-12-09")
+    || Object.hasOwn(draft.review_context ?? {}, "hko_thunder_report")
+    || hkoProduct === "hko_headquarters_thunder"
+  if (action === "review" && hkoThunder) {
+    fail("Review this observation in the local evidence workbench.", 409, "hko_thunder_local_review_required")
+  }
   const hkoKinds = ["hko_daily_minimum_record", "hko_daily_warm_low"]
   if (["approve", "auto_approve", "attach_graphic"].includes(action)
-      && (hkoKinds.includes(draft.type) || hkoKinds.includes(sourceBundle?.signal_kind)
-        || [draft.event_id, sourceBundle?.event_id].some(id => typeof id === "string"
+      && (hkoThunder || hkoKinds.includes(draft.type) || hkoKinds.includes(sourceBundle?.signal_kind)
+        || eventIds.some(id => typeof id === "string"
           && (id === "hko-hq-daily-minimum:2026-12-07" || id.startsWith("hko-hq-warm-low:")))
         || Object.hasOwn(draft.review_context ?? {}, "hko_daily_minimum_report")
         || Object.hasOwn(draft.review_context ?? {}, "hko_warm_low_report")
-        || ["hko_daily_minimum", "hko_daily_comparison"].includes(sourceBundle?.raw_signal_dump?.evidence?.source_product))) {
+        || ["hko_daily_minimum", "hko_daily_comparison"].includes(hkoProduct))) {
     fail("This report is retained for local review only.", 409, "hko_daily_review_only")
   }
   const editorialPolicy = dashboardEditorialPolicy(state, { runtimeReport })

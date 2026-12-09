@@ -305,6 +305,11 @@ def build_writer_user_prompt(
             raise ValueError(COPY_HOLD)
         prompt += ("\n\nUse this exact observation and same-date comparison, or decline. The source link is added before checks.\n"
                    + comparison_copy)
+    if bundle.signal_kind == "hko_observed_december_thunder":
+        from src.commands.hko_thunder_generation import COPY
+
+        prompt += ("\n\nUse this exact headquarters observation and district rainfall, or decline. "
+                   "The Observatory link is added before checks.\n" + COPY)
     if bundle.signal_kind == "fews_observed_seasonal_rainfall_record":
         from src.commands.retain_fews_seasonal import COPY
 

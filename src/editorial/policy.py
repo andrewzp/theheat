@@ -163,7 +163,7 @@ POLICY_FILES = (
     "src/commands/hko_autumn_generation.py", "src/commands/hko_daily_generation.py",
     "src/commands/hko_comparison_generation.py",
     "src/data/hko_daily_capture.py", "src/orchestrator/sources/hko_daily_comparison.py",
-    "src/commands/fews_seasonal_generation.py",
+    "src/commands/fews_seasonal_generation.py", "src/commands/hko_thunder_generation.py",
     "src/commands/retain_fews_seasonal.py", "src/commands/postgres_fews_rank_map.py",
     "src/media/fews_rank_map.py",
     "src/commands/retain_nws_rainfall.py", "src/data/nws_precipitation_summary.py", "src/data/ventura_beach_notice.py",

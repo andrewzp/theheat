@@ -8,9 +8,14 @@ for (const [label, context] of [
   ["minimum bundle event", { two_bot: { bundle: { event_id: "hko-hq-daily-minimum:2026-12-07" } } }],
   ["warm low bundle event", { two_bot: { bundle: { event_id: "hko-hq-warm-low:2026-12-08" } } }],
   ["minimum source product", { two_bot: { bundle: { raw_signal_dump: { evidence: { source_product: "hko_daily_minimum" } } } } }],
+  ["thunder report reference", { hko_thunder_report: { lineage_id: "invented-report" } }],
+  ["thunder bundle event", { two_bot: { bundle: { event_id: "hko-hq-december-thunder:2026-12-09" } } }],
+  ["thunder source product", { two_bot: { bundle: { raw_signal_dump: { evidence: { source_product: "hko_headquarters_thunder" } } } } }],
   ["warm low source product", { two_bot: { bundle: { raw_signal_dump: { evidence: { source_product: "hko_daily_comparison" } } } } }],
 ]) {
-  for (const action of ["approve", "auto_approve", "attach_graphic"]) {
+  const actions = ["approve", "auto_approve", "attach_graphic"]
+  if (label.startsWith("thunder ")) actions.push("review")
+  for (const action of actions) {
     test(`an imported ${label} fixture cannot ${action} through the Gist draft operation`, async () => {
       const draft = {
         id: "invented-draft",
@@ -25,7 +30,7 @@ for (const [label, context] of [
         action, body:{},
         prepareMedia: () => assert.fail("the review-only report cannot prepare an attachment"),
         newPublishIntentId: () => assert.fail("the review-only report cannot allocate a publish intent"),
-      }), error => error.code === "hko_daily_review_only")
+      }), error => error.code === (action === "review" ? "hko_thunder_local_review_required" : "hko_daily_review_only"))
       assert.deepEqual(draft, before)
     })
   }

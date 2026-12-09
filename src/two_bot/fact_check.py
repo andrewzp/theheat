@@ -302,6 +302,11 @@ def local_rejection(
 
                 if comparison_hold := hko_comparison_copy_hold(tweet, bundle):
                     failures.append(comparison_hold)
+            if bundle.signal_kind == "hko_observed_december_thunder":
+                from src.commands.hko_thunder_generation import copy_hold as thunder_copy_hold
+
+                if thunder_hold := thunder_copy_hold(tweet, bundle):
+                    failures.append(thunder_hold)
             if bundle.signal_kind == "fews_observed_seasonal_rainfall_record":
                 from src.commands.fews_seasonal_generation import copy_hold as fews_copy_hold
 

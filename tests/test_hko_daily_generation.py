@@ -3,13 +3,13 @@
 import pytest
 
 from src.commands import hko_daily_generation as daily, postgres_sourced_generation as generation
-from src.commands import hko_comparison_generation as comparison
+from src.commands import hko_comparison_generation as comparison, hko_thunder_generation as thunder
 from src.commands.reducer import reduce_command
 from src.commands.schema import CommandError
 from src.editorial.policy import current_editorial_policy
-from src.editorial.revisions import record_human_review
+from src.editorial.revisions import fingerprint, record_human_review
 from src.two_bot.types import StoryBundle
-from tests.test_command_authority import NOW, PUBLISHER, command, story
+from tests.test_command_authority import EDITOR, NOW, PUBLISHER, authority, command, resolver, story
 
 
 @pytest.mark.parametrize("source,evidence", [
@@ -17,6 +17,8 @@ from tests.test_command_authority import NOW, PUBLISHER, command, story
     (daily.BULLETIN.replace("/P2026", "/%502026"), {}),
     (daily.OBSERVED.replace("dataType=RYES&lang=en", "lang=en&dataType=%52YES"), {}),
     ("https://example.invalid/invented", {"report_sha256":daily.REPORT}),
+    (thunder.THUNDER.replace("www.info.gov.hk", "info.gov.hk.").replace("P2026", "%502026"), {}),
+    (thunder.RAINFALL.replace(".htm", "p.htm") + "?lang=en", {}),
 ])
 def test_regional_brief_cannot_adopt_the_reviewed_record_citation_or_digest(source, evidence):
     kind = "local_temperature"
@@ -39,8 +41,9 @@ def test_regional_brief_cannot_adopt_the_reviewed_record_citation_or_digest(sour
     ("approve_revision", {"reason":"Synthetic approval"}),
     ("schedule_revision", {"publication_epoch":"fixture-epoch", "reason":"Synthetic schedule", "delay_minutes":30}),
 ])
-def test_preview_report_never_creates_an_approval_intent(action, payload):
-    draft = dict(story(), event_id=daily.EVENT_ID)
+@pytest.mark.parametrize("event", [daily.EVENT_ID, thunder.EVENT_ID])
+def test_preview_report_never_creates_an_approval_intent(action, payload, event):
+    draft = dict(story(), event_id=event)
     policy = current_editorial_policy()
     record_human_review(draft, policy=policy)
     state = {"drafts":[draft], "publish_ledger":{}}
@@ -86,3 +89,15 @@ def test_review_only_comparison_refuses_revision_checks_before_loading_origin():
     draft = dict(story(), event_id=comparison.EVENT_PREFIX + "2026-12-07")
     with pytest.raises(check_journal.CheckJournalError, match="hko_daily_native_media_unavailable"):
         postgres_revision_checks.enroll(None, {}, 1, draft, now=NOW, policy={}, profile="", environment="local")
+
+
+def test_thunder_review_requires_the_connected_report_authority(tmp_path):
+    draft = dict(story(), event_id=thunder.EVENT_ID)
+    store = authority(tmp_path, {"drafts": [draft], "publish_ledger": {}})
+    before = store.read()
+    payload = {"confirmed": True, "reason": "Invented review", "expected_policy_sha256": fingerprint(current_editorial_policy())}
+    request = command(draft, "record_review", payload)
+    store.accept(request, EDITOR, now=NOW)
+    outcome = store.consume(resolver, command_id=request.command_id, now=NOW)
+    assert outcome["status"] == "rejected" and outcome["code"] == "hko_thunder_local_review_required"
+    assert store.read() == before

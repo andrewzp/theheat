@@ -276,6 +276,12 @@ class SQLiteAuthority:
                     if principal is None:
                         raise CommandError("forbidden", "Operator authorization was revoked before execution")
                     recovery_provenance.require_current(self, command, state)
+                    if command.action == "record_review":
+                        from src.commands.hko_thunder_generation import review_target as hko_thunder_review
+                        if any(isinstance(draft, dict) and draft.get("id") == command.targets[0].draft_id
+                               and hko_thunder_review(draft) for draft in state["drafts"]):
+                            raise CommandError("hko_thunder_local_review_required",
+                                               "Review this observation in the local evidence workbench")
                     from src.editorial.policy import current_editorial_policy
                     reduction = reduce_command(state, command, principal, now=clock, policy=policy, editorial_policy=current_editorial_policy())
                     require_transitions(state, reduction.state, command.action, tuple(t.draft_id for t in command.targets))

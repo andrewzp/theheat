@@ -75,15 +75,16 @@ def _automatic_outcome(capsys):
 
 
 @pytest.mark.parametrize("mode", ["direct_manual", "direct_auto", "queued_manual", "due_auto"])
-@pytest.mark.parametrize("family", ["hko_daily_minimum_record", "hko_daily_warm_low"])
+@pytest.mark.parametrize("family", ["hko_daily_minimum_record", "hko_daily_warm_low", "hko_observed_december_thunder"])
 @pytest.mark.parametrize("marker", ["kind", "event", "reference", "bundle", "bundle_event", "source_product"])
 def test_review_only_hong_kong_drafts_hold_before_the_sender(external, monkeypatch, mode, family, marker):
     from src.commands import hko_comparison_generation as comparison, hko_daily_generation as daily
+    from src.commands import hko_thunder_generation as thunder
 
     binding = "auto" if mode.endswith("auto") else "manual"
     draft = _draft(binding)
-    source = daily if family == daily.KIND else comparison
-    event = daily.EVENT_ID if source is daily else comparison.EVENT_PREFIX + "2026-12-08"
+    source = next(module for module in (daily, comparison, thunder) if module.KIND == family)
+    event = comparison.EVENT_PREFIX + "2026-12-08" if source is comparison else source.EVENT_ID
     bundle = draft["review_context"]["two_bot"]["bundle"]
     if marker == "kind":
         draft["type"] = family
