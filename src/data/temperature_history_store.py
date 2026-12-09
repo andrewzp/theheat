@@ -49,11 +49,8 @@ def _portable_value(root):
             raise ValueError("unsafe packed baseline number")
 
 
-def _semantic_row(value, remaining, decoded_rows=None):
-    encoding = _encoding(value)
-    if not isinstance(encoding, str) or not encoding.startswith(_PACKED_PREFIX):
-        return value, 0
-    if encoding != _PACKED or set(value) != {"kind", "encoding", "bytes", "sha256", "data"}:
+def _packed_fields(value):
+    if _encoding(value) != _PACKED or set(value) != {"kind", "encoding", "bytes", "sha256", "data"}:
         raise ValueError("Unsupported packed temperature baseline")
     size, digest, data = value["bytes"], value["sha256"], value["data"]
     if not (value["kind"] == "baseline_revision" and type(size) in (int, float)
@@ -61,12 +58,10 @@ def _semantic_row(value, remaining, decoded_rows=None):
             and isinstance(digest, str) and re.fullmatch(r"[a-f0-9]{64}", digest)
             and isinstance(data, str) and 0 < len(data) <= 2 * MAX_ROW_BYTES):
         raise ValueError("Invalid packed temperature baseline envelope")
-    size = int(size)
-    identity = (size, digest, data)
-    if decoded_rows is not None and identity in decoded_rows:
-        return decoded_rows[identity], 0
-    if size > remaining:
-        raise ValueError("Packed temperature baseline exceeds merge budget")
+    return int(size), digest, data
+
+
+def _decode_packed_row(size, digest, data):
     try:
         compressed = b64decode(data, validate=True)
         if b64encode(compressed).decode("ascii") != data:
@@ -82,6 +77,29 @@ def _semantic_row(value, remaining, decoded_rows=None):
         _portable_value(value)
     except (ValueError, zlib.error, RecursionError) as exc:
         raise ValueError("Invalid packed temperature baseline payload") from exc
+    return value, raw
+
+
+def packed_baseline_bytes(value: dict, *, remaining: int) -> bytes:
+    """Validate a retained envelope and recover its original JSON bytes."""
+    size, digest, data = _packed_fields(value)
+    if size > remaining:
+        raise ValueError("Packed temperature baseline exceeds merge budget")
+    _, raw = _decode_packed_row(size, digest, data)
+    return raw
+
+
+def _semantic_row(value, remaining, decoded_rows=None):
+    encoding = _encoding(value)
+    if not isinstance(encoding, str) or not encoding.startswith(_PACKED_PREFIX):
+        return value, 0
+    identity = _packed_fields(value)
+    if decoded_rows is not None and identity in decoded_rows:
+        return decoded_rows[identity], 0
+    size = identity[0]
+    if size > remaining:
+        raise ValueError("Packed temperature baseline exceeds merge budget")
+    value, _ = _decode_packed_row(*identity)
     if decoded_rows is not None:
         decoded_rows[identity] = value
     return value, size

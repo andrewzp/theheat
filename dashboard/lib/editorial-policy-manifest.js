@@ -169,7 +169,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/temperature_history.py": "af9e0253bf0eb0c4d8b764be21cd4bcb79e1faaa77e5751b27355970624b4e45",
-    "src/data/temperature_history_store.py": "c63637debda3e7d5215dd417735d2cecfa46f08f0ce0d9d547028279181c25a0",
+    "src/data/temperature_history_store.py": "a587e57a941f541d2cbee96c3ee1d7fdb34a1a6569e0c11382c3eb5ff01e11d8",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
     "src/data/ventura_beach_notice.py": "4b614ff44eb045760fbb08ba6916e6aa2b54d23bf1aafe09dbbfed750130c6f0",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
@@ -366,5 +366,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "f4782383e00754d3e62159d914fd2768b76f1e903db3f1a154cb705a2282086b"
+  "source_sha256": "54823c168557432dcd90d0e4dc3031c2e1ebc9e8c952b89b8e7400bade74259b"
 }
