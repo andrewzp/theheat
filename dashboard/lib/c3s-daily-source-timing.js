@@ -62,8 +62,8 @@ function sourceTiming(draft, now) {
   if (now >= issued.floor + WINDOW_MS) {
     return needsSource("The saved Copernicus archive is outside its 36-hour review window.")
   }
-  const periods = comparisonPeriods(raw.finding)
-  if (!periods || !validSourceBundle(bundle, raw, periods, issued.floor)) {
+  const periods = c3sDailyFindingPeriods(raw.finding, issued.floor)
+  if (!periods || !validSourceBundle(bundle, raw, periods)) {
     return needsSource("Refresh the saved Copernicus source. The archive and draft evidence disagree.")
   }
   return { blocked: false, manualOnly: true, periods }
@@ -81,24 +81,31 @@ function day(value) {
     && stamp.toISOString().slice(0, 10) === value ? stamp : null
 }
 
-function comparisonPeriods(finding) {
-  const first = day(finding.first_day), last = day(finding.last_day)
-  const priorFirst = day(finding.previous_first_day), priorLast = day(finding.previous_last_day)
+export function c3sDailyFindingPeriods(finding, issuedAt) {
+  if (!finding || !Number.isFinite(issuedAt)) return null
+  const { first_day, last_day, previous_first_day, previous_last_day, issued_at, retrieved_at,
+    response_sha256, finalized_through } = finding
+  const ended = Object.hasOwn(finding, "finalized_through")
+  const expected = { first_day, last_day, previous_first_day, previous_last_day, issued_at, retrieved_at, response_sha256 }
+  if (ended) expected.finalized_through = finalized_through
+  if (!exactRecord(finding, expected) || typeof response_sha256 !== "string" || response_sha256.length !== 64
+      || !/^[a-f0-9]{64}$/.test(response_sha256)) return null
+  const first = day(first_day), last = day(last_day)
+  const priorFirst = day(previous_first_day), priorLast = day(previous_last_day)
+  const final = ended ? day(finalized_through) : last
   if (!first || !last || !priorFirst || !priorLast || first > last || priorFirst > priorLast
-      || first.getTime() - priorLast.getTime() <= DAY_MS) return null
+      || !final || first.getTime() - priorLast.getTime() <= DAY_MS) return null
+  const daysToIssue = Math.floor(issuedAt / DAY_MS) - final.getTime() / DAY_MS
+  if (daysToIssue < 1 || daysToIssue > 4 || (ended && (final <= last || final - last > 2 * DAY_MS))) return null
   const count = (last.getTime() - first.getTime()) / DAY_MS + 1
   const previous = (priorLast.getTime() - priorFirst.getTime()) / DAY_MS + 1
   return count > previous ? { first, last, count, previous } : null
 }
 
-function validSourceBundle(bundle, raw, periods, issuedAt) {
+function validSourceBundle(bundle, raw, periods) {
   const { finding } = raw
-  const { first_day, last_day, previous_first_day, previous_last_day, issued_at, retrieved_at, response_sha256 } = finding
-  const daysToIssue = Math.floor(issuedAt / DAY_MS) - periods.last.getTime() / DAY_MS
-  if (daysToIssue < 1 || daysToIssue > 4 || typeof response_sha256 !== "string" || response_sha256.length !== 64
-      || !/^[a-f0-9]{64}$/.test(response_sha256)
-      || !exactRecord(finding, { first_day, last_day, previous_first_day, previous_last_day, issued_at, retrieved_at, response_sha256 })
-      || !exactRecord(raw, { source: SOURCE, source_product: PRODUCT, finding })) return false
+  const { first_day, last_day, previous_first_day, previous_last_day } = finding
+  if (!exactRecord(raw, { source: SOURCE, source_product: PRODUCT, finding })) return false
 
   // Match the compact public claims built by Python. The sender still reads
   // the publisher archive independently and checks that its bytes agree.

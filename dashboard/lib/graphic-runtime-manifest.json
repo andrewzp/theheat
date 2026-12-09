@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "4311e60b22e19b3cfac70eaa1bc187737a2c45d8ea73b89c83bfa0433dfa0448",
+    "archive_sha256": "addd74311feab121ea8d46f60fd9f788043bec11748f33ebbfb40aab0ef91821",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -14,7 +14,7 @@
       "src/commands/schema.py": "aba32f6b927003208e9659a50c9d5a89364f04c3eca4b8a1bea3c6f5d8831b27",
       "src/dashboard_preview/__init__.py": "f3aba814268d4d4994c499bcb17b3c2aa8f788af61dd409e3d1b00aac9a96bba",
       "src/dashboard_preview/auth.py": "eafa95e1ed18c7e993fa13e016799d9e92f0ee843fe6d3f2843adf28579a8e21",
-      "src/dashboard_preview/delivered-renderer-profiles.json": "f1398906df1c3d75f5b5e116966d9be03e8a90a874f560a1e141797bd81f4c39",
+      "src/dashboard_preview/delivered-renderer-profiles.json": "b4dc1670972f88dc5bc0720b93c1abd327e224f67c32ad9d01b13f862600027f",
       "src/dashboard_preview/delivered_renderer.py": "4fe7d9d42b0798bf4c25260303d29f755df48bafda0107e1f498dc5bbfae1247",
       "src/dashboard_preview/errors.py": "db0b0536ee140453cc4aadcc8cc55be1d55e88703e749db725a1ca95ceb62018",
       "src/dashboard_preview/http.py": "dbcbf1e3b4f4f3fa4a231c6e1f80946e321c098e51f12543fee889490f9011ad",
@@ -29,7 +29,7 @@
       "src/data/air_quality_evidence.py": "677713bb8916c4bcd51d407a5b19072f54532f5f46db116914af6b3fcac9f4f7",
       "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
       "src/data/awc_observed.py": "fb29227adf4da6c41a738a7b741a26a3eded4ad56969c6b59b7ebd4d482c56d4",
-      "src/data/c3s_daily_record.py": "1ab5ea75c5ec833eced09f08c906ce97856a6ed47b8d507673fe8b2e5beafb5f",
+      "src/data/c3s_daily_record.py": "d3218851cbd880101e0d1956ffb6beffc8eecd837f64d3e0575aa559f9348f47",
       "src/data/c3s_monthly.py": "babc1416c324b4edda24bdd0a7bd7a8a39ceda2bee7bf826ae4b5f54302d16c1",
       "src/data/coastal_observed.py": "d6f11d395ad8f6b2aafb9e9d7e284105247662b8f4d8c2a2f90ab7ce1a15d3b3",
       "src/data/coral_evidence.py": "723b04dc720538b5dab0ab6290f2f774c877796963a69aa46eb541e00bbf84ee",
@@ -121,7 +121,7 @@
       "src/two_bot/types.py": "9a69eb885c3215007c7a6dedf483a98c2c5a3cafa8cbb326a20e0f2606a1b790"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "305a69cee2ca97057106b7c4ca77f49f554c6a962812b34f40bd8f1203d07eda",
+    "policy_source_sha256": "640b287cc62d2323b2aca9f6c2f7cc554f1870d1098b25117a35bd1929867ca9",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -132,5 +132,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "05b7602e343826fd1a19cb17d3fc99001e6f3d733eb7a5b11f9b26f3cf66c4cd"
+  "runtime_sha256": "461c538509aec7263dfb46161c8472c5bffe3ceeb60352d0740ffb7124154d9d"
 }

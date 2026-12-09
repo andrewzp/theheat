@@ -49,6 +49,27 @@ def test_exact_threshold_preliminary_and_previous_record_are_distinct(daily_stor
     assert daily.validate_bundle(retained, now=NOW) == daily_story
 
 
+@pytest.mark.parametrize("quiet_days", [1, 2, 3])
+def test_completed_record_uses_only_a_recent_finalized_close(daily_story, quiet_days):
+    clock = NOW + timedelta(days=quiet_days - 1)
+    rows = archive().decode().splitlines()[:-1]
+    rows[0] = clock.strftime("# Created: %Y-%m-%d 04:19 UTC")
+    last = date.fromisoformat(daily_story["last_day"])
+    for i in range(1, quiet_days + 1):
+        rows.append(f"{last + timedelta(days=i)},16,15,1,1,2,FINAL")
+    result = daily.parse_archive(("\n".join(rows) + "\n").encode(), captured=clock)
+    if quiet_days == 3:
+        assert result is None
+        return
+    assert result is not None and result["last_day"] == daily_story["last_day"]
+    assert result["finalized_through"] == str(last + timedelta(days=quiet_days))
+    assert "finalized_through" not in daily_story
+    bundle = daily.build_bundle(result)
+    assert bundle.event_id == daily.build_bundle(daily_story).event_id
+    assert daily.validate_bundle(bundle, now=clock) == result
+    assert bundle.headline_metric["value"] == 4
+
+
 def test_adjacent_finalized_periods_cannot_be_compared_as_separate_streaks(daily_story):
     adjacent = dict(daily_story, previous_first_day="2026-11-25", previous_last_day="2026-11-26")
     with pytest.raises(daily.ReportHeld, match="c3s_daily_retained_finding_invalid"):

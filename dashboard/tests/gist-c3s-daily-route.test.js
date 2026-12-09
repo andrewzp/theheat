@@ -244,13 +244,16 @@ test("both editor wordings match Python across month, year and singular comparis
 import json
 from src.data import c3s_daily_record as daily
 rows = []
-for first, last, previous_first, previous_last, issued in [
-    ("2026-11-19", "2026-11-30", "2024-02-08", "2024-02-10", "2026-12-03"),
-    ("2026-11-29", "2026-12-02", "2024-02-08", "2024-02-08", "2026-12-03"),
-    ("2026-12-30", "2027-01-02", "2024-02-08", "2024-02-09", "2027-01-03"),
+for first, last, previous_first, previous_last, issued, finalized in [
+    ("2026-11-19", "2026-11-30", "2024-02-08", "2024-02-10", "2026-12-03", None),
+    ("2026-11-29", "2026-12-02", "2024-02-08", "2024-02-08", "2026-12-03", None),
+    ("2026-12-30", "2027-01-02", "2024-02-08", "2024-02-09", "2027-01-03", None),
+    ("2026-11-19", "2026-12-03", "2024-02-08", "2024-02-10", "2026-12-08", "2026-12-05"),
 ]:
     finding = dict(first_day=first, last_day=last, previous_first_day=previous_first, previous_last_day=previous_last,
         issued_at=issued + "T04:19:00+00:00", retrieved_at=issued + "T08:00:00+00:00", response_sha256="a" * 64)
+    if finalized is not None:
+        finding["finalized_through"] = finalized
     bundle = daily.build_bundle(finding).to_dict()
     options = [text + "\\n" + daily.LINK for text in daily.copy_options(finding)]
     rows.append({"draft": {"type": daily.KIND, "event_id": bundle["event_id"],
@@ -266,6 +269,16 @@ print(json.dumps(rows))
     }
     for (const text of [options[0].replace("2°C", "2.1°C"), options[0].split("\n")[0]]) {
       assert.equal(c3sDailyReview({ ...draft, text }, Date.parse(now)).code, "c3s_daily_copy_scope")
+    }
+    const saved = draft.review_context.two_bot.bundle.raw_signal_dump.finding
+    if (saved.finalized_through) {
+      for (const forgedEnd of [undefined, "2026-12-03", "2026-12-06", "2026-12-08"]) {
+        const changed = structuredClone(draft)
+        const finding = changed.review_context.two_bot.bundle.raw_signal_dump.finding
+        if (forgedEnd === undefined) delete finding.finalized_through
+        else finding.finalized_through = forgedEnd
+        assert.equal(c3sDailyReview({ ...changed, text: options[0] }, Date.parse(now)).blocked, true)
+      }
     }
   }
 })

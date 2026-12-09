@@ -5,7 +5,7 @@ import { IMERG, IMERG_FAMILY, IMERG_SOURCE, IMERG_TEMPLATE } from "./imerg-graph
 import { COASTAL, COASTAL_FAMILY, COASTAL_SOURCE, COASTAL_TEMPLATE } from "./coastal-graphic.js"
 import deliveredRendererProfiles from "./delivered-renderer-profiles.json" with { type: "json" }
 import { NINO12, NINO12_FAMILY, NINO12_PRODUCT } from "./nino12-graphic.js"
-import { C3S_CHART, C3S_DELIVERED_V1 } from "./c3s-daily-source-timing.js"
+import { C3S_CHART, C3S_DELIVERED_V1, c3sDailyFindingPeriods } from "./c3s-daily-source-timing.js"
 const SHA = /^[a-f0-9]{64}$/
 const isSHA = value => typeof value === "string" && SHA.test(value)
 const LIMIT = 1024 * 1024
@@ -253,10 +253,9 @@ function sourceContext(value, template) {
   }
   if (template.context === "c3s_daily_record_bars") {
     const finding = context.finding
-    return exactKeys(context, ["kind", "finding"])
-      && exactKeys(finding, ["first_day", "last_day", "previous_first_day", "previous_last_day", "issued_at", "retrieved_at", "response_sha256"])
-      && [finding.first_day, finding.last_day, finding.previous_first_day, finding.previous_last_day].every(calendarDate)
-      && [finding.issued_at, finding.retrieved_at].every(utcTimestamp) && isSHA(finding.response_sha256)
+    return exactKeys(context, ["kind", "finding"]) && !!finding
+      && [finding.issued_at, finding.retrieved_at].every(utcTimestamp)
+      && !!c3sDailyFindingPeriods(finding, Date.parse(finding.issued_at))
   }
   if (template.context === "awc_airport_pair") {
     const label = (value, max) => typeof value === "string" && value.length > 0 && value.length <= max && value.isWellFormed()

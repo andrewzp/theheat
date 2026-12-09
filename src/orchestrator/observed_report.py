@@ -70,7 +70,8 @@ def run_observed_report(bot_state: BotState, current_run: dict | None = None) ->
                     return bot_state
                 headline = "Finalized global daily temperature streak"
                 publisher, source_url = c3s_daily_record.PUBLISHER, c3s_daily_record.ARCHIVE
-                period_label, period = "Finalized through", finding["last_day"]
+                period_label = "Streak ended" if "finalized_through" in finding else "Finalized through"
+                period = finding["last_day"]
                 note = "Retrospective ERA5 streak from finalized daily data; manual review"
             else:
                 report = c3s_monthly.fetch_report(nomination, now=_utc_now())

@@ -40,10 +40,10 @@ _METADATA = (
 
 
 class ReportHeld(ValueError):
-    """A stable source refusal suitable for collection telemetry."""
+    """Fixed source refusal."""
 
 
-class Finding(TypedDict):
+class _FindingCore(TypedDict):
     first_day: str
     last_day: str
     previous_first_day: str
@@ -51,6 +51,10 @@ class Finding(TypedDict):
     issued_at: str
     retrieved_at: str
     response_sha256: str
+
+
+class Finding(_FindingCore, total=False):
+    finalized_through: str
 
 
 def _time(value: str) -> datetime:
@@ -72,7 +76,7 @@ def _length(period: tuple[date, date]) -> int:
 
 
 def _assemble_streaks(lines: list[str], issued: datetime) -> tuple[date, list[tuple[date, date]]]:
-    """Replay the continuous archive and count only finalized days strictly above 2°C."""
+    """Count consecutive finalized days above 2°C."""
     expected = ARCHIVE_START
     start = last_final = None
     periods: list[tuple[date, date]] = []
@@ -107,7 +111,7 @@ def _assemble_streaks(lines: list[str], issued: datetime) -> tuple[date, list[tu
 
 
 def parse_archive(raw: bytes, *, captured: datetime) -> Finding | None:
-    """Return a new ongoing archive record, or no finding after a complete read."""
+    """Find the current or just-ended record in finalized observations."""
     if not 0 < len(raw) <= MAX_BYTES:
         raise ReportHeld("c3s_daily_archive_size")
     try:
@@ -127,20 +131,25 @@ def parse_archive(raw: bytes, *, captured: datetime) -> Finding | None:
         raise
     except (ArithmeticError, ValueError, csv.Error):
         raise ReportHeld("c3s_daily_archive_unqualified") from None
-    if len(periods) < 2 or periods[-1][1] != last_final:
+    if len(periods) < 2 or last_final - periods[-1][1] > 2 * DAY:
         return None
     current = periods.pop()
     previous = max(periods, key=_length)
     if _length(current) <= _length(previous):
         return None
-    return Finding(first_day=current[0].isoformat(), last_day=current[1].isoformat(),
-                   previous_first_day=previous[0].isoformat(), previous_last_day=previous[1].isoformat(),
-                   issued_at=issued.isoformat(), retrieved_at=captured.astimezone(UTC).isoformat(),
-                   response_sha256=sha256(raw).hexdigest())
+    finding = Finding(
+        first_day=current[0].isoformat(), last_day=current[1].isoformat(),
+        previous_first_day=previous[0].isoformat(), previous_last_day=previous[1].isoformat(),
+        issued_at=issued.isoformat(), retrieved_at=captured.astimezone(UTC).isoformat(),
+        response_sha256=sha256(raw).hexdigest(),
+    )
+    if last_final != current[1]:
+        finding["finalized_through"] = last_final.isoformat()
+    return finding
 
 
 def fetch_report() -> Finding | None:
-    """One fixed HTTPS read with recorded source cost and no proxy or redirect."""
+    """Read the fixed public archive once."""
     import requests
     from src.data._http import fetch_with_retry
     body = bytearray()
@@ -187,7 +196,6 @@ def is_family(bundle: StoryBundle | dict) -> bool:
         raw, metric, event = bundle.get("raw_signal_dump"), bundle.get("headline_metric"), bundle.get("event_id")
         kind = bundle.get("signal_kind") or bundle.get("type")
     else:
-        # Audits also receive the read-only story facade used by older graphic renderers.
         raw = getattr(bundle, "raw_signal_dump", None)
         metric = getattr(bundle, "headline_metric", None)
         event = getattr(bundle, "event_id", None)
@@ -202,18 +210,21 @@ def validate_bundle(bundle: StoryBundle | dict, *, now: datetime) -> Finding:
     try:
         row = bundle if isinstance(bundle, dict) else bundle.to_dict()
         retained = row["raw_signal_dump"]["finding"]
-        if (not isinstance(retained, dict) or set(retained) != Finding.__required_keys__
+        if (not isinstance(retained, dict) or set(retained) - Finding.__optional_keys__ != Finding.__required_keys__
                 or not all(isinstance(value, str) for value in retained.values())):
             raise ValueError("invalid retained archive fields")
         finding = cast(Finding, retained)
         issued, captured = _time(finding["issued_at"]), _time(finding["retrieved_at"])
         current = (_date(finding["first_day"]), _date(finding["last_day"]))
         previous = (_date(finding["previous_first_day"]), _date(finding["previous_last_day"]))
+        final = _date(finding.get("finalized_through", finding["last_day"]))
+        if "finalized_through" in finding and not current[1] < final <= current[1] + 2 * DAY:
+            raise ValueError
         if (not ARCHIVE_START <= previous[0] <= previous[1] < current[0] <= current[1]
                 or current[0] - previous[1] <= DAY
                 or _length(current) <= _length(previous)
                 or issued.second or issued.microsecond
-                or not 1 <= (issued.date() - current[1]).days <= 4
+                or not 1 <= (issued.date() - final).days <= 4
                 or not issued <= captured <= now < issued + WINDOW
                 or not re.fullmatch(r"[0-9a-f]{64}", finding["response_sha256"])
                 or row != build_bundle(finding).to_dict()):
@@ -274,11 +285,9 @@ def current_bundle_hold(bundle: StoryBundle | dict, *, clock: Callable[[], datet
         original = validate_bundle(bundle, now=clock())
         if live:
             current = fetch_report()
-            # A different archive revision supersedes every assertion from the
-            # earlier capture, even when it produces the same visible counts.
+            # Any edition change supersedes the saved evidence.
             if current is None or {**current, "retrieved_at": original["retrieved_at"]} != original:
                 return "c3s_daily_archive_changed"
-            # HTTP and replay can finish outside the retained review window.
             validate_bundle(bundle, now=clock())
     except ReportHeld as exc:
         return str(exc)
@@ -286,7 +295,7 @@ def current_bundle_hold(bundle: StoryBundle | dict, *, clock: Callable[[], datet
 
 
 def operation_hold(event_id: str, state: Mapping) -> str | None:
-    """Keep an already retained event or uncertain delivery out of a new report."""
+    """Hold retained events and uncertain deliveries."""
     from src.editorial.revisions import has_pending_delivery_evidence
 
     drafts = state.get("drafts", [])
