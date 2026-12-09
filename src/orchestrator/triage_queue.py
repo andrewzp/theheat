@@ -1460,16 +1460,17 @@ def _drain_and_write_triage_queue(
     survivors = live_queue  # default: legacy passthrough
     deferred_spills: list[tuple[TriageCandidateBundle, str]] | None = None
     from src.data import coastal_observed, nws_completed_rainfall, rainfall_observed
-    from src.orchestrator.posting import COASTAL_SPACING_WINDOW_SHORT
+    from src.orchestrator.posting import COASTAL_DAILY_CAP_WINDOW_SHORT, COASTAL_SPACING_WINDOW_SHORT
 
     alternate_source_holds = {
         ("gpm_imerg", rainfall_observed.KIND): (
-            "rainfall_source", (*rainfall_observed.CURRENT_SOURCE_FAILURES, rainfall_observed.SOURCE_WINDOW_SHORT),
+            "rainfall_source", (*rainfall_observed.CURRENT_SOURCE_FAILURES,
+                                rainfall_observed.SOURCE_WINDOW_SHORT, rainfall_observed.DAILY_CAP_WINDOW_SHORT),
             lambda: rainfall_observed.settings_hold() is None,
         ),
         ("water_levels", coastal_observed.KIND): (
             "coastal_source", (coastal_observed.REREAD_TRANSPORT_UNAVAILABLE, coastal_observed.SOURCE_WINDOW_SHORT,
-                               COASTAL_SPACING_WINDOW_SHORT),
+                               COASTAL_SPACING_WINDOW_SHORT, COASTAL_DAILY_CAP_WINDOW_SHORT),
             coastal_observed.enabled,
         ),
         (nws_completed_rainfall.SOURCE_KEY, nws_completed_rainfall.KIND): (

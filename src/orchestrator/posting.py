@@ -3,7 +3,7 @@
 from __future__ import annotations
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC
 from src.data import c3s_daily_record
 from src.data.fire_identity import legacy_history_reason
@@ -40,6 +40,7 @@ _DEFAULT_MIN_TWEET_SPACING_MIN = 120
 _AUTOMATIC_DAILY_CAP = 6
 _SEND_JOB_TIMEOUT = timedelta(minutes=20)  # The canonical bot.yml run job owns X Create.
 COASTAL_SPACING_WINDOW_SHORT = "coastal_spacing_exceeds_source_window"
+COASTAL_DAILY_CAP_WINDOW_SHORT = "coastal_daily_cap_exceeds_source_window"
 
 
 def _current_manual_report(draft, *, live):
@@ -475,27 +476,32 @@ def _automatic_spacing_hold(bot_state: BotState, at: datetime, spacing: timedelt
             or _recent_possible_create(bot_state, at, spacing))
 
 
-def _coastal_automatic_write_hold(bundle, bot_state: BotState | None, *, now) -> str | None:
+def _coastal_automatic_write_hold(bundle, bot_state: BotState | None, *, now: Callable[[], datetime]) -> str | None:
     from src.data import coastal_observed
 
-    if hold := coastal_observed.automatic_write_window_hold(bundle, now=now):
+    clock = now()
+    if hold := coastal_observed.automatic_write_window_hold(bundle, now=clock):
         return hold
     if bot_state is not None:
         # The gauge window check binds bundle.when to the observed valid time.
         valid_time = _parse_iso_utc(bundle.when)
         if valid_time is None:
             return "coastal_current_source_unavailable"
-        if _automatic_spacing_hold(bot_state, valid_time + coastal_observed.MAX_AGE, _min_tweet_spacing()):
+        deadline = valid_time + coastal_observed.MAX_AGE
+        if _automatic_spacing_hold(bot_state, deadline, _min_tweet_spacing()):
             return COASTAL_SPACING_WINDOW_SHORT
+        if _automatic_confirmed_cap_outlasts(bot_state, clock, deadline):
+            return COASTAL_DAILY_CAP_WINDOW_SHORT
     return None
 
 
-def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:
-    if not state.check_daily_cap(bot_state, cap=_AUTOMATIC_DAILY_CAP):
-        return True
-    # State can retain a confirmation after its aggregate counter is lost.
-    # Count each X ID once, without summing receipts with the existing counter.
+def _automatic_confirmed_slots_remaining(bot_state: BotState, now: datetime) -> int:
     current_day = now.date()
+    counter = bot_state.get("daily_tweet_count", {}).get(current_day.isoformat(), 0)
+    if counter >= _AUTOMATIC_DAILY_CAP:
+        return 0
+    # Confirmations can survive a lost aggregate counter. The two sources
+    # overlap, so use the larger count instead of adding them.
     receipt_ids: set[str] = set()
     for tweet_id, confirmed_at in _confirmed_ledger_times(bot_state):
         if confirmed_at.date() != current_day or confirmed_at > now:
@@ -505,18 +511,27 @@ def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:
             if canonical_id:
                 receipt_ids.add(canonical_id)
                 if len(receipt_ids) >= _AUTOMATIC_DAILY_CAP:
-                    return True
-    counts = bot_state.get("daily_tweet_count", {})
-    counter = counts.get(current_day.isoformat(), 0)
-    remaining = _AUTOMATIC_DAILY_CAP - max(counter, len(receipt_ids))
+                    return 0
+    return _AUTOMATIC_DAILY_CAP - max(counter, len(receipt_ids))
+
+
+def _automatic_confirmed_cap_outlasts(bot_state: BotState, now: datetime, deadline: datetime) -> bool:
+    """Only established sends exhaust a day before a candidate can be written."""
+    return deadline.date() == now.date() and _automatic_confirmed_slots_remaining(bot_state, now) == 0
+
+
+def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:
+    if not state.check_daily_cap(bot_state, cap=_AUTOMATIC_DAILY_CAP):
+        return True
+    remaining = _automatic_confirmed_slots_remaining(bot_state, now)
     if remaining <= 0:
         return True
     ledger = _publish_ledger(bot_state)
-    if _possible_creates_on(ledger, current_day) < remaining:
+    if _possible_creates_on(ledger, now.date()) < remaining:
         return False
     # Use the same attempt reconciliation as storage. A duplicate or a
     # superseded possible Create does not reserve a second slot.
-    return _possible_creates_on(_merge_publish_ledger({}, ledger), current_day) >= remaining
+    return _possible_creates_on(_merge_publish_ledger({}, ledger), now.date()) >= remaining
 
 
 def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:

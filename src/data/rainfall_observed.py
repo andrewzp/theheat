@@ -39,6 +39,7 @@ CURRENT_SOURCE_UNAVAILABLE = "rainfall_current_source_unavailable"
 CURRENT_SOURCE_ACCESS_REFUSED = "rainfall_current_source_access_refused"
 CURRENT_SOURCE_FAILURES = (CURRENT_SOURCE_UNAVAILABLE, CURRENT_SOURCE_ACCESS_REFUSED)
 SOURCE_WINDOW_SHORT = "rainfall_source_insufficient_window"
+DAILY_CAP_WINDOW_SHORT = "rainfall_daily_cap_exceeds_source_window"
 SOURCE_WINDOW_EXPIRED = "rainfall_completed_window_expired"
 NOMINATION_SCHEMA = "rainfall-nomination-counts-v1"
 GRID_NOMINATION_SCHEMA = "rainfall-nomination-counts-v2"
@@ -442,19 +443,21 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
 
 
 def automatic_write_window_hold(bundle, *, now=None, bot_state=None):
-    """Automatic review and known delivery spacing must fit the source window."""
+    """Hold if automatic review or delivery would miss source expiry."""
     from src.editorial.scheduling import automatic_review_time
-    from src.orchestrator.posting import _automatic_spacing_hold, _min_tweet_spacing
+    from src.orchestrator.posting import _automatic_confirmed_cap_outlasts, _automatic_spacing_hold, _min_tweet_spacing
 
     clock = _clock(now)
     due = automatic_review_time(clock + timedelta(minutes=AUTO_DELAY_MINUTES))
     if hold := current_bundle_hold(bundle, now=clock, minimum_delay=due - clock):
         return hold
     if bot_state is not None:
-        # The source check above binds `when` to the end of the completed day.
+        # Validated `when` is the end of the observed day.
         deadline = _time(bundle.when) + MAX_AGE
         if _automatic_spacing_hold(bot_state, deadline, _min_tweet_spacing()):
             return "rainfall_spacing_exceeds_source_window"
+        if _automatic_confirmed_cap_outlasts(bot_state, clock, deadline):
+            return DAILY_CAP_WINDOW_SHORT
     return None
 
 

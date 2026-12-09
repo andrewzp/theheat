@@ -2199,6 +2199,17 @@ class TestProcessDueDrafts:
         assert draft == before
         assert "daily_cap_deferred=1" in capsys.readouterr().out
 
+    def test_automatic_sender_also_honors_the_existing_local_counter(self):
+        from src.orchestrator.posting import _automatic_confirmed_cap_outlasts, _automatic_daily_cap_reached
+
+        now = datetime(2026, 12, 9, 0, 1, tzinfo=timezone.utc)
+        bot_state = _fresh_state()
+        bot_state["daily_tweet_count"] = {"2026-12-08": 6}
+        with patch("src.state.date") as local_date:
+            local_date.today.return_value = date(2026, 12, 8)
+            assert _automatic_daily_cap_reached(bot_state, now)
+            assert not _automatic_confirmed_cap_outlasts(bot_state, now, now + timedelta(hours=3))
+
     @pytest.mark.parametrize("confirmed_today", [5, 6])
     @patch("src.main.post_approved", return_value="posted")
     @patch("src.main.run_safety_pipeline", return_value=(True, None))

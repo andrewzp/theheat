@@ -691,8 +691,54 @@ def test_configured_due_time_too_late_is_a_free_rainfall_selection_hold(monkeypa
     assert models.stages() == [] and state["drafts"] == [] and transport.x_posts == []
 
 
+@pytest.mark.parametrize(("delivery", "expected_writes"), [
+    ("six_confirmed", 0), ("five_confirmed_and_possible_create", 1),
+    ("five_confirmed_and_upload_refusal", 1), ("five_confirmed_and_duplicate", 1),
+    ("sixth_receipt_visible_after_reread", 0),
+])
+def test_rainfall_daily_cap_must_leave_a_send_opportunity(ordinary_grid_world, delivery, expected_writes):
+    transport, state, run, models, _module = ordinary_grid_world
+    start = NOW.replace(hour=0) + rainfall_observed.MAX_AGE - timedelta(minutes=5)
+    run["started_at"] = start.isoformat()
+    retained_at = (start - timedelta(hours=3)).isoformat()
+    state["daily_tweet_count"] = {start.date().isoformat(): 5}
+    state["publish_ledger"]["last-slot"] = {
+        "phase": "confirmed", "tweet_id": "1234", "confirmed_at": retained_at,
+    }
+    if delivery == "six_confirmed":
+        state["daily_tweet_count"][start.date().isoformat()] = 6
+    elif delivery == "sixth_receipt_visible_after_reread":
+        def confirm_latest(count):
+            if count == 2:
+                state["daily_tweet_count"][start.date().isoformat()] = 6
+        transport.on_request = confirm_latest
+    elif delivery == "five_confirmed_and_duplicate":
+        state["publish_ledger"]["other-event"] = {
+            "phase": "confirmed", "tweet_id": "0001234", "confirmed_at": retained_at,
+        }
+    else:
+        stage = "create" if delivery == "five_confirmed_and_possible_create" else "upload"
+        state["publish_ledger"]["other-event"] = {
+            "phase": "unknown", "at": retained_at, "delivery_outcome": {"stage": stage},
+        }
+
+    assert collect(ordinary_grid_world, now=start) is state
+    row = next(row for row in run["sources"] if row["source"] == "gpm_imerg")
+    assert row["promoted"] == 1
+    assert row["writer_attempted"] == row["drafted"] == expected_writes
+    assert len(state["drafts"]) == expected_writes and not transport.x_posts
+    if expected_writes:
+        assert models.stages() == ["writer", "safety", "fact_check", "critic"]
+    else:
+        assert models.stages() == []
+        [hold] = [row for row in state["suppressions"] if row["stage"] == "rainfall_source"]
+        prefix = "" if delivery == "sixth_receipt_visible_after_reread" else "pre-writer: "
+        assert hold["reasons"] == [f"{prefix}rainfall_daily_cap_exceeds_source_window"]
+
+
 @pytest.mark.parametrize("boundary", [
     "writer_reread", "writer_preparation", "save_reread", "schedule_draft", "rerun", "changed_reading", "spacing_reread",
+    "daily_cap", "daily_cap_reread",
 ])
 def test_coastal_review_window_preserves_the_single_writer_slot(monkeypatch, ordinary_grid_world, boundary):
     from dataclasses import replace
@@ -724,9 +770,22 @@ def test_coastal_review_window_preserves_the_single_writer_slot(monkeypatch, ord
     start = NOW.replace(hour=22, minute=22)
     short_window = start + timedelta(seconds=90)
     run["started_at"] = start.isoformat()
+
+    def fill_day():
+        # The aggregate count is missing. Six distinct confirmed sends are retained.
+        for index in range(6):
+            confirmed = start - timedelta(hours=3 + 2 * index)
+            state["publish_ledger"][f"prior-event-{index}"] = {
+                "phase": "confirmed", "tweet_id": str(1000 + index), "confirmed_at": confirmed.isoformat(),
+            }
+
+    if boundary == "daily_cap":
+        fill_day()
     with freeze_time(start) as clock:
         def reread():
             count = len(coastal.coastal_calls)
+            if boundary == "daily_cap_reread" and count == 5:
+                fill_day()
             if boundary == "spacing_reread" and count == 5:
                 confirmed = start - timedelta(hours=2) + timedelta(minutes=2, seconds=1)
                 state["publish_ledger"]["earlier-unrelated-event"] = {
@@ -769,12 +828,17 @@ def test_coastal_review_window_preserves_the_single_writer_slot(monkeypatch, ord
     if boundary in {"rerun", "changed_reading"}:
         assert models.stages() == [] and state["drafts"] == []
         assert gauge["writer_attempted"] == rain["writer_attempted"] == 0
-    elif boundary in {"writer_reread", "writer_preparation", "spacing_reread"}:
+    elif boundary in {"writer_reread", "writer_preparation", "spacing_reread", "daily_cap", "daily_cap_reread"}:
         assert gauge["writer_attempted"] == 0 and rain["writer_attempted"] == rain["drafted"] == 1
         assert models.stages() == ["writer", "safety", "fact_check", "critic"]
         [draft] = state["drafts"]
         assert draft["type"] == rainfall_observed.KIND
-        send(monkeypatch, ordinary_grid_world, at=short_window + timedelta(minutes=2))
+        if boundary.startswith("daily_cap"):
+            send(monkeypatch, ordinary_grid_world, at=short_window + timedelta(minutes=2))
+            assert draft["status"] == "pending" and transport.x_posts == []
+            send(monkeypatch, ordinary_grid_world, at=(start + timedelta(days=1)).replace(hour=0, minute=1))
+        else:
+            send(monkeypatch, ordinary_grid_world, at=short_window + timedelta(minutes=2))
         assert draft["status"] == "posted" and transport.x_posts == [draft["text"]]
         assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
     else:
@@ -786,6 +850,8 @@ def test_coastal_review_window_preserves_the_single_writer_slot(monkeypatch, ord
     expected_hold = {
         "changed_reading": "coastal_source_changed",
         "spacing_reread": "coastal_spacing_exceeds_source_window",
+        "daily_cap": "pre-writer: coastal_daily_cap_exceeds_source_window",
+        "daily_cap_reread": "coastal_daily_cap_exceeds_source_window",
     }.get(boundary, "coastal_source_insufficient_window")
     assert hold["reasons"] == [expected_hold]
 
