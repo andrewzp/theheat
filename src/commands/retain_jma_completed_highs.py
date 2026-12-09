@@ -98,7 +98,8 @@ def retain(authority, raw: bytes, receipt: dict, *, expected_head: str | None, o
         now = clock()
         require(as_of <= now and now.astimezone(jma.ZONE).date() == next_local_day, "jma_highs_review_expired")
 
-    return session.retain_revision(document, expected_head=expected_head, operation_id=operation_id, _before_append=current)
+    return session.retain_revision(document, expected_head=expected_head, operation_id=operation_id,
+                                   require_newer_capture=True, _before_append=current)
 
 
 def main() -> int:
