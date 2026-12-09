@@ -63,7 +63,7 @@ def _admit(root: Path, gh: FakeActions, responses: list[dict]) -> None:
 
 def _settled(root: Path) -> set[int]:
     files = {name: {"content": content} for name, content in h.gist_files(root).items()}
-    return inbox.settled_runs_from_files(files)
+    return {run_id for run_id, _ in inbox.settled_runs_from_files(files)}
 
 
 def _drain(root: Path, gh: FakeActions, *, name: str, expect: int | None = 0,
@@ -85,6 +85,66 @@ def _drain(root: Path, gh: FakeActions, *, name: str, expect: int | None = 0,
 
 def _commands_left(gh: FakeActions) -> int:
     return sum(row["name"].startswith("theheat-command-") for row in gh.artifacts())
+
+
+def test_a_settled_first_attempt_does_not_hide_an_artifact_from_a_workflow_rerun(tmp_path):
+    root = h.make_root(tmp_path)
+    gh = FakeActions(root)
+    seed = _seed(root, 1)
+    response, = _submit(root, _rejects(seed, 1))
+    assert response["status"] == 202
+    now = datetime.now(UTC)
+    run_id = gh.add_run(now, run_attempt=1)
+    scan, report = _drain(root, gh, name="first-empty")
+    assert scan["scan_complete"] and report is not None and report["settled"]["recorded"] == 1
+    assert run_id in _settled(root)
+
+    rows = gh.runs()
+    rows[0]["run_attempt"] = 2
+    (root / "runs.json").write_text(json.dumps(rows))
+    folder = root / "admitted" / "retried"
+    admitted = gist_commands.admit(response["body"]["command"], folder, now=now,
+                                   seal_kid="k-test", control_kid="k-ctl-test")
+    assert admitted["admitted"]
+    gh.add_artifact(run_id, f"theheat-command-{admitted['command_id']}", admitted_dir=folder)
+
+    retry_scan, retry = _drain(root, gh, name="retried")
+    assert retry is not None
+    assert retry_scan["runs_examined"] == 1 and len(retry["applied"]) == 1
+    assert _commands_left(gh) == 0 and h.gist_state(root)["drafts"][0]["status"] == "rejected"
+    saved = {name: {"content": content} for name, content in h.gist_files(root).items()}
+    assert inbox.settled_runs_from_files(saved) == {(run_id, 1), (run_id, 2)}
+    after_scan, after = _drain(root, gh, name="same-attempt")
+    assert after is not None and after["applied"] == []
+    assert (after_scan["runs_settled_skipped"], after_scan["runs_examined"]) == (1, 0)
+
+
+def test_an_in_progress_rerun_is_not_settled_by_acknowledging_an_older_artifact(tmp_path):
+    root = h.make_root(tmp_path)
+    gh = FakeActions(root)
+    seed = _seed(root, 1)
+    response, = _submit(root, _rejects(seed, 1))
+    now = datetime.now(UTC)
+    run_id = gh.add_run(now, run_attempt=2, status="in_progress")
+    folder = root / "admitted" / "previous-attempt"
+    result = gist_commands.admit(response["body"]["command"], folder, now=now,
+                                 seal_kid="k-test", control_kid="k-ctl-test")
+    assert result["admitted"]
+    name = f"theheat-command-{result['command_id']}"
+    gh.add_artifact(run_id, name, admitted_dir=folder)
+    scan, first = _drain(root, gh, name="rerun-in-progress")
+    assert scan["scan_complete"] and first is not None
+    assert len(first["applied"]) == len(first["acknowledged"]["deleted"]) == 1
+    assert run_id not in _settled(root)
+
+    rows = gh.runs()
+    rows[0]["status"] = "completed"
+    (root / "runs.json").write_text(json.dumps(rows))
+    gh.add_artifact(run_id, name, admitted_dir=folder)
+    _, last = _drain(root, gh, name="rerun-completed")
+    assert last is not None and last["applied"] == [] and len(last["duplicates"]) == 1
+    assert len(last["acknowledged"]["deleted"]) == 1
+    assert run_id in _settled(root) and _commands_left(gh) == 0
 
 
 @pytest.mark.parametrize("visible", [0, 1])
@@ -208,9 +268,9 @@ def test_settled_runs_are_skipped_unsettled_running_runs_are_retried_and_old_run
     settled = gh.add_run(now - timedelta(hours=2))
     running = gh.add_run(now - timedelta(minutes=1), status="in_progress")
     refused = gh.add_run(now - timedelta(minutes=3))
-    scan = inbox.fetch(REPO, tmp_path / "out", gh, now=now, settled={settled})
+    scan = inbox.fetch(REPO, tmp_path / "out", gh, now=now, settled={(settled, 1)})
     assert (scan["runs_listed"], scan["runs_settled_skipped"], scan["runs_examined"]) == (3, 1, 2), "the horizon filter excludes the old run"
-    assert scan["empty_completed_runs"] == [{"run_id": refused, "created_at": gh.runs()[3]["created_at"]}], "only a COMPLETED empty run settles"
+    assert scan["empty_completed_runs"] == [{"run_id": refused, "run_attempt": 1, "created_at": gh.runs()[3]["created_at"]}]
     assert all(f"/runs/{old}/" not in c and f"/runs/{settled}/" not in c for c in gh.calls)
     assert any(f"/runs/{running}/" in c for c in gh.calls)
     unavailable = inbox.fetch(REPO, tmp_path / "out2", gh, now=now, settled=None)
@@ -274,12 +334,13 @@ def test_filtered_workflow_limit_cannot_hide_a_live_command(tmp_path, run_count,
             **GENUINE,
             "id": live["id"] + index,
             "status": "completed",
+            "run_attempt": 1,
             "created_at": live["created_at"] if same_second else stamp(now - timedelta(seconds=index)),
         }
         for index in range(1, run_count)
     ]
     historical_runs = [
-        {**GENUINE, "id": live["id"] + run_count + index, "status": "completed",
+        {**GENUINE, "id": live["id"] + run_count + index, "status": "completed", "run_attempt": 1,
          "created_at": stamp(now - timedelta(days=2))}
         for index in range(older_count)
     ]

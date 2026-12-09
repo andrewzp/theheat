@@ -48,7 +48,7 @@ def _cid(n: int) -> str:
 
 
 def _run(run_id: int, **fields) -> dict:
-    return {"id": run_id, "status": "completed", "created_at": STAMP, **GENUINE_RUN, **fields}
+    return {"id": run_id, "status": "completed", "created_at": STAMP, "run_attempt": 1, **GENUINE_RUN, **fields}
 
 
 def _raw_runner(runs: list[dict], failing: set[int] = frozenset()):  # type: ignore[assignment]
@@ -67,7 +67,8 @@ def _raw_runner(runs: list[dict], failing: set[int] = frozenset()):  # type: ign
             run_id = int(url.split("/runs/")[1].split("/")[0])
             if run_id in failing:
                 raise inbox.InboxError("github_request_failed")
-            return json.dumps({"artifacts": [{"id": run_id, "name": f"theheat-command-{_cid(run_id)}", "expired": False}]}).encode()
+            return json.dumps({"total_count": 1,
+                               "artifacts": [{"id": run_id, "name": f"theheat-command-{_cid(run_id)}", "expired": False}]}).encode()
         if url.endswith("/zip"):
             return _zip(_cid(int(url.split("/")[-2])))
         raise AssertionError(f"unexpected request {url}")

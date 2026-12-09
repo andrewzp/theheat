@@ -483,18 +483,30 @@ export async function runSenderOutbox({ env = process.env, now = () => new Date(
 export const SETTLED_RUNS_RETENTION_MS = (24 * 60 + 15 + 60) * 60000
 export const MAX_SETTLED_RUNS = 5000
 
+function settledRunKey(id, attempt) {
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(attempt) || attempt <= 0) return null
+  return attempt === 1 ? String(id) : `${id}:${attempt}`
+}
+
 export function settledRunsFrom(entries, acknowledged, emptyCompleted = []) {
   const byRun = new Map()
   for (const entry of entries) {
     if (!Number.isSafeInteger(entry.run_id)) continue
-    const row = byRun.get(entry.run_id) ?? { created_at: entry.run_created_at ?? null, all: 0, acked: 0 }
+    const key = entry.run_completed === true ? settledRunKey(entry.run_id, entry.run_attempt) : null
+    const row = byRun.get(entry.run_id) ?? { key, created_at: entry.run_created_at, all: 0, acked: 0 }
+    if (row.key !== key || row.created_at !== entry.run_created_at) row.key = null
     row.all += 1
     if (acknowledged.some(item => item.artifact_id === entry.artifact_id)) row.acked += 1
     byRun.set(entry.run_id, row)
   }
   const settled = {}
-  for (const [runId, row] of byRun) if (row.all > 0 && row.acked === row.all) settled[runId] = row.created_at
-  for (const row of emptyCompleted) if (Number.isSafeInteger(row?.run_id)) settled[row.run_id] = row.created_at ?? null
+  for (const row of byRun.values()) {
+    if (row.key && Number.isFinite(Date.parse(row.created_at)) && row.acked === row.all) settled[row.key] = row.created_at
+  }
+  for (const row of emptyCompleted) {
+    const key = settledRunKey(row?.run_id, row?.run_attempt)
+    if (key && !byRun.has(row.run_id) && Number.isFinite(Date.parse(row.created_at))) settled[key] = row.created_at
+  }
   return settled
 }
 

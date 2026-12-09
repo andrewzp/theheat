@@ -22,9 +22,10 @@ uploaded by the ``admit`` job of exactly one ``workflow_dispatch`` run of
   at most ``MAX_RUNS_EXAMINED`` per drain.
 
 The durable continuation is the consumer's ``inbox_settled_runs`` in the existing state-Gist results
-file (read here with the read token the job already holds): a run is recorded settled only after
+file (read here with the read token the job already holds): an attempt is recorded settled only after
 its command artifacts were acknowledged (their results durable), or once it completed with no
-command artifact (an admission refusal). Settled runs cost no request, so the examined set shrinks
+command artifact. A rerun has a new attempt number, even when the run ID stays the same.
+Settled attempts cost no request, so the examined set shrinks
 as commands are consumed and every unsettled run is reached within a bounded number of drains. A
 settled-run read failure only costs requests. ``scan.json`` reports exactly what was not examined
 (``scan_complete``, ``deferred_runs``); an unseen command is deferred, never acknowledged.
@@ -68,9 +69,12 @@ RESULTS_FILE = "gist-command-results.json"
 DISCOVERY_FILE = "gist-command-discovery.json"
 MAX_FILE_BYTES = 128 * 1024
 MAX_ZIP_BYTES = 512 * 1024
+MAX_SAFE_ID = 2**53 - 1
+SETTLED_KEY = re.compile(r"([1-9][0-9]{0,15})(?::([1-9][0-9]{0,15}))?")
 
 Runner = Callable[[list[str]], bytes]
 GistReader = Callable[[str], dict]
+SettledAttempt = tuple[int, int]
 
 
 class DiscoveryCursor(TypedDict):
@@ -118,7 +122,7 @@ def workflow_paths(branch: str = DEFAULT_BRANCH) -> frozenset[str]:
 
 def run_provenance(run: dict, branch: str = DEFAULT_BRANCH) -> str | None:
     """A refusal code, or ``None`` for a gist-commands workflow_dispatch run of this repository on ``branch``."""
-    if type(run.get("id")) is not int:
+    if type(run.get("id")) is not int or not 0 < run["id"] <= MAX_SAFE_ID:
         return "provenance_unknown"
     if run.get("path") not in workflow_paths(branch):
         return "provenance_workflow"
@@ -130,6 +134,11 @@ def run_provenance(run: dict, branch: str = DEFAULT_BRANCH) -> str | None:
     if not isinstance(own, dict) or not isinstance(head, dict) or type(own.get("id")) is not int or head.get("id") != own["id"]:
         return "provenance_fork"
     return None
+
+
+def _attempt(run: dict) -> int | None:
+    value = run.get("run_attempt")
+    return value if type(value) is int and 0 < value <= MAX_SAFE_ID else None
 
 
 def _run_page(endpoint: str, page: int, run: Runner) -> tuple[list, int | None]:
@@ -144,16 +153,21 @@ def _run_page(endpoint: str, page: int, run: Runner) -> tuple[list, int | None]:
     return batch, total if type(total) is int and total >= 0 else None
 
 
-def _remember_runs(runs: dict[int, dict], batch: list) -> None:
+def _remember_runs(runs: dict[int, dict], batch: list, attempt_conflicts: set[int]) -> None:
     for row in batch:
         if isinstance(row, dict) and type(row.get("id")) is int:
-            runs[row["id"]] = row
+            run_id = row["id"]
+            previous = runs.get(run_id)
+            if previous is not None and _attempt(previous) != _attempt(row):
+                attempt_conflicts.add(run_id)
+            runs[run_id] = row
 
 
 def _list_unfiltered(endpoint: str, run: Runner, cursor: DiscoveryCursor) -> dict:
     first = cursor["page"]
     pages = [1, *range(first, first + MAX_RUN_PAGES - 1)] if first > 1 else range(1, MAX_RUN_PAGES + 1)
     runs: dict[int, dict] = {}
+    attempt_conflicts: set[int] = set()
     totals = set()
     scanned = 0
     for page in pages:
@@ -162,17 +176,19 @@ def _list_unfiltered(endpoint: str, run: Runner, cursor: DiscoveryCursor) -> dic
             batch, total = _run_page(endpoint, page, run)
         except InboxError as exc:
             return {"runs": list(runs.values()), "complete": False, "pages": scanned,
-                    "total_count": None, "code": exc.code,
+                    "total_count": None, "code": exc.code, "attempt_conflicts": sorted(attempt_conflicts),
                     "cursor": {**cursor, "page": max(1, page - 1) if page != 1 else first}}
         totals.add(total)
-        _remember_runs(runs, batch)
+        _remember_runs(runs, batch, attempt_conflicts)
         if len(batch) < PER_PAGE or (total is not None and page * PER_PAGE >= total):
             complete = first == 1 and total is not None and totals == {len(runs)}
             return {"runs": list(runs.values()), "complete": complete, "pages": scanned,
+                    "attempt_conflicts": sorted(attempt_conflicts),
                     "total_count": total, "code": None if complete else "unfiltered_scan_partial", "cursor": None}
     # Leave one overlapping page between drains. A new sweep later also revisits
     # any page affected by larger shifts or changes in the provider's ordering.
     return {"runs": list(runs.values()), "complete": False, "pages": scanned,
+            "attempt_conflicts": sorted(attempt_conflicts),
             "total_count": None, "code": "unfiltered_scan_pending", "cursor": {**cursor, "page": page}}
 
 
@@ -190,22 +206,25 @@ def list_runs(repo: str, run: Runner = gh, *, now: datetime | None = None, branc
     since = parse.quote(f">={_utc(now - SCAN_HORIZON)}", safe="")
     filtered = f"{endpoint}event={COMMAND_EVENT}&branch={parse.quote(branch, safe='')}&created={since}&"
     runs: dict[int, dict] = {}
+    attempt_conflicts: set[int] = set()
     totals = set()
     limit = min(MAX_RUN_PAGES, FILTERED_RUN_LIMIT // PER_PAGE)
     possibly_capped = False
     for page in range(1, limit + 1):
         batch, total = _run_page(filtered, page, run)
         totals.add(total)
-        _remember_runs(runs, batch)
+        _remember_runs(runs, batch, attempt_conflicts)
         possibly_capped |= total is not None and total >= FILTERED_RUN_LIMIT
         if page < limit and len(batch) == PER_PAGE:
             continue
         if possibly_capped or len(batch) == PER_PAGE:
             return {"runs": list(runs.values()), "complete": False, "pages": page,
+                    "attempt_conflicts": sorted(attempt_conflicts),
                     "total_count": total, "code": "filtered_search_capped",
                     "cursor": {"repo": repo, "branch": branch, "page": 1, "started_at": _utc(now)}}
         complete = total is not None and totals == {len(runs)}
         return {"runs": list(runs.values()), "complete": complete, "pages": page,
+                "attempt_conflicts": sorted(attempt_conflicts),
                 "total_count": total, "code": None if complete else "filtered_scan_partial", "cursor": None}
     raise InboxError("run_listing_invalid")
 
@@ -222,7 +241,7 @@ def run_artifacts(repo: str, run_id: int, run: Runner = gh) -> tuple[list[dict],
     # Duplicate IDs cannot vouch for either row, even when one of the duplicates is malformed.
     ids = Counter(row["id"] for row in rows if isinstance(row, dict) and type(row.get("id")) is int)
     unique = [row for row in rows if isinstance(row, dict) and type(row.get("id")) is int
-              and 0 < row["id"] <= 2**53 - 1 and ids[row["id"]] == 1
+              and 0 < row["id"] <= MAX_SAFE_ID and ids[row["id"]] == 1
               and isinstance(row.get("name"), str) and row["name"] and type(row.get("expired")) is bool]
     total = data.get("total_count")
     complete = type(total) is int and total == len(rows) == len(unique)
@@ -256,7 +275,7 @@ def extract(artifact: dict, blob: bytes, out: Path) -> Path:
 
 
 def fetch(repo: str, out: Path, run: Runner = gh, *, now: datetime | None = None, branch: str = DEFAULT_BRANCH,
-          settled: set[int] | None = None, cursor: DiscoveryCursor | None = None) -> dict:
+          settled: set[SettledAttempt] | None = None, cursor: DiscoveryCursor | None = None) -> dict:
     """Scan the command workflow's runs, skip settled ones, fetch live command artifacts (oldest run first).
 
     Writes one ``<command_id>-<artifact_id>`` directory per artifact, ``manifest.json`` (directory ->
@@ -265,6 +284,7 @@ def fetch(repo: str, out: Path, run: Runner = gh, *, now: datetime | None = None
     now = now or datetime.now(UTC)
     cutoff = (now - SCAN_HORIZON).replace(microsecond=0)
     listed = list_runs(repo, run, now=now, branch=branch, cursor=cursor)
+    attempt_conflicts = set(listed["attempt_conflicts"])
     refused: dict[str, int] = {}
     candidates: list[dict] = []
     skipped_settled = 0
@@ -279,9 +299,11 @@ def fetch(repo: str, out: Path, run: Runner = gh, *, now: datetime | None = None
             continue
         in_horizon += 1
         code = run_provenance(row, branch)
+        attempt = _attempt(row)
         if code:
             refused[code] = refused.get(code, 0) + 1
-        elif settled is not None and row["id"] in settled:
+        elif (settled is not None and attempt is not None and row.get("status") == "completed"
+              and row["id"] not in attempt_conflicts and (row["id"], attempt) in settled):
             skipped_settled += 1
         else:
             candidates.append(row)
@@ -291,25 +313,28 @@ def fetch(repo: str, out: Path, run: Runner = gh, *, now: datetime | None = None
     empty_completed, unreadable_runs = [], 0
     incomplete_runs: set[int] = set()
     for row in examined:
+        attempt = _attempt(row)
+        completed = row.get("status") == "completed"
         try:
             artifacts, complete = run_artifacts(repo, row["id"], run)
         except InboxError:
             unreadable_runs += 1
             incomplete_runs.add(row["id"])
             continue
-        if not complete:
+        if not complete or attempt is None or row["id"] in attempt_conflicts:
             incomplete_runs.add(row["id"])
         if not artifacts:
             # A completed run can be settled only after inspecting its complete inventory.
-            if complete and row.get("status") == "completed":
-                empty_completed.append({"run_id": row["id"], "created_at": row.get("created_at")})
+            if completed and row["id"] not in incomplete_runs:
+                empty_completed.append({"run_id": row["id"], "run_attempt": attempt, "created_at": row.get("created_at")})
             continue
         for artifact in artifacts:
             try:
                 blob = run([f"repos/{repo}/actions/artifacts/{artifact['id']}/zip"])
                 name = extract(artifact, blob, out).name
                 fetched.append(name)
-                manifest[name] = {"artifact_id": artifact["id"], "run_id": row["id"], "run_created_at": row.get("created_at")}
+                manifest[name] = {"artifact_id": artifact["id"], "run_id": row["id"], "run_attempt": attempt,
+                                  "run_created_at": row.get("created_at"), "run_completed": completed}
             except InboxError as exc:
                 # One unreadable artifact must not block the others; the consumer never sees it.
                 skipped.append({"artifact_id": artifact["id"], "run_id": row["id"], "code": exc.code})
@@ -339,8 +364,8 @@ def read_gist_files(gist_id: str, token: str, opener: Callable = request.urlopen
     return files
 
 
-def settled_runs_from_files(files: dict) -> set[int]:
-    """The consumer's durable ``inbox_settled_runs`` (absent file = nothing settled yet)."""
+def settled_runs_from_files(files: dict) -> set[SettledAttempt]:
+    """Read attempt-scoped settlement, with legacy bare IDs scoped to attempt one."""
     meta = files.get(RESULTS_FILE)
     if meta is None:
         return set()
@@ -350,7 +375,14 @@ def settled_runs_from_files(files: dict) -> set[int]:
     rows = document.get("inbox_settled_runs", {}) if isinstance(document, dict) else None
     if not isinstance(rows, dict):
         raise InboxError("settled_runs_unreadable")
-    return {int(key) for key in rows if key.isdigit()}
+    settled = set()
+    for key, created in rows.items():
+        match = SETTLED_KEY.fullmatch(key)
+        if match is not None and _created(created) is not None:
+            run_id, attempt = int(match[1]), int(match[2] or 1)
+            if run_id <= MAX_SAFE_ID and attempt <= MAX_SAFE_ID:
+                settled.add((run_id, attempt))
+    return settled
 
 
 def discovery_from_files(files: dict) -> DiscoveryCursor | None:
@@ -371,7 +403,7 @@ def discovery_from_files(files: dict) -> DiscoveryCursor | None:
 
 
 def load_inbox_progress(env: Mapping[str, str] = os.environ,
-                        reader: GistReader | None = None) -> tuple[set[int] | None, DiscoveryCursor | None]:
+                        reader: GistReader | None = None) -> tuple[set[SettledAttempt] | None, DiscoveryCursor | None]:
     gist_id, token = env.get("GIST_ID", ""), env.get("THEHEAT_GIST_READ_TOKEN", "")
     if not GIST.fullmatch(gist_id) or not token:
         return None, None

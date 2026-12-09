@@ -145,7 +145,7 @@ def test_unreadable_discovery_does_not_discard_settlement(discovery):
     env = {"GIST_ID": "fixture", "THEHEAT_GIST_READ_TOKEN": "invented"}
     files = {inbox.DISCOVERY_FILE: {"content": discovery},
              inbox.RESULTS_FILE: {"content": json.dumps({"inbox_settled_runs": {"123": "2026-10-30T13:00:00Z"}})}}
-    assert inbox.load_inbox_progress(env, lambda _gist: files) == ({123}, None)
+    assert inbox.load_inbox_progress(env, lambda _gist: files) == ({(123, 1)}, None)
 
 
 def test_unfiltered_scan_refuses_runs_outside_scope_before_fetching_artifacts(tmp_path):
@@ -165,5 +165,30 @@ def test_unfiltered_scan_refuses_runs_outside_scope_before_fetching_artifacts(tm
     result = inbox.fetch("invented/theheat", tmp_path / "out", run, now=NOW, settled=set(), cursor=cursor)
     assert result["scan_complete"] is True and result["discovery_cursor"] is None
     assert result["runs_examined"] == 1 and result["provenance_refused"] == {"provenance_branch": 1}
-    assert result["empty_completed_runs"] == [{"run_id": in_scope, "created_at": "2026-10-29T12:45:00Z"}]
+    assert result["empty_completed_runs"] == [{"run_id": in_scope, "run_attempt": 1, "created_at": "2026-10-29T12:45:00Z"}]
     assert not any(f"/runs/{old}/" in call or f"/runs/{wrong_ref}/" in call for call in gh.calls)
+
+
+def test_missing_attempt_does_not_allow_a_run_to_be_skipped_or_settled(tmp_path):
+    gh = FakeActions(tmp_path / "gh")
+    run_id = gh.add_run(NOW, run_attempt=None)
+    result = inbox.fetch("invented/theheat", tmp_path / "out", gh, now=NOW, settled={(run_id, 1)})
+    assert result["runs_examined"] == 1
+    assert result["incomplete_artifact_runs"] == [run_id]
+    assert result["empty_completed_runs"] == [] and not result["scan_complete"]
+
+
+def test_conflicting_attempts_do_not_allow_an_already_settled_row_to_skip_current_work(tmp_path):
+    gh = FakeActions(tmp_path / "gh")
+    run_id = gh.add_run(NOW, run_attempt=1)
+
+    def run(args):
+        if "/actions/workflows/" in args[0]:
+            row, = gh.runs()
+            return json.dumps({"total_count": 2, "workflow_runs": [row, {**row, "run_attempt": 2}]}).encode()
+        return gh(args)
+
+    result = inbox.fetch("invented/theheat", tmp_path / "out", run, now=NOW, settled={(run_id, 2)})
+    assert result["runs_examined"] == 1 and result["runs_settled_skipped"] == 0
+    assert result["incomplete_artifact_runs"] == [run_id]
+    assert result["empty_completed_runs"] == [] and not result["scan_complete"]

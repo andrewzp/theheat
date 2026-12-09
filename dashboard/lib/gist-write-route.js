@@ -93,7 +93,7 @@ export function resultsDocumentFromFiles(files) {
 
 export function resultsFromFiles(files) { return resultsDocumentFromFiles(files).results }
 
-// inbox_settled_runs: the inbox's durable continuation (gist-commands run id -> run created_at).
+// inbox_settled_runs: first-attempt run id or run id:attempt -> run created_at.
 export function resultsFileContent({ results, outbox = {}, rejected = {}, control = {}, settled = {} }) {
   return JSON.stringify({ schema_version: 1, results, ...(Object.keys(outbox).length ? { outbox } : {}),
     ...(Object.keys(rejected).length ? { rejected_envelopes: rejected } : {}),

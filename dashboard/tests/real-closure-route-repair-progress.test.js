@@ -66,7 +66,8 @@ for (const retired of [false, true]) test(retired
         mkdirSync(join(inbox, name))
         writeFileSync(join(inbox, name, "command.json"), item.raw)
         writeFileSync(join(inbox, name, "admission.json"), JSON.stringify(item.admission))
-        manifest[name] = { artifact_id: item.artifact_id, run_id: 501 + index, run_created_at: new Date().toISOString() }
+        manifest[name] = { artifact_id: item.artifact_id, run_id: 501 + index, run_attempt: 1, run_completed: true,
+          run_created_at: new Date().toISOString() }
       }
       writeFileSync(join(inbox, "manifest.json"), JSON.stringify(manifest))
       process.argv = [...argv.slice(0, 2), "--inbox", inbox, "--report", reportPath]
