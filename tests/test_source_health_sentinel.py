@@ -292,6 +292,9 @@ class TestRunSentinel:
     @pytest.mark.parametrize("invalid_run", [
         {"mode": "alerts", "started_at": "2026-06-04T18:00:01Z"},
         {"mode": "alerts", "started_at": "2026-06-04T17:59:00"},
+        {"mode": "alerts", "started_at": "2026-06-04T17:59:00-00:00"},
+        {"mode": "both", "started_at": "2026-06-04 17:59:00+00:00"},
+        {"mode": "alerts", "started_at": "0001-01-01T00:00:00+01:00"},
         {"mode": "both", "started_at": "2026-06-04T17:59:00Z", "configuration_only": True},
     ])
     def test_invalid_alert_evidence_cannot_close_a_stale_incident(self, invalid_run):
@@ -302,6 +305,14 @@ class TestRunSentinel:
         assert "Last alerts start" in build_issue_body(verdict)
         action, = plan_health_issue_actions(report, {LIVENESS_SOURCE: 999})
         assert action["action"] == "update"
+
+    def test_known_local_offset_recovers_the_alert_lane(self):
+        report = run_sentinel({}, now=NOW, run_history=[
+            {"mode": "alerts", "started_at": "2026-06-04T13:59:00-04:00"},
+        ])
+        assert plan_health_issue_actions(report, {LIVENESS_SOURCE: 999}) == [
+            {"action": "close", "source": LIVENESS_SOURCE, "number": 999},
+        ]
 
     @pytest.mark.parametrize("history", [None, {}, "unavailable"])
     def test_unavailable_history_holds_open_liveness_incident(self, history):

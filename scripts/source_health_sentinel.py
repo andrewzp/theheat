@@ -38,6 +38,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from scripts.alerts_lane_catchup import collection_start, collection_was_skipped  # noqa: E402
+from scripts.automatic_catchup_provenance import _time as _retained_alert_time  # noqa: E402
 
 # How many of the last ACTIVE (non-skip) attempts decide a source's state.
 RECENT_WINDOW = 5
@@ -144,7 +145,7 @@ def classify_error(last_error: str | None) -> str:
     return "unknown"
 
 
-def _parse_ts(ts: str | None, *, require_timezone: bool = False) -> datetime | None:
+def _parse_ts(ts: str | None) -> datetime | None:
     if not ts:
         return None
     try:
@@ -152,8 +153,6 @@ def _parse_ts(ts: str | None, *, require_timezone: bool = False) -> datetime | N
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        if require_timezone:
-            return None
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed
 
@@ -180,8 +179,11 @@ def _alerts_liveness_verdict(
             continue
         if run.get("mode") not in ("alerts", "both") or collection_was_skipped(run):
             continue
-        parsed = _parse_ts(run.get("started_at"), require_timezone=True)
-        if parsed is None or parsed > now:
+        try:
+            parsed = _retained_alert_time(run.get("started_at"))
+        except ValueError:
+            continue
+        if parsed > now:
             continue
         if newest_alerts is None or parsed > newest_alerts:
             newest_alerts = parsed
