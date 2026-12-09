@@ -44,7 +44,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "dashboard/lib/runtime-inventory.js": "f830344e61efc5f05908f44fc523e40de5256d094ceb41cdbd627934b4091321",
     "dashboard/lib/runtime-report.js": "bd1b84fa6f874ae831f348554fc54cc4af9aee396aebc8d85fd0cbc83e89b9d9",
     "dashboard/lib/saved-claim-evidence.js": "4ae8ac7b809fdf97bdcc1af489cdf63188d3276256f871bab5feffcfd98bf5ec",
-    "dashboard/lib/state-store.js": "64f43cd6b9fff60373c3b0e8bcb8e53ef22f75e7a68390bd797889c44324fc58",
+    "dashboard/lib/state-store.js": "90086adf6f4493dfe783e54f20553e069dbb0e5c24cb4fcdef343f7a771131d1",
     "dashboard/lib/temperature-media-timing.js": "00d8c9fb5e595bfe0cf0436a5fa330c2715d90679a9868345e02a385c674e191",
     "data/cities.csv": "f44979e72a1023ba77555264a961ef64db53bff686655acb8cce28b88542f5f8",
     "data/country_codes.json": "563fd9c963633bb169c88bac593ec0ccb4694e31ae0613e37d31d1c07e276a9d",
@@ -169,7 +169,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/temperature_history.py": "af9e0253bf0eb0c4d8b764be21cd4bcb79e1faaa77e5751b27355970624b4e45",
-    "src/data/temperature_history_store.py": "a587e57a941f541d2cbee96c3ee1d7fdb34a1a6569e0c11382c3eb5ff01e11d8",
+    "src/data/temperature_history_store.py": "a11ffb9fddac731f69c3409a9abb0a49b32e7775a86879b49c6981eab35e19e1",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
     "src/data/ventura_beach_notice.py": "4b614ff44eb045760fbb08ba6916e6aa2b54d23bf1aafe09dbbfed750130c6f0",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
@@ -287,7 +287,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/posting/twitter.py": "e4a18de7c968b1f53edf008979c937bcc0d296f8230b2f2ea43c94d8ea4a47e5",
     "src/posting/x_media.py": "bb1eedb176b4508fb261788151a5c823860c99cb804c0820ba6695d6b0754cb4",
     "src/runtime_inventory.py": "05370b7b1812a1a5bb17256bd9a5fbc2c3b58690f07acd8c42a418fb2b59bf4b",
-    "src/state.py": "8b84ec66931c96918e3fb02478ef1eabb5e5661f3815acb65805ee9bc51e454e",
+    "src/state.py": "339d2b17e0a524252a6b4fc459b6cd519c89d60f70eb55163cb23258de1f27f8",
     "src/storage/cyclone_supply.py": "5bb79fe881f4453c4d526e855fd82ec18f787a77cdd9a89214270259ddaa0f8d",
     "src/storage/fire_episodes.py": "c77e1fd8defe4e1916b5e73e6ebbcdc6ca52dec7324dbc5b6482eeb41c80644b",
     "src/storage/ghcn_runtime_inputs.py": "bd8d06145e6385c7a92893162c5d82a7f3c82e9cc72999fe43efa3adabe8a6ac",
@@ -366,5 +366,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "2207ab330ca984278378dea00e340a7d45643c3fb18ba8edd07c3db4d5c27ae9"
+  "source_sha256": "aa8b9e3e15c6c744ac3ce09638f51a9b119cb8e93a377e541dfdd5dc0d904fc7"
 }

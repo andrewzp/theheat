@@ -9,7 +9,7 @@ import pytest
 
 from src.data.temperature_history_store import MAX_ROW_BYTES, expand_temperature_history
 from src.evaluation.correction_candidates import source_findings
-from src.state import _merge_state
+from src.state import _merge_state, _prepare_merged_write
 
 
 PLAIN = {"kind": "baseline_revision", "changes": {"calendar_max": {"before": 30.5, "after": 31}}, "station": "Cádiz"}
@@ -47,6 +47,20 @@ def test_state_union_deduplicates_equivalent_formats_and_keeps_real_conflicts():
     stable = min((packed, other_encoding), key=lambda row: row["data"])
     assert merge({"revision": packed}, {"revision": other_encoding}) == {"revision": stable}
     assert merge({"revision": other_encoding}, {"revision": packed}) == {"revision": stable}
+
+
+def test_persisted_revision_format_wins_after_a_compaction_or_restore():
+    compact, alternate = pack(), pack(level=0)
+    different = {**PLAIN, "changes": {"calendar_max": {"before": 30.5, "after": 32}}}
+    conflict = f"revision:conflict:{'0' * 64}"
+    for current, stale in ((PLAIN, compact), (compact, PLAIN), (compact, alternate)):
+        saved = _prepare_merged_write(
+            {"temperature_history": {"revision": current}},
+            {"temperature_history": {"revision": stale, conflict: different}},
+        )["temperature_history"]
+        assert len(saved) == 2
+        assert current in saved.values()
+        assert different in saved.values()
 
 
 @pytest.mark.parametrize("payload", [

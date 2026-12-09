@@ -592,8 +592,9 @@ function mergeTemperatureHistory(base, incoming) {
   // a generated ID never overwrites an earlier conflicting payload.
   const groups = new Map()
   const decodedRows = new Map()
+  const savedRevisions = new Set()
   let remaining = GIST_EDIT_MAX_BYTES
-  for (const source of [base ?? {}, incoming ?? {}]) {
+  for (const [isSaved, source] of [[true, base ?? {}], [false, incoming ?? {}]]) {
     if (!source || typeof source !== "object" || Array.isArray(source)) {
       throw new Error("Malformed temperature revision history")
     }
@@ -603,6 +604,10 @@ function mergeTemperatureHistory(base, incoming) {
       const { semantic, bytes } = readBaselineRevision(value, remaining, decodedRows)
       remaining -= bytes
       const rows = groups.get(root), id = fingerprint(semantic), existing = rows.get(id)
+      // The saved representation can reflect a compaction or rollback the editor has not seen.
+      const identity = `${root}:${id}`
+      if (isSaved) savedRevisions.add(identity)
+      else if (savedRevisions.has(identity)) continue
       if (existing?.encoding === PACKED_BASELINE && (value?.encoding !== PACKED_BASELINE || existing.data <= value.data)) continue
       rows.set(id, value)
     }

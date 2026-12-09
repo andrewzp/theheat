@@ -28,7 +28,7 @@ function gistResponse(state) {
   }
 }
 
-test("a dashboard state save preserves compact revisions and genuine conflicts", async (t) => {
+test("a dashboard state save preserves the saved revision format and genuine conflicts", async (t) => {
   for (const [key, value] of Object.entries({
     THEHEAT_STATE_BACKEND: "gist", THEHEAT_DB_PATH: "", GIST_ID: "gist_123", GITHUB_TOKEN: "invented-local-fixture",
   })) {
@@ -67,13 +67,16 @@ test("a dashboard state save preserves compact revisions and genuine conflicts",
   await writeStateStore({ temperature_history: right })
   const merged = saved.temperature_history
   assert.equal(Object.keys(merged).length, 2)
-  assert.ok(Object.values(merged).some(row => row.data === compact.data))
+  assert.ok(Object.values(merged).some(row => row.changes?.after === 31 && !row.encoding))
   assert.ok(Object.values(merged).some(row => row.changes?.after === 32))
   saved = { temperature_history: right }
   await writeStateStore({ temperature_history: left })
-  assert.deepEqual(saved.temperature_history, merged)
+  assert.equal(Object.keys(saved.temperature_history).length, 2)
+  assert.ok(Object.values(saved.temperature_history).some(row => row.data === compact.data))
+  assert.ok(Object.values(saved.temperature_history).some(row => row.changes?.after === 32))
   await writeStateStore({ temperature_history: { revision: other } })
-  assert.ok(Object.values(saved.temperature_history).some(row => row.data === [compact.data, other.data].sort()[0]))
+  assert.ok(Object.values(saved.temperature_history).some(row => row.data === compact.data))
+  assert.equal(Object.keys(saved.temperature_history).length, 2)
 
   const largeHistory = Object.fromEntries(Array.from({ length: 42 }, (_, number) => [
     String(number), pack(Buffer.from(JSON.stringify({ kind: "baseline_revision", station: number, table: "x".repeat(200_000) }))),

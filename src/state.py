@@ -32,7 +32,7 @@ from src.data.metric_history import merge_metric_rows
 from src.two_bot.json_utils import json_default
 from src.two_bot.usage_observations import merge_observations
 from src.editorial.publication import automatic_approval_allowed, merge_publication_control
-from src.data.temperature_history import merge_temperature_history
+from src.data.temperature_history_store import merge_temperature_history
 from src.editorial.revisions import decision_revision, draft_identity, fingerprint, has_unresolved_publish, merge_passive_maps, passive_comparison_value, normalize_passive_snapshots
 
 GIST_ID = os.environ.get("GIST_ID", "")
@@ -1256,7 +1256,10 @@ def _merge_tweet_metrics(base: Any, nxt: Any) -> dict:
     return out
 
 
-def _merge_state(current: BotState | dict | None, incoming: BotState | dict | None) -> BotState:
+def _merge_state(
+    current: BotState | dict | None, incoming: BotState | dict | None, *,
+    preserve_saved_temperature_representation: bool = False,
+) -> BotState:
     """Reconcile two state snapshots key-by-key via MERGE_SPEC.
 
     Every DEFAULT_STATE key has exactly one strategy (enforced by
@@ -1268,7 +1271,12 @@ def _merge_state(current: BotState | dict | None, incoming: BotState | dict | No
     nxt = _normalize_state(incoming)
     merged: dict = cast(dict, _fresh_state())
     for key, strategy in MERGE_SPEC.items():
-        merged[key] = strategy(base.get(key), nxt.get(key))
+        if key == "temperature_history" and preserve_saved_temperature_representation:
+            merged[key] = merge_temperature_history(
+                base.get(key), nxt.get(key), preserve_saved_representation=True,
+            )
+        else:
+            merged[key] = strategy(base.get(key), nxt.get(key))
     return cast(BotState, merged)
 
 
@@ -2103,7 +2111,7 @@ def _prepare_merged_write(
             print("[state] re-merged the exact state acknowledged earlier in this run")
         else:
             print("[state] write conflict re-merged")
-    merged = _merge_state(current, normalized)
+    merged = _merge_state(current, normalized, preserve_saved_temperature_representation=True)
     maintenance_clock, synthesis_clock = _rolling_retention_clocks(merged)
     if maintenance_clock is not None:
         _prune_rolling_metadata(merged, maintenance_clock)

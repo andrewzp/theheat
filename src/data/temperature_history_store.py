@@ -116,12 +116,13 @@ def expand_temperature_history(history):
     return result
 
 
-def merge_temperature_history(base, incoming):
-    """Union revisions by decoded evidence, preserving existing compact bytes."""
+def merge_temperature_history(base, incoming, *, preserve_saved_representation: bool = False):
+    """Union revisions by decoded evidence, optionally keeping the saved encoding."""
     remaining = MAX_MERGE_BYTES
     decoded_rows: dict = {}
     groups: dict = {}
-    for source in ({} if base is None else base, {} if incoming is None else incoming):
+    saved_revisions: set[tuple[str, str]] = set()
+    for is_saved, source in ((True, {} if base is None else base), (False, {} if incoming is None else incoming)):
         if not isinstance(source, dict):
             raise ValueError("Malformed temperature revision history")
         for key, value in source.items():
@@ -133,6 +134,13 @@ def merge_temperature_history(base, incoming):
             remaining -= size
             rows = groups.setdefault(root, {})
             digest = fingerprint(semantic)
+            if preserve_saved_representation:
+                # A stale snapshot cannot undo a format change visible in the latest read.
+                identity = (root, digest)
+                if is_saved:
+                    saved_revisions.add(identity)
+                elif identity in saved_revisions:
+                    continue
             existing = rows.get(digest)
             if _encoding(existing) == _PACKED and (_encoding(value) != _PACKED or existing["data"] <= value["data"]):
                 continue
