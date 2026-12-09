@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import ReportsForReview, { ReportDetail, reportCommand, reportReadback } from "../app/components/ReportsForReview.js"
+import ReportsForReview, { ReportDetail, reportCommand, reportOptionLabels, reportReadback } from "../app/components/ReportsForReview.js"
 import { commandRequestSHA } from "../lib/local-command-recovery.js"
 import { pythonJSON } from "./helpers/gist-hazard-harness.js"
 
@@ -13,6 +13,23 @@ test("actual report component opens evidence review without promising a draft", 
   assert.match(html, /aria-live="polite"/)
   assert.match(html, /Open evidence/)
   assert.doesNotMatch(html, /Request draft/)
+})
+
+test("report options use an unambiguous reported place and fall back to exact lineage", () => {
+  const claim = (reported_scope, role = "unknown") => ({ geography: { reported_scope, role } })
+  const shared = { source_label: "Invented river office", development_status: "not_opened" }
+  const reports = [
+    { ...shared, lineage_id: "report:a", claims: [claim("North Point"), claim(" North Point ")] },
+    { ...shared, lineage_id: "report:b", claims: [claim("South Bank"), claim("Lake Junction")] },
+    { ...shared, lineage_id: "report:c", claims: [claim("Operations centre", "meeting_location")] },
+    { ...shared, lineage_id: "report:d", claims: [claim("North Point")] },
+  ]
+  const expected = ["North Point · Invented river office · not opened · report:a",
+    "Invented river office · not opened · report:b", "Invented river office · not opened · report:c",
+    "North Point · Invented river office · not opened · report:d"]
+  assert.deepEqual(reportOptionLabels(reports), expected)
+  assert.deepEqual(reportOptionLabels([...reports].reverse()), [...expected].reverse())
+  assert.deepEqual(reportOptionLabels(reports.slice(0, 1)), ["North Point · Invented river office · not opened"])
 })
 
 test("report command is exact references only and cannot carry claims or verdicts", () => {

@@ -19,6 +19,21 @@ function reportsMessage(reports) {
   return reports.length ? "Review a report’s evidence, even when there is no sensor alert." : "No retained reports are configured."
 }
 
+export function reportOptionLabels(reports) {
+  const labels = reports.map(report => {
+    const places = new Set((report.claims || []).flatMap(claim => {
+      const geography = claim.geography
+      const place = typeof geography?.reported_scope === "string" ? geography.reported_scope.trim() : ""
+      return place && geography.role !== "meeting_location" ? [place] : []
+    }))
+    const [place] = places.size === 1 ? places : []
+    return [place !== report.source_label && place, report.source_label, report.development_status.replaceAll("_", " ")]
+      .filter(Boolean).join(" · ")
+  })
+  return labels.map((label, index) => labels.indexOf(label) === labels.lastIndexOf(label)
+    ? label : `${label} · ${reports[index].lineage_id}`)
+}
+
 export function reportCommand(report, now = new Date()) {
   return { command_id: crypto.randomUUID(), action: "open_report_evidence", targets: [],
     requested_at: now.toISOString(), expires_at: new Date(now.getTime() + 3600000).toISOString(),
@@ -162,6 +177,7 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
     }
   }, [selectedLineage, reports, busy, pending, onSelectionConsumed])
   const report = reports.find(row => row.lineage_id === selected)
+  const optionLabels = reportOptionLabels(reports)
   async function open() {
     if (busy || readOnly || !operatorSubject || pending?.result || pending && !pending.command.payload ||
         !pending && (!report || report.development_status === "unavailable")) return
@@ -248,7 +264,8 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
     h("label", { htmlFor: "report-choice" }, "Retained report"),
     h("select", { id: "report-choice", value: selected, onChange: e => setSelected(e.target.value), disabled: busy || !!pending,
       style: { width: "100%", maxWidth: "100%", minHeight: 44 } },
-      h("option", { value: "" }, "Choose a report"), ...reports.map(row => h("option", { key: row.lineage_id, value: row.lineage_id }, `${row.source_label} · ${row.development_status.replaceAll("_", " ")}`))),
+      h("option", { value: "" }, "Choose a report"), ...reports.map((row, index) =>
+        h("option", { key: row.lineage_id, value: row.lineage_id }, optionLabels[index]))),
     report && h(ReportDetail, { report }),
     h("div", { className: "preview-actions" },
       h("button", { type: "button", className: "btn", style: { minHeight: 44 }, onClick: open,
