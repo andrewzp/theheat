@@ -819,6 +819,86 @@ def test_receipt_recovery_does_not_turn_an_attempt_or_the_repair_time_into_a_pos
     external[1].assert_not_called()
 
 
+@pytest.mark.parametrize("retain_draft,receipt_id", [(False, "12345"), (True, "12345"), (False, 12345)])
+def test_inverted_confirmation_preserves_receipt_and_spacing(external, monkeypatch, retain_draft, receipt_id):
+    from freezegun import freeze_time
+
+    attempt = datetime(2026, 12, 9, 2, tzinfo=UTC)
+    now = attempt + timedelta(minutes=1)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setattr(posting, "_utc_now_iso", lambda: now.isoformat())
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    recovered = _draft("auto", suffix="previous")
+    recovered.update(publish_outcome="submitted", autoship_attempted=True)
+    next_draft = _draft("auto", suffix="next", temperature=41)
+    bot_state = _state(next_draft)
+    if retain_draft:
+        bot_state["drafts"].insert(0, recovered)
+    receipt = {**draft_identity(recovered), "intent_id": "retained-invented-id",
+        "phase": "confirmed", "tweet_id": receipt_id, "at": attempt.isoformat(),
+        "confirmed_at": (attempt - timedelta(hours=5)).isoformat()}
+    bot_state["publish_ledger"][recovered["event_id"]] = deepcopy(receipt)
+    next_before = deepcopy(next_draft)
+
+    with freeze_time(now):
+        posting.process_due_drafts(bot_state)
+
+    assert next_draft == next_before
+    assert bot_state["publish_ledger"][recovered["event_id"]] == receipt
+    posting.run_safety_pipeline.assert_not_called()
+    external[0].write_state.assert_not_called()
+    external[1].assert_not_called()
+    upper_bound = attempt + posting._SEND_JOB_TIMEOUT
+    if retain_draft:
+        assert recovered["status"] == "posted" and recovered["tweet_id"] == "12345"
+        assert "posted_at" not in recovered
+        assert recovered["undated_receipt_spacing_at"] == attempt.isoformat()
+    spacing = timedelta(hours=2)
+    assert posting._automatic_spacing_hold(bot_state, upper_bound + spacing - timedelta(microseconds=1), spacing)
+    assert not posting._automatic_spacing_hold(bot_state, upper_bound + spacing, spacing)
+
+    now = upper_bound + spacing
+    with freeze_time(now):
+        posting.process_due_drafts(bot_state)
+    external[1].assert_called_once()
+    assert next_draft["status"] == "posted"
+    assert bot_state["publish_ledger"][recovered["event_id"]] == receipt
+
+
+def test_inverted_confirmation_reserves_capacity_once_without_crediting_the_wrong_day(external, monkeypatch):
+    now = datetime(2026, 12, 9, 14, tzinfo=UTC)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    next_draft = _draft("auto")
+    bot_state = _state(next_draft)
+    known = {f"confirmed-{index}": {"phase": "confirmed", "tweet_id": str(index),
+        "confirmed_at": (now - timedelta(hours=7)).isoformat()} for index in range(1, 6)}
+    bad = {"phase": "confirmed", "intent_id": "invented-confirmed-id", "tweet_id": "721",
+           "at": "2026-12-09T00:00:01Z", "confirmed_at": "2026-12-08T23:59:59Z"}
+    duplicate = {**bad, "tweet_id": "0721"}
+    bot_state["publish_ledger"] = {**known, "earlier": {**bad, "attempt_conflicts": [duplicate]}}
+    assert posting._automatic_confirmed_slots_remaining(bot_state, now) == 1
+    wrong_day = datetime(2026, 12, 8, 23, 59, 59, tzinfo=UTC)
+    assert posting._automatic_confirmed_slots_remaining(bot_state, wrong_day) == 6
+    posting.process_due_drafts(bot_state)
+    assert next_draft["status"] == "pending"
+    posting.run_safety_pipeline.assert_not_called()
+    external[1].assert_not_called()
+    external[0].write_state.assert_not_called()
+
+    # Aliases and a valid copy each describe the same receipt.
+    bot_state["publish_ledger"].pop("confirmed-5")
+    assert not posting._automatic_daily_cap_reached(bot_state, now)
+    bot_state["publish_ledger"]["confirmed-5"] = known["confirmed-5"]
+    # The same receipt already accounted for by a valid copy uses one slot.
+    bot_state["publish_ledger"].pop("confirmed-5")
+    bot_state["publish_ledger"]["valid-counterpart"] = {
+        **bad, "confirmed_at": "2026-12-09T03:00:01Z",
+    }
+    assert not posting._automatic_daily_cap_reached(bot_state, now)
+    assert not posting._automatic_daily_cap_reached(bot_state, now + timedelta(days=1))
+
+
 def test_sender_memory_uses_frozen_submitted_text_even_if_object_changes(external):
     draft = _draft()
     original = deepcopy(draft)

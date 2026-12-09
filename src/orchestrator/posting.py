@@ -372,8 +372,7 @@ def _reconcile_publish_ledger(bot_state: BotState) -> None:
                 draft["status"] = "posted"
                 draft["publish_outcome"] = "confirmed"
                 draft["tweet_id"] = str(tweet_id)
-                confirmed_at = _publish_clock(row, "confirmed_at")
-                attempted_at = _publish_clock(row, "at")
+                confirmed_at, attempted_at, _ = _receipt_clocks(row)
                 if confirmed_at is not None:
                     draft["posted_at"] = row["confirmed_at"]
                 elif ("phase" not in row and "intent_id" not in row and row.get("confirmed_at") is None
@@ -426,13 +425,12 @@ def _retained_publish_attempts(ledger: object) -> Iterator[dict]:
         yield row
 
 
-def _confirmed_ledger_times(bot_state: BotState) -> Iterator[tuple[Any, datetime]]:
+def _confirmed_ledger_times(ledger: object) -> Iterator[tuple[Any, datetime]]:
     # A confirmed send can outlive its draft or belong to an earlier revision.
-    for row in _retained_publish_attempts(bot_state.get("publish_ledger")):
+    for row in _retained_publish_attempts(ledger):
         if row.get("phase") != "confirmed" or not row.get("tweet_id"):
             continue
-        raw_time = row.get("confirmed_at")
-        confirmed_at = _parse_iso_utc(raw_time) if isinstance(raw_time, str) else None
+        confirmed_at, _, _ = _receipt_clocks(row)
         if confirmed_at is not None:
             yield row["tweet_id"], confirmed_at
 
@@ -445,8 +443,32 @@ def _publish_clock(row: dict, key: str) -> datetime | None:
         return None
 
 
+def _receipt_clocks(row: dict) -> tuple[datetime | None, datetime | None, bool]:
+    attempted = _publish_clock(row, "at")
+    confirmed = _publish_clock(row, "confirmed_at")
+    inverted = attempted is not None and confirmed is not None and confirmed < attempted
+    return (None if inverted else confirmed), attempted, inverted
+
+
+def _canonical_x_id(value: Any) -> str:
+    return value.lstrip("0") if isinstance(value, str) and re.fullmatch(r"[0-9]{1,30}", value) else ""
+
+
+def _confirmed_receipts_on(ledger: object, now: datetime) -> set[str]:
+    return {
+        receipt for value, clock in _confirmed_ledger_times(ledger)
+        if clock.date() == now.date() and clock <= now and (receipt := _canonical_x_id(value))
+    }
+
+
 def _possible_create_clocks(row: dict) -> tuple[datetime | None, datetime | None]:
     phase = row.get("phase")
+    if phase == "confirmed" and row.get("tweet_id"):
+        _, started, inverted = _receipt_clocks(row)
+        if inverted and started is not None:
+            # The retained ID still fences resends. Its earliest credible
+            # local clock is dispatch, and Create can complete before job timeout.
+            return started, min(started, datetime.max.replace(tzinfo=UTC) - _SEND_JOB_TIMEOUT) + _SEND_JOB_TIMEOUT
     if phase not in ("submitted", "unknown"):
         return None, None
     outcome = row.get("delivery_outcome")
@@ -463,9 +485,11 @@ def _recent_possible_create(bot_state: BotState, now: datetime, spacing: timedel
     )
 
 
-def _possible_creates_on(ledger: dict, day: date) -> int:
+def _possible_creates_on(ledger: dict, now: datetime) -> int:
+    day = now.date()
     midnight = datetime.combine(day, datetime.min.time(), UTC)
     count = 0
+    possible_receipts: set[str] = set()
     for row in _retained_publish_attempts(ledger):
         started, unknown_at = _possible_create_clocks(row)
         if ((unknown_at is not None and unknown_at.date() == day)
@@ -473,7 +497,13 @@ def _possible_creates_on(ledger: dict, day: date) -> int:
                     started.date() == day
                     or (unknown_at is None and timedelta(0) < midnight - started <= _SEND_JOB_TIMEOUT)
                 ))):
-            count += 1
+            if row.get("phase") == "confirmed":
+                if receipt := _canonical_x_id(row.get("tweet_id")):
+                    possible_receipts.add(receipt)
+            else:
+                count += 1
+    if possible_receipts:
+        count += len(possible_receipts - _confirmed_receipts_on(ledger, now))
     return count
 
 
@@ -487,7 +517,7 @@ def _last_posted_at(bot_state: BotState):
             posted_at = _publish_clock(draft, "undated_receipt_spacing_at")
         if posted_at is not None and (last_post is None or posted_at > last_post):
             last_post = posted_at
-    for _, confirmed_at in _confirmed_ledger_times(bot_state):
+    for _, confirmed_at in _confirmed_ledger_times(bot_state.get("publish_ledger")):
         if last_post is None or confirmed_at > last_post:
             last_post = confirmed_at
     return last_post
@@ -526,17 +556,8 @@ def _automatic_confirmed_slots_remaining(bot_state: BotState, now: datetime) -> 
         return 0
     # Confirmations can survive a lost aggregate counter. The two sources
     # overlap, so use the larger count instead of adding them.
-    receipt_ids: set[str] = set()
-    for tweet_id, confirmed_at in _confirmed_ledger_times(bot_state):
-        if confirmed_at.date() != current_day or confirmed_at > now:
-            continue
-        if isinstance(tweet_id, str) and re.fullmatch(r"[0-9]{1,30}", tweet_id):
-            canonical_id = tweet_id.lstrip("0")
-            if canonical_id:
-                receipt_ids.add(canonical_id)
-                if len(receipt_ids) >= _AUTOMATIC_DAILY_CAP:
-                    return 0
-    return _AUTOMATIC_DAILY_CAP - max(counter, len(receipt_ids))
+    receipt_ids = _confirmed_receipts_on(bot_state.get("publish_ledger"), now)
+    return max(0, _AUTOMATIC_DAILY_CAP - max(counter, len(receipt_ids)))
 
 
 def _automatic_confirmed_cap_outlasts(bot_state: BotState, now: datetime, deadline: datetime) -> bool:
@@ -551,11 +572,11 @@ def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:
     if remaining <= 0:
         return True
     ledger = _publish_ledger(bot_state)
-    if _possible_creates_on(ledger, now.date()) < remaining:
+    if _possible_creates_on(ledger, now) < remaining:
         return False
     # Use the same attempt reconciliation as storage. A duplicate or a
     # superseded possible Create does not reserve a second slot.
-    return _possible_creates_on(_merge_publish_ledger({}, ledger), now.date()) >= remaining
+    return _possible_creates_on(_merge_publish_ledger({}, ledger), now) >= remaining
 
 
 def _automatic_pacing_hold(bot_state: BotState, now: datetime, spacing: timedelta) -> str | None:
