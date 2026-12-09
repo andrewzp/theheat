@@ -228,9 +228,12 @@ def review_target(draft: dict) -> bool:
     review = draft.get("review_context")
     writer = review.get("two_bot") if isinstance(review, dict) else None
     bundle = writer.get("bundle") if isinstance(writer, dict) else None
+    raw = bundle.get("raw_signal_dump") if isinstance(bundle, dict) else None
+    evidence = raw.get("evidence") if isinstance(raw, dict) else None
     return (draft.get("type") == KIND or draft.get("event_id") == EVENT_ID
             or isinstance(review, dict) and REFERENCE_KEY in review
-            or isinstance(bundle, dict) and bundle.get("signal_kind") == KIND)
+            or isinstance(bundle, dict) and (bundle.get("signal_kind") == KIND or bundle.get("event_id") == EVENT_ID)
+            or isinstance(evidence, dict) and evidence.get("source_product") == SOURCE_KEY)
 
 
 def verify_draft_review(authority, connection, draft: dict, *, now: datetime) -> datetime:

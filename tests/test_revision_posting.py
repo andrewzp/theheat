@@ -74,6 +74,47 @@ def _automatic_outcome(capsys):
     return dict(field.split("=", 1) for field in line.split())
 
 
+@pytest.mark.parametrize("mode", ["direct_manual", "direct_auto", "queued_manual", "due_auto"])
+@pytest.mark.parametrize("family", ["hko_daily_minimum_record", "hko_daily_warm_low"])
+@pytest.mark.parametrize("marker", ["kind", "event", "reference", "bundle", "bundle_event", "source_product"])
+def test_review_only_hong_kong_drafts_hold_before_the_sender(external, monkeypatch, mode, family, marker):
+    from src.commands import hko_comparison_generation as comparison, hko_daily_generation as daily
+
+    binding = "auto" if mode.endswith("auto") else "manual"
+    draft = _draft(binding)
+    source = daily if family == daily.KIND else comparison
+    event = daily.EVENT_ID if source is daily else comparison.EVENT_PREFIX + "2026-12-08"
+    bundle = draft["review_context"]["two_bot"]["bundle"]
+    if marker == "kind":
+        draft["type"] = family
+    elif marker == "event":
+        draft["event_id"] = event
+    elif marker == "reference":
+        draft["review_context"][source.REFERENCE_KEY] = {"report_sha256": "1" * 64}
+    elif marker == "bundle_event":
+        bundle["event_id"] = event
+    elif marker == "source_product":
+        bundle["raw_signal_dump"] = {"evidence": {"source_product": source.SOURCE_KEY}}
+    else:
+        bundle["signal_kind"] = family
+    draft = bind_reviewed_draft(draft, binding, "intent_current" if binding == "manual" else None)
+    state = _state(draft)
+    if mode == "due_auto":
+        posting.process_due_drafts(state)
+    elif mode == "queued_manual":
+        monkeypatch.setenv("DRAFT_ID", draft["id"])
+        monkeypatch.setenv("TWEET_TEXT", draft["text"])
+        monkeypatch.setenv("PUBLISH_INTENT_ID", "intent_current")
+        posting.run_manual_tweet(state)
+    else:
+        assert posting.post_approved(draft, state) == "failed"
+    assert draft["post_error"] == "This Hong Kong Observatory report is available for local review only."
+    assert state["publish_ledger"] == {}
+    posting.run_safety_pipeline.assert_not_called()
+    external[0].write_state.assert_not_called()
+    external[1].assert_not_called()
+
+
 def test_automatic_outcome_separates_waiting_and_unscheduled_drafts(external, capsys):
     future = _draft("auto")
     future["auto_approve_at"] = "2100-01-01T00:00:00Z"

@@ -53,6 +53,8 @@ def _current_manual_report(draft, *, live):
 def _current_nws_source(draft, *, live, bot_state=None):
     # The supplied-warning seam has no implicit URL lookup. Without its owner's
     # independently current input this family stops before paid safety/transport.
+    from src.commands.hko_comparison_generation import review_target as hko_comparison_review
+    from src.commands.hko_daily_generation import review_target as hko_daily_review
     from src.editorial.nhc_advisory_runtime import current_advisory_source
     from src.editorial.warning_runtime import current_warning_source
     from src.two_bot.intern.nwps_forecast import current_nwps_forecast
@@ -61,6 +63,8 @@ def _current_nws_source(draft, *, live, bot_state=None):
                           nws_completed_rainfall, nwps_observed_stage, regional_observations)
     from src.editorial.coastal_copy import current_draft_hold as coastal_draft_hold
 
+    if isinstance(draft, dict) and (hko_daily_review(draft) or hko_comparison_review(draft)):
+        return "hko_daily_review_only"
     if nwps_observed_stage.review_only(draft):
         return "nwps_observed_stage_review_only"
     calendar_hold = _current_calendar_automatic(draft, bot_state)
@@ -183,6 +187,10 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
     draft["approval_mode"] = "manual"
     if reason == "nwps_observed_stage_review_only":
         draft["post_error"] = "This gauge comparison is available for review only."
+        _touch_draft(draft)
+        return
+    if reason == "hko_daily_review_only":
+        draft["post_error"] = "This Hong Kong Observatory report is available for local review only."
         _touch_draft(draft)
         return
     source_names: dict[object, str] = {"official_warning": "Official warning", "nhc_advisory": "NHC advisory",
