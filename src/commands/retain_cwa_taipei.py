@@ -16,19 +16,18 @@ import zlib
 
 from src.commands.preview_ingress import safe_environment, strict_json
 from src.commands.schema import CommandError, utc_datetime, utc_text
+from src.data.cwa_capture import CATALOG, FILE_HOST, GATEWAY_HOST, MAX_SOURCE, PRODUCT, CwaCaptureError, capture_public
 from src.evaluation.file_boundary import FileBoundaryError, read_regular
 from src.storage.postgres_projection import ProjectionError
 from src.storage.retained_reports import MAX_ARTIFACT, ReportError, RetainedReportSession, TIME_KEYS, require, sha
 
-CATALOG = "https://data.gov.tw/dataset/9206"
 LICENSE = "https://data.gov.tw/en/license"
-PRODUCT = "C-B0024-001"
 PUBLISHER = "Taiwan Central Weather Administration"
 STATION = "466920"
 ZONE = ZoneInfo("Asia/Taipei")
-MAX_SOURCE = 16 * 1024 * 1024
 ARCHIVE = dict(version=1, encoding="gzip-base64", catalog=CATALOG, product=PRODUCT, license=LICENSE)
 REVIEW_LIMIT = "Local review cutoff: "
+CLAIM_ID = "taipei-december-highs"
 
 
 def _capture(raw: bytes, receipt: dict) -> datetime:
@@ -41,8 +40,8 @@ def _capture(raw: bytes, receipt: dict) -> datetime:
         raise ReportError("cwa_capture_origin")
     first, final = requests
     require(all(type(row.get("status")) is int for row in requests)
-            and (first.get("host"), first.get("status")) == ("opendata.cwa.gov.tw", 302)
-            and (final.get("host"), final.get("status")) == ("cwaopendata.s3.ap-northeast-1.amazonaws.com", 200),
+            and (first.get("host"), first.get("status")) == (GATEWAY_HOST, 302)
+            and (final.get("host"), final.get("status")) == (FILE_HOST, 200),
             "cwa_capture_origin")
     require(0 < len(raw) <= MAX_SOURCE and type(receipt.get("body_bytes")) is int
             and len(raw) == receipt["body_bytes"]
@@ -138,8 +137,47 @@ def recover_capture(packet: bytes) -> bytes:
         raise ReportError("cwa_archive_unreadable") from exc
 
 
+def _retained_cutoff(prior: dict) -> datetime:
+    require(prior["source_url"] == CATALOG and prior["publisher"] == PUBLISHER and len(prior["claims"]) == 1
+            and prior["claims"][0]["claim_id"] == CLAIM_ID and prior["limits"]
+            and prior["limits"][-1].startswith(REVIEW_LIMIT), "cwa_predecessor_identity")
+    return utc_datetime(prior["limits"][-1].removeprefix(REVIEW_LIMIT))
+
+
+def _reread(session: RetainedReportSession, lineage: str, raw: bytes, expected_head: str | None, operation_id: str,
+            *, start: datetime, expires: datetime, clock: Callable[[], datetime]) -> dict | None:
+    try:
+        receipt, prior = session.read_current(lineage)
+    except ReportError as error:
+        if str(error) != "report_not_found":
+            raise
+        require(expected_head is None, "report_head_changed")
+        return None
+    retained_cutoff = _retained_cutoff(prior)
+    cutoff = min(expires, retained_cutoff)
+    _, _, current_archive = session.read_artifact(prior["artifact_refs"][0])
+    if recover_capture(current_archive) != raw:
+        require(receipt.canonical_sha256 == expected_head, "report_head_changed")
+        return None
+    result = dict(lineage_id=lineage, report_sha256=receipt.canonical_sha256, status="unchanged")
+    if expected_head is not None and expected_head != receipt.canonical_sha256:
+        require(prior["previous_report_sha256"] == expected_head, "report_head_changed")
+        require(expires == retained_cutoff, "report_operation_conflict")
+        # Let the existing operation journal verify the exact prior inputs.
+        # An unrelated operation still hits the head fence before any append.
+        result = session.retain_revision(prior, expected_head=expected_head, operation_id=operation_id)
+        require(result["report_sha256"] == receipt.canonical_sha256, "report_operation_conflict")
+    finish = clock()
+    require(finish >= start, "cwa_capture_clock")
+    reference = None
+    if finish < cutoff and not prior["claims"][0]["holds"]:
+        reference = dict(lineage_id=lineage, report_sha256=receipt.canonical_sha256,
+                         episode_reference=None, review_until=utc_text(cutoff))
+    return result | dict(current_report=reference)
+
+
 def retain(authority, raw: bytes, receipt: dict, *, expected_head: str | None, operation_id: str, review_until: str,
-           clock: Callable[[], datetime]) -> dict:
+           clock: Callable[[], datetime], reread_current: bool = False) -> dict:
     """Admit one bounded source edition as evidence for review by the local operator."""
     safe_environment()
     require(authority.environment == "local", "cwa_review_local_only")
@@ -148,15 +186,19 @@ def retain(authority, raw: bytes, receipt: dict, *, expected_head: str | None, o
         sha(expected_head)
     captured = _capture(raw, receipt)
     issued, observed_day, latest_high, streak = _taipei_window(raw)
-    require(bool(streak) or expected_head is not None, "cwa_no_complete_december_streak")
     lineage = f"cwa:taipei-december-highs:{observed_day}"
     expires = min(datetime.combine(issued.date() + timedelta(days=1), time.min, tzinfo=ZONE), utc_datetime(review_until))
     start = clock()
     require(issued <= captured <= start < expires, "cwa_capture_stale_or_future")
+    session = RetainedReportSession(authority.projections)
+    if reread_current:
+        unchanged = _reread(session, lineage, raw, expected_head, operation_id, start=start, expires=expires, clock=clock)
+        if unchanged is not None:
+            return unchanged
+    require(bool(streak) or expected_head is not None, "cwa_no_complete_december_streak")
     archive = _encode_capture(raw, captured)
     require(recover_capture(archive) == raw, "cwa_archive_round_trip")
 
-    session = RetainedReportSession(authority.projections)
     source_meta = dict(source_url=CATALOG, retrieved_at=utc_text(captured))
     original = session.retain_artifact(archive, declared_sha256=sha256(archive).hexdigest(),
         metadata=dict(source_meta, media_type="application/json", original_artifact_id=None, extraction=None))
@@ -177,7 +219,7 @@ def retain(authority, raw: bytes, receipt: dict, *, expected_head: str | None, o
                else f"Latest completed Taipei station maximum: {latest_high}°C. The previous streak is withdrawn.")
     quantity = (dict(value=len(streak), unit="days", operator="derived", scope="period_total") if streak
                 else dict(value=latest_high, unit="°C", operator="reported", scope="unknown"))
-    claim = dict(claim_id="taipei-december-highs", kind="source_reported_observation",
+    claim = dict(claim_id=CLAIM_ID, kind="source_reported_observation",
         summary=summary,
         anchors=[dict(artifact_id=extracted.snapshot_id, content_sha256=sha256(text).hexdigest(),
                       start=0, end=len(text), text=excerpt)],
@@ -202,12 +244,9 @@ def retain(authority, raw: bytes, receipt: dict, *, expected_head: str | None, o
         # Exact operation retries return before this callback.
         if expected_head is not None:
             _, prior = session.read_current(lineage, expected_head)
-            require(prior["source_url"] == CATALOG and prior["publisher"] == PUBLISHER and len(prior["claims"]) == 1
-                    and prior["claims"][0]["claim_id"] == claim["claim_id"], "cwa_predecessor_identity")
+            require(expires <= _retained_cutoff(prior), "cwa_review_deadline_extended")
             previous = utc_datetime(prior["claims"][0]["times"]["issued_at"]["utc"])
             require(previous < issued, "cwa_publisher_edition_not_newer")
-            require(prior["limits"] and prior["limits"][-1].startswith(REVIEW_LIMIT), "cwa_predecessor_identity")
-            require(expires <= utc_datetime(prior["limits"][-1].removeprefix(REVIEW_LIMIT)), "cwa_review_deadline_extended")
         require(start <= clock() < expires, "cwa_capture_stale_or_future")
 
     result = session.retain_revision(document, expected_head=expected_head, operation_id=operation_id,
@@ -221,20 +260,38 @@ def main() -> int:
     from src.commands.postgres_authority import PostgresCommandAuthority
 
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("source", "receipt", "socket-directory", "database", "user", "operation-id", "review-until"):
+    for option in ("socket-directory", "database", "user", "operation-id", "review-until"):
         parser.add_argument("--" + option, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--source", help="Use a retained official source file with --receipt")
+    mode.add_argument("--fetch-current", action="store_true", help="Retrieve the official public file once")
+    parser.add_argument("--receipt")
     parser.add_argument("--database-port", type=int, required=True)
     parser.add_argument("--expected-head")
     args = parser.parse_args()
+    if args.fetch_current == bool(args.receipt):
+        parser.error("--source requires --receipt; --fetch-current obtains its own receipt")
     try:
         safe_environment()
-        raw = read_regular(args.source, MAX_SOURCE)
-        receipt = strict_json(read_regular(args.receipt, 8192))
+        require(str(UUID(args.operation_id)) == args.operation_id, "cwa_operation_id")
+        if args.expected_head is not None:
+            sha(args.expected_head)
+        def clock() -> datetime:
+            return datetime.now(UTC)
+
+        require(clock() < utc_datetime(args.review_until), "cwa_capture_stale_or_future")
         authority = PostgresCommandAuthority(socket_directory=args.socket_directory, database=args.database,
                                              port=args.database_port, user=args.user, environment="local")
+        if args.fetch_current:
+            raw, receipt = capture_public(clock=clock)
+        else:
+            raw = read_regular(args.source, MAX_SOURCE)
+            receipt = strict_json(read_regular(args.receipt, 8192))
         result = retain(authority, raw, receipt, expected_head=args.expected_head, operation_id=args.operation_id,
-                        review_until=args.review_until, clock=lambda: datetime.now(UTC))
-    except (ReportError, ProjectionError, FileBoundaryError, CommandError) as exc:
+                        review_until=args.review_until, clock=clock, reread_current=args.fetch_current)
+        if args.fetch_current:
+            result["capture"] = receipt
+    except (ReportError, ProjectionError, FileBoundaryError, CommandError, CwaCaptureError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     except (OSError, ValueError, TypeError, KeyError):

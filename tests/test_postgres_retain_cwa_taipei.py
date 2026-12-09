@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from src.commands import retain_cwa_taipei as intake
+from src.storage.postgres_projection import SCHEMA
 from src.storage.retained_reports import ReportError, RetainedReportSession
 from tests.test_postgres_preview_command_ingress import cluster as cluster, database as database, preview as preview
 
@@ -147,4 +148,54 @@ def test_report_correction_and_idempotency(preview):
     )
     unavailable, = authority.report_projection(now=NOW)["reports"]
     assert unavailable["development_status"] == "unavailable" and unavailable["claims"] == []
+    assert authority.read() == (0, initial)
+
+
+def test_public_reread_does_not_retain_or_renew_an_edition(preview):
+    _, authority, initial, _, _, _, _ = preview
+    raw, proof = capture(product())
+    first = intake.retain(authority, raw, proof, expected_head=None, operation_id=str(uuid4()),
+                          review_until=REVIEW_UNTIL, clock=lambda: NOW, reread_current=True)
+
+    def version_count():
+        with authority.projections._connection() as connection:
+            return connection.execute(f"SELECT count(*) FROM {SCHEMA}.versions").fetchone()[0]
+
+    versions = version_count()
+    later_proof = proof | {"completed_utc": "2030-12-09T06:00:01Z"}
+    reused = intake.retain(authority, raw, later_proof, expected_head=None, operation_id=str(uuid4()),
+                           review_until="2030-12-09T13:00:00Z", clock=lambda: NOW + timedelta(minutes=1),
+                           reread_current=True)
+    assert reused["status"] == "unchanged" and reused["report_sha256"] == first["report_sha256"]
+    assert reused["current_report"] == first["current_report"]
+    expired = intake.retain(authority, raw, later_proof, expected_head=None, operation_id=str(uuid4()),
+                            review_until="2030-12-09T13:00:00Z", clock=lambda: NOW + timedelta(hours=5),
+                            reread_current=True)
+    assert expired["status"] == "unchanged" and expired["current_report"] is None
+    assert expired["report_sha256"] == first["report_sha256"]
+    assert version_count() == versions and authority.read() == (0, initial)
+
+
+def test_public_correction_retry_recovers_recorded_operation(preview):
+    _, authority, initial, _, _, _, _ = preview
+    doc = product()
+    raw, receipt = capture(doc)
+
+    def keep(data, proof, head, op):
+        return intake.retain(authority, data, proof, expected_head=head, operation_id=op,
+                             review_until=REVIEW_UNTIL, clock=lambda: NOW, reread_current=True)
+
+    first = keep(raw, receipt, None, str(uuid4()))
+    head = first["report_sha256"]
+    daily(doc)[-1]["Maximum"] = "31.2"
+    doc["cwaopendata"]["sent"] = "2030-12-09T13:30:00+08:00"
+    updated, updated_proof = capture(doc, "2030-12-09T05:32:01Z")
+    operation = str(uuid4())
+    result = keep(updated, updated_proof, head, operation)
+    later = updated_proof | {"completed_utc": "2030-12-09T05:34:01Z"}
+    replay = keep(updated, later, head, operation)
+    assert replay["sequence"] == 2 and replay["current_report"] == result["current_report"]
+    assert replay["report_sha256"] == result["report_sha256"]
+    with pytest.raises(ReportError, match="report_head_changed"):
+        keep(updated, later, head, str(uuid4()))
     assert authority.read() == (0, initial)

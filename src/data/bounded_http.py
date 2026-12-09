@@ -247,14 +247,14 @@ class BoundedTransport:
 
     # -- public GET -----------------------------------------------------------
 
-    def get(self, url: str) -> Response:
+    def get(self, url: str, *, redirect_policy: Callable[[int, str, str], bool] | None = None) -> Response:
         """One logical GET: bounded retries and redirects, all counted physically."""
         if not self.allowed(url):
             raise ValueError("bounded_http_origin_refused")
         retries = 0
         while True:
             try:
-                return self._follow(url)
+                return self._follow(url, redirect_policy)
             except TransportOutcome as outcome:
                 if not outcome.retryable or retries >= self.limits.max_retries:
                     raise
@@ -308,7 +308,7 @@ class BoundedTransport:
             if self._cancel.wait(min(left, self._poll)):
                 raise TransportStop("cancelled")
 
-    def _follow(self, url: str) -> Response:
+    def _follow(self, url: str, redirect_policy: Callable[[int, str, str], bool] | None = None) -> Response:
         current, hops = url, 0
         while True:
             status, headers, body, transfer = self._exchange(current)
@@ -318,7 +318,7 @@ class BoundedTransport:
                 if not location or hops > self.limits.max_redirects:
                     raise TransportOutcome("redirect_refused", status=status)
                 target = urljoin(current, location)
-                if not self.allowed(target):
+                if not self.allowed(target) or (redirect_policy is not None and not redirect_policy(status, current, target)):
                     raise TransportOutcome("redirect_refused", status=status)
                 self.counters["redirects"] += 1
                 current = target
