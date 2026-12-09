@@ -83,7 +83,7 @@ def test_ordinary_alerts_retains_review_only_receipt(monkeypatch, fresh_state, c
     calls_fail = True
     failure, = collect("failed")
     assert failure["status"] == "degraded" and cwa.SOURCE_KEY not in failure["details"]
-    assert failure["note"] == "cwa_capture_malformed"
+    assert failure["note"] == "cwa_capture_redirect_refused"
     assert collect("same-failed-window", persist=False) == [] and len(requests) == 3
     assert not fresh_state["drafts"] and not fresh_state.get("publish_ledger")
 

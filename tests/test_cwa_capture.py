@@ -87,7 +87,7 @@ def test_unexpected_final_origin_cannot_issue_a_receipt(monkeypatch):
 @pytest.mark.parametrize(("status", "location", "reason"), [
     (302, f"https://{cwa.GATEWAY_HOST}/different-product", "cwa_capture_redirect_refused"),
     (307, FILE, "cwa_capture_redirect_refused"),
-    (302, "https://[malformed", "cwa_capture_malformed"),
+    (302, "https://[malformed", "cwa_capture_redirect_refused"),
 ])
 def test_redirect_is_rejected_before_a_second_provider_request(monkeypatch, status, location, reason):
     sent = []

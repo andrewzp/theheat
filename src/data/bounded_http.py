@@ -317,7 +317,10 @@ class BoundedTransport:
                 hops += 1
                 if not location or hops > self.limits.max_redirects:
                     raise TransportOutcome("redirect_refused", status=status)
-                target = urljoin(current, location)
+                try:
+                    target = urljoin(current, location)
+                except ValueError:
+                    raise TransportOutcome("redirect_refused", status=status) from None
                 if not self.allowed(target) or (redirect_policy is not None and not redirect_policy(status, current, target)):
                     raise TransportOutcome("redirect_refused", status=status)
                 self.counters["redirects"] += 1

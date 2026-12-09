@@ -817,7 +817,7 @@
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
     "src/data/awc_observed.py": "fb29227adf4da6c41a738a7b741a26a3eded4ad56969c6b59b7ebd4d482c56d4",
-    "src/data/bounded_http.py": "52a3ecdbecc2a3bfd479174ef9306e16518b6e69eb0447b05cbba2ddc0659ee2",
+    "src/data/bounded_http.py": "295eb558cc4d270e29e968084b0cabdbaf31908862b42d3c3a1f3b56d770ad89",
     "src/data/c3s_daily_record.py": "d3218851cbd880101e0d1956ffb6beffc8eecd837f64d3e0575aa559f9348f47",
     "src/data/c3s_monthly.py": "babc1416c324b4edda24bdd0a7bd7a8a39ceda2bee7bf826ae4b5f54302d16c1",
     "src/data/climate_indices.py": "ee020029a91261d26ece8dd5ed27859b963e8cc8321d27c51afdce6ce3dc74d7",
@@ -919,5 +919,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "4fb0bb764bfbeb29c9b61f422bb6f89444ce7b314a85df306c52cecc69b57000"
+  "registry_sha256": "c7fca33993e9f37ff9298b201936f364699d7b441e85d12d4f668843a551d177"
 }
