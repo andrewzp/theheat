@@ -34,12 +34,21 @@ test("report options use an unambiguous reported place and fall back to exact li
 
 test("report command is exact references only and cannot carry claims or verdicts", () => {
   const report = { lineage_id: "fixture:report", report_sha256: "a".repeat(64), expected_policy_sha256: "b".repeat(64),
-    episode_reference: null, facts: "untrusted", human_reviewed: true, cost: 0 }
+    episode_reference: null, review_until: "2026-10-11T12:30:00Z", facts: "untrusted", human_reviewed: true, cost: 0 }
   const body = reportCommand(report, new Date("2026-10-11T12:00:00Z"))
   assert.equal(body.action, "open_report_evidence")
   assert.deepEqual(body.targets, [])
   assert.deepEqual(Object.keys(body.payload).sort(), ["episode_reference", "expected_policy_sha256", "lineage_id", "report_sha256"])
   assert.equal(body.expires_at, "2026-10-11T13:00:00.000Z")
+})
+
+test("expired evidence shows the retained source and requires a new source check", () => {
+  const report = { source_label: "Invented gauge", source_url: "https://example.test/gauge",
+    development_status: "evidence_review_expired", review_until: "2026-10-11T12:30:00Z" }
+  const html = renderToStaticMarkup(createElement(ReportDetail, { report }))
+  assert.match(html, /Recheck the source before opening a current review/)
+  assert.match(html, /<time dateTime="2026-10-11T12:30:00Z">2026-10-11 12:30:00 UTC<\/time>/)
+  assert.match(html, /href="https:\/\/example\.test\/gauge"/)
 })
 
 test("report readback requires the exact submitted command and the same operator", async () => {

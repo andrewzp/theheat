@@ -1,7 +1,7 @@
 """Invented retained reports; actual local PG and current P20 story consumer."""
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import hashlib
 from types import SimpleNamespace
 from uuid import uuid4
@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from src.commands import postgres_report_development as domain
-from src.commands.schema import Principal
+from src.commands.schema import Principal, utc_text
 from src.editorial.policy import current_editorial_policy
 from src.editorial.report_development import prepare_report_development, resolve_story_context
 from src.state_schema import BotState
@@ -138,6 +138,59 @@ def test_report_kinds_open_without_sensor_or_draft_mutation(repository, kind):
     view = domain.projection(authority, now=NOW)
     assert len(view["reports"]) == 1 and view["reports"][0]["development_status"] == "evidence_review_required"
     assert view["reports"][0]["claims"][0]["quantity"]["scope"] == "cumulative"
+
+
+def test_report_review_deadline_keeps_historical_claims_and_holds_current_episode(repository):
+    repo = repository[1]
+    _, _, head, _ = retained(repo)
+    _, physical_head, _, _ = episodes_fixture.seed(repo)
+    episode = dict(episode_id=episodes_fixture.EPISODE, revision_sha256=physical_head, claim_id="claim1")
+    authority, config = authority_fixture(repo, head, episode)
+    deadline = NOW + timedelta(minutes=5)
+    config["current_reports"][0]["review_until"] = utc_text(deadline)
+    command = command_fixture(head, episode)
+    actor = Principal("fixture-editor", "editor", "fixture-session")
+    with repo._connection(writing=True) as c:
+        repo._validate(c)
+        outcome = domain.prepare(authority, c, {}, command, actor, now=NOW, editorial_policy=current_editorial_policy()).outcome
+    current = domain.projection(authority, now=deadline - timedelta(microseconds=1))["reports"][0]
+    expired = domain.projection(authority, now=deadline)["reports"][0]
+    assert current["development_status"] == "evidence_review_required" and current["development"]["current"]
+    assert current["related_story"]["association_status"] == "source_identity_reference_only"
+    assert expired["development_status"] == "evidence_review_expired" and not expired["development"]["current"]
+    assert expired["review_until"] == utc_text(deadline) and expired["related_story"] is None
+    assert expired["claims"] == current["claims"] and expired["development"]["item_sha256"] == outcome["item_sha256"]
+    assert expired["reference_review"] == current["reference_review"]
+    with repo._connection(writing=True) as c:
+        with pytest.raises(ReportError, match="report_review_expired"), c.transaction():
+            domain.prepare(authority, c, {}, command, actor, now=deadline, editorial_policy=current_editorial_policy())
+        assert domain._latest(c, command.payload["lineage_id"])[1]["sequence"] == 1
+
+
+@pytest.mark.parametrize("review_until", [None, "2026-10-11T12:30:00+00:00", "2026-02-30T12:00:00Z"])
+def test_report_review_deadline_requires_exact_utc_configuration(review_until):
+    config = dict(current_reports=[dict(lineage_id="fixture:report1", report_sha256="a"*64,
+                                        episode_reference=None, review_until=review_until)], decision_refs=[])
+    authority = SimpleNamespace(environment="local", report_configuration=lambda: config)
+    with pytest.raises(ReportError, match="report_configuration_invalid"):
+        domain.configuration(authority)
+
+
+def test_report_declines_when_deadline_passes_after_preparation(repository):
+    repo = repository[1]
+    _, _, head, _ = retained(repo)
+    authority, config = authority_fixture(repo, head)
+    deadline = NOW + timedelta(minutes=5)
+    config["current_reports"][0]["review_until"] = utc_text(deadline)
+    clock = iter([NOW, deadline])
+    command = command_fixture(head)
+    actor = Principal("fixture-editor", "editor", "fixture-session")
+    with repo._connection(writing=True) as c:
+        repo._validate(c)
+        with pytest.raises(ReportError, match="report_review_expired"), c.transaction():
+            domain.prepare(authority, c, {}, command, actor, now=NOW, editorial_policy=current_editorial_policy(),
+                           clock_now=lambda: next(clock))
+        assert domain._latest(c, command.payload["lineage_id"]) is None
 
 
 def test_review_status_needs_trusted_actual_decision_not_caller_label(repository):

@@ -75,7 +75,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/job_authority.py": "3fe36818c30ce537b98b5bd622e7863ba576e53a1dd6f8f1238d918d6feb8975",
     "src/commands/media_journal.py": "286d22f43bf37fb0f4fdf640345c06fcf11def6bd6223dc199b5bcee338312f9",
     "src/commands/nws_rainfall_generation.py": "c030e728657cde39f800f2367359f4262a3d1f73806ceb2d53c4e5b674a125af",
-    "src/commands/postgres_authority.py": "0af980a9585dbb131808868bbc5a84f7c940c7df21515ec0792c7a3357152b56",
+    "src/commands/postgres_authority.py": "3f554f89c4c6f7437de8f6d1a465ddb6b0e13d77aec6b48fe67d763f82382980",
     "src/commands/postgres_batch_results.py": "3fc0201e0b2f8f1c9a2670d2d6e94f4bcf9d6e0738c8df8cda55e7469dd7a1a5",
     "src/commands/postgres_candidate_admission.py": "2f286b1dd4a776b9e33df20e044600dd7d4ce9c60a3152dc371842a31a4f9f97",
     "src/commands/postgres_check_observations.py": "1bc106b92c74b66fa337e1fda3ac41269fa39fac977610a750e03fd27f34e2b2",
@@ -90,7 +90,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/postgres_media.py": "653e260f94841b0fbc7f16d457c810cbd520834c93e5117cf30026bdf8309171",
     "src/commands/postgres_media_commands.py": "e7a115fe423e35c130df4648be2d8634161edfa1f36078082b29f4484f4e67bd",
     "src/commands/postgres_published_media.py": "bf34d53dd3b52cb00b81542d864787b056943e64ec5c1ccaa652876d5083143c",
-    "src/commands/postgres_report_development.py": "2aecabfbb2c5599c335115bf01352c68ef84c82ada8e47dcd4a8b55f3408a0b9",
+    "src/commands/postgres_report_development.py": "9e39e8836f2c0bed0283f4de875baa2f7f72ad2281813475e1d979c8a40503e0",
     "src/commands/postgres_revision_checks.py": "9d26a9cf758eed57f156d817df6b35420e8fd387bbd79fac0fd58e0b072ad4b4",
     "src/commands/postgres_source_results.py": "07891ec8f1a38c3d3f96650990e000fef7d1ab3c4122c70a624ea319cf0bac32",
     "src/commands/postgres_sourced_generation.py": "c1b262d7e473e5e6e1d880c8cb660315b9e2cb7b1cfbaef42353c0fa1dfc8249",
@@ -99,7 +99,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/postgres_synchronous_generation.py": "0b09e29fc123b02945127db109fa1da4cf8c914db7c3969aee11d3f3cc5dcec1",
     "src/commands/prepare_nws_rainfall.py": "8ad984f06e93ae21266d07310187bf74976a44e3076bdf903ab3b66a46879234",
     "src/commands/preview_delivery_worker.py": "d7d2da6aa6ccfd99a4bd5f067ea9d13a67284d72271e6289e7602957ac11be89",
-    "src/commands/preview_ingress.py": "f187a702e107311f8bfa0318a6b205efb9180f08c7de11786475ae2c5ef6bba1",
+    "src/commands/preview_ingress.py": "4ecc4a813134dbd85949ca974b3d8eb4072c9a1aa10210ce4537f3ec8e4e6eba",
     "src/commands/preview_media_worker.py": "ec25dd0b47ecc74935b3e996f1cafba73935b993b7e9756e339a72d35507daa7",
     "src/commands/preview_worker.py": "3173daeef9466a8c61112303b19859587d3d0f3f139c93f6ef06772e3196d302",
     "src/commands/recovery_provenance.py": "a97bb93451bfba12cd112c21ac63265b738c6c581ded4e0a1a5439db323823b2",
@@ -367,5 +367,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "290513c02d1f615a277037cc6f4f2d51e3d3cf326e01dc88c6fe3e20c34dcd75"
+  "source_sha256": "308b5fcc464404b19cf92a388e5292ed32658ec405fa593ba87159fb298c6c39"
 }

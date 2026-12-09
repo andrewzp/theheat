@@ -442,9 +442,9 @@ class PostgresCommandAuthority:
         self.report_configuration = load_configuration
         reports.configuration(self)
 
-    def report_projection(self, *, now: datetime) -> dict:
+    def report_projection(self, *, now: datetime | None = None) -> dict:
         from src.commands import postgres_report_development as reports
-        return reports.projection(self, now=_clock(now))
+        return reports.projection(self, now=_clock(now), clock_now=lambda: _clock(now))
 
     def initialize_synchronous_checks(self, *, now: datetime) -> None:
         from src.commands import postgres_sync_checks as sync
@@ -923,7 +923,7 @@ class PostgresCommandAuthority:
                             from src.commands.reducer import Reduction
                             with c.transaction(), reports.expected_domain_failures():
                                 report_transition = reports.prepare(self, c, state, command, actor,
-                                    now=clock, editorial_policy=editorial_policy)
+                                    now=clock, editorial_policy=editorial_policy, clock_now=lambda: _clock(now))
                             reduction = Reduction(state, (), ())
                         elif command.action in EDITOR_MEDIA_ACTIONS:
                             from src.commands import postgres_editor_media as editor_domain

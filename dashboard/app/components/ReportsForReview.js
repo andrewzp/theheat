@@ -5,6 +5,7 @@ import { clearCommandReference, commandRequestSHA, readCommandReference, recover
 import { retainedInstant } from "../../lib/retained-timestamp.js"
 
 const reportClockLimit = BigInt(Number.MAX_SAFE_INTEGER) * 1000n
+const expiredReviewMessage = "The source review window has ended. Recheck the source before opening a current review."
 
 function reportRecoveryKey(subject) {
   const key = recoveryKey(window.location.origin, subject)
@@ -86,7 +87,10 @@ export function ReportDetail({ report }) {
       h("dl", null,
         h("dt", null, "Lineage"), h("dd", null, h("code", { style: { overflowWrap: "anywhere" } }, report.lineage_id)),
         h("dt", null, "Saved revision"), h("dd", null, h("code", { style: { overflowWrap: "anywhere" } }, report.report_sha256)))),
-    h("p", null, "Reported claims — evidence review required. Opening a report does not request a draft."),
+    h("p", null, report.development_status === "evidence_review_expired" ? expiredReviewMessage
+      : "Reported claims — evidence review required. Opening a report does not request a draft."),
+    report.review_until && h("p", null, "Source recheck due ",
+      h("time", { dateTime: report.review_until }, report.review_until.replace("T", " ").replace(/Z$/, " UTC"))),
     report.related_story && h("p", null, "This report refers to a current story’s source identity. Its claims have not been added to the draft evidence."),
     ...(report.claims || []).map(claim => h("article", { key: claim.claim_id, style: { marginTop: 16 } },
       h("h3", null, claim.summary),
@@ -178,9 +182,10 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
   }, [selectedLineage, reports, busy, pending, onSelectionConsumed])
   const report = reports.find(row => row.lineage_id === selected)
   const optionLabels = reportOptionLabels(reports)
+  const canOpenReport = report && !["unavailable", "evidence_review_expired"].includes(report.development_status)
   async function open() {
     if (busy || readOnly || !operatorSubject || pending?.result || pending && !pending.command.payload ||
-        !pending && (!report || report.development_status === "unavailable")) return
+        !pending && !canOpenReport) return
     const command = pending?.command || reportCommand(report)
     setBusy(true)
     try {
@@ -242,6 +247,8 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
         throw new Error("The current report is unavailable. Refresh to confirm the review.")
       } else if (!current) {
         setMessage("This report is no longer listed for review.")
+      } else if (current.development_status === "evidence_review_expired") {
+        setMessage(expiredReviewMessage)
       } else if (!sameReportInput(current, requested) || current.development_status === "evidence_changed_refresh_required") {
         setMessage("This report has changed. Open the current evidence to review it.")
       } else {
@@ -270,7 +277,7 @@ export default function ReportsForReview({ readOnly = false, operatorSubject = "
     h("div", { className: "preview-actions" },
       h("button", { type: "button", className: "btn", style: { minHeight: 44 }, onClick: open,
         disabled: busy || readOnly || !operatorSubject || !!pending?.result || pending && !pending.command.payload ||
-          !pending && (!report || report.development_status === "unavailable") },
+          !pending && !canOpenReport },
         pending && (!pending.command.payload || pending.result) ? "Awaiting report readback" : pending ? "Retry same request" : "Open evidence"),
       h("button", { type: "button", className: "btn", style: { minHeight: 44 }, onClick: refresh, disabled: busy }, "Refresh")),
     h("p", { role: "status", "aria-live": "polite" }, message))

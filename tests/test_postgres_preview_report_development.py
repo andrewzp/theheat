@@ -13,6 +13,7 @@ import pytest
 from src.commands.postgres_authority import PostgresCommandAuthority
 from src.commands.postgres_report_development import private_configuration
 from src.commands.preview_ingress import Operators
+from src.commands.schema import utc_text
 from src.storage.retained_reports import RetainedReportSession
 from tests.test_postgres_preview_command_ingress import (preview as preview, cluster as cluster,
     database as database, clean_environment, http)
@@ -108,10 +109,15 @@ def test_actual_component_http_report_to_separate_consumer(report_preview, tmp_p
     assert len(case["authority"].journal()) == 4
 
 
-@pytest.mark.parametrize("mode", ["role", "policy", "head", "configuration"])
+@pytest.mark.parametrize("mode", ["role", "policy", "head", "configuration", "review_expired"])
 def test_accepted_report_rechecks_current_authority(report_preview, mode):
     case = report_preview
+    if mode == "review_expired":
+        case["config"]["current_reports"][0]["review_until"] = utc_text(datetime.now(UTC) - timedelta(seconds=1))
+        case["path"].write_text(json.dumps(case["config"]))
     current = http(case["port"], "/reports")[1]["reports"][0]
+    if mode == "review_expired":
+        assert current["development_status"] == "evidence_review_expired" and current["claims"]
     command = request(current)
     if mode == "policy":
         command["payload"]["expected_policy_sha256"] = "e"*64
@@ -128,9 +134,41 @@ def test_accepted_report_rechecks_current_authority(report_preview, mode):
         case["session"].retain_revision(changed, expected_head=case["head"], operation_id=str(uuid4()))
     result = case["consume"](command["command_id"])
     assert result["status"] == "rejected"
+    if mode == "review_expired":
+        assert result["code"] == "report_review_expired"
     assert case["authority"].read() == (0, case["initial"])
     with case["authority"].projections._connection() as c:
         assert c.execute("SELECT count(*) FROM theheat_projection.versions WHERE namespace='report-development-v1'").fetchone()[0] == 0
+
+
+def test_http_report_readback_does_not_confirm_a_review_after_its_deadline(report_preview, monkeypatch):
+    from src.commands import postgres_authority
+
+    case = report_preview
+    deadline = datetime.now(UTC) + timedelta(minutes=5)
+    case["config"]["current_reports"][0]["review_until"] = utc_text(deadline)
+    case["path"].write_text(json.dumps(case["config"]))
+    current = http(case["port"], "/reports")[1]["reports"][0]
+    command = request(current)
+    assert http(case["port"], "/commands", method="POST", value=command)[0] == 202
+    opened = case["consume"](command["command_id"])
+    assert opened["status"] == "applied"
+    clock_values = iter([deadline - timedelta(microseconds=1), deadline])
+
+    def sampled_clock(now):
+        assert now is None  # The authenticated HTTP path must take live samples.
+        return next(clock_values)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(postgres_authority, "_clock", sampled_clock)
+        status, payload, _ = http(case["port"], "/reports")
+    assert status == 200 and payload["reviewed_at"] == utc_text(deadline)
+    row = payload["reports"][0]
+    assert row["development_status"] == "evidence_review_expired"
+    assert row["development"] == dict(item_id=opened["report_development"]["item_id"],
+        item_sha256=opened["report_development"]["item_sha256"], opened_at=row["development"]["opened_at"], current=False)
+    assert row["related_story"] is None and row["claims"] == current["claims"]
+    assert case["authority"].read() == (0, case["initial"])
 
 
 def test_report_pending_completed_and_artifacts_survive_fresh_cluster_restore(report_preview, cluster):
