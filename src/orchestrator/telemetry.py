@@ -16,7 +16,7 @@ def _record_source_run(
     started_at: float,
     *,
     status: str,
-    observed: int = 0,
+    observed: int | None = None,
     promoted: int = 0,
     triaged_in: int = 0,
     triaged_out: int = 0,
@@ -38,6 +38,7 @@ def _record_source_run(
         opportunity_metadata: dict = {}
         if metrics_opportunity_day_utc is not None:
             opportunity_metadata["metrics_opportunity_day_utc"] = metrics_opportunity_day_utc
+        observation_metrics = {} if observed is None else {"observed": observed}
         state.record_source_health(
             bot_state,
             source,
@@ -46,7 +47,7 @@ def _record_source_run(
             error_class=error_class or classify_error_class(error),
             metrics={
                 "duration_ms": duration_ms,
-                "observed": observed,
+                **observation_metrics,
                 "promoted": promoted,
                 "triaged_in": triaged_in,
                 "triaged_out": triaged_out,
@@ -64,7 +65,7 @@ def _record_source_run(
         source=source,
         status=status,
         duration_ms=duration_ms,
-        observed=observed,
+        observed=observed if observed is not None else 0,
         promoted=promoted,
         triaged_in=triaged_in,
         triaged_out=triaged_out,

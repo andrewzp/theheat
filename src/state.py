@@ -2451,6 +2451,12 @@ def _nonnegative_int(value: Any) -> int | None:
         return None
 
 
+def _source_health_metric(metric: str, value: Any) -> int | None:
+    if metric == "observed":
+        return value if type(value) is int and value >= 0 else None
+    return _nonnegative_int(value)
+
+
 def _source_health_status(status: str) -> str:
     if status == "partial_failure":
         return "degraded"
@@ -2517,7 +2523,7 @@ def _metrics_opportunity_day(value: Any) -> str | None:
 def _rebuild_source_health(runs: list[SourceHealthRun]) -> SourceHealth:
     health = _empty_source_health()
     cutoff = _source_health_window_cutoff(runs)
-    seen = set()
+    seen: dict[tuple, SourceHealthRun] = {}
     ordered: list[SourceHealthRun] = []
     for run in sorted(runs, key=lambda row: _parse_state_timestamp(row.get("ts"))):
         ts = _format_state_timestamp(run.get("ts"))
@@ -2532,8 +2538,10 @@ def _rebuild_source_health(runs: list[SourceHealthRun]) -> SourceHealth:
         day = _metrics_opportunity_day(run.get("metrics_opportunity_day_utc")) if has_day else None
         key = (ts, status, error_text, error_class_text, has_day, day)
         if key in seen:
+            previous = seen[key]
+            if previous.get("observed") != _source_health_metric("observed", run.get("observed")):
+                previous.pop("observed", None)
             continue
-        seen.add(key)
         entry: SourceHealthRun = {"ts": ts, "status": status}
         if has_day:
             # Preserve an invalid explicit day as an unverifiable sentinel,
@@ -2546,10 +2554,11 @@ def _rebuild_source_health(runs: list[SourceHealthRun]) -> SourceHealth:
         entry_writeable = cast(dict, entry)
         for metric in _SOURCE_HEALTH_METRICS:
             raw_value = run.get(metric)
-            value = _nonnegative_int(raw_value)
-            if value is None or value == 0:
+            value = _source_health_metric(metric, raw_value)
+            if value is None or (value == 0 and metric != "observed"):
                 continue
             entry_writeable[metric] = value
+        seen[key] = entry
         ordered.append(entry)
 
     ordered = ordered[-SOURCE_HEALTH_MAX_RUNS:]
@@ -2618,7 +2627,7 @@ def record_source_health(
         if metrics is None or metric not in metrics:
             continue
         value = metrics.get(metric)
-        coerced = _nonnegative_int(value)
+        coerced = _source_health_metric(metric, value)
         if coerced is None:
             continue
         run_writeable[metric] = coerced

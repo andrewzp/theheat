@@ -61,7 +61,7 @@ def _yield_src(statuses, *, observed=0):
         "skipped": statuses.count("skipped"),
         "total_observed": observed,
         "last_success_ts": "2026-06-04T17:00:00Z",
-        "runs": [{"status": status} for status in statuses],
+        "runs": [{"status": status, "observed": observed if i == 0 else 0} for i, status in enumerate(statuses)],
     }
 
 
@@ -357,6 +357,37 @@ class TestYieldWatch:
         })
 
         assert [row["source"] for row in watched] == ["gdacs"]
+
+    def test_missing_counts_cannot_open_a_zero_observation_alert_or_clear_an_existing_one(self):
+        saved = _yield_src(["success"] * 10)
+        saved["runs"][0].pop("observed")
+        watched = yield_watch_sources({"nws_alerts": saved})
+        [row] = watched
+        assert row["total_observed"] is None
+        assert plan_yield_watch_action(watched, None) is None
+        previous = {"number": 728, "body": YIELD_WATCH_MARKER + "\n- `nws_alerts`: 10 success runs, 0 observed"}
+        action = plan_yield_watch_action(watched, previous)
+        assert action["action"] == "update_yield_watch"
+        assert "observation counts unverified" in action["body"] and "0 recorded results" not in action["body"]
+        unwatched = yield_watch_sources({"reanalysis_anomaly": saved})
+        assert plan_yield_watch_action(unwatched, previous) == {"action": "close_yield_watch", "number": 728}
+
+    def test_collector_telemetry_keeps_omission_distinct_from_an_empty_result(self):
+        from freezegun import freeze_time
+        from src.orchestrator.telemetry import _record_source_run
+
+        state = {}
+        with freeze_time(NOW) as clock:
+            for _ in range(10):
+                _record_source_run(None, state, "reanalysis_anomaly", 0, status="success", promoted=1)
+                _record_source_run(None, state, "nws_alerts", 0, status="success", observed=0)
+                clock.tick(timedelta(minutes=1))
+        watched = yield_watch_sources(state["source_health"])
+        assert [{row["source"]: row["total_observed"]} for row in watched] == [
+            {"nws_alerts": 0}, {"reanalysis_anomaly": None},
+        ]
+        action = plan_yield_watch_action(watched, None)
+        assert "`nws_alerts`" in action["body"] and "`reanalysis_anomaly`" not in action["body"]
 
     def test_yield_watch_ignores_allowlisted(self):
         watched = yield_watch_sources({

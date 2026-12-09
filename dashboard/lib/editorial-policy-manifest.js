@@ -286,7 +286,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/posting/twitter.py": "e4a18de7c968b1f53edf008979c937bcc0d296f8230b2f2ea43c94d8ea4a47e5",
     "src/posting/x_media.py": "bb1eedb176b4508fb261788151a5c823860c99cb804c0820ba6695d6b0754cb4",
     "src/runtime_inventory.py": "05370b7b1812a1a5bb17256bd9a5fbc2c3b58690f07acd8c42a418fb2b59bf4b",
-    "src/state.py": "afb490eb9ae78da9813d945fbca615689f382265bf352cfc393be1c9124c0584",
+    "src/state.py": "f79a7c7924bf430753f6f0fbfe5050cfbe09fd9e1792d6f7da33c633c91f5df1",
     "src/storage/cyclone_supply.py": "5bb79fe881f4453c4d526e855fd82ec18f787a77cdd9a89214270259ddaa0f8d",
     "src/storage/fire_episodes.py": "c77e1fd8defe4e1916b5e73e6ebbcdc6ca52dec7324dbc5b6482eeb41c80644b",
     "src/storage/ghcn_runtime_inputs.py": "bd8d06145e6385c7a92893162c5d82a7f3c82e9cc72999fe43efa3adabe8a6ac",
@@ -365,5 +365,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "0be21bf7b49d4d6ee956801067ea8da11f1954dc6287c7ef3a1c7c18ce7f7234"
+  "source_sha256": "26fdf3db7851751f6ce99a70fa5c1c5ba8f87891e09572340d027a9ab5148e62"
 }

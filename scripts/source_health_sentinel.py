@@ -315,15 +315,8 @@ def classify_source(
     }
 
 
-def _int_or_zero(value: Any) -> int:
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
 def yield_watch_sources(source_health: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Advisory sources that report green while yielding zero observations."""
+    """Distinguish a recorded empty success window from missing counts."""
     watched: list[dict[str, Any]] = []
     for source, health in sorted((source_health or {}).items()):
         if source in YIELD_QUIET_OK or not isinstance(health, Mapping):
@@ -333,12 +326,17 @@ def yield_watch_sources(source_health: dict[str, Any] | None) -> list[dict[str, 
             continue
         if any(str(run.get("status") or "") != "success" for run in runs):
             continue
-        if _int_or_zero(health.get("total_observed")) != 0:
+        observations = [run.get("observed") for run in runs]
+        if any(type(count) is int and count > 0 for count in observations):
             continue
+        total = health.get("total_observed")
+        known_empty = type(total) is int and total == 0 and all(
+            type(count) is int and count == 0 for count in observations
+        )
         watched.append({
             "source": source,
             "runs": len(runs),
-            "total_observed": 0,
+            "total_observed": 0 if known_empty else None,
             "last_success_ts": health.get("last_success_ts"),
         })
     return watched
@@ -524,16 +522,17 @@ def build_issue_body(v: dict[str, Any]) -> str:
 def build_yield_watch_body(watched: list[dict[str, Any]]) -> str:
     lines = [
         YIELD_WATCH_MARKER,
-        "**Sources succeeding with zero observations**",
+        "**Source results need attention**",
         "",
-        "These sources are green but have produced zero observations across their retained source-health window.",
-        "This is advisory and labeled `unknown`; investigate whether the source is seasonal/quiet or silently empty.",
+        "The retained window can confirm an empty result only when each successful run recorded its count.",
+        "A source may be seasonal, quiet, or filtering its results under the adapter's collection rules.",
         "",
         "## Yield watch",
     ]
     for row in watched:
         last_success = row.get("last_success_ts") or "unknown"
-        lines.append(f"- `{row['source']}`: {row['runs']} success runs, 0 observed, last success {last_success}")
+        result = "0 recorded results" if row["total_observed"] == 0 else "observation counts unverified"
+        lines.append(f"- `{row['source']}` · {row['runs']} successful runs · {result} · last success {last_success}")
     lines.extend([
         "",
         "_Auto-maintained by the source-health sentinel. The issue closes when the watch list is empty._",
@@ -613,6 +612,9 @@ def plan_yield_watch_action(
     watched: list[dict[str, Any]],
     open_issue: Mapping[str, Any] | None,
 ) -> dict[str, Any] | None:
+    previous_body = _open_issue_body(open_issue) if open_issue is not None else ""
+    previous_sources = set(re.findall(r"(?m)^- `([^`\r\n]+)`(?=[: ·])", previous_body))
+    watched = [row for row in watched if row["total_observed"] == 0 or row["source"] in previous_sources]
     if watched:
         body = build_yield_watch_body(watched)
         labels = [LABEL, "unknown"]
@@ -621,7 +623,7 @@ def plan_yield_watch_action(
         existing_labels = _open_issue_labels(open_issue)
         stale_cause_labels = sorted((existing_labels & CAUSE_LABELS) - set(labels))
         labels_current = set(labels).issubset(existing_labels) and not stale_cause_labels
-        body_current = _open_issue_body(open_issue) == body
+        body_current = previous_body == body
         if labels_current and body_current:
             return None
         action = {
@@ -1584,7 +1586,7 @@ def main(argv: list[str] | None = None) -> int:
     watched = yield_watch_sources(source_health)
     _print_report(report)
     if watched:
-        print(f"[sentinel] yield-watch advisory: {len(watched)} zero-observed green source(s)")
+        print(f"[sentinel] yield-watch candidates: {len(watched)} empty or unverified green source(s)")
 
     if not apply:
         print("[sentinel] dry-run — pass --apply or run in CI to open/close issues.")
