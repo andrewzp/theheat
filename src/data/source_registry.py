@@ -236,7 +236,7 @@ CONTRACTS = (
             "Stations in the previous completed day of the JMA maximum-temperature table.",
             "station_points", "Japan Meteorological Agency daily maximum and same-station calendar-month record CSV.",
             "For source review, use marked records with normal-quality current and prior values for the same station and calendar month.",
-            collection="Default off. One fixed public CSV per enabled collection, without retries, redirects, writing or sending.",
+            collection="Default off. Check one fixed CSV after a scheduled JMA refresh unless a successful capture is retained for that window. No in-run retries, redirects, writing or sending.",
             time_rule="Previous completed Japan calendar day. Retrieval is not an exact observation or issue time.",
             support=("src/data/jma_completed_highs.py", "src/data/bounded_http.py")),
     _source("nsidc_snow", "nsidc_snow", "run_nsidc_snow", "Provider-returned Snow Today SWE points; completeness is unverified.", "station_points",

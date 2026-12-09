@@ -666,7 +666,7 @@
       "scope": "Stations in the previous completed day of the JMA maximum-temperature table.",
       "data_family": "station_points",
       "provenance": "Japan Meteorological Agency daily maximum and same-station calendar-month record CSV.",
-      "collection_rule": "Default off. One fixed public CSV per enabled collection, without retries, redirects, writing or sending.",
+      "collection_rule": "Default off. Check one fixed CSV after a scheduled JMA refresh unless a successful capture is retained for that window. No in-run retries, redirects, writing or sending.",
       "time_rule": "Previous completed Japan calendar day. Retrieval is not an exact observation or issue time.",
       "claim_limit": "For source review, use marked records with normal-quality current and prior values for the same station and calendar month.",
       "evidence_files": [
@@ -842,7 +842,7 @@
     "src/data/regional_observations.py": "468f4603ecb4b7ca1d360d85633cb8347a030338f7273c9a9fee0df5f62d7b13",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "2b0c4ba8eb82c533d8bc385fef32cb07df5364716b5182ff3b29c41fffdd254c",
+    "src/data/source_registry.py": "6c16d4d1c9a1638787c248a2d61b0d312ba5ea945bd8ec892ad24d140968fc07",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
@@ -871,7 +871,7 @@
     "src/orchestrator/sources/gpm_imerg.py": "d51ce7b20f836638d83cc39a41f2525695fd5d471d333718eb679d78c0fcc46a",
     "src/orchestrator/sources/hko_daily_comparison.py": "2bc728945ee41a229e74504d26d8feea3e145a097d756bed0f15ebe57545af25",
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
-    "src/orchestrator/sources/jma_completed_highs.py": "3b1cb36349679d855c4ae936c0b8f9c2855cd38ee3d13efabe79d14ac7e9a7ba",
+    "src/orchestrator/sources/jma_completed_highs.py": "668d823c3bc2681e6fb17b86d5446e3a9e2aa9bfe199a5c4c7216da15c6b0ed2",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
     "src/orchestrator/sources/methane.py": "93647684e6a3c47e429cd9457d9fe806bfa9414bd4d6f3acfd095ded587396e6",
     "src/orchestrator/sources/newsworthiness.py": "b26dac03f9c50c5b11ebb318f6aa2b18932c8617812a13762ddc48179a14a50d",
@@ -896,5 +896,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "1640e806024b054c837e8fe7a6e6a1caabf95638dd8236484e27ba2ba356df31"
+  "registry_sha256": "0d8cf9e62d65e2b5895bab744673e7c11daf05073f1309750e98296609dd2188"
 }
