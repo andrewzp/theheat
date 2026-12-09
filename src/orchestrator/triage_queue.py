@@ -1613,17 +1613,21 @@ def _drain_and_write_triage_queue(
             )
             continue
         # An earlier inline success can update the annual count after ranking.
-        if annual_hold := _annual_cap_hold(candidate):
-            _legacy_pre_writer_row(candidate, "annual_cap", f"pre-writer: {annual_hold}")
-            continue
+        annual_hold = _annual_cap_hold(candidate)
         from src.editorial.format_spacing import candidate_format_hold
-        if spacing := candidate_format_hold(bot_state, candidate, now=_utc_now()):
+        if not annual_hold and (spacing := candidate_format_hold(bot_state, candidate, now=_utc_now())):
             _legacy_pre_writer_row(candidate, "editorial_spacing", f"pre-writer: {spacing}")
             continue
         cand_result: dict
-        late_delivery_hold = automatic_selection and _has_retained_event_delivery(bot_state, candidate)
-        pre_writer_hold = (("publication_history", _DELIVERY_HISTORY_REASON) if late_delivery_hold
-                           else _source_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection))
+        pre_writer_hold: tuple[str, str] | None
+        late_delivery_hold = False
+        if annual_hold:
+            pre_writer_hold = ("annual_cap", annual_hold)
+        elif automatic_selection and _has_retained_event_delivery(bot_state, candidate):
+            late_delivery_hold = True
+            pre_writer_hold = ("publication_history", _DELIVERY_HISTORY_REASON)
+        else:
+            pre_writer_hold = _source_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection)
         if pre_writer_hold:
             stage, reason = pre_writer_hold
             _legacy_pre_writer_row(candidate, stage, f"pre-writer: {reason}")
@@ -1708,15 +1712,16 @@ def _drain_and_write_triage_queue(
             _record_negcache_kill_if_eligible(bot_state, candidate, cand_result)
 
         source_refusal = alternate_source_holds.get((candidate.source, candidate.legacy_type))
+        scheduled_cap_hold = annual_hold is not None and scheduled_automatic
         if (deferred_spills is not None and idx == 0 and not drafted
                 and cand_result.get("writer_started") is False and budget.attempts == 0
-                and (late_delivery_hold or (
+                and (scheduled_cap_hold or late_delivery_hold or (
                     source_refusal is not None and cand_result.get("kill_stage") == source_refusal[0]
                     and cand_result.get("kill_reason") in source_refusal[1] and source_refusal[2]()))
                 and _alternate_cycle_current(bot_state, current_run, automatic_only=automatic_only)):
             # The settled budget keeps a slot for every dispatched model request.
-            # Only a local delivery hold or an exact no-writer source refusal
-            # can return the unused slot to selection.
+            # A scheduled candidate-local cap, a delivery hold and exact no-writer source
+            # refusals can return the unused slot to selection.
             # Reuse the same ranking and caps once, across other sources only.
             other_sources = [row for row in live_queue
                              if row.source != candidate.source and row.legacy_type != candidate.legacy_type]

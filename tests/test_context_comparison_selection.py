@@ -264,6 +264,75 @@ def test_retained_delivery_leaves_the_only_automatic_writer_slot_for_a_new_story
     assert preflight["details"]["held_delivery_history_candidates"] == 1
 
 
+@pytest.mark.parametrize("workflow,expected_drafts", [
+    ("ordinary", 1), ("rerun", 0), ("unverified", 0), ("verified_catchup", 0),
+])
+@pytest.mark.parametrize("cap_value", ["reached", "unavailable"])
+def test_annual_cap_discovered_after_ranking_only_reuses_the_ordinary_writer_slot(
+    monkeypatch, fresh_state, workflow, expected_drafts, cap_value,
+):
+    from src.orchestrator import caps, funnel, triage
+
+    transport, models, run, event_id = stage_delivery_competition(monkeypatch, fresh_state, "triage")
+    first, peer = fresh_state["_triage_queue"]
+    assert first.event_id == event_id and peer.legacy_type == coastal.KIND
+    first = replace(first, annual_cap_check=lambda: caps._co2_annual_cap_reached(fresh_state))
+    fresh_state["_triage_queue"][0] = first
+    if workflow != "unverified":
+        for name, value in {
+            "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_REPOSITORY": "andrewzp/theheat",
+            "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
+            "GITHUB_RUN_ATTEMPT": "2" if workflow == "rerun" else "1", "GITHUB_RUN_ID": "123",
+            "THEHEAT_MAX_DRAFTS_PER_CYCLE": "1",
+        }.items():
+            monkeypatch.setenv(name, value)
+    if workflow == "verified_catchup":
+        from scripts.post_collection_sender import eligible
+        from src.orchestrator.triage_queue import _automatic_selection_intent_hold
+        import os
+
+        for name, value in {
+            "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_ACTOR": "github-actions[bot]",
+            "GITHUB_TRIGGERING_ACTOR": "github-actions[bot]", "THEHEAT_AUTOMATIC_SELECTION_ONLY": "1",
+            "THEHEAT_VERIFIED_AUTOMATIC_CATCHUP": "true",
+        }.items():
+            monkeypatch.setenv(name, value)
+        assert eligible(os.environ, run["mode"])
+        assert _automatic_selection_intent_hold(fresh_state, run) is None
+    select = triage.select_survivors
+    settled_cap = caps.CO2_ANNUAL_CAP if cap_value == "reached" else cap_value
+    rankings = []
+
+    def rank_then_read_cap(state, candidates, **options):
+        selected = select(state, candidates, **options)
+        rankings.append([row.event_id for row in selected])
+        if len(rankings) == 1:
+            assert selected == [first]
+            state["co2_annual_count"] = {str(NOW.year): settled_cap}
+        return selected
+
+    monkeypatch.setattr(triage, "select_survivors", rank_then_read_cap)
+    budget, sink = CandidateBudget(operation="alerts", limit=1), funnel.new_funnel()
+    with freeze_time(NOW + timedelta(minutes=1), tick=True), _suppression_context(
+            fresh_state, source="alerts", run_id=run["id"]):
+        count = _drain_and_write_triage_queue(fresh_state, run, candidate_budget=budget, funnel_sink=sink)
+
+    assert rankings == ([[event_id], [peer.event_id]] if expected_drafts else [[event_id]])
+    assert count == budget.attempts == expected_drafts
+    assert not budget.seen("event:" + event_id)
+    assert models.stages() == (REQUIRED if expected_drafts else [])
+    assert [draft["type"] for draft in fresh_state["drafts"]] == [coastal.KIND] * expected_drafts
+    assert sink["_slate_terminal"][peer.event_id] == ("drafted" if expected_drafts else "triage_cap")
+    held, = [row for row in fresh_state["suppressions"] if row["event_id"] == event_id]
+    assert held["stage"] == "annual_cap"
+    reason = "annual_cap_reached" if cap_value == "reached" else "annual_cap_unavailable"
+    assert held["reasons"] == [f"pre-writer: {reason}"]
+    stats = next(row for row in run["sources"] if row["source"] == "co2")
+    assert (stats["triaged_in"], stats["triaged_out"], stats["writer_attempted"], stats["drafted"]) == (1, 1, 0, 0)
+    assert fresh_state["co2_annual_count"] == {str(NOW.year): settled_cap}
+    assert transport.x_posts == [] and transport.gist_patches == 0
+
+
 @pytest.mark.parametrize("mode,workflow,expected_drafts", [
     ("triage", "unverified", 0),
     ("triage", "ordinary", 1),
