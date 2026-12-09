@@ -66,13 +66,14 @@ def _settled(root: Path) -> set[int]:
     return inbox.settled_runs_from_files(files)
 
 
-def _drain(root: Path, gh: FakeActions, *, name: str, expect: int | None = 0, **env: str) -> tuple[dict, dict | None]:
+def _drain(root: Path, gh: FakeActions, *, name: str, expect: int | None = 0,
+           reader: inbox.Runner | None = None, **env: str) -> tuple[dict, dict | None]:
     """``expect=None``: exit 0, or 3 exactly when the scan reported itself partial (visible, not silent)."""
     out = root / f"inbox-{name}"
     files = {name: {"content": content} for name, content in h.gist_files(root).items()}
     env_for_read = {"GIST_ID": h.STATE_GIST, "THEHEAT_GIST_READ_TOKEN": "invented"}
     settled, cursor = inbox.load_inbox_progress(env_for_read, lambda _gist: files)
-    scan = inbox.fetch(REPO, out, gh, settled=settled, cursor=cursor)
+    scan = inbox.fetch(REPO, out, reader if reader is not None else gh, settled=settled, cursor=cursor)
     report_path = root / f"report-{name}.json"
     if expect is not None:
         return scan, h.run_consumer(root, h.consumer_env(root, run_id="3001", **env), report_path, expect=expect, inbox=out)
@@ -84,6 +85,45 @@ def _drain(root: Path, gh: FakeActions, *, name: str, expect: int | None = 0, **
 
 def _commands_left(gh: FakeActions) -> int:
     return sum(row["name"].startswith("theheat-command-") for row in gh.artifacts())
+
+
+@pytest.mark.parametrize("visible", [0, 1])
+def test_a_partial_artifact_listing_cannot_settle_a_run_before_the_hidden_edit_is_applied(tmp_path, visible):
+    root = h.make_root(tmp_path)
+    gh = FakeActions(root)
+    seed = _seed(root, 2)
+    responses = _submit(root, _rejects(seed, 2))
+    assert [response["status"] for response in responses] == [202, 202]
+    now = datetime.now(UTC)
+    run_id = gh.add_run(now)
+    for index, response in enumerate(responses):
+        folder = root / "admitted" / f"partial{index}"
+        result = gist_commands.admit(response["body"]["command"], folder, now=now, seal_kid="k-test", control_kid="k-ctl-test")
+        assert result["admitted"]
+        gh.add_artifact(run_id, f"theheat-command-{result['command_id']}", admitted_dir=folder)
+
+    def partial_listing(args):
+        response = gh(args)
+        if args[0].endswith(f"/runs/{run_id}/artifacts?per_page=100"):
+            inventory = json.loads(response)
+            inventory["artifacts"] = inventory["artifacts"][:visible]
+            return json.dumps(inventory).encode()
+        return response
+
+    first_scan, first = _drain(root, gh, name="partial", expect=None, reader=partial_listing)
+    assert first is not None
+    assert len(first["applied"]) == visible and len(first["acknowledged"]["deleted"]) == visible
+    assert run_id not in _settled(root), "the run still contains unapplied work"
+    assert not first_scan["scan_complete"]
+    assert first_scan["incomplete_artifact_runs"] == [run_id]
+    assert first_scan["empty_completed_runs"] == []
+    assert _commands_left(gh) == 2 - visible
+
+    next_scan, second = _drain(root, gh, name="complete")
+    assert second is not None and next_scan["scan_complete"]
+    assert len(second["applied"]) == 2 - visible
+    assert run_id in _settled(root) and _commands_left(gh) == 0
+    assert {draft["status"] for draft in h.gist_state(root)["drafts"]} == {"rejected"}
 
 
 def test_101_commands_beside_3000_unrelated_artifacts_progress_and_their_runs_are_settled(tmp_path):

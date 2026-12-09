@@ -36,6 +36,7 @@ one drain certifies completion. A partial traversal can discover commands but pr
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 import io
@@ -209,16 +210,23 @@ def list_runs(repo: str, run: Runner = gh, *, now: datetime | None = None, branc
     raise InboxError("run_listing_invalid")
 
 
-def run_artifacts(repo: str, run_id: int, run: Runner = gh) -> list[dict]:
+def run_artifacts(repo: str, run_id: int, run: Runner = gh) -> tuple[list[dict], bool]:
+    """Return usable artifacts and whether this one bounded page proves the inventory."""
     try:
         data = json.loads(run([f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page={PER_PAGE}"]))
     except (ValueError, TypeError):
         raise InboxError("artifact_listing_invalid") from None
     rows = data.get("artifacts") if isinstance(data, dict) else None
-    if not isinstance(rows, list):
+    if not isinstance(rows, list) or len(rows) > PER_PAGE:
         raise InboxError("artifact_listing_invalid")
-    return [row for row in rows if isinstance(row, dict) and isinstance(row.get("name"), str) and NAME.fullmatch(row["name"])
-            and row.get("expired") is False and type(row.get("id")) is int]
+    # Duplicate IDs cannot vouch for either row, even when one of the duplicates is malformed.
+    ids = Counter(row["id"] for row in rows if isinstance(row, dict) and type(row.get("id")) is int)
+    unique = [row for row in rows if isinstance(row, dict) and type(row.get("id")) is int
+              and 0 < row["id"] <= 2**53 - 1 and ids[row["id"]] == 1
+              and isinstance(row.get("name"), str) and row["name"] and type(row.get("expired")) is bool]
+    total = data.get("total_count")
+    complete = type(total) is int and total == len(rows) == len(unique)
+    return [row for row in unique if NAME.fullmatch(row["name"]) and row["expired"] is False], complete
 
 
 def extract(artifact: dict, blob: bytes, out: Path) -> Path:
@@ -281,16 +289,19 @@ def fetch(repo: str, out: Path, run: Runner = gh, *, now: datetime | None = None
     examined, deferred = candidates[:MAX_RUNS_EXAMINED], candidates[MAX_RUNS_EXAMINED:]
     fetched, skipped, manifest = [], [], {}
     empty_completed, unreadable_runs = [], 0
+    incomplete_runs: set[int] = set()
     for row in examined:
         try:
-            artifacts = run_artifacts(repo, row["id"], run)
+            artifacts, complete = run_artifacts(repo, row["id"], run)
         except InboxError:
             unreadable_runs += 1
+            incomplete_runs.add(row["id"])
             continue
+        if not complete:
+            incomplete_runs.add(row["id"])
         if not artifacts:
-            # A completed run without a command artifact (an admission refusal, or already acknowledged)
-            # can never produce one: the consumer records it settled. A running one is looked at again.
-            if row.get("status") == "completed":
+            # A completed run can be settled only after inspecting its complete inventory.
+            if complete and row.get("status") == "completed":
                 empty_completed.append({"run_id": row["id"], "created_at": row.get("created_at")})
             continue
         for artifact in artifacts:
@@ -302,12 +313,13 @@ def fetch(repo: str, out: Path, run: Runner = gh, *, now: datetime | None = None
             except InboxError as exc:
                 # One unreadable artifact must not block the others; the consumer never sees it.
                 skipped.append({"artifact_id": artifact["id"], "run_id": row["id"], "code": exc.code})
-    summary = {"scan_complete": listed["complete"] and not deferred and not unreadable_runs and not invalid_timestamps and not skipped,
+                incomplete_runs.add(row["id"])
+    summary = {"scan_complete": listed["complete"] and not deferred and not invalid_timestamps and not incomplete_runs,
                "run_pages": listed["pages"], "listing_code": listed["code"], "invalid_timestamps": invalid_timestamps,
                "runs_listed": in_horizon, "runs_settled_skipped": skipped_settled, "runs_examined": len(examined),
                "deferred_runs": len(deferred), "unreadable_runs": unreadable_runs, "provenance_refused": refused,
                "settled_cursor": "unavailable" if settled is None else "read", "empty_completed_runs": empty_completed,
-               "incomplete_artifact_runs": sorted({row["run_id"] for row in skipped})}
+               "incomplete_artifact_runs": sorted(incomplete_runs)}
     if listed["cursor"] is not None or cursor is not None:
         summary["discovery_cursor"] = listed["cursor"]
     (out / "manifest.json").write_text(json.dumps(manifest, sort_keys=True), encoding="utf-8")

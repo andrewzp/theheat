@@ -98,6 +98,24 @@ def test_run_listing_is_bounded_scoped_and_repository_is_validated(tmp_path):
     assert listed["cursor"]["page"] == 1
 
 
+@pytest.mark.parametrize("total,other,complete,download_ids", [
+    (1, [], True, [77]),
+    (2, [], False, [77]),
+    (None, [], False, [77]),
+    (True, [], False, [77]),
+    (0, [], False, [77]),
+    (2, [{"id": 77, "name": "invalid-copy"}], False, []),
+    (2, [{"id": 78, "name": "unrelated", "expired": False}], True, [77]),
+    (2, [{"id": 78, "name": f"theheat-command-{OTHER}", "expired": "unknown"}], False, [77]),
+])
+def test_a_run_inventory_needs_the_complete_distinct_page(total, other, complete, download_ids):
+    rows = [{"id": 77, "name": f"theheat-command-{ID}", "expired": False}, *other]
+    payload = {"total_count": total, "artifacts": rows}
+    artifacts, inventory_complete = inbox.run_artifacts("invented/theheat", 42, lambda _args: json.dumps(payload).encode())
+    assert inventory_complete is complete
+    assert [row["id"] for row in artifacts] == download_ids
+
+
 def test_unfiltered_request_failure_preserves_position_without_claiming_completeness():
     cursor = {"repo": "invented/theheat", "branch": "main", "page": 20, "started_at": "2026-10-30T13:00:00Z"}
     requested = []
