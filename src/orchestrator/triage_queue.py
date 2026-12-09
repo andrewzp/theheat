@@ -528,14 +528,16 @@ def _automatic_source_hold(
             or str(bundle.event_id).startswith("nws_")
             or isinstance(envelope, dict) and envelope.get("source_url") == NWS_URL):
         return None
+    from src.editorial.scheduling import automatic_review_time
     from src.editorial.warning_automatic import AUTO_DELAY_MINUTES
     from src.orchestrator.nws_publication import nws_generation_hold
 
     try:
         if candidate.event_id != bundle.event_id or candidate.legacy_type != bundle.signal_kind:
             return "nws_source_identity_changed"
-        return nws_generation_hold(bundle.to_dict(), now=_utc_now(),
-                                   minimum_delay=timedelta(minutes=AUTO_DELAY_MINUTES))
+        now = _utc_now()
+        publish_at = automatic_review_time(now + timedelta(minutes=AUTO_DELAY_MINUTES))
+        return nws_generation_hold(bundle.to_dict(), now=now, publish_at=publish_at, bot_state=bot_state)
     except Exception:  # noqa: BLE001 — unreadable source is not a paid fallback
         return "nws_source_unverified"
 

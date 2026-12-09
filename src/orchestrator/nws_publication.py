@@ -9,6 +9,7 @@ from typing import Any
 from src.data._http import fetch_with_retry
 from src.data.nws_alerts import NWS_URL, TRACKED_EVENTS, _flash_flood_emergency, _referenced_warning, _typhoon_warning
 from src.media.published_radar import encoded, rare_tornado, source_envelope, warning_times
+from src.state_schema import BotState
 
 MAX_FEED_BYTES = 32 * 1024 * 1024
 MAX_ISSUANCE_AGE = timedelta(hours=6)
@@ -96,24 +97,43 @@ def _retained(draft: dict, now: datetime) -> dict | None:
     return envelope
 
 
-def nws_generation_hold(payload: dict, *, now: datetime, minimum_delay: timedelta) -> str | None:
+def nws_generation_hold(payload: dict, *, now: datetime, publish_at: datetime,
+                        bot_state: BotState | None = None) -> str | None:
     """Pure automatic-selection refusal; never a source refresh or approval.
 
-    Even zero-latency generation cannot use a warning ending at/before its
-    mandatory delay. More remaining time grants no latency or send guarantee.
+    Compare the earliest review and known sender limits with the same
+    retained warning clocks that will govern final publication.
     """
     try:
-        _require(now.utcoffset() is not None and minimum_delay >= timedelta(0), "nws_source_time_invalid")
+        _require(now.utcoffset() is not None and publish_at.utcoffset() is not None and publish_at >= now,
+                 "nws_source_time_invalid")
+        now = now.astimezone(timezone.utc)
         prototype = {"type": payload.get("signal_kind"), "event_id": payload.get("event_id"),
                      "review_context": {"two_bot": {"bundle": payload}}}
         envelope = _retained(prototype, now)
         if envelope is None:
             raise NwsPublicationHold("nws_source_missing")
         timing = warning_times(envelope["times"])
-        ends = [_utc(timing["message_end_utc"])]
+        # Warning expiry is exclusive. The six-hour issuance and capture
+        # age limits allow equality, as they do in the final source check.
+        warning_ends = [_utc(timing["message_end_utc"])]
         if timing["event_end_utc"] is not None:
-            ends.append(_utc(timing["event_end_utc"]))
-        _require(min(ends) > now + minimum_delay, "nws_source_automatic_window_unavailable")
+            warning_ends.append(_utc(timing["event_end_utc"]))
+        last_send = min(
+            min(warning_ends) - timedelta(microseconds=1),
+            _utc(envelope["times"]["sent"]["utc"]) + MAX_ISSUANCE_AGE,
+            _utc(envelope["captured_at"]) + MAX_ISSUANCE_AGE,
+        )
+        _require(publish_at <= last_send, "nws_source_automatic_window_unavailable")
+        if bot_state is not None:
+            from src.orchestrator.posting import (
+                _automatic_confirmed_cap_outlasts, _automatic_spacing_hold, _min_tweet_spacing,
+            )
+
+            _require(not _automatic_spacing_hold(bot_state, last_send, _min_tweet_spacing()),
+                     "nws_spacing_exceeds_source_window")
+            _require(not _automatic_confirmed_cap_outlasts(bot_state, now, last_send),
+                     "nws_daily_cap_exceeds_source_window")
         return None
     except NwsPublicationHold as exc:
         return str(exc)

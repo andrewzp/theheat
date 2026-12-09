@@ -6,7 +6,7 @@ from datetime import timedelta
 import os
 
 from src.editorial.publication import automatic_publication_policy
-from src.editorial.scheduling import defer_to_engagement_window
+from src.editorial.scheduling import automatic_review_time, defer_to_engagement_window
 from src.editorial.approval import (
     AUTOSHIP_ALLOWLIST,
     ApprovalPolicy,
@@ -356,6 +356,7 @@ def save_draft(
     from src.editorial.automatic_text import automatic_text_hold
     text_hold = automatic_text_hold(tweet_text)
     source_hold = air_quality_admission
+    nws_auto = False
     if source_hold is None and publication_policy["enabled"] and autoship_on_critic_pass_enabled():
         from src.data.ghcn_publication import automatic_calendar_hold
         source_hold = automatic_calendar_hold(draft, now=clock, minimum_delay=timedelta(minutes=90))
@@ -366,6 +367,7 @@ def save_draft(
     if source_hold is None and tweet_type in ("official_warning", "nhc_advisory", "severe_weather"):
         from src.editorial import warning_automatic
         if warning_automatic.auto_text_enabled(tweet_type):
+            nws_auto = tweet_type == "severe_weather"
             # Admission already re-read the family's current source; these are the
             # text-only, qualified-copy and episode/update rules for automatic text.
             source_hold = warning_automatic.auto_text_hold(draft, planning_state, clock)
@@ -421,12 +423,35 @@ def save_draft(
         and (draft.get("review_binding") or {}).get("kind") == "model"
     ):
         # Policy-only automation needs the same current review as critic autoship.
-        draft["auto_approve_at"] = _maybe_defer_auto_approve_at(
-            _utc_after_minutes_iso(policy.recommended_delay_minutes)
-        )
-        draft["auto_approve_requested_at"] = _utc_now_iso()
-        draft["approval_mode"] = "policy_auto"
-        authorize_draft(draft, "auto", publication_epoch=publication_policy["epoch"])
+        if nws_auto:
+            from src.editorial.warning_automatic import draft_bundle
+            from src.orchestrator.nws_publication import nws_generation_hold
+
+            # Keep the original pending draft until the provisional binding's
+            # full review delay fits the source window.
+            armed = authorize_draft(draft.copy(), "auto", publication_epoch=publication_policy["epoch"])
+            requested_at = armed["approval_binding"]["authorized_at"]
+            checked_at = _parse_iso_utc(requested_at)
+            if checked_at is None:
+                draft["automatic_source_hold"] = "nws_source_time_invalid"
+            else:
+                publish_at = automatic_review_time(checked_at + timedelta(minutes=policy.recommended_delay_minutes))
+                hold = nws_generation_hold(draft_bundle(armed) or {}, now=checked_at, publish_at=publish_at,
+                                           bot_state=bot_state)
+                if hold:
+                    draft["automatic_source_hold"] = hold
+                else:
+                    armed["auto_approve_at"] = publish_at.isoformat().replace("+00:00", "Z")
+                    armed["auto_approve_requested_at"] = requested_at
+                    armed["approval_mode"] = "policy_auto"
+                    draft.update(armed)
+        else:
+            draft["auto_approve_at"] = _maybe_defer_auto_approve_at(
+                _utc_after_minutes_iso(policy.recommended_delay_minutes)
+            )
+            draft["auto_approve_requested_at"] = _utc_now_iso()
+            draft["approval_mode"] = "policy_auto"
+            authorize_draft(draft, "auto", publication_epoch=publication_policy["epoch"])
 
     if tweet_type == awc_observed.KIND and "auto_approve_at" in draft:
         due = _parse_iso_utc(draft["auto_approve_at"])
