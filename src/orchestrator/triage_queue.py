@@ -1525,9 +1525,9 @@ def _drain_and_write_triage_queue(
             elif ((scheduled_automatic or automatic_only) and _ordinary_post_collection_context(current_run)
                     and generation_client is None and budget.limit == 1
                     and not budget.exhausted()
-                    and any((candidate.source, candidate.legacy_type) in alternate_source_holds for candidate in live_queue)
                     and len({candidate.source for candidate in live_queue}) > 1):
-                # Wait for a supported source reread before labeling the tail cap-cut.
+                # Wait for the first candidate's source and delivery checks
+                # before recording which peers actually lost the single slot.
                 deferred_spills = []
                 selected = _triage.select_survivors(bot_state, live_queue, global_cap=cap,
                                                      deferred_spills=deferred_spills)
@@ -1602,14 +1602,16 @@ def _drain_and_write_triage_queue(
         if spacing := candidate_format_hold(bot_state, candidate, now=_utc_now()):
             _legacy_pre_writer_row(candidate, "editorial_spacing", f"pre-writer: {spacing}")
             continue
-        if automatic_selection and _has_retained_event_delivery(bot_state, candidate):
-            _legacy_pre_writer_row(candidate, "publication_history", f"pre-writer: {_DELIVERY_HISTORY_REASON}")
-            continue
         cand_result: dict
-        if warning_hold := _nws_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection):
-            _legacy_pre_writer_row(candidate, "nws_source", f"pre-writer: {warning_hold}")
+        late_delivery_hold = automatic_selection and _has_retained_event_delivery(bot_state, candidate)
+        pre_writer_hold = _DELIVERY_HISTORY_REASON if late_delivery_hold else _nws_reservation_hold(
+            bot_state, candidate, automatic_selection=automatic_selection,
+        )
+        if pre_writer_hold:
+            stage = "publication_history" if late_delivery_hold else "nws_source"
+            _legacy_pre_writer_row(candidate, stage, f"pre-writer: {pre_writer_hold}")
             drafted = False
-            cand_result = {"kill_stage": "nws_source", "kill_reason": warning_hold, "writer_started": False}
+            cand_result = {"kill_stage": stage, "kill_reason": pre_writer_hold, "writer_started": False}
         else:
             # Reserve before the paid boundary; settle against the actual writer dispatch.
             if not budget.reserve(budget_key):
@@ -1689,14 +1691,15 @@ def _drain_and_write_triage_queue(
             _record_negcache_kill_if_eligible(bot_state, candidate, cand_result)
 
         source_refusal = alternate_source_holds.get((candidate.source, candidate.legacy_type))
-        if (deferred_spills is not None and idx == 0 and not drafted and source_refusal is not None
-                and cand_result.get("kill_stage") == source_refusal[0]
-                and cand_result.get("kill_reason") in source_refusal[1]
+        if (deferred_spills is not None and idx == 0 and not drafted
                 and cand_result.get("writer_started") is False and budget.attempts == 0
-                and source_refusal[2]()
+                and (late_delivery_hold or (
+                    source_refusal is not None and cand_result.get("kill_stage") == source_refusal[0]
+                    and cand_result.get("kill_reason") in source_refusal[1] and source_refusal[2]()))
                 and _alternate_cycle_current(bot_state, current_run, automatic_only=automatic_only)):
             # The settled budget keeps a slot for every dispatched model request.
-            # Only this exact no-writer source refusal can return to selection.
+            # Only a local delivery hold or an exact no-writer source refusal
+            # can return the unused slot to selection.
             # Reuse the same ranking and caps once, across other sources only.
             other_sources = [row for row in live_queue
                              if row.source != candidate.source and row.legacy_type != candidate.legacy_type]

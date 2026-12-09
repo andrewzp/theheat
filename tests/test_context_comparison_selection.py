@@ -264,30 +264,63 @@ def test_retained_delivery_leaves_the_only_automatic_writer_slot_for_a_new_story
     assert preflight["details"]["held_delivery_history_candidates"] == 1
 
 
-@pytest.mark.parametrize("mode,expected_drafts", [("triage", 0), ("refill", 1)])
+@pytest.mark.parametrize("mode,workflow,expected_drafts", [
+    ("triage", "unverified", 0),
+    ("triage", "ordinary", 1),
+    ("triage", "rerun", 0),
+    ("triage", "peer_has_receipt", 0),
+    ("refill", "unverified", 1),
+])
 def test_delivery_evidence_discovered_after_ranking_prevents_the_writer_reservation(
-    monkeypatch, fresh_state, mode, expected_drafts,
+    monkeypatch, fresh_state, mode, workflow, expected_drafts,
 ):
-    from src.orchestrator import triage
+    from src.orchestrator import funnel, triage
 
     transport, models, run, event_id = stage_delivery_competition(monkeypatch, fresh_state, mode)
+    if workflow != "unverified":
+        for name, value in {
+            "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_REPOSITORY": "andrewzp/theheat",
+            "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
+            "GITHUB_RUN_ATTEMPT": "2" if workflow == "rerun" else "1", "GITHUB_RUN_ID": "123",
+            "THEHEAT_MAX_DRAFTS_PER_CYCLE": "1",
+        }.items():
+            monkeypatch.setenv(name, value)
+    peer_event, = [candidate.event_id for candidate in fresh_state["_triage_queue"] if candidate.event_id != event_id]
     select = triage.select_survivors
     receipt = {"phase": "submitted"}
+    expected_receipts = {event_id: receipt}
+    if workflow == "peer_has_receipt":
+        expected_receipts[peer_event] = {"phase": "unknown"}
+    rankings = []
 
     def rank_then_read_delivery(state, candidates, **options):
         selected = select(state, candidates, **options)
-        assert selected[0].event_id == event_id
-        state["publish_ledger"][event_id] = receipt
+        rankings.append([row.event_id for row in selected])
+        if len(rankings) == 1:
+            assert selected[0].event_id == event_id
+            state["publish_ledger"].update(expected_receipts)
         return selected
 
     monkeypatch.setattr(triage, "select_survivors", rank_then_read_delivery)
-    count, budget = drain(fresh_state, run)
+    budget, sink = CandidateBudget(operation="alerts", limit=1), funnel.new_funnel()
+    with freeze_time(NOW + timedelta(minutes=1), tick=True), _suppression_context(
+            fresh_state, source="alerts", run_id=run["id"]):
+        count = _drain_and_write_triage_queue(fresh_state, run, candidate_budget=budget, funnel_sink=sink)
 
     assert count == budget.attempts == expected_drafts
+    if workflow == "ordinary":
+        assert rankings == [[event_id], [peer_event]]
+        assert sink["_slate_terminal"][peer_event] == "drafted"
+    if workflow == "rerun":
+        assert rankings == [[event_id]]
+        assert sink["_slate_terminal"][peer_event] == "triage_cap"
+    if workflow == "peer_has_receipt":
+        assert rankings == [[event_id], []]
+        assert sink["_slate_terminal"][peer_event] == "publication_history"
     assert not budget.seen("event:" + event_id)
     assert models.stages() == (REQUIRED if expected_drafts else [])
     assert [draft["type"] for draft in fresh_state["drafts"]] == [coastal.KIND] * expected_drafts
-    assert fresh_state["publish_ledger"] == {event_id: receipt}
+    assert fresh_state["publish_ledger"] == expected_receipts
     assert transport.x_posts == [] and transport.gist_patches == 0
     held, = [row for row in fresh_state["suppressions"] if row["event_id"] == event_id]
     assert held["stage"] == "publication_history"
