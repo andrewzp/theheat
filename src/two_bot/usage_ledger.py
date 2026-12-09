@@ -29,8 +29,7 @@ from src.two_bot.usage_coverage import (
 from src.two_bot.usage_observations import merge_observations, observe_response
 
 # $/MTok (input, output, cache_write, cache_read) — verified live 2026-07-13
-# against the Anthropic pricing page. Boundary-aware prefix match (below) so
-# date-suffixed ids resolve without capturing different models.
+# against the Anthropic pricing page. Only base and dated model IDs use these rates.
 _PRICES_PER_MTOK: dict[str, tuple[float, float, float, float]] = {
     "claude-sonnet-4-6": (3.00, 15.00, 3.75, 0.30),
     "claude-haiku-4-5": (1.00, 5.00, 1.25, 0.10),
@@ -87,12 +86,33 @@ def _clamp_tokens(raw: object) -> int:
 
 def _price_for(model: str) -> tuple[float, float, float, float]:
     for prefix, prices in _PRICES_PER_MTOK.items():
-        # Boundary-aware: "claude-sonnet-4-6" and its dated variants
-        # ("claude-sonnet-4-6-20250929") match; "claude-sonnet-4-60" is a
-        # DIFFERENT (unknown) model. Its zero placeholder is never a known price.
-        if model == prefix or model.startswith(prefix + "-") or model.startswith(prefix + "@"):
+        if model == prefix or re.fullmatch(rf"{re.escape(prefix)}[-@][0-9]{{8}}", model):
             return prices
     return (0.0, 0.0, 0.0, 0.0)
+
+
+def _supports_anthropic_estimate(model: str, observation: dict | None) -> bool:
+    """The table covers standard, global inference, 5-minute writes and no tool fees."""
+    if observation is None or observation["usage_status"] != "present" or observation["unsupported_fields"]:
+        return False
+    labels = observation["labels"]
+    counts = observation["counts"]
+    extra_charges = (
+        "cache_creation.ephemeral_1h_input_tokens",
+        "server_tool_use.web_search_requests",
+        "server_tool_use.web_fetch_requests",
+    )
+    five_minute_write = "cache_creation.ephemeral_5m_input_tokens"
+    price_fields = {"resolved_model", "service_tier", "inference_geo", five_minute_write, *extra_charges}
+    resolved = observation["resolved_model"]
+    return (
+        not price_fields.intersection(observation["invalid_fields"])
+        and (resolved is None or _price_for(resolved) == _price_for(model))
+        and labels["service_tier"] in (None, "standard")
+        and labels["inference_geo"] in (None, "global")
+        and all(counts[field] in (None, 0) for field in extra_charges)
+        and counts[five_minute_write] in (None, counts["cache_creation_input_tokens"] or 0)
+    )
 
 
 def estimate_usd(
@@ -164,8 +184,8 @@ def record_response(stage: str, response: Any, model: str, provider: str) -> Non
 
     Capture precedes text parsing, outside transport retries. A missing or
     raising metadata object records one unpriced response; pre-response errors
-    do not invent a response. Google token semantics and tool charges are not
-    priced by the Anthropic-only table, even for a coincident model name.
+    do not invent a response. Estimates cover only Anthropic responses that
+    match the table's pricing dimensions.
     """
     values: dict[str, Any] = {}
     complete = False
@@ -199,7 +219,8 @@ def record_response(stage: str, response: Any, model: str, provider: str) -> Non
             # Capture must not suppress the pre-existing aggregate or retry a call.
             observation = None
         record_usage(stage, model, usage_complete=complete,
-                     pricing_supported=provider == "anthropic", usage_observation=observation,
+                     pricing_supported=provider == "anthropic" and _supports_anthropic_estimate(model, observation),
+                     usage_observation=observation,
                      response_observed=True, **values)
     except Exception:  # Accounting failure must neither retry nor change stage disposition.
         pass
