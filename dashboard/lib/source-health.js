@@ -1,4 +1,5 @@
 import { sourceHistoryTime } from "./source-history-time.js"
+import { ALERT_RUN_MODES, collectionMarker, retainedCollectionInstant } from "./collection-history.js"
 
 import { sourceContract, sourceInventory } from "./source-registry.js"
 import { coverageRow, draftStatusCounts, sourceCheckWindow, sourceOutcome } from "./live-content-status.js"
@@ -309,36 +310,63 @@ export const COVERAGE_MIN_EVENTS = 20
 export const COVERAGE_CONCENTRATION = 0.85
 export const COVERAGE_DATA_FLOOR = 5
 const COVERAGE_WATCHED_CLASSES = ["heat"]
+const COVERAGE_CONTINENTS = new Set([
+  "Africa", "Antarctica", "Asia", "Europe", "North America", "Oceania", "South America",
+])
 
 function botIsDrafting(runHistory) {
   return (runHistory || []).some((r) => r && (r.mode === "alerts" || r.mode === "both"))
 }
 
 export function coverageWatch(coverageLog, runHistory, now = new Date()) {
-  const cutoff = new Date(now.getTime() - COVERAGE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
-  const drafting = botIsDrafting(runHistory)
+  const cutoffTime = now.getTime() - COVERAGE_WINDOW_DAYS * 86400000
+  const cutoff = new Date(cutoffTime).toISOString().slice(0, 10)
+  const through = now.toISOString().slice(0, 10)
+  const collecting = (Array.isArray(runHistory) ? runHistory : []).some(run => {
+    if (!ALERT_RUN_MODES.has(run?.mode) || collectionMarker(run) !== "actual") return false
+    const started = retainedCollectionInstant(run.started_at, BigInt(now.getTime()) * 1000n)
+    return started && started.microseconds >= BigInt(cutoffTime) * 1000n
+  })
   const findings = []
   for (const cls of COVERAGE_WATCHED_CLASSES) {
-    const recs = (coverageLog || []).filter((r) => r && r.cls === cls && String(r.date || "") >= cutoff)
-    const n = recs.length
-    if (n < COVERAGE_DATA_FLOOR) {
-      if (drafting) findings.push({ cls, kind: "no_data", dominant: "—", share: 0, events: n, distribution: {} })
+    const locations = new Map()
+    for (const row of Array.isArray(coverageLog) ? coverageLog : []) {
+      if (row?.cls !== cls || typeof row.event_id !== "string" || !row.event_id.trim()
+          || typeof row.date !== "string" || row.date < cutoff || row.date > through
+          || !retainedCollectionInstant(`${row.date}T00:00:00Z`)) continue
+      const country = typeof row.country === "string" ? row.country.trim() : ""
+      const geography = country && country.toLowerCase() !== "unknown" && COVERAGE_CONTINENTS.has(row.continent)
+        ? JSON.stringify([country, row.continent]) : null
+      if (!locations.has(row.event_id)) locations.set(row.event_id, new Set())
+      locations.get(row.event_id).add(geography)
+    }
+    const known = []
+    for (const rows of locations.values()) {
+      if (rows.size === 1 && !rows.has(null)) known.push(JSON.parse(rows.values().next().value))
+    }
+    const events = locations.size
+    const finding = { cls, kind: "insufficient_data", dominant: "—", share: 0,
+      events, known_events: known.length, distribution: {} }
+    if (events < COVERAGE_DATA_FLOOR) {
+      if (collecting) findings.push({ ...finding, kind: events ? "sparse_data" : "no_data" })
       continue
     }
-    if (n < COVERAGE_MIN_EVENTS) {
-      findings.push({ cls, kind: "insufficient_data", dominant: "—", share: 0, events: n, distribution: {} })
-      continue
-    }
-    for (const axis of ["country", "continent"]) {
-      const counts = {}
-      for (const r of recs) { const k = String(r[axis] || "Unknown"); counts[k] = (counts[k] || 0) + 1 }
-      const [dominant, top] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]
-      if (dominant !== "Unknown" && top / n >= COVERAGE_CONCENTRATION) {
-        findings.push({ cls, kind: "mono_regional", dominant, share: Math.round((top / n) * 1000) / 1000,
-          events: n, distribution: counts })
-        break
+    if (known.length >= COVERAGE_MIN_EVENTS) {
+      for (const axis of [0, 1]) {
+        const counts = new Map()
+        for (const row of known) counts.set(row[axis], (counts.get(row[axis]) || 0) + 1)
+        const ranked = [...counts].sort((a, b) => b[1] - a[1])
+        const [dominant, top] = ranked[0]
+        if (top / known.length >= COVERAGE_CONCENTRATION) {
+          Object.assign(finding, { kind: "mono_regional", dominant,
+            share: Math.round(top / known.length * 1000) / 1000, distribution: Object.fromEntries(ranked) })
+          break
+        }
       }
+      // An adequately diverse, complete sample has no dashboard advisory.
+      if (finding.kind !== "mono_regional" && known.length === events) continue
     }
+    findings.push(finding)
   }
   return findings
 }

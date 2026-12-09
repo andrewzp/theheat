@@ -918,6 +918,38 @@ test("coverageWatch flags no-data while drafting", () => {
   assert.equal(coverageWatch([], cwAlerts(), CW_NOW)[0].kind, "no_data")
 })
 
+test("coverage excludes repeated records, future or invalid days, and conflicting geography", () => {
+  const actual = cwLog("Spain", "Europe", 3)
+  const future = cwLog("India", "Asia", 20).map(row => ({ ...row, date: "2026-06-26" }))
+  const invalid = cwLog("Chile", "South America", 20).map(row => ({ ...row, date: "2026-06-31" }))
+  const conflict = { ...actual[0], country: "Morocco", continent: "Africa" }
+  const coverage_log = [...actual, ...Array(20).fill(actual[1]), ...future, ...invalid, conflict]
+  const result = buildSourceHealthPayload({ coverage_log, run_history: cwAlerts() }, { asOf: CW_NOW.toISOString() })
+  assert.deepEqual(result.coverage, [{
+    cls: "heat", kind: "sparse_data", dominant: "—", share: 0, events: 3, known_events: 2, distribution: {},
+  }])
+})
+
+test("coverage does not call paused, contradictory or stale reports recent collection", () => {
+  const run = cwAlerts()[0]
+  const history = [
+    { ...run, collection_paused: true }, { ...run, configuration_only: true },
+    { ...run, retention_conflict: true }, { ...run, started_at: "2026-05-24T00:00:00Z" },
+    { ...run, started_at: "2026-06-25T00:00:00.001Z" },
+  ]
+  assert.deepEqual(coverageWatch([], history, CW_NOW), [])
+  assert.equal(coverageWatch([], [...history, run], CW_NOW)[0].kind, "no_data")
+})
+
+test("unknown geography does not dilute the concentration among verified regions", () => {
+  const missing = cwLog("", "Unknown", 40)
+  const [result] = coverageWatch([...cwLog("Spain", "Europe", 20), ...missing], cwAlerts(), CW_NOW)
+  assert.deepEqual(result, {
+    cls: "heat", kind: "mono_regional", dominant: "Spain", share: 1, events: 60,
+    known_events: 20, distribution: { Spain: 20 },
+  })
+})
+
 // ---------------------------------------------------------------------------
 // writerWatch: JS mirror of scripts/source_health_sentinel.py writer_watch
 // ---------------------------------------------------------------------------

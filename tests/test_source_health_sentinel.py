@@ -650,10 +650,13 @@ class TestCoverageWatchIssue:
         history = [
             {"mode": "auto_publish_due", "started_at": "2026-06-25T00:00:00Z"},
             {"mode": "alerts", "started_at": "2026-06-25T00:00:00Z", "configuration_only": True},
+            {"mode": "alerts", "started_at": "2026-06-25T00:00:00Z", "collection_paused": True},
+            {"mode": "alerts", "started_at": "2026-06-25T00:00:00Z", "retention_conflict": True},
             {"mode": "both", "started_at": "2026-04-25T00:00:00Z"},
             {"mode": "alerts", "started_at": "2026-06-26T00:00:00Z"},
         ]
         assert coverage_watch([], history, now=TestCoverageWatch.NOW) == []
+        assert coverage_watch([], [*history, *_alerts()], now=TestCoverageWatch.NOW)[0]["kind"] == "no_data"
 
     def test_noop_when_clear_no_issue(self):
         assert plan_coverage_watch_action([], None) is None

@@ -37,7 +37,7 @@ from typing import Any
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.alerts_lane_catchup import collection_was_skipped  # noqa: E402
+from scripts.alerts_lane_catchup import collection_start, collection_was_skipped  # noqa: E402
 
 # How many of the last ACTIVE (non-skip) attempts decide a source's state.
 RECENT_WINDOW = 5
@@ -759,14 +759,15 @@ def coverage_watch(
     """Assess the retained, distinct heat events available for each class."""
     now = now.astimezone(timezone.utc)
     cutoff = now - timedelta(days=COVERAGE_WINDOW_DAYS)
-    collecting = any(
-        isinstance(run, Mapping)
-        and run.get("mode") in ("alerts", "both")
-        and run.get("configuration_only") is not True
-        and (started := _parse_ts(run.get("started_at"), require_timezone=True)) is not None
-        and cutoff <= started <= now
-        for run in run_history or []
-    )
+    collecting = False
+    for run in run_history or []:
+        try:
+            started = collection_start(run, now=now)
+        except ValueError:
+            continue
+        if started is not None and started >= cutoff:
+            collecting = True
+            break
     findings: list[dict] = []
     for cls in COVERAGE_WATCHED_CLASSES:
         locations = _coverage_geography(coverage_log, cls, cutoff=cutoff.date(), through=now.date())
