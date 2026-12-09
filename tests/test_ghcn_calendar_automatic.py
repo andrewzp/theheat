@@ -227,8 +227,10 @@ def test_calendar_automatic_drain_does_not_buy_a_record_that_cannot_send(monkeyp
     assert trace["details"]["source_holds"] == {reason: 1}
 
 
-def test_calendar_timing_hold_leaves_one_attempt_for_a_viable_peer(monkeypatch, record):
+@pytest.mark.parametrize("boundary", ["before_rank", "after_rank_clock", "after_rank_spacing", "rerun", "refill"])
+def test_calendar_timing_hold_leaves_one_attempt_for_a_viable_peer(monkeypatch, record, boundary):
     from src.data.co2 import CO2Milestone
+    from src.orchestrator import triage
     from src.two_bot.intern import build_co2_milestone_bundle
 
     bundle, kind = record
@@ -238,15 +240,25 @@ def test_calendar_timing_hold_leaves_one_attempt_for_a_viable_peer(monkeypatch, 
     monkeypatch.delenv("THEHEAT_AUTOMATIC_SELECTION_ONLY")
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
     monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "121")
+    for key, value in {
+        "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_REPOSITORY": "andrewzp/theheat",
+        "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
+        "GITHUB_RUN_ATTEMPT": "2" if boundary == "rerun" else "1", "GITHUB_RUN_ID": "123",
+        "THEHEAT_REFILL_ENABLED": "1" if boundary == "refill" else "0",
+    }.items():
+        monkeypatch.setenv(key, value)
     state = deepcopy(DEFAULT_STATE)
-    state["publish_ledger"] = {"invented-recent-send": {
+    receipt = {"invented-recent-send": {
         "phase": "confirmed", "tweet_id": "99", "confirmed_at": NOW.isoformat(),
     }}
+    if boundary == "before_rank":
+        state["publish_ledger"] = deepcopy(receipt)
     peer = build_co2_milestone_bundle(CO2Milestone(450, 450.4, "2026-09-09", "invented-co2-450"))
     peer.current_facts.append({"label": "source_url", "value": "https://example.test/invented-co2"})
     run = {"id": "invented-calendar-alternate", "mode": "alerts", "sources": []}
     budget = CandidateBudget("invented-calendar-alternate", 1)
-    with freeze_time(NOW):
+    rankings = []
+    with freeze_time(NOW) as clock:
         raw = bundle.raw_signal_dump
         scorer = score_record_event if kind == "record" else score_record_low_event
         score = scorer(raw["new_temp_c"], raw["old_record_c"], raw["old_record_year"])
@@ -256,11 +268,41 @@ def test_calendar_timing_hold_leaves_one_attempt_for_a_viable_peer(monkeypatch, 
         assert triage_queue._enqueue_story_candidate(state, bundle=peer,
             score=replace(score, category="co2_milestone", total=80), source="co2",
             legacy_type="co2_milestone", event_id=peer.event_id, review_context={})
-        assert triage_queue._drain_and_write_triage_queue(state, run, candidate_budget=budget) == 1
+
+        if boundary != "before_rank":
+            select = triage.select_survivors
+
+            def rank_then_hold(state, queue, **options):
+                selected = select(state, queue, **options)
+                rankings.append([row.event_id for row in selected])
+                if len(rankings) == 1:
+                    assert selected[0].event_id == bundle.event_id
+                    if boundary == "after_rank_spacing":
+                        state["publish_ledger"].update(receipt)
+                    else:
+                        clock.move_to(NOW + timedelta(minutes=90))
+                return selected
+
+            monkeypatch.setattr(triage, "select_survivors", rank_then_hold)
+
+        count = triage_queue._drain_and_write_triage_queue(state, run, candidate_budget=budget)
+
+    reason = ("ghcn_calendar_spacing_exceeds_source_window" if boundary in ("before_rank", "after_rank_spacing")
+              else "ghcn_calendar_review_window_stale")
+    assert any(row.get("event_id") == bundle.event_id and row["stage"] == "ghcn_source"
+               and row["reasons"] == [f"pre-writer: {reason}"] for row in state["suppressions"])
+    assert not budget.seen(f"event:{bundle.event_id}")
+    if boundary == "rerun":
+        assert count == budget.attempts == 0 and not models.stages() and not state["drafts"]
+        assert rankings == [[bundle.event_id]]
+        return
+
+    assert count == 1 and budget.attempts == 1
     [draft] = state["drafts"]
     assert draft["event_id"] == peer.event_id and draft["status"] == "pending"
     assert models.stages() == ["writer", "safety", "fact_check", "critic"]
-    assert budget.attempts == 1 and not budget.seen(f"event:{bundle.event_id}")
+    if boundary in ("after_rank_clock", "after_rank_spacing"):
+        assert rankings == [[bundle.event_id], [peer.event_id]]
 
 
 def test_calendar_window_includes_spacing_and_cap_reset_at_the_deadline(monkeypatch, record):

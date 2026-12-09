@@ -37,6 +37,7 @@ _TRIAGE_QUEUE_LOCK = threading.Lock()
 _GDACS_INTAKE: dict[int, tuple[str, str, str]] = {}
 _DELIVERY_HISTORY_REASON = "event_has_retained_delivery_history"
 _NWS_WARNING_ROUTE = ("nws_alerts", "severe_weather")
+_GHCN_CALENDAR_SOURCE = "open_meteo_extreme_signals"
 
 
 def _triage_enabled() -> bool:
@@ -556,10 +557,20 @@ def _scheduled_automatic_drain(bot_state: BotState, current_run: dict | None) ->
             and automatic_publication_policy(bot_state)["enabled"])
 
 
-def _nws_reservation_hold(bot_state: BotState, candidate: TriageCandidateBundle,
-                          *, automatic_selection: bool) -> str | None:
-    if automatic_selection and (candidate.source, candidate.legacy_type) == _NWS_WARNING_ROUTE:
-        return _automatic_source_hold(candidate, bot_state=bot_state)
+def _source_reservation_hold(bot_state: BotState, candidate: TriageCandidateBundle,
+                             *, automatic_selection: bool) -> tuple[str, str] | None:
+    if not automatic_selection:
+        return None
+    from src.data.ghcn_publication import CALENDAR_TYPES
+
+    if (candidate.source, candidate.legacy_type) == _NWS_WARNING_ROUTE:
+        stage = "nws_source"
+    elif candidate.source == _GHCN_CALENDAR_SOURCE and candidate.legacy_type in CALENDAR_TYPES:
+        stage = "ghcn_source"
+    else:
+        return None
+    if reason := _automatic_source_hold(candidate, bot_state=bot_state):
+        return stage, reason
     return None
 
 
@@ -891,9 +902,10 @@ def _refill_drain(
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
             _pre_writer_kill(candidate, "publication_history", f"pre-writer: {_DELIVERY_HISTORY_REASON}")
             continue
-        if warning_hold := _nws_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection):
+        if source_hold := _source_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection):
+            stage, reason = source_hold
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
-            _pre_writer_kill(candidate, "nws_source", f"pre-writer: {warning_hold}")
+            _pre_writer_kill(candidate, stage, f"pre-writer: {reason}")
             continue
         # Reserve before the paid boundary; a rejected attempt keeps its slot.
         if not budget.reserve(budget_key):
@@ -1477,7 +1489,8 @@ def _drain_and_write_triage_queue(
 
     survivors = live_queue  # default: legacy passthrough
     deferred_spills: list[tuple[TriageCandidateBundle, str]] | None = None
-    from src.data import coastal_observed, nws_completed_rainfall, rainfall_observed
+    from src.data import coastal_observed, ghcn_publication, nws_completed_rainfall, rainfall_observed
+    from src.editorial.observed_scope import enabled as observed_scope_enabled
     from src.editorial.warning_automatic import auto_text_enabled
     from src.orchestrator.posting import COASTAL_DAILY_CAP_WINDOW_SHORT, COASTAL_SPACING_WINDOW_SHORT
 
@@ -1507,6 +1520,11 @@ def _drain_and_write_triage_queue(
             ),
             lambda: auto_text_enabled("severe_weather"),
         ),
+        **{(_GHCN_CALENDAR_SOURCE, kind): (
+            "ghcn_source", ("autoship_source_stale", "ghcn_calendar_review_window_stale",
+                            "ghcn_calendar_spacing_exceeds_source_window", "ghcn_calendar_daily_cap_exceeds_source_window"),
+            observed_scope_enabled,
+        ) for kind in ghcn_publication.CALENDAR_TYPES},
     }
     if not triage_enabled and budget.limit is not None:
         from src.editorial.format_spacing import is_context_comparison
@@ -1604,14 +1622,13 @@ def _drain_and_write_triage_queue(
             continue
         cand_result: dict
         late_delivery_hold = automatic_selection and _has_retained_event_delivery(bot_state, candidate)
-        pre_writer_hold = _DELIVERY_HISTORY_REASON if late_delivery_hold else _nws_reservation_hold(
-            bot_state, candidate, automatic_selection=automatic_selection,
-        )
+        pre_writer_hold = (("publication_history", _DELIVERY_HISTORY_REASON) if late_delivery_hold
+                           else _source_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection))
         if pre_writer_hold:
-            stage = "publication_history" if late_delivery_hold else "nws_source"
-            _legacy_pre_writer_row(candidate, stage, f"pre-writer: {pre_writer_hold}")
+            stage, reason = pre_writer_hold
+            _legacy_pre_writer_row(candidate, stage, f"pre-writer: {reason}")
             drafted = False
-            cand_result = {"kill_stage": stage, "kill_reason": pre_writer_hold, "writer_started": False}
+            cand_result = {"kill_stage": stage, "kill_reason": reason, "writer_started": False}
         else:
             # Reserve before the paid boundary; settle against the actual writer dispatch.
             if not budget.reserve(budget_key):
