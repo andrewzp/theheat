@@ -31,7 +31,7 @@ export function formatDuration(ms) {
 }
 
 export function postingGapLabel(value) {
-  if (value?.status === "too_few") return "Fewer than two posts"
+  if (value?.status === "too_few") return "No recorded pair"
   if (value?.status === "unverified") return "Spacing unverified"
   const minutes = value?.closest_gap_minutes
   if (!["bunched", "spaced"].includes(value?.status) || !Number.isSafeInteger(minutes) || minutes < 0) return null

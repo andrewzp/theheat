@@ -47,6 +47,15 @@ test("weekly review shows short gaps even on a day within the count range", () =
  const r = build(s)
  assert.match(weeklyReviewMarkdown(r), /\| 2026-10-17 \| 4 \| Yes \| 15 min · Below spacing target \|/)
 })
+test("weekly review reports crossing-midnight bunching on the day of the later post", () => {
+ const s = state()
+ for (const [id, at] of [["701", "2026-10-16T23:50:00Z"], ["702", "2026-10-17T00:10:00Z"]]) {
+   s.drafts.push({ id: `invented-${id}`, status: "posted", tweet_id: id, posted_at: at })
+ }
+ const report = weeklyReviewMarkdown(build(s))
+ assert.match(report, /\| 2026-10-17 \| 2 \| No \| 20 min · Below spacing target \|/)
+ assert.match(report, /\| 2026-10-16 \| 1 \| No \| No recorded pair \|/)
+})
 test("a disputed receipt supplies no weekly copy, opinion or daily count", () => {
   const saved = state(), posted = saved.drafts[0], feedback = opinion(saved)
   const primary = saved.publish_ledger[posted.event_id]

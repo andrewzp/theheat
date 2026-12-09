@@ -49,6 +49,40 @@ test("unresolved times within one counting window cannot establish spacing", () 
   assert.deepEqual(result.spacing.last_24h, { status: "unverified", closest_gap_minutes: null })
 })
 
+test("a gap straddling the rolling cutoff is visible without adding an earlier receipt to the count", () => {
+  const result = read(state([
+    draft("10001", "2026-11-23T11:50:00Z"),
+    draft("10002", "2026-11-23T12:10:00Z"),
+  ]))
+  assert.equal(result.last_24h.minimum_count, 1)
+  assert.deepEqual(result.spacing.last_24h, { status: "bunched", closest_gap_minutes: 20 })
+})
+
+test("conflicting earlier clocks near midnight cannot establish spacing the following day", () => {
+  const result = read(state([
+    draft("10001", "2026-11-22T20:00:00Z"),
+    draft("10002", "2026-11-22T21:00:00Z"),
+    draft("10002", "2026-11-22T23:50:00Z"),
+    draft("10003", "2026-11-23T00:20:00Z"),
+    draft("10004", "2026-11-23T04:20:00Z"),
+  ]))
+  assert.equal(result.completed_utc_days.at(-1).minimum_count, 2)
+  assert.equal(result.completed_utc_days.at(-1).status, "recorded")
+  assert.deepEqual(result.spacing.completed_utc_days.at(-1), {
+    date_utc: "2026-11-23", status: "unverified", closest_gap_minutes: 240,
+  })
+})
+
+test("ambiguous earlier times can shorten the recorded gap without breaching two hours", () => {
+  const known = [draft("10001", "2026-11-22T20:00:00Z"), draft("10003", "2026-11-23T00:00:00Z")]
+  const conflicting = [draft("10002", "2026-11-22T21:00:00Z"), draft("10002", "2026-11-22T22:00:00Z")]
+  const spacing = rows => read(state(rows)).spacing.completed_utc_days.at(-1)
+  assert.equal(spacing([...known, ...conflicting]).status, "unverified")
+  assert.equal(spacing([known[1], ...conflicting]).status, "unverified")
+  assert.deepEqual(spacing([...known, ...conflicting, draft("10004", "2026-11-22T22:00:00Z")]),
+    { date_utc: "2026-11-23", status: "spaced", closest_gap_minutes: 120 })
+})
+
 test("a seven-post day exceeds the goal and uncertain dates can leave the range unknown", () => {
   const confirmed = Array.from({ length: 7 }, (_, i) => draft(String(10001 + i)))
   assert.equal(read(state(confirmed)).today.target_met, false)
@@ -488,7 +522,7 @@ test("the actual panel displays the goal and supported counts without changing p
   const html = renderToStaticMarkup(React.createElement(ProductHealthPanel, { health }))
   assert.match(html, /Goal: 4–6 per day/)
   assert.match(html, /Today \(UTC\): 1 · Last 24 hours: 2/)
-  assert.match(html, /Closest recorded gap in 24 hours · 21h \(2h target\)/)
+  assert.match(html, /Closest recorded gap ending in the last 24 hours · 21h \(2h target\)/)
   assert.match(html, /Last seven completed UTC days/)
   assert.match(html, /datetime="2026-11-23">2026-11-23<\/time> · 1 · Below range/i)
   assert.match(html, /Drafts and send attempts are not posts/)

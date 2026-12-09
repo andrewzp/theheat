@@ -27,7 +27,7 @@ function PostingCadence({ value }) {
   return h("div", { className: "runtime-note", "aria-label": "Recorded X posting cadence" },
     h("p", null, `X posts · Goal: ${value.target_per_day}–${value.target_max_per_day} per day`),
     h("p", null, `Today (UTC): ${amount(value.today)} · Last 24 hours: ${amount(value.last_24h)}`),
-    gap && h("p", null, `Closest recorded gap in 24 hours · ${gap} (${value.spacing.minimum_gap_minutes / 60}h target)`),
+    gap && h("p", null, `Closest recorded gap ending in the last 24 hours · ${gap} (${value.spacing.minimum_gap_minutes / 60}h target)`),
     Array.isArray(value.completed_utc_days) && value.completed_utc_days.length
       ? h("details", null,
         h("summary", null, "Last seven completed UTC days"),

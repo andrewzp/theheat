@@ -5,6 +5,7 @@ const object = value => value !== null && typeof value === "object" && !Array.is
 // Numeric spellings of one platform identity never become separate posts.
 const DAY = 86_400_000n * 1000n
 const SPACING_MINUTES = 120
+const SPACING_MICROSECONDS = BigInt(SPACING_MINUTES) * 60_000_000n
 const MAX_ROWS = 10_000
 
 export function postingEvidence(rawState, { now = Date.now(), publicationInventoryKnown, strictObservationCutoff = false } = {}) {
@@ -131,16 +132,25 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
   function spacing(lower, upper, count) {
     let previous = null, closest = null, exactTimes = 0
     for (const { time: { microseconds } } of dated) {
-      if (microseconds < lower || (upper !== null && microseconds >= upper)) continue
-      exactTimes++
+      if (upper !== null && microseconds >= upper) continue
       if (previous !== null) {
         const gap = previous - microseconds
         if (closest === null || gap < closest) closest = gap
       }
+      // Credit the gap to the later receipt, even across a window boundary.
+      if (microseconds < lower) break
+      exactTimes++
       previous = microseconds
     }
-    const complete = count.status === "recorded" && exactTimes === count.minimum_count
-    const belowMinimum = closest !== null && closest < BigInt(SPACING_MINUTES) * 60_000_000n
+    let boundaryUncertain = false
+    if (previous !== null && (closest === null || previous - lower < closest)) {
+      const threshold = closest === null ? null : previous - closest
+      boundaryUncertain = [...receipts.values()].some(({ times }) => times.size > 1 &&
+        [...times.values()].some(({ microseconds }) => microseconds < lower &&
+          (threshold === null || microseconds > threshold)))
+    }
+    const complete = count.status === "recorded" && exactTimes === count.minimum_count && !boundaryUncertain
+    const belowMinimum = closest !== null && closest < SPACING_MICROSECONDS
     return { status: belowMinimum ? "bunched" : !complete ? "unverified" : closest === null ? "too_few" : "spaced",
       closest_gap_minutes: closest === null ? null : Number(closest / 60_000_000n) }
   }

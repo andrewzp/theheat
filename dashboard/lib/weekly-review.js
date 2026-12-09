@@ -240,6 +240,7 @@ function completedDayTable(cadence) {
   })
   return "## Completed UTC days\n\n" +
     "Dates use the platform creation time when supported and the saved confirmation time otherwise. The current UTC day is excluded.\n\n" +
+    "A gap across midnight belongs to the day of the later post.\n\n" +
     `| UTC day | Recorded X posts | Within ${targetLabel} posts | Closest recorded gap |\n| --- | --- | --- | --- |\n${rows.join("\n")}\n\n`
 }
 
