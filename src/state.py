@@ -424,6 +424,12 @@ def _merge_draft_pair(current: dict, incoming: dict) -> dict:
         for key in ("tweet_id", "posted_at", "last_publish_attempt_at"):
             if loser.get(key):
                 out[key] = deepcopy(loser[key])
+        if winner.get("tweet_id") not in (None, "", loser["tweet_id"]):
+            out.pop("undated_receipt_spacing_at", None)
+        losing_clock = _retention_timestamp(loser.get("undated_receipt_spacing_at"))
+        winning_clock = _retention_timestamp(out.get("undated_receipt_spacing_at"))
+        if losing_clock is not None and (winning_clock is None or losing_clock > winning_clock):
+            out["undated_receipt_spacing_at"] = loser["undated_receipt_spacing_at"]
         out["status"] = "posted"
         out["publish_outcome"] = "confirmed"
     elif not same_identity and (loser.get("tweet_id") or _draft_attempt_protected(loser)):

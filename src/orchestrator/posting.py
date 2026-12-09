@@ -363,10 +363,20 @@ def _reconcile_publish_ledger(bot_state: BotState) -> None:
                 draft["status"] = "posted"
                 draft["publish_outcome"] = "confirmed"
                 draft["tweet_id"] = str(tweet_id)
-                draft["posted_at"] = row.get("confirmed_at") or row.get("at") or _utc_now_iso()
-                draft["last_publish_attempt_at"] = (
-                    row.get("at") or draft.get("last_publish_attempt_at") or draft["posted_at"]
-                )
+                confirmed_at = _publish_clock(row, "confirmed_at")
+                attempted_at = _publish_clock(row, "at")
+                if confirmed_at is not None:
+                    draft["posted_at"] = row["confirmed_at"]
+                elif ("phase" not in row and "intent_id" not in row and row.get("confirmed_at") is None
+                      and attempted_at is not None):
+                    draft["posted_at"] = row["at"]  # Legacy receipt clock, before recorded intents.
+                else:
+                    draft.pop("posted_at", None)
+                    # Preserve the existing spacing guard without claiming an
+                    # intent or reconstruction clock is the publication time.
+                    draft["undated_receipt_spacing_at"] = attempted_at.isoformat() if attempted_at is not None else _utc_now_iso()
+                if attempted_at is not None:
+                    draft["last_publish_attempt_at"] = row["at"]
                 draft.pop("auto_approve_at", None)
                 draft.pop("auto_approve_requested_at", None)
                 draft.pop("post_error", None)
@@ -420,7 +430,10 @@ def _confirmed_ledger_times(bot_state: BotState) -> Iterator[tuple[Any, datetime
 
 def _publish_clock(row: dict, key: str) -> datetime | None:
     raw = row.get(key)
-    return _parse_iso_utc(raw) if isinstance(raw, str) else None
+    try:
+        return _parse_iso_utc(raw) if isinstance(raw, str) else None
+    except OverflowError:
+        return None
 
 
 def _possible_create_clocks(row: dict) -> tuple[datetime | None, datetime | None]:
@@ -460,7 +473,9 @@ def _last_posted_at(bot_state: BotState):
     for draft in bot_state.get("drafts", []):
         if draft.get("status") != "posted":
             continue
-        posted_at = _parse_iso_utc(draft.get("posted_at"))
+        posted_at = _publish_clock(draft, "posted_at")
+        if posted_at is None and draft.get("tweet_id"):
+            posted_at = _publish_clock(draft, "undated_receipt_spacing_at")
         if posted_at is not None and (last_post is None or posted_at > last_post):
             last_post = posted_at
     for _, confirmed_at in _confirmed_ledger_times(bot_state):

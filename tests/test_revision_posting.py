@@ -716,6 +716,62 @@ def test_matching_receipt_repairs_interrupted_submitted_state(external):
     external[1].assert_not_called()
 
 
+@pytest.mark.parametrize("evidence", ["no_clock", "modern_attempt", "legacy_clock"])
+def test_receipt_recovery_does_not_turn_an_attempt_or_the_repair_time_into_a_post_time(
+    external, monkeypatch, evidence,
+):
+    now = datetime(2026, 12, 9, 2, tzinfo=UTC)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setattr(posting, "_utc_now_iso", lambda: now.isoformat())
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    recovered = _draft("auto")
+    recovered.update(publish_outcome="submitted", autoship_attempted=True)
+    stale_snapshot = deepcopy(recovered)
+    stale_snapshot["updated_at"] = "2099-01-01T00:00:00+00:00"
+    alternate = _draft("auto", suffix="alternate")
+    state = _state(recovered)
+    state["drafts"].append(alternate)
+    at = (now - timedelta(minutes=3)).isoformat()
+    receipt = {**draft_identity(recovered), "tweet_id": "12345"}
+    if evidence != "legacy_clock":
+        receipt["phase"] = "confirmed"
+        receipt["intent_id"] = "invented-attempt"
+    if evidence != "no_clock":
+        receipt["at"] = at
+    state["publish_ledger"][recovered["event_id"]] = deepcopy(receipt)
+
+    posting.process_due_drafts(state)
+
+    assert recovered["status"] == "posted"
+    assert recovered["tweet_id"] == "12345"
+    assert recovered["publish_outcome"] == "confirmed"
+    assert state["publish_ledger"][recovered["event_id"]] == receipt
+    assert "auto_approve_at" not in recovered
+    if evidence == "legacy_clock":
+        assert recovered["posted_at"] == at
+    else:
+        assert "posted_at" not in recovered
+        assert recovered["undated_receipt_spacing_at"] == (now.isoformat() if evidence == "no_clock" else at)
+        from src.state import _merge_draft_pair
+
+        merged = _merge_draft_pair(recovered, stale_snapshot)
+        assert "posted_at" not in merged
+        assert merged["status"] == "posted" and merged["publish_outcome"] == "confirmed"
+        assert merged["undated_receipt_spacing_at"] == recovered["undated_receipt_spacing_at"]
+        guard_state = _state(merged)
+        spacing_at = datetime.fromisoformat(merged["undated_receipt_spacing_at"])
+        spacing = timedelta(hours=2)
+        assert posting._automatic_spacing_hold(guard_state, spacing_at + spacing - timedelta(seconds=1), spacing)
+        assert not posting._automatic_spacing_hold(guard_state, spacing_at + spacing, spacing)
+        later = {**recovered, "undated_receipt_spacing_at": (spacing_at + timedelta(microseconds=1)).isoformat()}
+        for first, second in ((recovered, later), (later, recovered)):
+            assert _merge_draft_pair(first, second)["undated_receipt_spacing_at"] == later["undated_receipt_spacing_at"]
+    assert alternate["status"] == "pending"
+    posting.run_safety_pipeline.assert_not_called()
+    external[0].write_state.assert_not_called()
+    external[1].assert_not_called()
+
+
 def test_sender_memory_uses_frozen_submitted_text_even_if_object_changes(external):
     draft = _draft()
     original = deepcopy(draft)

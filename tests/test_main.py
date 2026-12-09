@@ -2037,6 +2037,7 @@ class TestProcessDueDrafts:
                 "intent_id": "intent_1",
                 "tweet_id": "tweet_123",
                 "at": "2026-06-12T12:00:00Z",
+                "confirmed_at": "2026-06-12T12:01:00Z",
             }
         }
         state["drafts"] = [{
@@ -2061,7 +2062,7 @@ class TestProcessDueDrafts:
         mock_post.assert_not_called()
         assert result["drafts"][0]["status"] == "posted"
         assert result["drafts"][0]["tweet_id"] == "tweet_123"
-        assert result["drafts"][0]["posted_at"] == "2026-06-12T12:00:00Z"
+        assert result["drafts"][0]["posted_at"] == "2026-06-12T12:01:00Z"
 
     @patch("src.main.post_approved")
     def test_unknown_legacy_intent_preserved_after_2h(self, mock_post):

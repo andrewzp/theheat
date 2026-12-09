@@ -467,6 +467,22 @@ test("a recovered draft cannot relabel the modern pre-send clock as its publicat
   assert.equal(read(value).today.minimum_count, 1)
 })
 
+test("disagreeing platform timestamps cannot turn an unconfirmed attempt clock into dated evidence", () => {
+  const event = { phase: "confirmed", intent_id: "invented-attempt", tweet_id: "10001", at: "2026-11-24T11:00:00Z" }
+  const value = state([draft()], { event })
+  const first = sample()
+  const second = sample({ posted_at: "2026-11-23T11:00:00Z", post_age_seconds: 86400 })
+  for (const samples of [{ first, second }, { second, first }]) {
+    const view = buildProductHealth(withSamples(value, samples), { now })
+    assert.equal(view.milestones.post_confirmed.status, "unknown")
+    assert.equal(view.metrics.undated_receipt_count, 1)
+    assert.equal(view.metrics.eligible_post_count, 1)
+  }
+  const supported = buildProductHealth(withSamples(value, { first }), { now })
+  assert.equal(supported.milestones.post_confirmed.status, "recorded")
+  assert.equal(supported.metrics.undated_receipt_count, 0)
+})
+
 test("a capped scan cannot grant lower bounds or a milestone when omitted rows could contradict counted IDs", () => {
   const rows = Array.from({ length: 10_000 }, (_, i) => draft(String(710 + i % 4)))
   rows.push(draft("710", "2026-11-20T12:00:00Z"))

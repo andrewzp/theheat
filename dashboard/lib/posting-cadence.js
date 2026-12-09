@@ -74,8 +74,12 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
 
   // A recovered draft may have copied intent.at into posted_at. An independently
   // retained confirmation can support that instant; the pre-send clock cannot.
-  for (const receipt of receipts.values()) {
-    if ([...receipt.times.keys()].some(key => receipt.attempts.has(key) && !receipt.confirmations.has(key))) receipt.invalid = true
+  const unconfirmedAttemptClockIds = new Set()
+  for (const [id, receipt] of receipts) {
+    if ([...receipt.times.keys()].some(key => receipt.attempts.has(key) && !receipt.confirmations.has(key))) {
+      receipt.invalid = true
+      if (!receipt.confirmations.size) unconfirmedAttemptClockIds.add(id)
+    }
   }
 
   const platformEvidence = new Map()
@@ -100,7 +104,11 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
     // Supported platform creation times describe publication, unlike local
     // acknowledgement times. They may resolve local date disagreements.
     // Disagreeing platform observations remain alternatives, never first-wins.
-    if (platform.times.size) { receipt.times = platform.times; receipt.invalid = false }
+    if (platform.times.size) {
+      receipt.times = platform.times
+      receipt.invalid = false
+      if (platform.times.size === 1 && !platform.conflict) unconfirmedAttemptClockIds.delete(id)
+    }
     if (platform.conflict) receipt.invalid = true
   }
   // The established outcome reader binds exact stored ID spellings. Grouping
@@ -177,7 +185,7 @@ export function postingEvidence(rawState, { now = Date.now(), publicationInvento
       : { status: "unknown", at: null, age_hours: null, uncertain_time_receipts: undated },
     notes: ["Recorded X post IDs only; drafts, posted flags and send attempts are not posts. Supported platform creation dates take precedence; otherwise dates describe saved local confirmations. This is retained evidence, not a complete platform history or a live check.",
       "The daily goal measures volume. Missing or conflicting dates and conflicting receipt IDs stay uncertain."] }
-  return { cadence, outcomes }
+  return { cadence, outcomes, unconfirmedAttemptClockIds }
 }
 
 export function postingCadence(rawState, options) { return postingEvidence(rawState, options).cadence }

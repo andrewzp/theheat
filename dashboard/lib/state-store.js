@@ -267,6 +267,12 @@ function mergeDraftPair(current, incoming) {
     for (const key of ["tweet_id", "posted_at", "last_publish_attempt_at"]) {
       if (loser[key]) out[key] = structuredClone(loser[key])
     }
+    if (winner.tweet_id != null && winner.tweet_id !== "" && winner.tweet_id !== loser.tweet_id) delete out.undated_receipt_spacing_at
+    const losingClock = retainedCollectionInstant(loser.undated_receipt_spacing_at)?.microseconds ?? null
+    const winningClock = retainedCollectionInstant(out.undated_receipt_spacing_at)?.microseconds ?? null
+    if (losingClock !== null && (winningClock === null || losingClock > winningClock)) {
+      out.undated_receipt_spacing_at = loser.undated_receipt_spacing_at
+    }
     out.status = "posted"
     out.publish_outcome = "confirmed"
   } else if (!sameIdentity && (loser.tweet_id || draftAttemptProtected(loser))) {

@@ -4,6 +4,7 @@ import { buildRuntimeConfig } from "./runtime-inventory.js"
 import { isSourceAttempt } from "./source-registry.js"
 import { automaticTextHold, HOLD_MESSAGES } from "./automatic-text.js"
 import { postingEvidence } from "./posting-cadence.js"
+import { canonicalReceiptId } from "./retained-receipt-identity.js"
 import { latestCollectionRun } from "./collection-history.js"
 import { isRunCheckRejection, sourceCheckWindow } from "./live-content-status.js"
 
@@ -181,12 +182,16 @@ function receiptPosts(state, drafts, now) {
       eligibility_time: previous?.eligibility_time != null && (eligibility_time === null || previous.eligibility_time > eligibility_time) ? previous.eligibility_time : eligibility_time,
     })
   }
-  for (const draft of drafts) add(draft.tweet_id, draft.posted_at || draft.last_publish_attempt_at, draft.posted_at || draft.last_publish_attempt_at, { id: draft.id ?? null, evidence: "draft_receipt" })
+  for (const draft of drafts) add(draft.tweet_id, draft.posted_at, draft.posted_at || draft.last_publish_attempt_at, { id: draft.id ?? null, evidence: "draft_receipt" })
   for (const [event_id, row] of entries(state.publish_ledger)) {
     // The current collector reads only the top-level ledger row and draft IDs.
     // Conflict receipts remain real publication evidence, but are not silently
     // advertised as IDs that this collector knows how to fetch.
-    for (const attempt of attempts(row)) add(attempt.tweet_id, attempt.confirmed_at || attempt.at, attempt === row ? attempt.at : null, { event_id, evidence: "publish_ledger" }, attempt === row)
+    for (const attempt of attempts(row)) {
+      const modern = Object.hasOwn(attempt, "phase") || Object.hasOwn(attempt, "intent_id")
+      const postedAt = modern ? (attempt.phase === "confirmed" ? attempt.confirmed_at : null) : attempt.confirmed_at || attempt.at
+      add(attempt.tweet_id, postedAt, attempt === row ? attempt.at : null, { event_id, evidence: "publish_ledger" }, attempt === row)
+    }
   }
   return [...posts.values()]
 }
@@ -262,14 +267,14 @@ function writerHealth(state, now) {
   }
 }
 
-function metricsHealth(state, posts, sources, now) {
+function metricsHealth(state, posts, sources, now, unconfirmedAttemptClockIds) {
   const inventoryKnown = draftInventoryKnown(state) && ledgerInventoryKnown(state)
   const runtime = buildRuntimeConfig(state, { now })
   const collectionEnabled = runtime.status === "recorded" && typeof runtime.flags.metrics_enabled === "boolean" ? runtime.flags.metrics_enabled : null
   // The collector selects at most 50 unique IDs from a 30-day lookback.
   const eligible = posts.filter((post) => post.eligibility_time !== null && post.eligibility_time >= now - 30 * DAY)
     .sort((a, b) => b.eligibility_time - a.eligibility_time).slice(0, 50)
-  const undated = posts.filter((post) => post.time === null).length
+  const undated = posts.filter((post) => post.time === null || unconfirmedAttemptClockIds.has(canonicalReceiptId(post.tweet_id))).length
   const unknownEligibility = posts.filter((post) => post.collector_supported && post.eligibility_time === null).length
   const sampled = eligible.map((post) => {
     const row = object(state.tweet_metrics) ? state.tweet_metrics[post.tweet_id] : null
@@ -312,7 +317,7 @@ export function buildProductHealth(rawState, {
   const drafts = rows(state.drafts)
   const sources = sourceRows(state, clock)
   const posts = receiptPosts(state, drafts, clock)
-  const { cadence, outcomes } = postingEvidence(state, { now: clock, publicationInventoryKnown, strictObservationCutoff })
+  const { cadence, outcomes, unconfirmedAttemptClockIds } = postingEvidence(state, { now: clock, publicationInventoryKnown, strictObservationCutoff })
   return {
     generated_at: new Date(clock).toISOString(),
     latest_collection_outcome: latestCollectionOutcome(state, clock),
@@ -325,7 +330,7 @@ export function buildProductHealth(rawState, {
     },
     queue: queueHealth(state, drafts, clock),
     writer: writerHealth(state, clock),
-    metrics: metricsHealth(state, posts, sources, clock),
+    metrics: metricsHealth(state, posts, sources, clock, unconfirmedAttemptClockIds),
     post_outcomes: outcomes,
     publication_cadence: cadence,
     notes: ["These are latest retained observations, not a complete account history or a health guarantee. Source observations require a positive recorded count; success without an observation count does not establish that input arrived. Source-health rows retain a 7-day window and at most 10 runs per source; run history retains at most 20 runs.", "A current review is bound to the exact retained text and evidence; it is not independent scientific validation. A draft or legacy generation-memory text is not a publication. Only an explicit tweet ID establishes a stored publication receipt; this projection does not re-verify the platform.", "Missing, malformed and future timestamps cannot establish freshness. Retention can hide earlier successes and failures; absence of telemetry is unknown, not a recorded zero."],
