@@ -39,6 +39,7 @@ CURRENT_SOURCE_UNAVAILABLE = "rainfall_current_source_unavailable"
 CURRENT_SOURCE_ACCESS_REFUSED = "rainfall_current_source_access_refused"
 CURRENT_SOURCE_FAILURES = (CURRENT_SOURCE_UNAVAILABLE, CURRENT_SOURCE_ACCESS_REFUSED)
 SOURCE_WINDOW_SHORT = "rainfall_source_insufficient_window"
+SPACING_WINDOW_SHORT = "rainfall_spacing_exceeds_source_window"
 DAILY_CAP_WINDOW_SHORT = "rainfall_daily_cap_exceeds_source_window"
 SOURCE_WINDOW_EXPIRED = "rainfall_completed_window_expired"
 NOMINATION_SCHEMA = "rainfall-nomination-counts-v1"
@@ -455,7 +456,7 @@ def automatic_write_window_hold(bundle, *, now=None, bot_state=None):
         # Validated `when` is the end of the observed day.
         deadline = _time(bundle.when) + MAX_AGE
         if _automatic_spacing_hold(bot_state, deadline, _min_tweet_spacing()):
-            return "rainfall_spacing_exceeds_source_window"
+            return SPACING_WINDOW_SHORT
         if _automatic_confirmed_cap_outlasts(bot_state, clock, deadline):
             return DAILY_CAP_WINDOW_SHORT
     return None

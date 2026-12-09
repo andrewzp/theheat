@@ -1,4 +1,4 @@
-"""Invented input, real nomination/queue/telemetry/zero-eliding durable serializer.
+"""Invented input, real nomination, queue and durable telemetry serializer.
 
 Invoked by the Node regression; external connects/resolution are trapped before
 source imports. No source fetch, SDK, drain, state persistence or sender runs.
@@ -82,6 +82,6 @@ for name, readings in {"empty": [], "range": [reading(20)], "queued": [reading(1
         )
     health = state["source_health"]["gpm_imerg"]
     assert ("promoted" in health["runs"][-1]) == (queued > 0)
-    assert ("observed" in health["runs"][-1]) == bool(readings)
+    assert health["runs"][-1]["observed"] == len(readings)
     out[name] = {"source_health": state["source_health"], "run_history": [run], "drafts": []}
 sys.stdout.write(json.dumps(out, sort_keys=True) + "\n")

@@ -508,16 +508,19 @@ def test_coastal_reread_outage_can_leave_the_unused_slot_for_rain(
 @pytest.mark.parametrize("boundary", [
     "before_writer", "before_admission", "prepare_writer", "schedule_draft", "rerun",
     "expired_writer", "expired_admission", "expired_schedule",
+    "spacing_confirmed", "spacing_possible_create", "spacing_rerun",
 ])
 def test_review_window_crossing_does_not_waste_or_rebuy_writer_slot(
     monkeypatch, ordinary_grid_world, boundary,
 ):
     transport, state, run, models, module = ordinary_grid_world
+    spacing_hold = boundary.startswith("spacing_")
     for key, value in {
         "THEHEAT_CONCURRENT_SOURCES": "0", "THEHEAT_TRIAGE_ENABLED": "1",
+        "THEHEAT_MIN_TWEET_SPACING_MIN": "120",
         "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_ACTOR": "github-actions[bot]",
         "GITHUB_TRIGGERING_ACTOR": "github-actions[bot]", "GITHUB_REPOSITORY": "andrewzp/theheat",
-        "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2" if boundary == "rerun" else "1",
+        "GITHUB_RUN_ID": "123", "GITHUB_RUN_ATTEMPT": "2" if boundary.endswith("rerun") else "1",
         "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
     }.items():
         monkeypatch.setenv(key, value)
@@ -533,11 +536,18 @@ def test_review_window_crossing_does_not_waste_or_rebuy_writer_slot(
     before_request = expiry - timedelta(minutes=2)
     expired = boundary.startswith("expired_")
     during_request = expiry + timedelta(seconds=1 if expired else -30)
-    before_writer = boundary in {"before_writer", "prepare_writer", "rerun", "expired_writer"}
+    before_writer = spacing_hold or boundary in {"before_writer", "prepare_writer", "rerun", "expired_writer"}
     cross_on_request = 2 if before_writer else 3
     run["started_at"] = before_request.isoformat()
     with freeze_time(before_request) as time:
         def move_during_read(count):
+            if spacing_hold and count == cross_on_request:
+                at = (expiry - timedelta(hours=2) + timedelta(seconds=1)).isoformat()
+                possible = {"phase": "unknown", "at": at, "delivery_outcome": {"stage": "create"}}
+                confirmed = {"phase": "confirmed", "tweet_id": "12345", "confirmed_at": at}
+                state["publish_ledger"]["invented-earlier-delivery"] = (
+                    possible if boundary == "spacing_possible_create" else confirmed
+                )
             if boundary in {"before_writer", "before_admission", "rerun", "expired_writer", "expired_admission"} and count == cross_on_request:
                 time.move_to(during_request)
 
@@ -566,7 +576,7 @@ def test_review_window_crossing_does_not_waste_or_rebuy_writer_slot(
 
     rows = {row["source"]: row for row in run["sources"]}
     assert rows["gpm_imerg"]["promoted"] == rows["water_levels"]["promoted"] == 1
-    no_writer = boundary in {"rerun", "expired_writer"}
+    no_writer = boundary.endswith("rerun") or boundary == "expired_writer"
     assert models.stages() == ([] if no_writer else ["writer", "safety", "fact_check", "critic"])
     assert len(transport.nasa_calls) == cross_on_request
     assert transport.x_posts == [] and transport.gist_patches == 0
@@ -574,6 +584,8 @@ def test_review_window_crossing_does_not_waste_or_rebuy_writer_slot(
     stage = "rainfall_source" if before_writer else "rainfall_save_source"
     [hold] = [row for row in state["suppressions"] if row["stage"] == stage]
     reason = "rainfall_completed_window_expired" if expired else "rainfall_source_insufficient_window"
+    if spacing_hold:
+        reason = "rainfall_spacing_exceeds_source_window"
     assert hold["run_id"] == run["id"] and hold["reasons"] == [reason]
     if no_writer:
         assert rows["gpm_imerg"]["writer_attempted"] == rows["water_levels"]["writer_attempted"] == 0

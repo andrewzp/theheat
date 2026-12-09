@@ -1471,7 +1471,8 @@ def _drain_and_write_triage_queue(
     alternate_source_holds = {
         ("gpm_imerg", rainfall_observed.KIND): (
             "rainfall_source", (*rainfall_observed.CURRENT_SOURCE_FAILURES,
-                                rainfall_observed.SOURCE_WINDOW_SHORT, rainfall_observed.DAILY_CAP_WINDOW_SHORT),
+                                rainfall_observed.SOURCE_WINDOW_SHORT, rainfall_observed.SPACING_WINDOW_SHORT,
+                                rainfall_observed.DAILY_CAP_WINDOW_SHORT),
             lambda: rainfall_observed.settings_hold() is None,
         ),
         ("water_levels", coastal_observed.KIND): (

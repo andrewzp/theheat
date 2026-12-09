@@ -205,12 +205,12 @@ test("the actual Python producer still emits the durable fixture used by this re
   assert.equal(result.status, 0, result.stderr)
   assert.deepEqual(JSON.parse(result.stdout), DURABLE)
 })
-test("actual telemetry and durable zero-eliding serializer reach the real reader and SourcesView", () => {
+test("actual telemetry with explicit observation counts reaches the real reader and SourcesView", () => {
   for (const name of ["empty", "range", "queued"]) {
     const state = structuredClone(DURABLE[name]), before = structuredClone(state)
     const latest = state.source_health.gpm_imerg.runs.at(-1)
     assert.equal(Object.hasOwn(latest, "promoted"), name === "queued")
-    assert.equal(Object.hasOwn(latest, "observed"), name !== "empty")
+    assert.equal(latest.observed, name === "empty" ? 0 : 1)
     const payload = buildSourceHealthPayload(state, { asOf: AS_OF })
     const outcome = payload.sources.find(s => s.source === "gpm_imerg").outcome
     assert.match(outcome.detail, /Saved rainfall report nominations:/)
@@ -218,6 +218,14 @@ test("actual telemetry and durable zero-eliding serializer reach the real reader
     assert.ok(renderToStaticMarkup(createElement(SourcesView, payload)).includes(outcome.detail))
     assert.deepEqual(state, before)
   }
+})
+
+test("older empty source-health rows still require an explicit zero in the bound run", () => {
+  const legacy = structuredClone(DURABLE.empty)
+  delete legacy.source_health.gpm_imerg.runs.at(-1).observed
+  assert.equal(projected(legacy).outcome.state, "rainfall_nominations")
+  delete row(legacy).observed
+  unavailable(projected(legacy))
 })
 
 test("zero elision applies only to explicit source zeros in the bound run", () => {
