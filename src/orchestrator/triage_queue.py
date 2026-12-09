@@ -36,6 +36,7 @@ _TRIAGE_QUEUE_LOCK = threading.Lock()
 # prompt or stored state. Guarded by _TRIAGE_QUEUE_LOCK.
 _GDACS_INTAKE: dict[int, tuple[str, str, str]] = {}
 _DELIVERY_HISTORY_REASON = "event_has_retained_delivery_history"
+_NWS_WARNING_ROUTE = ("nws_alerts", "severe_weather")
 
 
 def _triage_enabled() -> bool:
@@ -555,6 +556,13 @@ def _scheduled_automatic_drain(bot_state: BotState, current_run: dict | None) ->
             and automatic_publication_policy(bot_state)["enabled"])
 
 
+def _nws_reservation_hold(bot_state: BotState, candidate: TriageCandidateBundle,
+                          *, automatic_selection: bool) -> str | None:
+    if automatic_selection and (candidate.source, candidate.legacy_type) == _NWS_WARNING_ROUTE:
+        return _automatic_source_hold(candidate, bot_state=bot_state)
+    return None
+
+
 def _automatic_source_stage(reason: str) -> str:
     for prefix in ("air_quality", "autoship", "awc", "ghcn", "rainfall", "coastal", "nws_completed_rainfall"):
         if reason.startswith(prefix + "_"):
@@ -882,6 +890,10 @@ def _refill_drain(
         if automatic_selection and _has_retained_event_delivery(bot_state, candidate):
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
             _pre_writer_kill(candidate, "publication_history", f"pre-writer: {_DELIVERY_HISTORY_REASON}")
+            continue
+        if warning_hold := _nws_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection):
+            _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
+            _pre_writer_kill(candidate, "nws_source", f"pre-writer: {warning_hold}")
             continue
         # Reserve before the paid boundary; a rejected attempt keeps its slot.
         if not budget.reserve(budget_key):
@@ -1466,6 +1478,7 @@ def _drain_and_write_triage_queue(
     survivors = live_queue  # default: legacy passthrough
     deferred_spills: list[tuple[TriageCandidateBundle, str]] | None = None
     from src.data import coastal_observed, nws_completed_rainfall, rainfall_observed
+    from src.editorial.warning_automatic import auto_text_enabled
     from src.orchestrator.posting import COASTAL_DAILY_CAP_WINDOW_SHORT, COASTAL_SPACING_WINDOW_SHORT
 
     alternate_source_holds = {
@@ -1486,6 +1499,13 @@ def _drain_and_write_triage_queue(
                 nws_completed_rainfall.SPACING_WINDOW_SHORT, nws_completed_rainfall.DAILY_CAP_WINDOW_SHORT,
             ),
             lambda: nws_completed_rainfall.settings_hold() is None,
+        ),
+        _NWS_WARNING_ROUTE: (
+            "nws_source", (
+                "nws_source_automatic_window_unavailable", "nws_source_expired_or_future",
+                "nws_spacing_exceeds_source_window", "nws_daily_cap_exceeds_source_window",
+            ),
+            lambda: auto_text_enabled("severe_weather"),
         ),
     }
     if not triage_enabled and budget.limit is not None:
@@ -1585,37 +1605,39 @@ def _drain_and_write_triage_queue(
         if automatic_selection and _has_retained_event_delivery(bot_state, candidate):
             _legacy_pre_writer_row(candidate, "publication_history", f"pre-writer: {_DELIVERY_HISTORY_REASON}")
             continue
-        # Reserve before the paid boundary; a rejected attempt keeps its slot.
-        if not budget.reserve(budget_key):
-            _triage._record_triage_suppression(
-                bot_state, candidate, cap=_triage._per_category_cap(), global_cap=budget.limit or 0,
-                reason="candidate_budget",
-            )
-            budget.hold()
-            if funnel_sink is not None and candidate.event_id not in funnel_sink.get("_slate_terminal", {}):
-                from src.orchestrator import funnel as _funnel
+        cand_result: dict
+        if warning_hold := _nws_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection):
+            _legacy_pre_writer_row(candidate, "nws_source", f"pre-writer: {warning_hold}")
+            drafted = False
+            cand_result = {"kill_stage": "nws_source", "kill_reason": warning_hold, "writer_started": False}
+        else:
+            # Reserve before the paid boundary; settle against the actual writer dispatch.
+            if not budget.reserve(budget_key):
+                _triage._record_triage_suppression(
+                    bot_state, candidate, cap=_triage._per_category_cap(), global_cap=budget.limit or 0,
+                    reason="candidate_budget",
+                )
+                budget.hold()
+                if funnel_sink is not None and candidate.event_id not in funnel_sink.get("_slate_terminal", {}):
+                    from src.orchestrator import funnel as _funnel
 
-                _funnel.record_slate_terminal(funnel_sink, candidate.event_id, "triage_cap")
-            continue
-        if candidate.event_id:
-            attempted_event_ids.add(candidate.event_id)
-        if generation_client is None:
-            _bump_source_field_in_run(current_run, candidate.source, "writer_attempted")
-        draft_kwargs = _draft_kwargs_for(candidate)
-        # Always request result_out — the billing circuit breaker below reads
-        # kill_stage even when funnel telemetry is off.
-        cand_result: dict = {}
-        draft_kwargs["result_out"] = cand_result
-        if generation_client is not None:
-            draft_kwargs["generation_client"] = generation_client
-        drafted = _common._try_two_bot_draft(
-            candidate.bundle,
-            bot_state,
-            candidate.score,
-            **draft_kwargs,
-        )
-        _settle_attempt(budget, budget_key, drafted, cand_result, current_run, candidate,
-                        counted=generation_client is None)
+                    _funnel.record_slate_terminal(funnel_sink, candidate.event_id, "triage_cap")
+                continue
+            if candidate.event_id:
+                attempted_event_ids.add(candidate.event_id)
+            if generation_client is None:
+                _bump_source_field_in_run(current_run, candidate.source, "writer_attempted")
+            draft_kwargs = _draft_kwargs_for(candidate)
+            # Always request the result for the billing circuit breaker.
+            cand_result = {}
+            draft_kwargs["result_out"] = cand_result
+            if generation_client is not None:
+                draft_kwargs["generation_client"] = generation_client
+            drafted = _common._try_two_bot_draft(
+                candidate.bundle, bot_state, candidate.score, **draft_kwargs,
+            )
+            _settle_attempt(budget, budget_key, drafted, cand_result, current_run, candidate,
+                            counted=generation_client is None)
         if cand_result.get("generation_status") in {"queued", "reused"}:
             if funnel_sink is not None and candidate.event_id not in funnel_sink.get("_slate_terminal", {}):
                 from src.orchestrator import funnel as _funnel

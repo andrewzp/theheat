@@ -275,3 +275,58 @@ def test_positive_preflight_grants_nothing_and_later_expiry_still_holds(world, m
                  "review_context": {"two_bot": {"bundle": payload}}}
     monkeypatch.setattr(nws_publication, "_clock", lambda: NOW + timedelta(hours=3))
     assert nws_publication.current_nws_source(prototype, live=False) == "nws_source_expired_or_future"
+
+
+@pytest.mark.parametrize("boundary", ["time", "spacing", "rerun", "refill"])
+def test_warning_rechecks_the_delivery_window_after_ranking(world, monkeypatch, boundary):
+    from src.orchestrator import triage
+
+    for key, value in {
+        "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_REPOSITORY": "andrewzp/theheat",
+        "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
+        "GITHUB_RUN_ATTEMPT": "2" if boundary == "rerun" else "1", "GITHUB_RUN_ID": "123",
+        "THEHEAT_REFILL_ENABLED": "1" if boundary == "refill" else "0",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    with freeze_time(NOW) as timer:
+        state, _ = scheduled.manual_slate()
+        warning = add_warning(state, "valid")
+        other = scheduled.enqueue_automatic(state, world, monkeypatch)
+        world.writer_kill.add(warning)
+        select = triage.select_survivors
+        rankings = 0
+
+        def rank_then_cross_cutoff(*args, **kwargs):
+            nonlocal rankings
+            ranked = select(*args, **kwargs)
+            rankings += 1
+            if rankings == 1:
+                assert ranked[0].event_id == warning
+                if boundary == "spacing":
+                    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+                    state["drafts"].append({"id": "invented-post", "status": "posted",
+                                            "posted_at": utc_text(NOW)})
+                else:
+                    timer.move_to(NOW + timedelta(minutes=90))
+            return ranked
+
+        monkeypatch.setattr(triage, "select_survivors", rank_then_cross_cutoff)
+        budget, sink, record = CandidateBudget("invented-post-ranking", 1), funnel.new_funnel(), scheduled.run()
+        record["sources"].append({"source": "nws_alerts", "triaged_in": 0, "triaged_out": 0,
+                                  "writer_attempted": 0, "drafted": 0})
+        count = triage_queue._drain_and_write_triage_queue(
+            state, record, candidate_budget=budget, funnel_sink=sink,
+        )
+
+    stages = [] if boundary == "rerun" else ["writer", "safety", "fact_check", "critic"]
+    assert [stage for stage, _ in world.calls] == stages, world.calls
+    assert world.writer_events() == ([] if boundary == "rerun" else [other])
+    assert budget.attempts == count == (0 if boundary == "rerun" else 1)
+    assert not budget.seen("event:" + warning) and sink["_slate_terminal"][warning] == "nws_source"
+    assert rankings == (1 if boundary in {"rerun", "refill"} else 2)
+    nws = next(row for row in record["sources"] if row["source"] == "nws_alerts")
+    assert nws["writer_attempted"] == nws["drafted"] == 0
+    reason = "nws_spacing_exceeds_source_window" if boundary == "spacing" else "nws_source_automatic_window_unavailable"
+    assert any(row.get("event_id") == warning and row["stage"] == "nws_source"
+               and row["reasons"] == [f"pre-writer: {reason}"] for row in state["suppressions"])
