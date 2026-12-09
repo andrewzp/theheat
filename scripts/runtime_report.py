@@ -78,9 +78,12 @@ def read_report(file) -> dict | None:
     return value
 
 
-def publish_report(report: dict, api) -> dict:
+def publish_report(report: dict, api, *, env: dict[str, str]) -> dict:
     content = encode(report)
-    current = read_report(api("GET", None))
+    route_guard(None, env)
+    files = api("GET", None)
+    route_guard(files, env)
+    current = read_report(files.get(FILENAME))
     if current:
         if current.get("id") == report["id"]:
             if current != report:
@@ -100,7 +103,7 @@ def publish_report(report: dict, api) -> dict:
     except Exception:
         pass  # One readback may confirm a lost acknowledgment; never resend the PATCH.
     try:
-        observed = read_report(api("GET", None))
+        observed = read_report(api("GET", None).get(FILENAME))
     except Exception as exc:
         raise ReportError("runtime_report_write_unconfirmed") from exc
     if observed != report:
@@ -110,36 +113,29 @@ def publish_report(report: dict, api) -> dict:
             "state_json_written": False, "provider_calls": 0}
 
 
-def route_guard(api, env: dict[str, str]) -> None:
-    """P00c: refuse the PATCH in route mode unless this is a serialized-group job.
-
-    Legacy (variable unset, no marker): no extra request, the sequence is unchanged. In
-    route mode the route record is read first so a stale code generation also refuses.
-    """
+def route_guard(files: dict | None, env: dict[str, str]) -> None:
+    """Check the writer against configuration and the route from the report read."""
     from src.commands import gist_route
     try:
-        mode, marker = gist_route.configured_mode(env), gist_route.serialized_writer_marker(env)
-        if mode == "legacy" and marker is None:
-            return
-        if marker is None:
-            raise gist_route.RouteRefused("direct_write_disabled_by_route")
-        meta = api("ROUTE", None)
-        record = gist_route.record_from_files({} if meta is None else {gist_route.ROUTE_FILENAME: meta})
+        if files is None:
+            gist_route.configured_mode(env)
+            gist_route.serialized_writer_marker(env)
+        record = gist_route.record_from_files(files)
         gist_route.check_writer(record, writer="runtime_report", env=env)
     except gist_route.RouteRefused as refused:
         raise ReportError(refused.code) from None
 
 
 def github_api(gist: str, env: dict[str, str]):
+    from src.commands.gist_route import ROUTE_FILENAME
+
+    allowed_files = {FILENAME, ROUTE_FILENAME}
+    report_read = ('{truncated:(if has("truncated") then .truncated else false end),'
+                   f'files:(.files | with_entries(select(.key == "{FILENAME}" or .key == "{ROUTE_FILENAME}")))}}')
     child = dict(env, GH_TOKEN=env["GITHUB_TOKEN"])
     def call(method: str, payload):
         if method == "GET":
-            args = ["gh", "api", "--hostname", "github.com", f"gists/{gist}",
-                    "--jq", f'{{runtime_report_file:(.files["{FILENAME}"] // null)}}']
-            data = None
-        elif method == "ROUTE" and payload is None:
-            args = ["gh", "api", "--hostname", "github.com", f"gists/{gist}",
-                    "--jq", '{gist_write_route_file:(.files["gist-write-route.json"] // null)}']
+            args = ["gh", "api", "--hostname", "github.com", f"gists/{gist}", "--jq", report_read]
             data = None
         elif (method == "PATCH" and isinstance(payload, dict) and set(payload) == {"files"}
               and isinstance(payload["files"], dict) and set(payload["files"]) == {FILENAME}
@@ -154,24 +150,17 @@ def github_api(gist: str, env: dict[str, str]):
         response = subprocess.run(args, input=data, text=True, capture_output=True, timeout=30, env=child, check=True)
         if len(response.stdout.encode()) > MAX_BYTES * 2:
             raise ReportError("runtime_report_response_size_limit")
-        if method == "ROUTE":
-            try:
-                envelope = json.loads(response.stdout)
-            except (TypeError, ValueError) as exc:
-                raise ReportError("runtime_report_response_invalid") from exc
-            if (not isinstance(envelope, dict) or set(envelope) != {"gist_write_route_file"}
-                    or envelope["gist_write_route_file"] is not None and not isinstance(envelope["gist_write_route_file"], dict)):
-                raise ReportError("runtime_report_response_invalid")
-            return envelope["gist_write_route_file"]
         if method == "GET":
             try:
                 envelope = json.loads(response.stdout)
             except (TypeError, ValueError) as exc:
                 raise ReportError("runtime_report_response_invalid") from exc
-            if (not isinstance(envelope, dict) or set(envelope) != {"runtime_report_file"}
-                    or envelope["runtime_report_file"] is not None and not isinstance(envelope["runtime_report_file"], dict)):
+            if (not isinstance(envelope, dict) or set(envelope) != {"files", "truncated"}
+                    or envelope["truncated"] is not False
+                    or not isinstance(envelope["files"], dict) or not set(envelope["files"]) <= allowed_files
+                    or (FILENAME in envelope["files"] and not isinstance(envelope["files"][FILENAME], dict))):
                 raise ReportError("runtime_report_response_invalid")
-            return envelope["runtime_report_file"]
+            return envelope["files"]
         return None
     return call
 
@@ -184,8 +173,7 @@ def main() -> int:
             raise ReportError("runtime_report_storage_unconfigured")
         report = build_report(env)
         api = github_api(gist, env)
-        route_guard(api, env)
-        result = publish_report(report, api)
+        result = publish_report(report, api, env=env)
         print(json.dumps(result))
         return 0
     except Exception as exc:

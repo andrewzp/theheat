@@ -57,7 +57,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "scripts/gen_imerg_country_tiles.py": "0853945aa4a357ef359169793fa99710fd30c7b9876fc755c7b7fde98d7f14a9",
     "scripts/gen_runtime_report_workflow.py": "7819e39285f939329b586915a4d16e3558de1fb375a490ed7507ae073a29ca91",
     "scripts/post_collection_sender.py": "4eb1b271a9d17f572da25fb5d148f6011cc3b099ca151f5b160c6c35a66e25dd",
-    "scripts/runtime_report.py": "2aae3cddbbf6ad223d61e04c6b1f094bed126b6dc5d7d4005d5a2272df254a34",
+    "scripts/runtime_report.py": "a90d9b888643de37a612ef27f2817233c7f91f291fbb7d4c808a7bbfdea46dcb",
     "scripts/threshold_artifacts.py": "a72878eed6a10ac89d5d9f691b83d8eb00729758aac306593a2cda5435b1142f",
     "src/commands/batch_result_journal.py": "4bc68b019c208c37037c9b17dabb0f727395aed97891423a2d4e1be1eb4b248f",
     "src/commands/bulk_rejection_client.py": "88d6048d3e006279cc8808547a7e907c2f1b79a4cc41bcb8f5917111639ca118",
@@ -367,5 +367,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "cb051ddd30388c7dee0fc6d7e1798a19e44e87ce463cb887b35186a43a8e1a6b"
+  "source_sha256": "92a740733cee31a8929158abc5aecc0da3b31927d55e98f6a5a6c2dcc4a0c7ca"
 }

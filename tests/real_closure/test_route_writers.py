@@ -239,28 +239,25 @@ def test_world_threshold_cache_route_mode_refuses_and_legacy_unchanged(gist, mon
 
 def test_runtime_report_route_mode_refuses_without_marker_and_legacy_makes_no_extra_request():
     from scripts import runtime_report as report
-    calls = []
-
-    def api(method, payload):
-        calls.append(method)
-        return {"content": ROUTE_ON, "truncated": False}
-
-    report.route_guard(api, {})
-    assert calls == [], "legacy: the existing GET/PATCH/GET sequence is untouched"
+    files = {gist_route.ROUTE_FILENAME: {"content": ROUTE_ON, "truncated": False}}
+    report.route_guard({}, {})
     with pytest.raises(report.ReportError, match="direct_write_disabled_by_route"):
-        report.route_guard(api, {gist_route.ROUTE_ENV: "serialized"})
-    report.route_guard(api, {gist_route.ROUTE_ENV: "serialized", "GITHUB_RUN_ID": "9", gist_route.MARKER_ENV: "9:run"})
-    assert calls == ["ROUTE"]
+        report.route_guard(None, {gist_route.ROUTE_ENV: "serialized"})
+    with pytest.raises(report.ReportError, match="direct_write_disabled_by_route"):
+        report.route_guard(files, {})
+    report.route_guard(files, {gist_route.ROUTE_ENV: "serialized", "GITHUB_RUN_ID": "9", gist_route.MARKER_ENV: "9:run"})
 
 
 def test_runtime_report_route_read_is_one_fixed_jq_query(monkeypatch):
     from scripts import runtime_report as report
 
     def command(args, **kwargs):
-        assert args[args.index("--jq") + 1] == '{gist_write_route_file:(.files["gist-write-route.json"] // null)}'
-        return subprocess.CompletedProcess(args, 0, stdout='{"gist_write_route_file":null}\n', stderr="")
+        assert args[args.index("--jq") + 1] == ('{truncated:(if has("truncated") then .truncated else false end),'
+            'files:(.files | with_entries('
+            'select(.key == "runtime-inventory.json" or .key == "gist-write-route.json")))}')
+        return subprocess.CompletedProcess(args, 0, stdout='{"truncated":false,"files":{"gist-write-route.json":null}}\n', stderr="")
     monkeypatch.setattr(report.subprocess, "run", command)
-    assert report.github_api("b" * 32, {"GITHUB_TOKEN": "invented"})("ROUTE", None) is None
+    assert report.github_api("b" * 32, {"GITHUB_TOKEN": "invented"})("GET", None) == {gist_route.ROUTE_FILENAME: None}
 
 
 # ---- reject_all_drafts ------------------------------------------------------------------------
