@@ -409,6 +409,34 @@ test("a canonical X receipt must agree with every saved draft-ID alias before th
   })
 })
 
+test("a confirmation time contradicting the no-send phase keeps the outbox held", async () => {
+  for (const matching of [true, false]) await withRoute(seed(1), async gist => {
+    const { intent } = await approved(gist)
+    const state = stateOf(gist), [draft] = state.drafts
+    state.publish_ledger = { [draft.event_id]: {
+      intent_id: matching ? intent : "invented-older-intent", phase: "not_sent",
+      confirmed_at: "2026-12-08T02:02:00Z",
+    } }
+    gist.store.routestategist["state.json"] = JSON.stringify(state)
+    await outbox()
+    assert.equal(bot(gist).length, 0)
+    const after = entryOf(gist, intent)
+    assert.equal(after.state, "claimed")
+    assert.equal(after.code, "delivery_evidence_unresolved")
+    assert.deepEqual(stateOf(gist).publish_ledger, state.publish_ledger)
+  })
+})
+
+test("an archived no-send with a contradictory child cannot settle an outbox intent", () => {
+  const entry = { event_id: "event", draft_id: "draft", publish_intent_id: "intent" }
+  const primary = { intent_id: "intent", phase: "not_sent" }
+  const draft = { id: "draft", event_id: "event", published_revision: {
+    ...primary, attempt_conflicts: [{ intent_id: "older", phase: "not_sent", confirmed_at: "2026-12-08T02:02:00Z" }],
+  } }
+  assert.deepEqual(ledgerEvidence({ drafts: [draft], publish_ledger: { event: primary } }, entry),
+    { state: "claimed", code: "delivery_evidence_unresolved" })
+})
+
 test("aliases cannot supply conflicting text when the canonical legacy receipt has no text", () => {
   const entry = { event_id: "event", publish_intent_id: "intent", draft_id: "draft" }
   const primary = { intent_id: "intent", tweet_id: "901" }

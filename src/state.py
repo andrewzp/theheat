@@ -959,7 +959,8 @@ def _attempt_rows(row: Any) -> tuple[list[dict], list[dict]]:
             malformed.append({"phase": "unknown", "attempt_conflicts": [deepcopy(attempt)]})
             continue
         conflicts = attempt.get("attempt_conflicts", [])
-        if not isinstance(conflicts, list) or any(not isinstance(child, dict) for child in conflicts):
+        if (not isinstance(conflicts, list) or any(not isinstance(child, dict) for child in conflicts)
+                or (attempt.get("phase") == "not_sent" and attempt.get("confirmed_at") not in (None, ""))):
             malformed.append(deepcopy(attempt))
             continue
         container_only = (

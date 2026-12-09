@@ -345,11 +345,13 @@ test("changed evidence invalidates a stale acknowledgement even with unchanged t
   })
 })
 
-for (const condition of ["posted", "unknown"]) {
+for (const condition of ["posted", "unknown", "conflicting confirmation time"]) {
   test(`${condition} publication prevents edits and approval`, async () => {
     const original = fixture()
     if (condition === "posted") original.status = "posted"
-    const ledger = condition === "unknown" ? { [original.event_id]: { phase: "unknown", text: original.text } } : {}
+    const ledger = condition === "unknown" ? { [original.event_id]: { phase: "unknown", text: original.text } }
+      : condition === "conflicting confirmation time"
+        ? { [` ${original.event_id} `]: { phase: "not_sent", confirmed_at: "2026-12-08T02:02:00Z" } } : {}
     await withStore([original], async ({ post, writes, dispatches }) => {
       assert.equal((await post(request(original, "edit", { editedText: "Replacement text." }))).status, 409)
       assert.equal((await post(request(original, "approve"))).status, 409)

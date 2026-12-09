@@ -13,6 +13,7 @@ const PHASE = {
 const HOLD = {
   receipt_required_unknown_stays_unknown: "Stays unknown until a matching receipt is supplied. Timing or silence is never proof.",
   attempt_conflicts_require_review: "Conflicting attempts are recorded; review them before any action.",
+  delivery_phase_conflict: "The saved outcome conflicts with the receipt evidence. Keep this attempt held.",
   draft_missing_or_ambiguous: "The draft for this attempt is missing or duplicated.",
   malformed_evidence_preserved: "This evidence cannot be read; it is kept unchanged.",
 }

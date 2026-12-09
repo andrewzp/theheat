@@ -5,7 +5,7 @@
 // blindly resend) uncertain dispatches. Dispatching a workflow is never evidence that a post is
 // safe: the sender's own checks and its write-first publish-intent ledger row remain the gate.
 // Entries hold ids, states and codes only — never draft text.
-import { approvalIsCurrent, bindingMatches, hasUnresolvedPublish, publicationIdentity, textHash } from "./draft-revisions.js"
+import { approvalIsCurrent, bindingMatches, hasUnresolvedPublish, publicationIdentity, recordedNoSend, textHash } from "./draft-revisions.js"
 import { dashboardEditorialPolicy } from "./editorial-policy.js"
 import { noaaReportTiming } from "./gist-media.js"
 import { publicationWindowHold } from "./observation-window-hold.js"
@@ -32,7 +32,6 @@ const MAX_ATTEMPT_ROWS = 10000
 const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
 const recordedIntent = value => typeof value === "string" && value.length > 0 && value.trim() === value
 const hasReceiptId = row => row?.tweet_id != null && row.tweet_id !== ""
-const noSend = row => row.phase === "not_sent" && (row.tweet_id == null || row.tweet_id === "")
 
 export function outboxEntry({ commandId, draft, publishIntentId, activation, at }) {
   return { kind: "bot_manual_tweet", command_id: commandId, draft_id: draft.id, event_id: draft.event_id || draft.id,
@@ -63,7 +62,7 @@ function onlyOtherRefusals(row, intent) {
     if (++visited > MAX_ATTEMPT_ROWS || !Array.isArray(conflicts)
         || conflicts.length + pending.length + visited > MAX_ATTEMPT_ROWS) return false
     for (const child of conflicts) {
-      if (!object(child) || !recordedIntent(child.intent_id) || child.intent_id === intent || !noSend(child)) return false
+      if (!object(child) || !recordedIntent(child.intent_id) || child.intent_id === intent || !recordedNoSend(child)) return false
       pending.push(child)
     }
   }
@@ -97,9 +96,9 @@ function aliasesAgree(ledger, isAlias, primary, active, archived, entry) {
   for (const [key, row] of Object.entries(ledger)) {
     if (!isAlias(key)) continue
     if (!object(row) || !onlyOtherRefusals(row, intent)) return false
-    if (noSend(row)) {
+    if (recordedNoSend(row)) {
       if (!recordedIntent(row.intent_id)
-          || (row.intent_id === intent && !(primary?.intent_id === intent && noSend(primary)))) return false
+          || (row.intent_id === intent && !(primary?.intent_id === intent && recordedNoSend(primary)))) return false
       continue
     }
     if (primary?.intent_id !== intent || row.tweet_id !== primary.tweet_id
@@ -138,16 +137,17 @@ export function ledgerEvidence(state, entry) {
   const [draft] = drafts
   if (draft && (draft.event_id || draft.id) !== entry.event_id) return held
   const archived = draft?.published_revision?.intent_id === intent ? draft.published_revision : null
+  if (archived && !onlyOtherRefusals(archived, intent)) return held
   const draftId = draft?.publish_intent_id == null || draft.publish_intent_id === intent ? draft?.tweet_id : null
   const draftHasReceipt = draftId != null && draftId !== ""
-  const draftHasSendEvidence = draftHasReceipt || (archived !== null && !noSend(archived))
+  const draftHasSendEvidence = draftHasReceipt || (archived !== null && !recordedNoSend(archived))
   const active = draft && (draft.publish_intent_id === intent || isRecoveredCurrent(draft)) ? draft : null
   if (ledger && !aliasesAgree(ledger, isAlias, row, active, archived, entry)) return held
   if (!hasPrimary) return draftHasSendEvidence ? held : null
   if (!object(row) || !recordedIntent(row.intent_id)
       || !onlyOtherRefusals(row, intent)) return held
-  if (row.intent_id !== intent) return noSend(row) && !draftHasSendEvidence ? null : held
-  if (noSend(row)) return draftHasSendEvidence ? held : { state: "sender_refused", code: null }
+  if (row.intent_id !== intent) return recordedNoSend(row) && !draftHasSendEvidence ? null : held
+  if (recordedNoSend(row)) return draftHasSendEvidence ? held : { state: "sender_refused", code: null }
   if (row.phase === "submitted" && !hasReceiptId(row) && !draftHasSendEvidence) {
     return { state: "claimed", code: null }
   }

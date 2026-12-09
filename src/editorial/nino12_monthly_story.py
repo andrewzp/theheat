@@ -103,16 +103,8 @@ def nomination_context_matches(month: str) -> bool:
 def operation_hold(event_id: str, state: Mapping[str, object]) -> str | None:
     from src.editorial.revisions import has_pending_delivery_evidence
 
-    reason = "nino12_event_retained_or_unresolved"
     if has_pending_delivery_evidence({"event_id": event_id}, state):
-        return reason
-    ledger = state.get("publish_ledger")
-    if isinstance(ledger, dict):
-        for key, row in ledger.items():
-            if isinstance(key, str) and key != event_id and key.strip() == event_id:
-                # Apply the exact-key evidence rules to a legacy spelling too.
-                if has_pending_delivery_evidence({"event_id": key}, {"publish_ledger": {key: row}}):
-                    return reason
+        return "nino12_event_retained_or_unresolved"
     return None
 
 

@@ -568,7 +568,8 @@ def test_attempt_conflict_blocks_even_when_top_receipt_matches(external):
 
 
 @pytest.mark.parametrize("path", ["manual", "auto", "queued_manual", "due"])
-@pytest.mark.parametrize("evidence", ["nested", "draft_only", "draft_with_not_sent", "alias_unknown", "alias_confirmed"])
+@pytest.mark.parametrize("evidence", ["nested", "draft_only", "draft_with_not_sent", "alias_unknown", "alias_confirmed",
+                                      "clock_conflict", "alias_clock_conflict"])
 def test_retained_receipt_blocks_real_sender(external, monkeypatch, path, evidence):
     draft = _draft("auto" if path in ("auto", "due") else "manual")
     state = _state(draft)
@@ -580,6 +581,9 @@ def test_retained_receipt_blocks_real_sender(external, monkeypatch, path, eviden
         ledger[draft["id"]] = {"phase": "unknown", "intent_id": "prior_attempt"}
     elif evidence == "alias_confirmed":
         ledger[draft["id"]] = receipt
+    elif evidence in ("clock_conflict", "alias_clock_conflict"):
+        key = draft["event_id"] if evidence == "clock_conflict" else f" {draft['event_id']} "
+        ledger[key] = {"phase": "not_sent", "confirmed_at": "2026-12-08T02:02:00Z"}
     else:
         draft["tweet_id"] = receipt["tweet_id"]
         if evidence == "draft_with_not_sent":

@@ -328,6 +328,12 @@ def approval_is_current(draft: dict, mode: str | None = None, *, policy=_CURRENT
     return True
 
 
+def recorded_no_send(row: Any) -> bool:
+    """A saved no-send phase has no competing receipt fields on that row."""
+    return (isinstance(row, dict) and row.get("phase") == "not_sent"
+            and row.get("tweet_id") in (None, "") and row.get("confirmed_at") in (None, ""))
+
+
 def has_unresolved_publish(draft: dict, state: Mapping[str, Any]) -> bool:
     """Unknown attempts and receipts for other content cannot be cleared by edits."""
     ledger = state.get("publish_ledger") or {}
@@ -364,7 +370,7 @@ def has_unresolved_publish(draft: dict, state: Mapping[str, Any]) -> bool:
                 return not binding_matches(draft, attempt)
             return isinstance(attempt.get("text"), str) and attempt["text"] != draft.get("text")
         # A missing phase is legacy evidence of a possible send, not proof of expiry.
-        return attempt.get("phase") != "not_sent"
+        return not recorded_no_send(attempt)
 
     # Missing evidence and an explicitly malformed retained row are different.
     # Never treat null/scalar conflict members as proof that nothing was sent.
@@ -417,15 +423,15 @@ def has_pending_delivery_evidence(draft: dict, state: Mapping[str, Any]) -> bool
         return True
     # Legacy receipts can use either draft or event ID. The sender trims IDs.
     identities = {key for raw in raw_ids if isinstance(raw, str) for key in (raw, raw.strip()) if key}
-    for identity in identities:
-        if identity in posted:
+
+    def matches(key: Any) -> bool:
+        return isinstance(key, str) and (key in identities or key.strip() in identities)
+
+    if any(matches(key) for key in posted):
+        return True
+    for key, row in ledger.items():
+        if matches(key) and (not recorded_no_send(row) or row.get("attempt_conflicts", []) != []):
             return True
-        if identity in ledger:
-            row = ledger[identity]
-            if (not isinstance(row, dict) or row.get("phase") != "not_sent"
-                    or row.get("tweet_id") not in (None, "") or row.get("confirmed_at") not in (None, "")
-                    or row.get("attempt_conflicts", []) != []):
-                return True
     return has_unresolved_publish(draft, state)
 
 

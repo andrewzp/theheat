@@ -138,8 +138,7 @@ def retry_permitted(row: Any) -> bool:
     Legacy, submitted, unknown and confirmed rows, rows carrying conflicts, and
     operator-cancelled intents are never retryable.
     """
-    if not isinstance(row, dict) or row.get("tweet_id") or row.get("attempt_conflicts"):
-        return False
-    if row.get("operator_cancellation"):
-        return False
-    return row.get("phase") == "not_sent"
+    from src.editorial.revisions import recorded_no_send
+
+    return (recorded_no_send(row) and row.get("attempt_conflicts", []) == []
+            and not row.get("operator_cancellation"))

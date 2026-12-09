@@ -8,6 +8,7 @@ import subprocess
 import pytest
 
 from src.editorial.revisions import has_unresolved_publish
+from src.posting.outbox_outcome import retry_permitted
 from src.state import _expected_draft_matches, _merge_publish_ledger
 
 
@@ -31,13 +32,44 @@ def test_shared_uncertainty_gate_never_uses_draft_outcome_to_clear_conflicts(cas
 @pytest.mark.parametrize("added", [
     {"publish_ledger": {"draft": {"phase": "submitted"}}},
     {"publish_ledger": {" event ": {"phase": "unknown"}}},
+    {"publish_ledger": {" event ": {"phase": "not_sent", "confirmed_at": "2026-12-08T02:02:00Z"}}},
     {"posted_events": ["event"]},
-], ids=["draft-id", "untrimmed-event-id", "posted-marker"])
+], ids=["draft-id", "untrimmed-event-id", "contradictory-alias", "posted-marker"])
 def test_last_state_read_holds_new_publication_evidence(added):
     earlier = {"drafts": [DRAFT], "publish_ledger": {}}
     assert _expected_draft_matches(earlier, deepcopy(DRAFT), None)
     changed = {**earlier, **added}
     assert not _expected_draft_matches(changed, deepcopy(DRAFT), None)
+
+
+def test_retry_refuses_a_conflicting_confirmation_time():
+    from src.commands.delivery_reconciliation import inspect
+
+    assert retry_permitted({"phase": "not_sent", "confirmed_at": None})
+    assert not retry_permitted({"phase": "not_sent", "confirmed_at": "2026-12-08T02:02:00Z"})
+    assert not retry_permitted({"phase": "not_sent", "attempt_conflicts": None})
+    state = {"drafts": [DRAFT], "publish_ledger": {"event": {
+        "phase": "not_sent", "confirmed_at": "2026-12-08T02:02:00Z",
+    }}}
+    [view] = inspect(state)["rows"]
+    assert view["phase"] == "unknown" and view["hold"] == "delivery_phase_conflict"
+    assert "confirm" not in view["actions"] and not view["retry_permitted"]
+
+
+@pytest.mark.parametrize("empty", [None, ""])
+def test_a_stale_write_cannot_erase_a_conflicting_confirmation_time(empty):
+    from src.commands.delivery_reconciliation import inspect
+
+    clean = {"phase": "not_sent", "intent_id": "retained-attempt", "confirmed_at": empty}
+    conflict = {**clean, "confirmed_at": "2026-12-08T02:02:00Z"}
+    base, incoming = {"event": conflict}, {"event": clean}
+    merged = _merge_publish_ledger(base, incoming)
+    assert merged == _merge_publish_ledger(incoming, base)
+    assert has_unresolved_publish(DRAFT, {"publish_ledger": merged})
+    assert contains_value(merged["event"], conflict)
+    assert _merge_publish_ledger(merged, incoming) == merged
+    [view] = inspect({"drafts": [DRAFT], "publish_ledger": merged})["rows"]
+    assert view["phase"] == "unknown" and view["actions"] == [] and not view["retry_permitted"]
 
 
 def malformed_subtrees(row):

@@ -306,7 +306,8 @@ function attemptRows(row) {
       continue
     }
     const conflicts = Object.hasOwn(attempt, "attempt_conflicts") ? attempt.attempt_conflicts : []
-    if (!Array.isArray(conflicts) || conflicts.some((child) => !isObject(child))) {
+    if (!Array.isArray(conflicts) || conflicts.some((child) => !isObject(child))
+        || (attempt.phase === "not_sent" && attempt.confirmed_at != null && attempt.confirmed_at !== "")) {
       malformed.push(structuredClone(attempt))
       continue
     }
