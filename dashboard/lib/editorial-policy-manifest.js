@@ -44,7 +44,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "dashboard/lib/runtime-inventory.js": "f830344e61efc5f05908f44fc523e40de5256d094ceb41cdbd627934b4091321",
     "dashboard/lib/runtime-report.js": "bd1b84fa6f874ae831f348554fc54cc4af9aee396aebc8d85fd0cbc83e89b9d9",
     "dashboard/lib/saved-claim-evidence.js": "4ae8ac7b809fdf97bdcc1af489cdf63188d3276256f871bab5feffcfd98bf5ec",
-    "dashboard/lib/state-store.js": "3c4bc93186bda3d5356b6c5c277a9305e35fd079def7831abfa41ea6d2b3076e",
+    "dashboard/lib/state-store.js": "f69e72579dd834d4f477ae2ae90d03da8b11b235c9fe093ca969822cfc1fa067",
     "dashboard/lib/temperature-media-timing.js": "00d8c9fb5e595bfe0cf0436a5fa330c2715d90679a9868345e02a385c674e191",
     "data/cities.csv": "f44979e72a1023ba77555264a961ef64db53bff686655acb8cce28b88542f5f8",
     "data/country_codes.json": "563fd9c963633bb169c88bac593ec0ccb4694e31ae0613e37d31d1c07e276a9d",
@@ -168,7 +168,8 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/regional_observations.py": "468f4603ecb4b7ca1d360d85633cb8347a030338f7273c9a9fee0df5f62d7b13",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
-    "src/data/temperature_history.py": "c1369f662d76b2a788e49f30bdc00a57377f686e08bcefd0e958322e3ed33d84",
+    "src/data/temperature_history.py": "af9e0253bf0eb0c4d8b764be21cd4bcb79e1faaa77e5751b27355970624b4e45",
+    "src/data/temperature_history_store.py": "c63637debda3e7d5215dd417735d2cecfa46f08f0ce0d9d547028279181c25a0",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
     "src/data/ventura_beach_notice.py": "4b614ff44eb045760fbb08ba6916e6aa2b54d23bf1aafe09dbbfed750130c6f0",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
@@ -189,7 +190,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/editorial/observed_scope.py": "d6e9c0baa763d04fcdc44df08be7aee0fd569ec6464f96543aa9f8e0da2adae6",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
     "src/editorial/operator_claim_references.py": "f7d1d14d75b55cc9f273d3a98459f158f57c533521d153b1e86ee5bc7d95d1fd",
-    "src/editorial/policy.py": "e91db86637f9c2c2f4d63f9b61a9da2e1794d94b0f3f3a9194bf5c442840fddf",
+    "src/editorial/policy.py": "2b48acacc5888aff848670ed8473daf82a1c2f226d033b59507c0c2eda33b119",
     "src/editorial/portfolio.py": "b8a3e7b5a6fc2a1f9843ef4382fa4901fbaf74f6c5834646740a1f65e99fabd5",
     "src/editorial/report_development.py": "e2ed39a9ff957683c8befff0f3b99533fdc9d90d84af88220ed13f2bf1489995",
     "src/editorial/report_supply.py": "c8609484bbcc29ff083acb10736f408db4edbb1b633ea53bec086c69c73008b2",
@@ -365,5 +366,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "640b287cc62d2323b2aca9f6c2f7cc554f1870d1098b25117a35bd1929867ca9"
+  "source_sha256": "8600fc10f548762775c021b58e533a47c40892029f4de5d65aa1da3237bab6d6"
 }

@@ -2,8 +2,10 @@ import { draftIdentity } from "../lib/draft-revisions.js"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { mkdtempSync, rmSync, readFileSync } from "node:fs"
+import { createHash } from "node:crypto"
 import os from "node:os"
 import path from "node:path"
+import { deflateSync } from "node:zlib"
 
 import { importFresh } from "./helpers/import-fresh.js"
 
@@ -25,6 +27,97 @@ function gistResponse(state) {
     },
   }
 }
+
+test("a dashboard state save preserves compact revisions and genuine conflicts", async (t) => {
+  for (const [key, value] of Object.entries({
+    THEHEAT_STATE_BACKEND: "gist", THEHEAT_DB_PATH: "", GIST_ID: "gist_123", GITHUB_TOKEN: "invented-local-fixture",
+  })) {
+    const previous = process.env[key]
+    process.env[key] = value
+    t.after(() => {
+      if (previous === undefined) delete process.env[key]
+      else process.env[key] = previous
+    })
+  }
+  const plain = { kind: "baseline_revision", changes: { before: 30.5, after: 31 }, station: "Cádiz" }
+  const distinct = { ...plain, changes: { before: 30.5, after: 32 } }
+  const nextId = `revision:conflict:${"0".repeat(64)}`
+  const pack = (raw = Buffer.from(JSON.stringify(plain)), level = 9) => ({
+    kind: "baseline_revision", encoding: "era5-baseline-deflate-v1", bytes: raw.length,
+    sha256: createHash("sha256").update(raw).digest("hex"), data: deflateSync(raw, { level }).toString("base64"),
+  })
+  const compact = pack(), other = pack(Buffer.from(JSON.stringify(plain)), 0)
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  let saved, writes = 0
+  globalThis.fetch = async (_url, options = {}) => {
+    if (!options.method || options.method === "GET") {
+      if (typeof saved === "string") return new Response(JSON.stringify({ files: { "state.json": { content: saved } } }))
+      return gistResponse(saved)
+    }
+    assert.equal(options.method, "PATCH")
+    writes++
+    saved = JSON.parse(JSON.parse(options.body).files["state.json"].content)
+    return new Response("{}", { status: 200 })
+  }
+  const { writeStateStore } = await importFresh("lib/state-store.js")
+  const left = { revision: plain }
+  const right = { revision: compact, [nextId]: distinct }
+  saved = { temperature_history: left }
+  await writeStateStore({ temperature_history: right })
+  const merged = saved.temperature_history
+  assert.equal(Object.keys(merged).length, 2)
+  assert.ok(Object.values(merged).some(row => row.data === compact.data))
+  assert.ok(Object.values(merged).some(row => row.changes?.after === 32))
+  saved = { temperature_history: right }
+  await writeStateStore({ temperature_history: left })
+  assert.deepEqual(saved.temperature_history, merged)
+  await writeStateStore({ temperature_history: { revision: other } })
+  assert.ok(Object.values(saved.temperature_history).some(row => row.data === [compact.data, other.data].sort()[0]))
+
+  const largeHistory = Object.fromEntries(Array.from({ length: 42 }, (_, number) => [
+    String(number), pack(Buffer.from(JSON.stringify({ kind: "baseline_revision", station: number, table: "x".repeat(200_000) }))),
+  ]))
+  const retained = Object.fromEntries(Object.entries(largeHistory).slice(0, 26))
+  saved = JSON.stringify({ temperature_history: retained }).replace(/("bytes":\d+)/, "$1.0")
+  await writeStateStore({ temperature_history: retained })
+  assert.deepEqual(saved.temperature_history, retained)
+  const writesBeforeOverflow = writes
+  for (const tooLarge of [
+    largeHistory,
+    Object.fromEntries(Object.keys(largeHistory).map(key => [key, largeHistory["0"]])),
+  ]) {
+    saved = { temperature_history: tooLarge }
+    await assert.rejects(writeStateStore({}), /merge budget/)
+    assert.equal(writes, writesBeforeOverflow)
+  }
+
+  const corrupt = [
+    { ...compact, sha256: "0".repeat(64) },
+    { ...compact, bytes: 256 * 1024 + 1 },
+    { ...compact, encoding: "era5-baseline-deflate-v2" },
+    { ...compact, extra: true },
+    { ...compact, data: compact.data + "\n" },
+    { ...compact, data: Buffer.concat([Buffer.from(compact.data, "base64"), Buffer.from("trailer")]).toString("base64") },
+    { ...compact, data: Buffer.from(compact.data, "base64").subarray(0, -1).toString("base64") },
+    ...[
+      '\uFEFF{"kind":"baseline_revision"}',
+      '{"kind":"baseline_revision","a":0,"a":1}',
+      '{"kind":"baseline_revision","a":9007199254740993}',
+      '{"kind":"baseline_revision","a":"\\ud800"}',
+      '{"kind":"affected_claim"}',
+      '{"kind":"baseline_revision","encoding":"other"}',
+      '{"kind":"baseline_revision","a":' + "[".repeat(65) + "0" + "]".repeat(65) + "}",
+      Buffer.concat([Buffer.from('{"kind":"baseline_revision","a":"'), Buffer.from([0xff]), Buffer.from('"}')]),
+    ].map(raw => pack(Buffer.from(raw))),
+  ]
+  for (const row of corrupt) {
+    saved = { temperature_history: { revision: row } }
+    const priorWrites = writes
+    await assert.rejects(writeStateStore({ temperature_history: left }), /Invalid packed temperature baseline/)
+    assert.equal(writes, priorWrites)
+  }
+})
 
 test("updateDraftStore merges an edited draft into the latest gist state", async () => {
   process.env.THEHEAT_STATE_BACKEND = "gist"

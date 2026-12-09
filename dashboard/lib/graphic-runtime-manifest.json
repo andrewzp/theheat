@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "addd74311feab121ea8d46f60fd9f788043bec11748f33ebbfb40aab0ef91821",
+    "archive_sha256": "1633c817fbed6954e0a0c8a6169fb0edeee49c609f11745c455f2f9268c5fb16",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -59,7 +59,7 @@
       "src/data/registry/place_registry.json": "e9678ac76bfd68d03032a80858a7cb6eed6353508bbcc2cafbdf3186a38cda64",
       "src/data/source_status.py": "434e4023279715976140d3afba8576e237a09137c23cd5e7f9dc52f51c7e4d53",
       "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
-      "src/data/temperature_history.py": "c1369f662d76b2a788e49f30bdc00a57377f686e08bcefd0e958322e3ed33d84",
+      "src/data/temperature_history.py": "af9e0253bf0eb0c4d8b764be21cd4bcb79e1faaa77e5751b27355970624b4e45",
       "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
       "src/editorial/__init__.py": "7095be92787302787731343cb0f7da6f6b6059dbd0b5b3f34f35869267b5504c",
       "src/editorial/_util.py": "98efd5327d85052022b73cbee72931790a8457e7f133f0ff2bbd109cee5bfa05",
@@ -70,7 +70,7 @@
       "src/editorial/marine_evidence.py": "d6c9bb8c7ca12133eefa9ddf6283977c7a86da65ef50869d686c352263c1099d",
       "src/editorial/observed_scope.py": "d6e9c0baa763d04fcdc44df08be7aee0fd569ec6464f96543aa9f8e0da2adae6",
       "src/editorial/operator_claim_references.py": "f7d1d14d75b55cc9f273d3a98459f158f57c533521d153b1e86ee5bc7d95d1fd",
-      "src/editorial/policy.py": "e91db86637f9c2c2f4d63f9b61a9da2e1794d94b0f3f3a9194bf5c442840fddf",
+      "src/editorial/policy.py": "2b48acacc5888aff848670ed8473daf82a1c2f226d033b59507c0c2eda33b119",
       "src/editorial/publication.py": "571110f2e46ad6e3c1d841e932502dfe218b2c4e4b1d116cfada1981bf02ff22",
       "src/editorial/revisions.py": "7c1c15df526ce0cb64dd44c8fdbf4913d3da208c5a854d277cd15fc4cce05ef2",
       "src/editorial/sample_date.py": "3134ec676c7f78cc6c4099ef697ab5bd5a6e21cd5dca5ec746b2ac1adf75479f",
@@ -121,7 +121,7 @@
       "src/two_bot/types.py": "9a69eb885c3215007c7a6dedf483a98c2c5a3cafa8cbb326a20e0f2606a1b790"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "640b287cc62d2323b2aca9f6c2f7cc554f1870d1098b25117a35bd1929867ca9",
+    "policy_source_sha256": "8600fc10f548762775c021b58e533a47c40892029f4de5d65aa1da3237bab6d6",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -132,5 +132,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "461c538509aec7263dfb46161c8472c5bffe3ceeb60352d0740ffb7124154d9d"
+  "runtime_sha256": "4bfcacfc947bc6cb6fc5e106979e2dc1086eea62932730c5cf7884b81b2eec32"
 }

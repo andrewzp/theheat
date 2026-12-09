@@ -51,7 +51,7 @@ POLICY_FILES = (
     "dashboard/app/components/GhcnReadableWarrant.js",
     "dashboard/app/components/DraftWorkbench.js",
     "src/data/ghcn_db.py",
-    "src/data/temperature_history.py",
+    "src/data/temperature_history.py", "src/data/temperature_history_store.py",
     "scripts/threshold_artifacts.py",
     "src/orchestrator/common.py",
     "src/state.py",

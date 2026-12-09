@@ -6,6 +6,7 @@ import { mergePublicationControl } from "./publication-control.js"
 import { mergeUsageLedgers } from "./usage-ledger.js"
 import { DatabaseSync } from "node:sqlite"
 import { createHash } from "node:crypto"
+import { inflateSync } from "node:zlib"
 import { GIST_EDIT_MAX_BYTES, assertGistEditByteLimit, parseGistDocument, stringifyGistDocument, assertGistEvidenceUnchanged, gistDraftNumericIdentity } from "./lossless-gist.js"
 import { completeGistInventory, inlineGistFileText, rawGistStateReference } from "./gist-state-inventory.js"
 import { STATE_DEFAULTS, METADATA_JSON_KEYS, DRAFT_RETENTION } from "./state-contract.js"
@@ -542,10 +543,49 @@ function mergeSuppressions(current = [], incoming = [], maxItems = 200) {
   return ordered.length > maxItems ? ordered.slice(-maxItems) : ordered
 }
 
+const PACKED_BASELINE = "era5-baseline-deflate-v1"
+const MAX_BASELINE_ROW_BYTES = 256 * 1024
+
+function readBaselineRevision(row, remaining, decodedRows) {
+  if (typeof row?.encoding !== "string" || !row.encoding.startsWith("era5-baseline-deflate-")) {
+    return { semantic: row, bytes: 0 }
+  }
+  const { kind, encoding, bytes, sha256, data } = row
+  if (encoding !== PACKED_BASELINE || kind !== "baseline_revision"
+      || Object.keys(row).length !== 5 || !["kind", "encoding", "bytes", "sha256", "data"].every(k => Object.hasOwn(row, k))
+      || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_BASELINE_ROW_BYTES
+      || typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256) || sha256.length !== 64
+      || typeof data !== "string" || !data || data.length > 2 * MAX_BASELINE_ROW_BYTES) {
+    throw new Error("Invalid packed temperature baseline envelope")
+  }
+  const identity = `${bytes}:${sha256}:${data}`
+  if (decodedRows.has(identity)) return { semantic: decodedRows.get(identity), bytes: 0 }
+  if (bytes > remaining) throw new Error("Packed temperature baseline exceeds merge budget")
+  try {
+    const compressed = Buffer.from(data, "base64")
+    if (compressed.toString("base64") !== data) throw new Error("noncanonical encoding")
+    const { buffer, engine } = inflateSync(compressed, { info: true, maxOutputLength: bytes + 1 })
+    if (buffer.length !== bytes || engine.bytesWritten !== compressed.length
+        || createHash("sha256").update(buffer).digest("hex") !== sha256) throw new Error("invalid compressed bytes or digest")
+    const { value } = parseGistDocument(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer))
+    if (value.kind !== "baseline_revision" || Object.hasOwn(value, "encoding")) throw new Error("invalid revision shape")
+    JSON.stringify(value, (key, item) => {
+      if (!key.isWellFormed() || (typeof item === "string" && !item.isWellFormed())) throw new Error("invalid unicode")
+      return item
+    })
+    decodedRows.set(identity, value)
+    return { semantic: value, bytes }
+  } catch {
+    throw new Error("Invalid packed temperature baseline payload")
+  }
+}
+
 function mergeTemperatureHistory(base, incoming) {
   // Conflict suffixes are reserved reducer IDs. Canonicalize them first so
   // a generated ID never overwrites an earlier conflicting payload.
   const groups = new Map()
+  const decodedRows = new Map()
+  let remaining = GIST_EDIT_MAX_BYTES
   for (const source of [base ?? {}, incoming ?? {}]) {
     if (!source || typeof source !== "object" || Array.isArray(source)) {
       throw new Error("Malformed temperature revision history")
@@ -553,15 +593,26 @@ function mergeTemperatureHistory(base, incoming) {
     for (const [key, value] of Object.entries(source)) {
       const root = key.replace(/(?::conflict:[0-9a-f]{64})+$/, "")
       if (!groups.has(root)) groups.set(root, new Map())
-      groups.get(root).set(fingerprint(value), value)
+      const { semantic, bytes } = readBaselineRevision(value, remaining, decodedRows)
+      remaining -= bytes
+      const rows = groups.get(root), id = fingerprint(semantic), existing = rows.get(id)
+      if (existing?.encoding === PACKED_BASELINE && (value?.encoding !== PACKED_BASELINE || existing.data <= value.data)) continue
+      rows.set(id, value)
     }
   }
   const result = {}
+  // Count retained copies under distinct IDs as separate output rows.
+  let outputRemaining = GIST_EDIT_MAX_BYTES
   for (const [key, rows] of groups) {
     Array.from(rows.keys()).sort().forEach((revisionId, index) => {
       const target = index === 0 ? key : `${key}:conflict:${revisionId}`
+      const row = rows.get(revisionId)
+      if (row?.encoding === PACKED_BASELINE) {
+        outputRemaining -= row.bytes
+        if (outputRemaining < 0) throw new Error("Packed temperature baseline exceeds merge budget")
+      }
       Object.defineProperty(result, target, {
-        value: structuredClone(rows.get(revisionId)), enumerable: true, configurable: true, writable: true,
+        value: structuredClone(row), enumerable: true, configurable: true, writable: true,
       })
     })
   }
