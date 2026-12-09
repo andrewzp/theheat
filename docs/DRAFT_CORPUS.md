@@ -11,6 +11,105 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-09 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 9 13:03Z, `_state_rev` 3750,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~144h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** four alert runs since the Dec 8 pull (Dec 8 17:10Z, 23:32Z; Dec 9 01:49Z,
+12:58Z), one writer attempt each. One draft was created and auto-posted within ~90s. The other three were
+METAR pair texts and all three were killed at fact-check.
+
+Auto-posted (not graded):
+- Narssarssuaq `observed_metar_gust` (Dec 8 23:36Z, score 81 against 72): "Narssarssuaq airport, Greenland: a
+  94 km/h (59 mph) gust reported at 23:20 UTC, 8 Dec."
+
+Killed before pending, with writer text (all `observed_metar_contrast`, score 80 against 72, stage
+`fact_check`, reason `invalid_claim_span`):
+- Dec 8 17:12Z: "Teresina Arpt, Brazil: 38°C; Mirny Arpt, Russia: −40°C—a 78°C airport gap at 17:00 UTC, 8 Dec."
+- Dec 9 01:51Z: "Mirny Arpt, Russia: −41°C; Learmonth Arpt, Australia: 38°C—a 79°C airport gap at 01:30 UTC,
+  9 Dec."
+- Dec 9 13:01Z: "Kayes Arpt, Mali: 35°C; Mirny Arpt, Russia: −40°C—a 75°C airport gap at 12:30 UTC, 9 Dec."
+
+The checker returned `"passed": true` with an empty `failures` list on all three. What killed them is the
+checker's own quoting: its extracted spans came back with control characters in them, so they are no longer
+exact substrings of the tweet. Teresina: `38\u0000\u0000\u0000°C`. Kayes: `35\u0000\u0000\u0000\u0000°C`.
+Learmonth: `\u0087` in place of every "°" (`−41\u0087C`, `38\u0087C`, `79\u0087C`). The "uncovered material
+span" reasons ('38', 'Teresina Arpt', 'C' and so on) follow from the same corrupted span. Nothing in the
+writer text is at fault, and the last pair to pass this checker (Sarh/Mirny, Dec 6) has the same shape.
+
+Held without writer text:
+- METAR gusts, `evidence_contract`, `awc_observation_unqualified (raw_signal_dump): awc_gust_bundle_changed`,
+  a reason not logged here before: Edmonton Intl and Port Menier (Dec 8 17:12Z), Shepherd Bay and Natashquan
+  (Dec 9 01:51Z). All score 81 against 72, all Canadian.
+- METAR pair, `triage_cap` (`global_cap=1`): San Luis/Ulan-Ude (score 80), behind Narssarssuaq.
+- Warm anomalies at or over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`), 9 rows:
+  Asheville, W Memphis, Monroe ×2, Palestine ×2, Versailles, Bowling Green, Crossville. Five more sat two
+  points under the gate (+9.0 to +9.7°C). Fourth cycle.
+- `monthly_record`: Lafayette (80 against 76) held `autoship_source_stale`, second cycle for that reason.
+  Two `record` rows under the score gate (65, 68 against 72).
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 27, 27, 25, then 59 rows in the Dec 9 12:59Z run,
+  scores 83–88. Mostly Colorado and Utah pass and basin stations.
+- `dust_event` (27) and `air_quality_hazard` (7), `editorial_forecast_excluded`, first time logged here, all in
+  the Dec 9 13:01Z run: Sahel, Gulf and Nigerian cities; Riyadh scored 86 and 78. Forecast rows, out of scope
+  by design.
+- `automatic_policy`: 31 FIRMS fire rows. `fire_footprint` source failed in both Dec 9 runs ("stale data: no
+  eligible current incident report").
+- No sea-ice, cyclone, coastal or satellite-rain candidate in the suppression log. The log keeps 100 rows and
+  the 12:59Z run filled it, so earlier runs were read from gist history.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the pair type went 0 for 3 in twenty hours and none of the three kills is about the
+sentence. The fact-checker approved each text and then failed its own substring test because its quoted spans
+carried NULs or a stray `\u0087`. One gust posted. So the timeline got one airport gust from Greenland, and a
+79°C gap, the widest pair text on record here, did not ship.
+
+### Observed (not graded)
+**Narssarssuaq (posted)** — label opener, km/h lead, no close: 9/9 gust posts. The nine read 94, 96, 94, 94,
+98, 93, 98, 104, 94. Lowercase "airport". Wodehouse-clean. A field card.
+
+**Teresina/Mirny, Mirny/Learmonth, Kayes/Mirny (killed)** — the card three more times: colon labels, "Arpt"
+×2, unspaced em dash, "airport gap", timestamp close. Gaps 78, 79, 75°C. Mirny is the cold half in all three
+and the −40/−41°C reading barely moves, so the three texts differ by the warm station and five characters.
+Station order follows something other than temperature: Mirny leads once and trails twice. Teresina is back
+for a fourth time (posted with Yakutsk Nov 21, Nov 26, Nov 30).
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~144h (created Dec 3 15:05Z), strict stale, 5th cycle past the line. Its "14:30
+  UTC, 3 Dec" reading is six days old. Bot TTL clears it ~Dec 10 15:05Z, before the next cycle here.
+
+### Patterns
+1. **P_metar_card +1 (17 cycles, observational).** One posted gust and three killed pair texts, all the label
+   card. Pair card unchanged since Nov 21: "Arpt" ×2 and the unspaced dash on every text.
+2. **P_event_sat +1 (19 cycles, observational, weak).** Mirny took the pair writer slot three runs in a row
+   (17:10Z, 01:49Z, 12:58Z). Had the checker passed them, the feed would hold three Mirny pairs in 20 hours.
+   Nothing posted, so no repeat in copy.
+3. **P_coastal_lead not seen.** No coastal candidate in the log. Last Dec 8. 1st cycle unseen, no opportunity.
+4. **P_sat_rain not seen.** No satellite-rain candidate. Last Dec 6. 3rd cycle unseen, no opportunity; none of
+   the three was a graded cycle, so not archived.
+5. **P_close not counted.** No graded draft. Last Dec 3.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: `observed_metar_contrast` is 0/3 through fact-check since Dec 8 17:12Z. The checker's extracted
+  claim spans contain `\u0000` runs or `\u0087` where the tweet has "°", and `invalid_claim_span` fires on a
+  response that says `passed: true`. Raw responses are in the suppression `model_diagnostics`. Checker-side,
+  outside this routine; logging only. Until it is fixed the pair type will not post.
+- Operator: four gust candidates held on `awc_gust_bundle_changed` in two runs (new reason). Narssarssuaq got
+  through in between, so it is not a blanket block.
+- Operator: reject the Yakutsk/Newman draft from the dashboard, or let TTL take it ~Dec 10 15:05Z. Sixth ask.
+- Operator: `bundle_capture_too_large` held all 9 anomaly rows that cleared the score gate (4th cycle).
+- Operator: `absolute_extreme` still has no arming route (59 rows in one run, 83–88).
+- Operator: `fire_footprint` failed in both Dec 9 runs on stale incident data.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("Gist writes are not permitted through this proxy"); staleness write skipped. State
+  gist 7.70 MB at Dec 9 13:03Z after touching 7.74 MB at 01:51Z, with the size warning on every run.
+  `ROUTINE_BEACON` write blocked again (403 on the Actions variables path), 3rd cycle.
+
+---
+
 ## 2026-12-08 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 8 10:54Z, `_state_rev` 3735,
