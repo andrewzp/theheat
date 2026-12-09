@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 
 from src.commands import retain_cwa_taipei as intake
+from src.data import cwa_capture
 from src.storage.postgres_projection import SCHEMA
 from src.storage.retained_reports import ReportError, RetainedReportSession
 from tests.test_postgres_preview_command_ingress import cluster as cluster, database as database, preview as preview
@@ -52,7 +53,7 @@ def capture(doc, captured=CAPTURED):
     return raw, dict(catalog_url=intake.CATALOG, download_product=intake.PRODUCT, catalog_http=200,
                      requests=[dict(host="opendata.cwa.gov.tw", status=302),
                                dict(host="cwaopendata.s3.ap-northeast-1.amazonaws.com", status=200)],
-                     body_bytes=len(raw), body_sha256=sha256(raw).hexdigest(), completed_utc=captured)
+                     catalog_sha256="a" * 64, body_bytes=len(raw), body_sha256=sha256(raw).hexdigest(), completed_utc=captured)
 
 
 @pytest.mark.parametrize(("change", "reason"), [
@@ -72,14 +73,14 @@ def test_invalid_or_unqualified_observations(change, reason):
         readings.pop(0)
     else:
         doc["cwaopendata"]["resources"]["resource"]["metadata"]["statistics"]["weatherElement"]["units"] = "°F"
-    with pytest.raises(ReportError, match=reason):
-        intake._taipei_window(capture(doc)[0])
+    with pytest.raises(cwa_capture.CwaCaptureError, match=reason):
+        cwa_capture.taipei_window(capture(doc)[0])
 
 
 def test_threshold_tie_has_no_qualifying_streak():
     doc = product()
     daily(doc)[-1]["Maximum"] = "30.0"
-    _, _, high, streak = intake._taipei_window(capture(doc)[0])
+    _, _, high, streak = cwa_capture.taipei_window(capture(doc)[0])
     assert high == "30.0" and not streak
 
 

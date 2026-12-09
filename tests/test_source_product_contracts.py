@@ -225,7 +225,7 @@ def test_hko_inventory_keeps_the_exact_v15_export_and_separates_the_two_products
 
 def test_jma_inventory_keeps_the_exact_v16_export_and_only_adds_the_observed_csv():
     previous = products.product_contract_document(schema=products.HKO_DAILY_SCHEMA)
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.JMA_HIGHS_SCHEMA)
     assert products.verify_product_contract_document(previous) == (
         "85e119a542d0a7ff7dd46fea894fb523a84e7d8a0491882d2cc338fade0f5013"
     )
@@ -236,6 +236,27 @@ def test_jma_inventory_keeps_the_exact_v16_export_and_only_adds_the_observed_csv
     assert products.verify_product_contract_document(current) == current["contracts_sha256"]
     with pytest.raises(ValueError, match="source_product_export_inventory"):
         products.decode_product_contract_document(_rehashed({**current, "schema": products.HKO_DAILY_SCHEMA}))
+
+
+def test_cwa_inventory_preserves_v17_and_only_adds_the_observed_taipei_product():
+    previous = products.product_contract_document(schema=products.JMA_HIGHS_SCHEMA)
+    current = products.product_contract_document()
+    assert products.verify_product_contract_document(previous) == (
+        "49a58aad6b918dafe720ca98b28ff0ec8bd8361942f365e7eb132335426b6dee"
+    )
+    assert current["schema"] == "theheat.source-product-contracts/v18"
+    previous_rows = {row["product_id"]: row for row in previous["products"]}
+    current_rows = {row["product_id"]: row for row in current["products"]}
+    assert {key: current_rows[key] for key in previous_rows} == previous_rows
+    assert current_rows.keys() - previous_rows.keys() == {"cwa_taipei_review.completed_daily_maximum"}
+    leg = current_rows["cwa_taipei_review.completed_daily_maximum"]
+    assert (leg["role"], leg["provider"], leg["data_kind"], leg["status"]) == (
+        "primary", "cwa", "observed_station", "conditional"
+    )
+    assert leg["claim_permission_granted"] is False
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+    with pytest.raises(ValueError, match="source_product_export_inventory"):
+        products.decode_product_contract_document(_rehashed({**current, "schema": products.JMA_HIGHS_SCHEMA}))
 
 
 def test_nifc_report_contract_names_its_actual_clock_and_scoped_check():
@@ -278,13 +299,13 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 41
+    assert len(CONTRACTS) == 42
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison, completed rainfall and ocean
     # reports, and regional observations are additional configured adapters.
     assert len([row for row in CONTRACTS
                 if row.source_id not in ("official_warning", "nhc_advisory", "regional_observed", "hko_daily_comparison",
-                                         "jma_completed_highs",
+                                         "jma_completed_highs", "cwa_taipei_review",
                                          "nwps_major_forecasts", "c3s_monthly", "awc_observed",
                                          "nws_lox_cli_cma", "nino12_monthly_record", "c3s_daily_record")]) == 30
     for row in CONTRACTS:

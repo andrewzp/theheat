@@ -8,29 +8,26 @@ from datetime import UTC, date, datetime, time, timedelta
 import gzip
 from hashlib import sha256
 import json
-import re
 import sys
 from uuid import UUID
-from zoneinfo import ZoneInfo
 import zlib
 
 from src.commands.preview_ingress import safe_environment, strict_json
 from src.commands.schema import CommandError, utc_datetime, utc_text
-from src.data.cwa_capture import CATALOG, FILE_HOST, GATEWAY_HOST, MAX_SOURCE, PRODUCT, CwaCaptureError, capture_public
+from src.data.cwa_capture import (CATALOG, FILE_HOST, GATEWAY_HOST, MAX_SOURCE, PRODUCT, SOURCE_KEY, STATION, ZONE,
+                                  CwaCaptureError, capture_public, review_evidence, taipei_window)
 from src.evaluation.file_boundary import FileBoundaryError, read_regular
 from src.storage.postgres_projection import ProjectionError
 from src.storage.retained_reports import MAX_ARTIFACT, ReportError, RetainedReportSession, TIME_KEYS, require, sha
 
 LICENSE = "https://data.gov.tw/en/license"
 PUBLISHER = "Taiwan Central Weather Administration"
-STATION = "466920"
-ZONE = ZoneInfo("Asia/Taipei")
 ARCHIVE = dict(version=1, encoding="gzip-base64", catalog=CATALOG, product=PRODUCT, license=LICENSE)
 REVIEW_LIMIT = "Local review cutoff: "
 CLAIM_ID = "taipei-december-highs"
 
 
-def _capture(raw: bytes, receipt: dict) -> datetime:
+def _capture_origin(receipt: dict) -> None:
     require(type(receipt) is dict and receipt.get("catalog_url") == CATALOG
             and receipt.get("download_product") == PRODUCT and type(receipt.get("catalog_http")) is int
             and receipt["catalog_http"] == 200
@@ -43,6 +40,10 @@ def _capture(raw: bytes, receipt: dict) -> datetime:
             and (first.get("host"), first.get("status")) == (GATEWAY_HOST, 302)
             and (final.get("host"), final.get("status")) == (FILE_HOST, 200),
             "cwa_capture_origin")
+
+
+def _capture(raw: bytes, receipt: dict) -> datetime:
+    _capture_origin(receipt)
     require(0 < len(raw) <= MAX_SOURCE and type(receipt.get("body_bytes")) is int
             and len(raw) == receipt["body_bytes"]
             and sha256(raw).hexdigest() == sha(receipt.get("body_sha256")), "cwa_capture_bytes")
@@ -51,61 +52,47 @@ def _capture(raw: bytes, receipt: dict) -> datetime:
     return captured
 
 
-def _taipei_window(raw: bytes) -> tuple[datetime, date, str, list[tuple[date, str]]]:
-    try:
-        root = strict_json(raw)["cwaopendata"]
-        require(tuple(root[k] for k in ("@xmlns", "datasetID", "dataItemID", "status", "scope")) ==
-                ("urn:cwa:gov:tw:cwacommon:0.1", "S0001", "S0001-01000", "Actual", "Public")
-                and root["msgType"] in {"Issue", "Update"}, "cwa_product_changed")
-        block = root["resources"]["resource"]
-        metadata = block["metadata"]
-        require(metadata["resourceID"] == "S0001-01000-003"
-                and metadata["resourceName"] == "中央氣象署氣候觀測_逐時_多要素氣象資料", "cwa_product_changed")
-        stats = metadata["statistics"]
-        temperature = stats["weatherElement"]
-        require(stats["statisticalPeriods"]["statisticalPeriod"]["periodTagName"] == "daily"
-                and (temperature["tagName"], temperature["units"]) == ("AirTemperature", "˚C")
-                and any(item["methodTagName"] == "Maximum" for item in temperature["statisticalMethods"]["statisticalMethod"]),
-                "cwa_daily_maximum_contract")
-        issued = datetime.fromisoformat(root["sent"])
-        first = datetime.fromisoformat(metadata["temporal"]["startTime"])
-        end = datetime.fromisoformat(metadata["temporal"]["endTime"])
-        require(all(value.utcoffset() == timedelta(hours=8) for value in (issued, first, end))
-                and end.time() == time(0) and first < end <= issued and end.date() == issued.date(),
-                "cwa_publisher_window")
-        locations = block["data"]["surfaceObs"]["location"]
-        require(type(locations) is list and 1 <= len(locations) <= 128, "cwa_station_inventory")
-        stations = {row["station"]["StationID"]: row for row in locations}
-        require(len(locations) == len(stations) and STATION in stations, "cwa_station_inventory")
-        station = stations[STATION]
-        require(station["station"]["StationName"] == "臺北" and station["station"]["StationNameEN"] == "Taipei",
-                "cwa_station_identity")
-        rows = station["stationObsStatistics"]["AirTemperature"]["daily"]
-        days = (end.date() - first.date()).days
-        require(type(rows) is list and 28 <= days <= 32 and len(rows) == days, "cwa_daily_window_incomplete")
-        maxima = {}
-        for row in rows:
-            day, high = date.fromisoformat(row["Date"]), row["Maximum"]
-            require(row["Date"] == day.isoformat() and day not in maxima, "cwa_daily_date_conflict")
-            require(type(high) is str and re.fullmatch(r"-?[0-9]{1,2}\.[0-9]", high) is not None
-                    and -10 < float(high) < 50, "cwa_taipei_temperature")
-            maxima[day] = high
-        require(sorted(maxima) == [first.date() + timedelta(days=i) for i in range(days)], "cwa_daily_window_incomplete")
-    except ReportError:
-        raise
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:
-        raise ReportError("cwa_daily_product_unreadable") from exc
+def collector_evidence(row, *, now: datetime, expected_head: str | None = None) -> dict:
+    """Check a saved ordinary collector receipt before attempting a reread."""
+    require(isinstance(row, dict) and row.get("source") == SOURCE_KEY and row.get("status") == "success"
+            and type(row.get("observed")) is int and row["observed"] == 1
+            and all(type(row.get(key)) is int and row[key] == 0 for key in ("promoted", "writer_attempted", "drafted")),
+            "cwa_collector_receipt_unqualified")
+    evidence = row["details"][SOURCE_KEY]
+    require(type(evidence) is dict and evidence.get("station_id") == STATION
+            and type(evidence.get("streak_days")) is int, "cwa_collector_receipt_unqualified")
+    if evidence.get("status") == "no_qualifying_streak":
+        require(evidence["streak_days"] == 0, "cwa_collector_receipt_unqualified")
+        require(expected_head is not None, "cwa_collector_correction_head_required")
+        sha(expected_head)
+    else:
+        require(evidence.get("status") == "available_for_source_review" and 4 <= evidence["streak_days"] <= 32,
+                "cwa_collector_receipt_unqualified")
+    receipt = evidence["capture"]
+    _capture_origin(receipt)
+    require(type(receipt.get("body_bytes")) is int and 0 < receipt["body_bytes"] <= MAX_SOURCE,
+            "cwa_collector_receipt_unqualified")
+    sha(receipt.get("catalog_sha256"))
+    sha(receipt["body_sha256"])
+    issued = utc_datetime(evidence["publisher_issued_at"])
+    captured = utc_datetime(receipt["completed_utc"])
+    today = now.astimezone(ZONE).date()
+    require(issued <= captured <= now and issued.astimezone(ZONE).date() == today
+            and captured.astimezone(ZONE).date() == today
+            and evidence["observation_day"] == (today - timedelta(days=1)).isoformat(),
+            "cwa_collector_receipt_expired")
+    return evidence
 
-    last_day = end.date() - timedelta(days=1)
-    day = last_day
-    streak = []
-    while day.month == 12 and day in maxima and float(maxima[day]) > 30:
-        streak.append((day, maxima[day]))
-        day -= timedelta(days=1)
-    # A longer streak might extend before a retained December window.
-    if len(streak) < 4 or (day.month == 12 and day not in maxima):
-        streak = []
-    return issued, last_day, maxima[last_day], list(reversed(streak))
+
+def bind_collected_evidence(expected: dict, raw: bytes, receipt: dict) -> None:
+    """Require the collector's exact edition and fully recompute its station evidence."""
+    require(receipt["body_sha256"] == expected["capture"]["body_sha256"]
+            and receipt["body_bytes"] == expected["capture"]["body_bytes"]
+            and utc_datetime(receipt["completed_utc"]) >= utc_datetime(expected["capture"]["completed_utc"]),
+            "cwa_collector_capture_changed")
+    actual = review_evidence(raw, receipt)
+    require({key: value for key, value in actual.items() if key != "capture"}
+            == {key: value for key, value in expected.items() if key != "capture"}, "cwa_collector_evidence_changed")
 
 
 def _encode_capture(raw: bytes, captured: datetime) -> bytes:
@@ -185,7 +172,7 @@ def retain(authority, raw: bytes, receipt: dict, *, expected_head: str | None, o
     if expected_head is not None:
         sha(expected_head)
     captured = _capture(raw, receipt)
-    issued, observed_day, latest_high, streak = _taipei_window(raw)
+    issued, observed_day, latest_high, streak = taipei_window(raw)
     lineage = f"cwa:taipei-december-highs:{observed_day}"
     expires = min(datetime.combine(issued.date() + timedelta(days=1), time.min, tzinfo=ZONE), utc_datetime(review_until))
     start = clock()
@@ -265,12 +252,13 @@ def main() -> int:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--source", help="Use a retained official source file with --receipt")
     mode.add_argument("--fetch-current", action="store_true", help="Retrieve the official public file once")
+    mode.add_argument("--collector-receipt", help="Verify a saved ordinary collector receipt against the official file")
     parser.add_argument("--receipt")
     parser.add_argument("--database-port", type=int, required=True)
     parser.add_argument("--expected-head")
     args = parser.parse_args()
-    if args.fetch_current == bool(args.receipt):
-        parser.error("--source requires --receipt; --fetch-current obtains its own receipt")
+    if bool(args.source) != bool(args.receipt):
+        parser.error("--receipt is required with --source and allowed only in that mode")
     try:
         safe_environment()
         require(str(UUID(args.operation_id)) == args.operation_id, "cwa_operation_id")
@@ -282,14 +270,21 @@ def main() -> int:
         require(clock() < utc_datetime(args.review_until), "cwa_capture_stale_or_future")
         authority = PostgresCommandAuthority(socket_directory=args.socket_directory, database=args.database,
                                              port=args.database_port, user=args.user, environment="local")
-        if args.fetch_current:
+        collected = None
+        if args.collector_receipt:
+            collected = collector_evidence(strict_json(read_regular(args.collector_receipt, 8192)),
+                                           now=clock(), expected_head=args.expected_head)
+        live_capture = args.fetch_current or collected is not None
+        if live_capture:
             raw, receipt = capture_public(clock=clock)
+            if collected is not None:
+                bind_collected_evidence(collected, raw, receipt)
         else:
             raw = read_regular(args.source, MAX_SOURCE)
             receipt = strict_json(read_regular(args.receipt, 8192))
         result = retain(authority, raw, receipt, expected_head=args.expected_head, operation_id=args.operation_id,
-                        review_until=args.review_until, clock=clock, reread_current=args.fetch_current)
-        if args.fetch_current:
+                        review_until=args.review_until, clock=clock, reread_current=live_capture)
+        if live_capture:
             result["capture"] = receipt
     except (ReportError, ProjectionError, FileBoundaryError, CommandError, CwaCaptureError) as exc:
         print(str(exc), file=sys.stderr)

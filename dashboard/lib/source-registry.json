@@ -676,6 +676,26 @@
       ]
     },
     {
+      "source_id": "cwa_taipei_review",
+      "health_keys": [
+        "cwa_taipei_review"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/cwa_taipei_review.py:run_cwa_taipei_review",
+      "scope": "Completed December daily maxima at Taiwan Central Weather Administration Taipei station 466920.",
+      "data_family": "station_points",
+      "provenance": "Official CWA C-B0024-001 download from Taiwan's government catalog.",
+      "collection_rule": "Default off. At most one recorded attempt per Taipei 12:45 and 18:45 refresh window in ordinary collection.",
+      "time_rule": "Previous completed Taipei calendar day. Preserve publisher issue and separate retrieval time.",
+      "claim_limit": "Station observations and a consecutive streak within the retained period for source review.",
+      "evidence_files": [
+        "src/orchestrator/sources/cwa_taipei_review.py",
+        "src/data/cwa_capture.py",
+        "src/data/bounded_http.py",
+        "src/commands/retain_cwa_taipei.py"
+      ]
+    },
+    {
       "source_id": "nsidc_snow",
       "health_keys": [
         "nsidc_snow"
@@ -792,6 +812,7 @@
   ],
   "referenced_code_sha256": {
     "src/commands/hko_daily_generation.py": "bf4ae6c82561d3cfb9f7e882efa8bbda73f2d26452af7a6677c9d828a43b81f1",
+    "src/commands/retain_cwa_taipei.py": "e6e99fc283f67cb95fdeb43adc0b8457ce40247271534b275cc2663f1f030082",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
@@ -806,6 +827,7 @@
     "src/data/coral_regional_contract.py": "4d1bd7871d50c9e32036a338597184e76b7ffc3d0db018a40093c65f99db78d4",
     "src/data/coral_source_contract.py": "1809eeeb915f6dcf09bed99f67da998338360eafb11c976805679a1a87c5f310",
     "src/data/crw_contract.py": "6dde2bbf1e1d81cf61e8b6bcc959e6ed61555d7aedb8d3e36ecf4313e8891170",
+    "src/data/cwa_capture.py": "dd285b33f552ed52b25974132796f2ff236448a932593b09c22b9dad602e9f23",
     "src/data/drought.py": "f04b304f46a7bb0f2806242b1e640c7aad943656b39eb94fa545745dd34652ff",
     "src/data/enso.py": "a6819a5cc1d728b837c52f71ab7da58cbe0eb75d5f2284084bbab737414ed6b4",
     "src/data/fire_footprint.py": "dd4fe681d94f5776b1f96341d3b813cda4be781272992562f2a49631e6a46b44",
@@ -842,7 +864,7 @@
     "src/data/regional_observations.py": "468f4603ecb4b7ca1d360d85633cb8347a030338f7273c9a9fee0df5f62d7b13",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "6c16d4d1c9a1638787c248a2d61b0d312ba5ea945bd8ec892ad24d140968fc07",
+    "src/data/source_registry.py": "d329223438d36375dfe99c922fad65b71294f52e47aebbd95cc47015611fbc23",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
@@ -856,7 +878,7 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "a404354be218f0741585dcc1121d024f26fd3ef0d5241a33164dc804134d75d4",
-    "src/orchestrator/run_alerts.py": "530086bdbf4aec673e978200adf8314a2c3440819ea20c4f453cc8c82e1ad08d",
+    "src/orchestrator/run_alerts.py": "0b73538987bc3fd8de3e759a4a4350300c3372a07783b86f2a2db21ee28f044a",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/climate_indices.py": "e46485639d62d426b5d55b6f02191a47b0434bb31eb23e8f4a6bece33e980208",
@@ -864,6 +886,7 @@
     "src/orchestrator/sources/co_ops.py": "4a7b875e7ecce4df0c76c63807951b64bf3316859bfcfb411966c472a85a5af5",
     "src/orchestrator/sources/copernicus_ems.py": "c2596e595a724b5cf72deb4877820aa1fab3678ac54e5cf0e4c795847e365d34",
     "src/orchestrator/sources/coral_dhw.py": "6596f95e1ba183c4833d365c9d1d1b009e299e28e555295351fb061899d37e2f",
+    "src/orchestrator/sources/cwa_taipei_review.py": "86a96ae0b725cd9dcf26473143622333e62f2bad3a2f90898680ed46b3f9da7d",
     "src/orchestrator/sources/drought.py": "224de9bf05297e87e28240ea48ba701c88b97117503e309b2c42cadc66a431a0",
     "src/orchestrator/sources/enso.py": "33d53f7ef105d9b9fa48fb27eb0b859306e97f04ca301bc566120b7d83cc70ee",
     "src/orchestrator/sources/firms.py": "3f19c13d13f3466e3f8dc5f1468692c1e7015b36cce7a8678c75456b67a3ef51",
@@ -896,5 +919,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "1eae33a1e5b6dc6a13ab7dfa57254c77337638b6bed4108a3dc734b1168fc077"
+  "registry_sha256": "4fb0bb764bfbeb29c9b61f422bb6f89444ce7b314a85df306c52cecc69b57000"
 }

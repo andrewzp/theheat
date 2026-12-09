@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 
 # ruff: noqa: F403,F405
+from src.data.cwa_capture import FLAG as CWA_TAIPEI_FLAG
 from src.data.jma_completed_highs import FLAG as JMA_HIGHS_FLAG
 from src.data.nwps_major_forecasts import ENABLE_FLAG as NWPS_FORECAST_FLAG
 from src.orchestrator.common import *
@@ -17,6 +18,7 @@ from src.orchestrator.sources.co_ops import run_water_levels
 from src.orchestrator.sources.climate_indices import run_climate_indices
 from src.orchestrator.sources.copernicus_ems import run_copernicus_ems
 from src.orchestrator.sources.coral_dhw import run_coral_dhw
+from src.orchestrator.sources.cwa_taipei_review import run_cwa_taipei_review
 from src.orchestrator.sources.drought import run_drought
 from src.orchestrator.sources.enso import run_enso
 from src.orchestrator.sources.firms import run_firms
@@ -190,6 +192,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                 SourceRunner("hko_daily_comparison", lambda bs, run: run_hko_daily_comparison(bs, run)),
                 *([SourceRunner("jma_completed_highs", lambda bs, run: run_jma_completed_highs(bs, run))]
                   if os.environ.get(JMA_HIGHS_FLAG) == "1" else []),
+                *([SourceRunner("cwa_taipei_review", lambda bs, run: run_cwa_taipei_review(bs, run))]
+                  if os.environ.get(CWA_TAIPEI_FLAG) == "1" else []),
                 # W05: owner-supplied observed packets; returns at once unless its flag is exactly "1".
                 SourceRunner("regional_observed", lambda bs, run: run_regional_observed(bs, run)),
                 SourceRunner("nsidc_snow", lambda bs, run: run_nsidc_snow(bs, run)),
@@ -252,6 +256,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
         run_gpm_imerg(bot_state, current_run, cities)
         run_hko_daily_comparison(bot_state, current_run)
         run_jma_completed_highs(bot_state, current_run)
+        if os.environ.get(CWA_TAIPEI_FLAG) == "1":
+            run_cwa_taipei_review(bot_state, current_run)
         run_regional_observed(bot_state, current_run)
         run_nsidc_snow(bot_state, current_run)
         run_ozone_hole(bot_state, current_run)

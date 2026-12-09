@@ -4,6 +4,47 @@ import assert from "node:assert/strict"
 import { importFresh } from "./helpers/import-fresh.js"
 import { buildSourceHealthPayload } from "../lib/source-health.js"
 
+test("Taipei receipt comes from the current collection and contains no access query", () => {
+  const key = "cwa_taipei_review"
+  const capture = {
+    catalog_url: "https://data.gov.tw/dataset/9206", download_product: "C-B0024-001", catalog_http: 200,
+    catalog_sha256: "a".repeat(64), body_sha256: "b".repeat(64), body_bytes: 8871046, completed_utc: "2026-12-09T06:42:01Z",
+    requests: [{ host: "opendata.cwa.gov.tw", status: 302 },
+      { host: "cwaopendata.s3.ap-northeast-1.amazonaws.com", status: 200 }],
+  }
+  const detail = { capture, station_id: "466920", observation_day: "2026-12-08",
+    publisher_issued_at: "2026-12-09T04:30:04Z", latest_maximum_c: "30.2", streak_days: 4,
+    status: "available_for_source_review" }
+  const expected = { source: key, status: "success", observed: 1, promoted: 0, writer_attempted: 0, drafted: 0,
+    details: { [key]: detail } }
+  const run = { id: "cwa-fixture", mode: "alerts", started_at: "2026-12-09T06:41:55Z", ended_at: "2026-12-09T06:42:10Z",
+    sources: [{ ...expected, details: { [key]: { ...detail, capture: { ...capture,
+      signed_url: "excluded", requests: capture.requests.map(step => ({ ...step, query: "excluded" })) } } } }] }
+  const result = (input = run, asOf = "2026-12-09T07:00:00Z") => buildSourceHealthPayload({ run_history: [input] }, { asOf })
+    .sources.find(source => source.source === key)
+  assert.deepEqual(result().cwa_review, expected)
+  const quiet = structuredClone(run)
+  const quietDetail = { ...detail, latest_maximum_c: "29.9", streak_days: 0, status: "no_qualifying_streak" }
+  quiet.sources[0].details[key] = quietDetail
+  assert.equal(result(quiet).outcome.state, "no_event")
+  assert.deepEqual(result(quiet).cwa_review, { ...expected, details: { [key]: quietDetail } })
+  assert.equal(result(run, "2026-12-09T16:00:00Z").cwa_review, undefined)
+  for (const change of [
+    (r) => { r.mode = "auto_publish_due" },
+    (r) => { r.retention_conflict = true },
+    (r) => { r.configuration_only = true },
+    (r, row) => { row.writer_attempted = 1 },
+    (r, row, c) => { c.capture.body_sha256 = "unknown" },
+    (r, row, c) => { c.capture.requests[1].host = "unrelated.example" },
+    (r, row, c) => { c.observation_day = "2026-12-07" },
+    (r, row, c) => { c.publisher_issued_at = "2026-12-09T06:45:00Z" },
+  ]) {
+    const candidate = structuredClone(run)
+    change(candidate, candidate.sources[0], candidate.sources[0].details[key])
+    assert.equal(result(candidate).cwa_review, undefined)
+  }
+})
+
 test("JMA review links carry the exact public packet from the current completed collection", () => {
   const detail = {
     day: "2026-12-08", timezone: "Asia/Tokyo", station_rows: 3, normal_observations: 2,

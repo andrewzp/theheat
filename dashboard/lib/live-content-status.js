@@ -22,6 +22,8 @@ const OUTCOMES = Object.freeze({
   hko_comparison_held: ["Observatory comparison held", "Inspect the daily readings and the same-date normal before another review."],
   jma_highs_saved: ["Japan station comparisons saved", "Use a current completed-day run to open source review."],
   jma_highs_held: ["Japan station comparisons held", "Check the saved source result or the flagged station data."],
+  cwa_taipei_saved: ["Taipei streak saved", "Reopen the exact captured edition for source review."],
+  cwa_taipei_held: ["Taipei source held", "Check the saved capture result."],
   unavailable: ["Source unavailable", "Retry on the next scheduled run; other sources are unaffected."],
   no_event: ["Checked, no qualifying event", "Nothing to do; an empty result is not proof of complete coverage."],
   policy_excluded: ["Excluded by observed-only policy", "Forecast air-quality collection was intentionally skipped. Current service availability is unverified; previous errors remain in history."],
@@ -55,6 +57,10 @@ function count(value) { return Number.isInteger(value) && value >= 0 ? value : n
 const HKO_LOCAL_DAY = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit",
 })
+const TAIPEI_LOCAL_DAY = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
+})
+const CWA_SOURCE = "cwa_taipei_review"
 const HKO_DAY_MS = 24 * 60 * 60 * 1000
 const HKO_OPEN_MAXIMA = "https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=CLMMAXT&rformat=csv&station=HKO"
 const HKO_OPEN_BASELINE = "1991–2020, five-day daily maximum average derived from HKO open data"
@@ -163,6 +169,47 @@ export function jmaReviewReceipt(row, run, asOf) {
       || JMA_LOCAL_DAY.format(Date.parse(captured.iso)) !== JMA_LOCAL_DAY.format(Date.parse(current.iso))) return null
   const { source, status, observed, promoted, writer_attempted, drafted } = row
   return { source, status, observed, promoted, writer_attempted, drafted, details: { jma_completed_highs: c } }
+}
+
+function cwaTaipeiCapture(row, details) {
+  const c = details?.[CWA_SOURCE], capture = c?.capture
+  if (row.status !== "success" || row.observed !== 1 || row.promoted !== 0
+      || row.writer_attempted !== 0 || row.drafted !== 0 || c?.station_id !== "466920" || !capture) return null
+  const { observation_day, publisher_issued_at, latest_maximum_c, streak_days, status } = c
+  const { catalog_url, download_product, catalog_http, catalog_sha256, body_sha256, body_bytes, completed_utc, requests } = capture
+  const captured = retainedCollectionInstant(completed_utc), issued = retainedCollectionInstant(publisher_issued_at)
+  const day = reportTimestamp(`${observation_day}T00:00:00Z`)
+  const available = status === "available_for_source_review"
+  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== observation_day
+      || !issued || !captured || issued.microseconds > captured.microseconds
+      || TAIPEI_LOCAL_DAY.format(Date.parse(issued.iso)) !== new Date(day + HKO_DAY_MS).toISOString().slice(0, 10)
+      || TAIPEI_LOCAL_DAY.format(Date.parse(issued.iso)) !== TAIPEI_LOCAL_DAY.format(Date.parse(captured.iso))
+      || !/^-?[0-9]{1,2}\.[0-9]$/.test(text(latest_maximum_c)) || Number(latest_maximum_c) <= -10 || Number(latest_maximum_c) >= 50
+      || (available ? observation_day.slice(5, 7) !== "12" || Number(latest_maximum_c) <= 30
+                     || count(streak_days) === null || streak_days < 4 || streak_days > 32
+                    : status !== "no_qualifying_streak" || streak_days !== 0)) return null
+  if (catalog_url !== "https://data.gov.tw/dataset/9206" || download_product !== "C-B0024-001" || catalog_http !== 200
+      || !/^[0-9a-f]{64}$/.test(text(body_sha256)) || !/^[0-9a-f]{64}$/.test(text(catalog_sha256))
+      || count(body_bytes) === null || body_bytes < 1 || body_bytes > 16 * 1024 * 1024
+      || !Array.isArray(requests) || requests.length !== 2
+      || requests[0]?.host !== "opendata.cwa.gov.tw" || requests[0]?.status !== 302
+      || requests[1]?.host !== "cwaopendata.s3.ap-northeast-1.amazonaws.com" || requests[1]?.status !== 200) return null
+  return { capture: { catalog_url, download_product, catalog_http, catalog_sha256, body_sha256, body_bytes, completed_utc,
+    requests: requests.map(({ host, status }) => ({ host, status })) },
+    station_id: c.station_id, observation_day, publisher_issued_at, latest_maximum_c, streak_days, status }
+}
+
+export function cwaReviewReceipt(row, run, asOf) {
+  const evidence = cwaTaipeiCapture(row, row.details)
+  if (!evidence) return null
+  const [start, end, captured, current] = [
+    run?.started_at, run?.ended_at, evidence.capture.completed_utc, asOf,
+  ].map(value => retainedCollectionInstant(value))
+  if (!(start && end && captured && current && start.microseconds <= captured.microseconds
+      && captured.microseconds <= end.microseconds && end.microseconds <= current.microseconds)
+      || TAIPEI_LOCAL_DAY.format(Date.parse(captured.iso)) !== TAIPEI_LOCAL_DAY.format(Date.parse(current.iso))) return null
+  const { source, status, observed, promoted, writer_attempted, drafted } = row
+  return { source, status, observed, promoted, writer_attempted, drafted, details: { [CWA_SOURCE]: evidence } }
 }
 
 function fireReportStatus(row, current) {
@@ -882,6 +929,13 @@ export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent 
   const error = text(row.error), note = text(row.note), details = row.details && typeof row.details === "object" ? row.details : {}
   if (row.source === "hko_daily_comparison") return hkoComparisonOutcome(row, details)
   if (row.source === "jma_completed_highs") return jmaHighsOutcome(row, details)
+  if (row.source === CWA_SOURCE) {
+    const c = cwaTaipeiCapture(row, details)
+    if (!c) return outcome("cwa_taipei_held", row)
+    return c.status === "available_for_source_review"
+      ? outcome("cwa_taipei_saved", row, `${c.streak_days} consecutive completed December days above 30°C at Taipei station`)
+      : outcome("no_event", row)
+  }
   const gate = details.rainfall_opportunity?.primary_gate
   if (gate === "credential_expired" || /token expired|credential_expired|expired \d{4}-\d{2}-\d{2}/i.test(error)) {
     return outcome("access_expired", row, row.source === "gpm_imerg" ? "GPM Earthdata token expired: a named access block." : null)

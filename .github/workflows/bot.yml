@@ -655,6 +655,8 @@ jobs:
           # Dated HKO station comparison for source review. Default off; creates no draft.
           THEHEAT_HKO_DAILY_COMPARISON: ${{ vars.THEHEAT_HKO_DAILY_COMPARISON || '0' }}
           THEHEAT_JMA_COMPLETED_HIGHS: ${{ vars.THEHEAT_JMA_COMPLETED_HIGHS || '0' }}
+          # Taipei completed-day temperatures for source review only.
+          THEHEAT_CWA_TAIPEI_REVIEW: ${{ vars.THEHEAT_CWA_TAIPEI_REVIEW || '0' }}
           # Rainfall window/product provenance on GPM bundles (W06) — default OFF; Root decides
           # after Earthdata access is renewed. Off keeps today's admission behaviour.
           THEHEAT_RAINFALL_WINDOW_PROVENANCE: ${{ vars.THEHEAT_RAINFALL_WINDOW_PROVENANCE || '0' }}

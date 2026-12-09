@@ -84,11 +84,12 @@ def test_unexpected_final_origin_cannot_issue_a_receipt(monkeypatch):
         cwa.capture_public(clock=lambda: NOW)
 
 
-@pytest.mark.parametrize(("status", "location"), [
-    (302, f"https://{cwa.GATEWAY_HOST}/different-product"),
-    (307, FILE),
+@pytest.mark.parametrize(("status", "location", "reason"), [
+    (302, f"https://{cwa.GATEWAY_HOST}/different-product", "cwa_capture_redirect_refused"),
+    (307, FILE, "cwa_capture_redirect_refused"),
+    (302, "https://[malformed", "cwa_capture_malformed"),
 ])
-def test_redirect_is_rejected_before_a_second_provider_request(monkeypatch, status, location):
+def test_redirect_is_rejected_before_a_second_provider_request(monkeypatch, status, location, reason):
     sent = []
 
     def exchange(transport, url):
@@ -99,6 +100,6 @@ def test_redirect_is_rejected_before_a_second_provider_request(monkeypatch, stat
         return status, {"location": location}, b"", 0
 
     monkeypatch.setattr(cwa.BoundedTransport, "_exchange", exchange)
-    with pytest.raises(cwa.CwaCaptureError, match="cwa_capture_redirect_refused"):
+    with pytest.raises(cwa.CwaCaptureError, match=reason):
         cwa.capture_public(clock=lambda: NOW)
     assert sent == [cwa.CATALOG, LINK]

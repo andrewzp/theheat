@@ -2,7 +2,7 @@ import { sourceHistoryTime } from "./source-history-time.js"
 import { ALERT_RUN_MODES, collectionMarker, retainedCollectionInstant } from "./collection-history.js"
 
 import { sourceContract, sourceInventory } from "./source-registry.js"
-import { coverageRow, draftStatusCounts, jmaReviewReceipt, sourceCheckWindow, sourceOutcome } from "./live-content-status.js"
+import { coverageRow, cwaReviewReceipt, draftStatusCounts, jmaReviewReceipt, sourceCheckWindow, sourceOutcome } from "./live-content-status.js"
 import { sourceIncidents } from "./source-incidents.js"
 import { selectionTrace } from "./selection-trace.js"
 import { rainfallReadiness } from "./rainfall-readiness.js"
@@ -543,6 +543,14 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
         source.jma_review = receipt
         source.outcome.next_action = "Save the CSV and receipt together for source review."
       }
+    }
+    if (source.source === "cwa_taipei_review" && ["cwa_taipei_saved", "no_event"].includes(source.outcome.state)
+        && ALERT_RUN_MODES.has(run?.mode)
+        && collectionMarker(run) === "actual"
+        && sourceDetailsAreCurrent(state, run, latest, clock, source.source,
+          ["observed", "promoted", "writer_attempted", "drafted"])) {
+      const receipt = cwaReviewReceipt(latest, run, asOf)
+      if (receipt) source.cwa_review = receipt
     }
     source.coverage_row = latest ? coverageRow(latest) : null
     source.incidents = sourceIncidents(state?.run_history, source.source)

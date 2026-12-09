@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from hashlib import sha256
 from html.parser import HTMLParser
 import re
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
+from zoneinfo import ZoneInfo
 
-from src.commands.schema import utc_text
+from src.commands.preview_ingress import strict_json
+from src.commands.schema import utc_datetime, utc_text
 from src.data.bounded_http import BoundedTransport, Limits, TransportOutcome, TransportStop
 
 CATALOG_HOST = "data.gov.tw"
@@ -21,6 +23,10 @@ FILE_HOST = "cwaopendata.s3.ap-northeast-1.amazonaws.com"
 MAX_SOURCE = 16 * 1024 * 1024
 CATALOG_LIMIT = 512 * 1024
 DEADLINE_SECONDS = 24
+SOURCE_KEY = "cwa_taipei_review"
+FLAG = "THEHEAT_CWA_TAIPEI_REVIEW"
+STATION = "466920"
+ZONE = ZoneInfo("Asia/Taipei")
 
 
 class CwaCaptureError(ValueError):
@@ -87,6 +93,10 @@ def capture_public(*, clock: Callable[[], datetime]) -> tuple[bytes, dict]:
         raise CwaCaptureError(f"cwa_capture_{outcome.outcome}") from None
     except UnicodeError:
         raise CwaCaptureError("cwa_catalog_encoding") from None
+    except CwaCaptureError:
+        raise
+    except ValueError:
+        raise CwaCaptureError("cwa_capture_malformed") from None
     trail = [(urlsplit(entry["url"]).hostname, entry["status"]) for entry in source.log]
     mime = response.headers.get("content-type", "").partition(";")[0].lower().strip()
     if (response.url != target or trail != [(GATEWAY_HOST, 302), (FILE_HOST, 200)]
@@ -103,3 +113,77 @@ def capture_public(*, clock: Callable[[], datetime]) -> tuple[bytes, dict]:
                    body_sha256=sha256(response.body).hexdigest(), completed_utc=utc_text(end),
                    requests=[dict(host=host, status=status) for host, status in trail])
     return response.body, receipt
+
+
+def _require(condition: bool, reason: str) -> None:
+    if not condition:
+        raise CwaCaptureError(reason)
+
+
+def taipei_window(raw: bytes) -> tuple[datetime, date, str, list[tuple[date, str]]]:
+    _require(0 < len(raw) <= MAX_SOURCE, "cwa_capture_bytes")
+    try:
+        root = strict_json(raw)["cwaopendata"]
+        _require(tuple(root[k] for k in ("@xmlns", "datasetID", "dataItemID", "status", "scope")) ==
+                ("urn:cwa:gov:tw:cwacommon:0.1", "S0001", "S0001-01000", "Actual", "Public")
+                and root["msgType"] in {"Issue", "Update"}, "cwa_product_changed")
+        block = root["resources"]["resource"]
+        metadata = block["metadata"]
+        _require(metadata["resourceID"] == "S0001-01000-003"
+                and metadata["resourceName"] == "中央氣象署氣候觀測_逐時_多要素氣象資料", "cwa_product_changed")
+        stats = metadata["statistics"]
+        temperature = stats["weatherElement"]
+        _require(stats["statisticalPeriods"]["statisticalPeriod"]["periodTagName"] == "daily"
+                and (temperature["tagName"], temperature["units"]) == ("AirTemperature", "˚C")
+                and any(item["methodTagName"] == "Maximum" for item in temperature["statisticalMethods"]["statisticalMethod"]),
+                "cwa_daily_maximum_contract")
+        issued = datetime.fromisoformat(root["sent"])
+        first = datetime.fromisoformat(metadata["temporal"]["startTime"])
+        end = datetime.fromisoformat(metadata["temporal"]["endTime"])
+        _require(all(value.utcoffset() == timedelta(hours=8) for value in (issued, first, end))
+                and end.time() == time(0) and first < end <= issued and end.date() == issued.date(),
+                "cwa_publisher_window")
+        locations = block["data"]["surfaceObs"]["location"]
+        _require(type(locations) is list and 1 <= len(locations) <= 128, "cwa_station_inventory")
+        stations = {row["station"]["StationID"]: row for row in locations}
+        _require(len(locations) == len(stations) and STATION in stations, "cwa_station_inventory")
+        station = stations[STATION]
+        _require(station["station"]["StationName"] == "臺北" and station["station"]["StationNameEN"] == "Taipei",
+                "cwa_station_identity")
+        rows = station["stationObsStatistics"]["AirTemperature"]["daily"]
+        days = (end.date() - first.date()).days
+        _require(type(rows) is list and 28 <= days <= 32 and len(rows) == days, "cwa_daily_window_incomplete")
+        maxima = {}
+        for row in rows:
+            day, high = date.fromisoformat(row["Date"]), row["Maximum"]
+            _require(row["Date"] == day.isoformat() and day not in maxima, "cwa_daily_date_conflict")
+            _require(type(high) is str and re.fullmatch(r"-?[0-9]{1,2}\.[0-9]", high) is not None
+                    and -10 < float(high) < 50, "cwa_taipei_temperature")
+            maxima[day] = high
+        _require(sorted(maxima) == [first.date() + timedelta(days=i) for i in range(days)], "cwa_daily_window_incomplete")
+    except CwaCaptureError:
+        raise
+    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+        raise CwaCaptureError("cwa_daily_product_unreadable") from exc
+
+    last_day = end.date() - timedelta(days=1)
+    day = last_day
+    streak = []
+    while day.month == 12 and day in maxima and float(maxima[day]) > 30:
+        streak.append((day, maxima[day]))
+        day -= timedelta(days=1)
+    # A longer streak might extend before a retained December window.
+    if len(streak) < 4 or (day.month == 12 and day not in maxima):
+        streak = []
+    return issued, last_day, maxima[last_day], list(reversed(streak))
+
+
+def review_evidence(raw: bytes, receipt: dict) -> dict:
+    """Describe the completed Taipei day in one exact catalog capture."""
+    issued, day, high, streak = taipei_window(raw)
+    retrieved = utc_datetime(receipt["completed_utc"])
+    _require(issued <= retrieved and retrieved.astimezone(ZONE).date() == issued.date(), "cwa_capture_stale_or_future")
+    _require(receipt["body_sha256"] == sha256(raw).hexdigest() and receipt["body_bytes"] == len(raw), "cwa_capture_bytes")
+    return dict(capture=receipt, station_id=STATION, observation_day=day.isoformat(),
+                publisher_issued_at=utc_text(issued), latest_maximum_c=high, streak_days=len(streak),
+                status="available_for_source_review" if streak else "no_qualifying_streak")

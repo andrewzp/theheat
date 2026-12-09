@@ -148,7 +148,7 @@ def test_bot_drains_only_in_route_mode_and_keeps_every_existing_default():
     # Exact cumulative additions since the frozen .51 comparison: route ownership,
     # source opt-ins, automatic-only selection, and the nominated observed report.
     # Root checkpoint R2 (deliberate): + the route sender's text source (references-only dispatch).
-    review_only_sources = {"THEHEAT_HKO_DAILY_COMPARISON", "THEHEAT_JMA_COMPLETED_HIGHS"}
+    review_only_sources = {"THEHEAT_HKO_DAILY_COMPARISON", "THEHEAT_JMA_COMPLETED_HIGHS", "THEHEAT_CWA_TAIPEI_REVIEW"}
     assert set(step["env"]) - set(old_step["env"]) == {*review_only_sources,
                                                        "THEHEAT_GIST_WRITE_ROUTE", "THEHEAT_SERIALIZED_WRITER",
                                                        "THEHEAT_HOT10_NORMALS_PRODUCT", "THEHEAT_SENDER_TEXT_SOURCE",
