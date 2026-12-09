@@ -124,7 +124,7 @@ def test_refill_toggle_stays_within_n_and_off_runs_no_refill_path(world, monkeyp
 
 def test_a_green_cli_run_with_unavailable_sources_is_reported_partial(world, monkeypatch):
     saved = []
-    monkeypatch.setattr("src.state.read_state", lambda: fresh_state())
+    monkeypatch.setattr("src.state.read_state", lambda *, gist_writer: fresh_state())
     monkeypatch.setattr("src.state.write_state", lambda state: saved.append(state) or True)
     monkeypatch.setattr(sys, "argv", ["src.main", "alerts"])
     importlib.import_module("src.main").main()  # Returns normally: the workflow step would be green.
@@ -186,7 +186,7 @@ def test_hot10_without_qualified_provenance_is_held_before_any_writer(world, mon
 def test_both_mode_is_two_named_operations(world, monkeypatch):
     saved = []
     _leaderboard_inputs(monkeypatch)
-    monkeypatch.setattr("src.state.read_state", lambda: fresh_state())
+    monkeypatch.setattr("src.state.read_state", lambda *, gist_writer: fresh_state())
     monkeypatch.setattr("src.state.write_state", lambda state: saved.append(state) or True)
     monkeypatch.setattr(sys, "argv", ["src.main", "both"])
     importlib.import_module("src.main").main()

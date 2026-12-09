@@ -24,7 +24,7 @@ def world(monkeypatch):
 
 def cli(monkeypatch, mode="alerts"):
     saved = []
-    monkeypatch.setattr("src.state.read_state", lambda: fresh_state())
+    monkeypatch.setattr("src.state.read_state", lambda *, gist_writer: fresh_state())
     monkeypatch.setattr("src.state.write_state", lambda state: saved.append(state) or True)
     monkeypatch.setattr(sys, "argv", ["src.main", mode])
     importlib.import_module("src.main").main()  # Returns normally: the workflow step is green.
