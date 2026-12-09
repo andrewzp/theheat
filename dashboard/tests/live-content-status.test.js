@@ -194,7 +194,8 @@ test("JMA observed records appear as source review with exact counts and no draf
     day: "2026-12-08", timezone: "Asia/Tokyo", station_rows: 914, normal_observations: 897, records_broken: 87,
     records_tied: 10, held_marked_records: 2, sha256: "a".repeat(64), retrieved_at: "2026-12-09T01:13:49Z",
     url: "https://www.data.jma.go.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext1208.csv",
-    leader: { station_id: "65276", high_c: "27.7", prior_high_c: "24.5", difference_c: "3.2" },
+    leader: { station_id: "65276", prefecture: "和歌山県", station: "新宮（シングウ）",
+      high_c: "27.7", prior_high_c: "24.5", difference_c: "3.2", prior_day: "2023-12-16", first_year: 1979 },
   }
   const row = { source: "jma_completed_highs", status: "success", observed: 897, promoted: 0, writer_attempted: 0, drafted: 0 }
   function interpret(fields, counts = {}) {

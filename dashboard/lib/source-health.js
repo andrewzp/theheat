@@ -2,7 +2,7 @@ import { sourceHistoryTime } from "./source-history-time.js"
 import { ALERT_RUN_MODES, collectionMarker, retainedCollectionInstant } from "./collection-history.js"
 
 import { sourceContract, sourceInventory } from "./source-registry.js"
-import { coverageRow, draftStatusCounts, sourceCheckWindow, sourceOutcome } from "./live-content-status.js"
+import { coverageRow, draftStatusCounts, jmaReviewReceipt, sourceCheckWindow, sourceOutcome } from "./live-content-status.js"
 import { sourceIncidents } from "./source-incidents.js"
 import { selectionTrace } from "./selection-trace.js"
 import { rainfallReadiness } from "./rainfall-readiness.js"
@@ -534,6 +534,16 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
         && sourceDetailsAreCurrent(state, run, latest, clock, "fire_footprint",
           ["observed", "promoted", "triaged_in", "triaged_out", "writer_attempted", "drafted"]),
     })
+    if (source.outcome.state === "jma_highs_saved" && ALERT_RUN_MODES.has(run?.mode)
+        && collectionMarker(run) === "actual"
+        && sourceDetailsAreCurrent(state, run, latest, clock, source.source,
+          ["observed", "promoted", "writer_attempted", "drafted"])) {
+      const receipt = jmaReviewReceipt(latest, run, asOf)
+      if (receipt) {
+        source.jma_review = receipt
+        source.outcome.next_action = "Save the CSV and receipt together for source review."
+      }
+    }
     source.coverage_row = latest ? coverageRow(latest) : null
     source.incidents = sourceIncidents(state?.run_history, source.source)
     source.rainfall_readiness = rainfallReadiness(state?.run_history, source.source, { asOf: clock })

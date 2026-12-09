@@ -2,7 +2,7 @@
 // state only. Plain language for the Health tab and Workbench; nothing here fetches,
 // probes a credential or infers availability. Unknown stays unknown (null), never 0.
 import { automaticTextHold } from "./automatic-text.js"
-import { latestCollectionRun } from "./collection-history.js"
+import { latestCollectionRun, retainedCollectionInstant } from "./collection-history.js"
 import { reportTimestamp } from "./runtime-report.js"
 import { latestIncidentState } from "./source-incidents.js"
 
@@ -20,7 +20,7 @@ const OUTCOMES = Object.freeze({
   regional_hold: ["Regional service held", "Each named national service needs its owner access and schema contract; supplied regions are unaffected and nothing is inferred for the held ones."],
   hko_comparison_saved: ["Observatory comparison saved", "Recheck the source and open it for editorial review before drafting."],
   hko_comparison_held: ["Observatory comparison held", "Inspect the daily readings and the same-date normal before another review."],
-  jma_highs_saved: ["Japan station comparisons saved", "Open the dated CSV for source review before drafting."],
+  jma_highs_saved: ["Japan station comparisons saved", "Use a current completed-day run to open source review."],
   jma_highs_held: ["Japan station comparisons held", "Check the saved source result or the flagged station data."],
   unavailable: ["Source unavailable", "Retry on the next scheduled run; other sources are unaffected."],
   no_event: ["Checked, no qualifying event", "Nothing to do; an empty result is not proof of complete coverage."],
@@ -102,34 +102,67 @@ const JMA_LOCAL_DAY = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
 })
 
-function jmaHighsOutcome(row, detail) {
+function jmaRecordLeader(leader, observedDay) {
+  if (!leader) return null
+  const { station_id, prefecture, station, high_c, prior_high_c, difference_c, prior_day, first_year } = leader
+  if (!/^[0-9]{5}$/.test(text(station_id)) || [prefecture, station].some(name =>
+    !text(name) || [...name].length > 100 || /[\p{C}\p{Z}]/u.test(name.replaceAll(" ", "")))) return null
+  if (typeof prior_day !== "string" || !retainedCollectionInstant(`${prior_day}T00:00:00Z`)
+      || prior_day.slice(5, 7) !== observedDay.slice(5, 7)
+      || prior_day >= observedDay || !Number.isSafeInteger(first_year) || first_year < 1800
+      || first_year > Number(prior_day.slice(0, 4))) return null
+  const values = [high_c, prior_high_c, difference_c]
+  if (values.some(value => !/^-?[0-9]{1,3}\.[0-9]$/.test(text(value)))) return null
+  const [high, previous, excess] = values.map(value => Number(value.replace(".", "")))
+  if (excess <= 0 || high - previous !== excess) return null
+  return { station_id, prefecture, station, high_c, prior_high_c, difference_c, prior_day, first_year }
+}
+
+function jmaHighsCapture(row, detail) {
   const c = detail.jma_completed_highs
-  const held = () => outcome("jma_highs_held", row)
   if (row.status !== "success" || !c || c.timezone !== "Asia/Tokyo"
-      || row.promoted !== 0 || row.writer_attempted !== 0 || row.drafted !== 0) return held()
-  const counts = [c.station_rows, c.normal_observations, c.records_broken, c.records_tied, c.held_marked_records]
-  if (counts.some(value => count(value) === null || value > 2000)) return held()
-  const [stations, normal, broken, tied, withheld] = counts
-  if (!normal || normal > stations || normal !== row.observed || broken + tied > normal
-      || broken + tied + withheld > stations) return held()
-  const day = reportTimestamp(`${c.day}T00:00:00Z`)
-  const retrieved = reportTimestamp(c.retrieved_at)
-  if (!Number.isFinite(day) || !Number.isFinite(retrieved) || !text(c.retrieved_at).endsWith("Z")
-      || new Date(day).toISOString().slice(0, 10) !== c.day
-      || new Date(day + HKO_DAY_MS).toISOString().slice(0, 10) !== JMA_LOCAL_DAY.format(retrieved)
-      || !/^[0-9a-f]{64}$/.test(text(c.sha256))
-      || c.url !== `https://www.data.jma.go.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext${c.day.slice(5).replace("-", "")}.csv`) return held()
-  if (!broken && c.leader !== null) return held()
-  if (broken) {
-    const leader = c.leader
-    if (!leader || !/^[0-9]{5}$/.test(text(leader.station_id))) return held()
-    const values = [leader.high_c, leader.prior_high_c, leader.difference_c]
-    if (values.some(value => !/^-?[0-9]{1,3}\.[0-9]$/.test(text(value)))) return held()
-    const [high, previous, excess] = values.map(value => Number(value.replace(".", "")))
-    if (excess <= 0 || high - previous !== excess) return held()
-  }
+      || row.promoted !== 0 || row.writer_attempted !== 0 || row.drafted !== 0) return null
+  const { day, timezone, station_rows, normal_observations, records_broken, records_tied,
+    held_marked_records, url, sha256, retrieved_at } = c
+  const counts = [station_rows, normal_observations, records_broken, records_tied, held_marked_records]
+  if (counts.some(value => count(value) === null || value > 2000)) return null
+  if (!normal_observations || normal_observations > station_rows || normal_observations !== row.observed
+      || records_broken + records_tied > normal_observations
+      || records_broken + records_tied + held_marked_records > station_rows) return null
+  if (typeof day !== "string") return null
+  const dayAt = reportTimestamp(`${day}T00:00:00Z`)
+  const retrieved = retainedCollectionInstant(retrieved_at)
+  if (!Number.isFinite(dayAt) || !retrieved || !/:\d{2}(?:\.(?!000000)\d{6})?Z$/.test(text(retrieved_at))
+      || new Date(dayAt).toISOString().slice(0, 10) !== day
+      || !/^[0-9a-f]{64}$/.test(text(sha256))
+      || url !== `https://www.data.jma.go.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext${day.slice(5).replace("-", "")}.csv`) return null
+  const following = new Date(dayAt + HKO_DAY_MS).toISOString().slice(0, 10)
+  if (following !== JMA_LOCAL_DAY.format(Date.parse(retrieved.iso))) return null
+  const leader = records_broken ? jmaRecordLeader(c.leader, day) : null
+  if (records_broken ? !leader : c.leader !== null) return null
+  return { day, timezone, station_rows, normal_observations, records_broken, records_tied, held_marked_records,
+    leader, url, sha256, retrieved_at }
+}
+
+function jmaHighsOutcome(row, detail) {
+  const c = jmaHighsCapture(row, detail)
+  if (!c) return outcome("jma_highs_held", row)
+  const { station_rows: stations, records_broken: broken, records_tied: tied, held_marked_records: withheld } = c
   const summary = `${c.day} Japan local day: ${broken} new daily station highs for that calendar month, ${tied} ties, ${withheld} held among ${stations} listed stations. This run saved no draft.`
   return outcome(broken || tied ? "jma_highs_saved" : withheld ? "jma_highs_held" : "no_event", row, summary)
+}
+
+export function jmaReviewReceipt(row, run, asOf) {
+  const c = jmaHighsCapture(row, row.details ?? {})
+  if (!c || !(c.records_broken || c.records_tied)) return null
+  const [start, end, captured, current] = [
+    run.started_at, run.ended_at, c.retrieved_at, asOf,
+  ].map(value => retainedCollectionInstant(value))
+  if (!(start && end && captured && current && start.microseconds <= captured.microseconds
+      && captured.microseconds <= end.microseconds && end.microseconds <= current.microseconds)
+      || JMA_LOCAL_DAY.format(Date.parse(captured.iso)) !== JMA_LOCAL_DAY.format(Date.parse(current.iso))) return null
+  const { source, status, observed, promoted, writer_attempted, drafted } = row
+  return { source, status, observed, promoted, writer_attempted, drafted, details: { jma_completed_highs: c } }
 }
 
 function fireReportStatus(row, current) {

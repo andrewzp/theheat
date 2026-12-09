@@ -149,6 +149,13 @@ export function SourcesView({ sources, stats, trace = null }) {
             {s.outcome && s.outcome.state !== "unknown" && (
               <div className="source-outcome" data-outcome={s.outcome.state}>
                 <strong>{s.outcome.label}</strong>{s.outcome.detail ? ` — ${s.outcome.detail}` : ""}. Next: {s.outcome.next_action}
+                {s.jma_review && (
+                  <div className="source-review-links">
+                    <a href={s.jma_review.details.jma_completed_highs.url} target="_blank" rel="noopener noreferrer">Open JMA CSV</a>
+                    <a href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(s.jma_review))}`}
+                      download={`theheat-jma-${s.jma_review.details.jma_completed_highs.day}-receipt.json`}>Download review receipt</a>
+                  </div>
+                )}
                 {s.coverage_row?.universe?.checked != null && (
                   <span> Checked {s.coverage_row.universe.usable ?? "unknown"} of {s.coverage_row.universe.checked} {s.coverage_row.universe.label}; not global recall.</span>
                 )}

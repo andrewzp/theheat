@@ -4,6 +4,64 @@ import assert from "node:assert/strict"
 import { importFresh } from "./helpers/import-fresh.js"
 import { buildSourceHealthPayload } from "../lib/source-health.js"
 
+test("JMA review links carry the exact public packet from the current completed collection", () => {
+  const detail = {
+    day: "2026-12-08", timezone: "Asia/Tokyo", station_rows: 3, normal_observations: 2,
+    records_broken: 1, records_tied: 1, held_marked_records: 1,
+    leader: { station_id: "65276", prefecture: "和歌山県", station: "新宮（シングウ）",
+      high_c: "27.7", prior_high_c: "24.5", difference_c: "3.2", prior_day: "2023-12-16", first_year: 1979 },
+    url: "https://www.data.jma.go.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext1208.csv",
+    sha256: "a".repeat(64), retrieved_at: "2026-12-09T01:13:49.532798Z",
+  }
+  const key = "jma_completed_highs"
+  const expected = {
+    source: key, status: "success", observed: 2, promoted: 0, writer_attempted: 0, drafted: 0,
+    details: { [key]: detail },
+  }
+  const run = {
+    mode: "alerts", started_at: "2026-12-09T01:13:49.532797Z", ended_at: "2026-12-09T01:13:49.532799Z",
+    sources: [{ ...expected, private: "private", details: {
+      [key]: { ...detail, leader: { ...detail.leader, extra: "private" }, extra: "private" },
+      other: "private",
+    } }],
+  }
+  const source_health = { [key]: { runs: [{ ts: detail.retrieved_at, status: "success", observed: 2 }] } }
+  const state = { run_history: [run], source_health }
+  const result = (input, asOf = "2026-12-09T01:13:49.532799Z") => buildSourceHealthPayload(input, { asOf })
+    .sources.find(source => source.source === key)
+  assert.deepEqual(result(state).jma_review, expected)
+  assert.deepEqual(result({ run_history: [run] }).jma_review, expected)
+  assert.match(result(state).outcome.next_action, /Save the CSV and receipt/)
+  assert.equal(result(state, "2026-12-09T15:00:00Z").jma_review, undefined)
+  assert.equal(result(state, detail.retrieved_at).jma_review, undefined)
+  for (const change of [
+    (r, row, d, h) => { h.ts = "2026-12-09T02:00:00Z" },
+    (r, row, d, h) => { h.observed = 1 },
+    r => { r.mode = "auto_publish_due" },
+    r => { r.retention_conflict = true },
+    r => { r.configuration_only = true },
+    r => { delete r.ended_at },
+    r => { r.started_at = r.ended_at },
+    r => { r.sources.push(r.sources[0]) },
+    (r, row) => { row.drafted = 1 },
+    (r, row, d) => { d.url = "https://example.test/file.csv" },
+    (r, row, d) => { d.sha256 = "missing" },
+    (r, row, d) => { d.retrieved_at = "2026-12-09T01:13:49.532Z" },
+    (r, row, d) => { d.leader.prior_day = "2023-12-32" },
+    (r, row, d) => { d.leader.first_year = 2024 },
+    (r, row, d) => { d.leader.station = "\uD800" },
+    (r, row, d) => { d.day = { toString: "not callable" } },
+  ]) {
+    const changed = structuredClone(state)
+    const [r] = changed.run_history
+    const [row] = r.sources
+    change(r, row, row.details[key], changed.source_health[key].runs[0])
+    const shown = result(changed)
+    assert.equal(shown.jma_review, undefined, change.toString())
+    assert.doesNotMatch(shown.outcome.next_action, /Save the CSV and receipt/)
+  }
+})
+
 for (const persisted of [true, false]) test(`forecast AQ policy skip is idle with retained failures (${persisted ? "source health" : "run history"})`, () => {
   const rows = [
     { ts: "2026-11-17T10:00:00Z", status: "failed", error: "Invented previous timeout" },
