@@ -20,6 +20,8 @@ const OUTCOMES = Object.freeze({
   regional_hold: ["Regional service held", "Each named national service needs its owner access and schema contract; supplied regions are unaffected and nothing is inferred for the held ones."],
   hko_comparison_saved: ["Observatory comparison saved", "Recheck the source and open it for editorial review before drafting."],
   hko_comparison_held: ["Observatory comparison held", "Inspect the daily readings and the same-date normal before another review."],
+  jma_highs_saved: ["Japan station comparisons saved", "Open the dated CSV for source review before drafting."],
+  jma_highs_held: ["Japan station comparisons held", "Check the saved source result or the flagged station data."],
   unavailable: ["Source unavailable", "Retry on the next scheduled run; other sources are unaffected."],
   no_event: ["Checked, no qualifying event", "Nothing to do; an empty result is not proof of complete coverage."],
   policy_excluded: ["Excluded by observed-only policy", "Forecast air-quality collection was intentionally skipped. Current service availability is unverified; previous errors remain in history."],
@@ -94,6 +96,40 @@ function hkoComparisonOutcome(row, detail) {
   if (excess <= 0 || c.status !== "available_for_review") return held()
   return outcome("hko_comparison_saved", row, `${c.day} at Hong Kong Observatory: provisional low ${c.observed_low_c}°C, `
     + `${c.difference_c}°C above the ${reference} of ${c.normal_daily_max_c}°C. This run saved no draft`)
+}
+
+const JMA_LOCAL_DAY = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
+})
+
+function jmaHighsOutcome(row, detail) {
+  const c = detail.jma_completed_highs
+  const held = () => outcome("jma_highs_held", row)
+  if (row.status !== "success" || !c || c.timezone !== "Asia/Tokyo"
+      || row.promoted !== 0 || row.writer_attempted !== 0 || row.drafted !== 0) return held()
+  const counts = [c.station_rows, c.normal_observations, c.records_broken, c.records_tied, c.held_marked_records]
+  if (counts.some(value => count(value) === null || value > 2000)) return held()
+  const [stations, normal, broken, tied, withheld] = counts
+  if (!normal || normal > stations || normal !== row.observed || broken + tied > normal
+      || broken + tied + withheld > stations) return held()
+  const day = reportTimestamp(`${c.day}T00:00:00Z`)
+  const retrieved = reportTimestamp(c.retrieved_at)
+  if (!Number.isFinite(day) || !Number.isFinite(retrieved) || !text(c.retrieved_at).endsWith("Z")
+      || new Date(day).toISOString().slice(0, 10) !== c.day
+      || new Date(day + HKO_DAY_MS).toISOString().slice(0, 10) !== JMA_LOCAL_DAY.format(retrieved)
+      || !/^[0-9a-f]{64}$/.test(text(c.sha256))
+      || c.url !== `https://www.data.jma.go.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext${c.day.slice(5).replace("-", "")}.csv`) return held()
+  if (!broken && c.leader !== null) return held()
+  if (broken) {
+    const leader = c.leader
+    if (!leader || !/^[0-9]{5}$/.test(text(leader.station_id))) return held()
+    const values = [leader.high_c, leader.prior_high_c, leader.difference_c]
+    if (values.some(value => !/^-?[0-9]{1,3}\.[0-9]$/.test(text(value)))) return held()
+    const [high, previous, excess] = values.map(value => Number(value.replace(".", "")))
+    if (excess <= 0 || high - previous !== excess) return held()
+  }
+  const summary = `${c.day} Japan local day: ${broken} new daily station highs for that calendar month, ${tied} ties, ${withheld} held among ${stations} listed stations. This run saved no draft.`
+  return outcome(broken || tied ? "jma_highs_saved" : withheld ? "jma_highs_held" : "no_event", row, summary)
 }
 
 function fireReportStatus(row, current) {
@@ -812,6 +848,7 @@ export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent 
   if (row.source === "twitter_metrics") return twitterMetricsOutcome(row)
   const error = text(row.error), note = text(row.note), details = row.details && typeof row.details === "object" ? row.details : {}
   if (row.source === "hko_daily_comparison") return hkoComparisonOutcome(row, details)
+  if (row.source === "jma_completed_highs") return jmaHighsOutcome(row, details)
   const gate = details.rainfall_opportunity?.primary_gate
   if (gate === "credential_expired" || /token expired|credential_expired|expired \d{4}-\d{2}-\d{2}/i.test(error)) {
     return outcome("access_expired", row, row.source === "gpm_imerg" ? "GPM Earthdata token expired: a named access block." : null)

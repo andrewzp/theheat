@@ -5,6 +5,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 
 # ruff: noqa: F403,F405
+from src.data.jma_completed_highs import FLAG as JMA_HIGHS_FLAG
 from src.data.nwps_major_forecasts import ENABLE_FLAG as NWPS_FORECAST_FLAG
 from src.orchestrator.common import *
 from src.orchestrator.finalize import _fire_surviving_draft_callbacks, _prune_weakest_cycle_drafts
@@ -23,6 +24,7 @@ from src.orchestrator.sources.gdacs import run_gdacs
 from src.orchestrator.sources.gpm_imerg import run_gpm_imerg
 from src.orchestrator.sources.hko_daily_comparison import run_hko_daily_comparison
 from src.orchestrator.sources.ice_mass import run_ice_mass
+from src.orchestrator.sources.jma_completed_highs import run_jma_completed_highs
 from src.orchestrator.sources.marine import run_ocean
 from src.orchestrator.sources.methane import run_methane
 from src.orchestrator.sources.nifc import run_fire_footprint
@@ -186,6 +188,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                 ),
                 SourceRunner("gpm_imerg", lambda bs, run: run_gpm_imerg(bs, run, cities)),
                 SourceRunner("hko_daily_comparison", lambda bs, run: run_hko_daily_comparison(bs, run)),
+                *([SourceRunner("jma_completed_highs", lambda bs, run: run_jma_completed_highs(bs, run))]
+                  if os.environ.get(JMA_HIGHS_FLAG) == "1" else []),
                 # W05: owner-supplied observed packets; returns at once unless its flag is exactly "1".
                 SourceRunner("regional_observed", lambda bs, run: run_regional_observed(bs, run)),
                 SourceRunner("nsidc_snow", lambda bs, run: run_nsidc_snow(bs, run)),
@@ -247,6 +251,7 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
         run_ice_mass(bot_state, current_run)
         run_gpm_imerg(bot_state, current_run, cities)
         run_hko_daily_comparison(bot_state, current_run)
+        run_jma_completed_highs(bot_state, current_run)
         run_regional_observed(bot_state, current_run)
         run_nsidc_snow(bot_state, current_run)
         run_ozone_hole(bot_state, current_run)

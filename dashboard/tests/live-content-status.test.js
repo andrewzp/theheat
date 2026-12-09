@@ -189,6 +189,30 @@ test("the saved Hong Kong comparison is visible without implying drafting or a l
 import { buildSourceHealthPayload } from "../lib/source-health.js"
 import { buildWeeklyReview } from "../lib/weekly-review.js"
 
+test("JMA observed records appear as source review with exact counts and no draft", () => {
+  const receipt = {
+    day: "2026-12-08", timezone: "Asia/Tokyo", station_rows: 914, normal_observations: 897, records_broken: 87,
+    records_tied: 10, held_marked_records: 2, sha256: "a".repeat(64), retrieved_at: "2026-12-09T01:13:49Z",
+    url: "https://www.data.jma.go.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext1208.csv",
+    leader: { station_id: "65276", high_c: "27.7", prior_high_c: "24.5", difference_c: "3.2" },
+  }
+  const row = { source: "jma_completed_highs", status: "success", observed: 897, promoted: 0, writer_attempted: 0, drafted: 0 }
+  function interpret(fields, counts = {}) {
+    return sourceOutcome({ ...row, ...counts, details: { jma_completed_highs: { ...receipt, ...fields } } })
+  }
+  assert.equal(interpret({}).state, "jma_highs_saved")
+  assert.match(interpret({}).detail, /87 new daily station highs.*10 ties.*2 held.*saved no draft/)
+  for (const change of [
+    { records_broken: 950 }, { day: "2026-12-07" }, { sha256: "invalid" }, { leader: null },
+    { retrieved_at: "2026-12-09T15:00:00Z" }, { leader: { ...receipt.leader, difference_c: "4.2" } },
+  ]) {
+    assert.equal(interpret(change).state, "jma_highs_held")
+  }
+  assert.equal(interpret({}, { writer_attempted: 1 }).state, "jma_highs_held")
+  assert.equal(interpret({ records_broken: 0, records_tied: 0, leader: null }).state, "jma_highs_held")
+  assert.equal(interpret({ records_broken: 0, records_tied: 0, held_marked_records: 0, leader: null }).state, "no_event")
+})
+
 const RETAINED_RUN = { started_at: "2026-10-30T01:07:00Z", sources: [
   { source: "gpm_imerg", status: "failed", error: "EARTHDATA_TOKEN expired 2026-08-22T15:18:07Z", details: { rainfall_opportunity: { primary_gate: "credential_expired" } } },
   { source: "open_meteo_extreme_signals", status: "degraded", observed: 121, promoted: 0, details: { world_total: 591, cached_count: 121, identity_quarantined: 591, threshold_verification: "failure" } },

@@ -102,13 +102,22 @@ def timestamp(value):
         require((value["precision"] == "calendar") == (value["date"] is not None))
 
 
+JMA_DAILY_CSV_MEDIA = "text/csv; charset=windows-31j"
+
+
 def artifact_metadata(value):
     fixed(value, "media_type source_url retrieved_at original_artifact_id extraction")
-    require(value["media_type"] in {"text/plain", "text/html", "text/csv", "application/pdf", "application/json"})
+    require(value["media_type"] in {"text/plain", "text/html", "text/csv", "application/pdf", "application/json",
+                                   JMA_DAILY_CSV_MEDIA})
     if value["source_url"] is not None:
         url(value["source_url"])
     if value["retrieved_at"] is not None:
         utc_datetime(value["retrieved_at"])
+    if value["media_type"] == JMA_DAILY_CSV_MEDIA:
+        require(isinstance(value["source_url"], str) and re.fullmatch(
+            r"https://www\.data\.jma\.go\.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext[0-9]{4}\.csv",
+            value["source_url"],
+        ) is not None, "report_artifact_jma_source")
     if value["original_artifact_id"] is not None:
         sha(value["original_artifact_id"])
         fixed(value["extraction"], "method version section")
@@ -149,7 +158,7 @@ class RetainedReportSession:
             self.read_artifact(metadata["original_artifact_id"])
         if metadata["media_type"] != "application/pdf":
             try:
-                raw.decode("utf-8")
+                raw.decode("cp932" if metadata["media_type"] == JMA_DAILY_CSV_MEDIA else "utf-8")
             except UnicodeError:
                 raise ReportError("report_artifact_encoding") from None
         value = dict(schema_version=1, sha256=declared_sha256, byte_count=len(raw),

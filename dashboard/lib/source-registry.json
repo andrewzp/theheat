@@ -657,6 +657,25 @@
       ]
     },
     {
+      "source_id": "jma_completed_highs",
+      "health_keys": [
+        "jma_completed_highs"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/jma_completed_highs.py:run_jma_completed_highs",
+      "scope": "Stations in the previous completed day of the JMA maximum-temperature table.",
+      "data_family": "station_points",
+      "provenance": "Japan Meteorological Agency daily maximum and same-station calendar-month record CSV.",
+      "collection_rule": "Default off. One fixed public CSV per enabled collection, without retries, redirects, writing or sending.",
+      "time_rule": "Previous completed Japan calendar day. Retrieval is not an exact observation or issue time.",
+      "claim_limit": "For source review, use marked records with normal-quality current and prior values for the same station and calendar month.",
+      "evidence_files": [
+        "src/orchestrator/sources/jma_completed_highs.py",
+        "src/data/jma_completed_highs.py",
+        "src/data/bounded_http.py"
+      ]
+    },
+    {
       "source_id": "nsidc_snow",
       "health_keys": [
         "nsidc_snow"
@@ -799,6 +818,7 @@
     "src/data/gpm_imerg.py": "105856224e59ef417f86d16615015a8ff037594821fe0368d9d72dbeca41b727",
     "src/data/hko_daily_capture.py": "8a29b6284b8834679d103f2fd2fefe07b47a49ee24de5f601fda45478d45497c",
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
+    "src/data/jma_completed_highs.py": "00c64135a1ce32f231d92ba348845f39193ff60978fd69e99d244aaf5a3650a0",
     "src/data/jtwc.py": "67096aa7e695c57b7e74252e0801030be82f7d5ce091eca1a47d25e8bf3f63b2",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
     "src/data/newsworthiness.py": "43a960d99ee868c104282936d741219876b600a73de5b819abe660cc6ec62c2f",
@@ -822,7 +842,7 @@
     "src/data/regional_observations.py": "468f4603ecb4b7ca1d360d85633cb8347a030338f7273c9a9fee0df5f62d7b13",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "81d43ab68daa54a403d1a0a3f2d91f4cab4b53be793d2fc179fdb9afd9f0d7f9",
+    "src/data/source_registry.py": "2b0c4ba8eb82c533d8bc385fef32cb07df5364716b5182ff3b29c41fffdd254c",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
@@ -836,7 +856,7 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "a857b35a78fe275e2854a1e8275de2a5f79a9678deecdaeca394355820563c7d",
-    "src/orchestrator/run_alerts.py": "de3b289754cad39afb61dbf93b3516b32876207c3c565f9bc0ebd9a87c53a8df",
+    "src/orchestrator/run_alerts.py": "530086bdbf4aec673e978200adf8314a2c3440819ea20c4f453cc8c82e1ad08d",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/climate_indices.py": "e46485639d62d426b5d55b6f02191a47b0434bb31eb23e8f4a6bece33e980208",
@@ -851,6 +871,7 @@
     "src/orchestrator/sources/gpm_imerg.py": "d51ce7b20f836638d83cc39a41f2525695fd5d471d333718eb679d78c0fcc46a",
     "src/orchestrator/sources/hko_daily_comparison.py": "2bc728945ee41a229e74504d26d8feea3e145a097d756bed0f15ebe57545af25",
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
+    "src/orchestrator/sources/jma_completed_highs.py": "3b1cb36349679d855c4ae936c0b8f9c2855cd38ee3d13efabe79d14ac7e9a7ba",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
     "src/orchestrator/sources/methane.py": "93647684e6a3c47e429cd9457d9fe806bfa9414bd4d6f3acfd095ded587396e6",
     "src/orchestrator/sources/newsworthiness.py": "b26dac03f9c50c5b11ebb318f6aa2b18932c8617812a13762ddc48179a14a50d",
@@ -875,5 +896,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "cf6b9a95aa92f3efd423660ea3094b1a4b27c687f263a0ee43a086fa85d2d21e"
+  "registry_sha256": "416e765554314c68dd8ab54476e14194d8def94dc7cb4d174e601d13c651fef5"
 }
