@@ -476,9 +476,10 @@ def test_current_auto_revision_is_marked_before_durable_write_and_network(extern
     original = deepcopy(draft)
     state = _state(draft)
 
-    def write(submitted_state, *, expected_draft, expected_publish_ledger):
+    def write(submitted_state, *, expected_draft, expected_publish_ledger, before_write):
         assert expected_draft == original
         assert expected_publish_ledger is None
+        assert before_write(_state(expected_draft))
         assert draft["autoship_attempted"] is True
         assert draft["publish_outcome"] == "submitted"
         row = submitted_state["publish_ledger"][draft["event_id"]]
@@ -923,3 +924,84 @@ def test_delegated_manual_review_keeps_required_final_safety_and_x_receipt(exter
     else:
         assert draft["status"] == "pending" and not draft.get("approval_binding")
         assert not state["publish_ledger"]
+
+
+@pytest.mark.parametrize(("pacing", "expected"), [
+    ("spacing", "spacing_deferred"), ("possible_create", "spacing_deferred"),
+    ("daily_cap", "daily_cap_deferred"), ("split_cap", "daily_cap_deferred"),
+    ("counter_hold", "daily_cap_deferred"), ("counter_send", None), ("clear", None),
+])
+def test_newly_retained_delivery_rechecks_pacing_before_intent(external, monkeypatch, capsys, pacing, expected):
+    from freezegun import freeze_time
+    from src import state as storage
+
+    now = datetime(2026, 12, 9, 14, tzinfo=UTC)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setattr(posting, "_utc_now_iso", lambda: now.isoformat())
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    monkeypatch.setattr(posting, "state", storage)
+    monkeypatch.setattr(storage, "_configured_backend", lambda: "gist")
+    draft = _draft("auto")
+    queue = _state(draft)
+    other = _draft("auto", suffix="later", temperature=41)
+    queue["drafts"].append(other)
+    # A previously resolved attempt is kept if eligibility changes at re-read.
+    prior = {"phase": "not_sent", "intent_id": "previous-attempt", "tweet_id": None}
+    queue["publish_ledger"][draft["event_id"]] = prior
+    loaded = deepcopy(queue)
+    count = {"daily_cap": 6, "split_cap": 5, "counter_hold": 0, "counter_send": 0}.get(pacing, 1)
+    for index in range(1, count + 1):
+        clock = now - (timedelta(minutes=1) if pacing == "spacing" else timedelta(hours=3))
+        loaded["publish_ledger"][f"other-{index}"] = {
+            "phase": "confirmed", "tweet_id": str(index), "confirmed_at": clock.isoformat(),
+        }
+    if pacing == "possible_create":
+        loaded["publish_ledger"]["possible"] = {"phase": "submitted", "at": (now - timedelta(minutes=1)).isoformat()}
+    if pacing == "split_cap":
+        queue["publish_ledger"]["other-6"] = {
+            "phase": "confirmed", "tweet_id": "6", "confirmed_at": (now - timedelta(hours=3)).isoformat(),
+        }
+    day = now.date().isoformat()
+    if pacing in ("counter_hold", "counter_send"):
+        value = 6 if pacing == "counter_hold" else 5
+        loaded["daily_tweet_count"] = {day: value}
+        queue["daily_tweet_count"] = {day: value - 1}
+    before = deepcopy(queue)
+    read = MagicMock(return_value=loaded)
+    patch = MagicMock(return_value=True)
+    monkeypatch.setattr(storage, "_read_gist_state", read)
+    monkeypatch.setattr(storage, "_write_gist_state", patch)
+    _, transport = external
+
+    if expected is None:
+        # Keep only the original draft due for the positive case.
+        other["auto_approve_at"] = (now + timedelta(hours=4)).isoformat()
+        loaded["drafts"][1]["auto_approve_at"] = other["auto_approve_at"]
+
+    with freeze_time(now):
+        posting.process_due_drafts(queue)
+
+    read.assert_called_once()
+    posting.run_safety_pipeline.assert_called_once()
+    if expected is None:
+        patch.assert_called_once()
+        assert patch.call_args.args[0]["publish_ledger"][draft["event_id"]]["phase"] == "submitted"
+        transport.assert_called_once()
+        assert _automatic_outcome(capsys)["confirmed_current_revision"] == "1"
+    else:
+        patch.assert_not_called()
+        transport.assert_not_called()
+        assert queue["drafts"] == before["drafts"] and queue["publish_ledger"] == before["publish_ledger"]
+        assert _automatic_outcome(capsys)[expected] == "2"
+
+    if pacing in ("counter_hold", "counter_send"):
+        if pacing == "counter_send":
+            intent_snapshot = patch.call_args.args[0]
+            assert intent_snapshot["daily_tweet_count"] == {day: 5}
+            read.return_value = intent_snapshot
+        # The ordinary CLI saves the outcome using the caller's state.
+        assert storage.write_state(queue)
+        saved = patch.call_args.args[0]
+        assert saved["daily_tweet_count"] == {day: 6}
+        with freeze_time(now):
+            assert posting._automatic_daily_cap_reached(saved, now)

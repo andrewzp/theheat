@@ -625,6 +625,16 @@ function mergeTemperatureHistory(base, incoming) {
   return result
 }
 
+function mergeDailyTweetCounts(base = {}, next = {}) {
+  const merged = { ...base, ...next }
+  for (const [day, previous] of Object.entries(base || {})) {
+    const incoming = merged[day]
+    if (Number.isSafeInteger(previous) && previous >= 0 &&
+        (!Number.isSafeInteger(incoming) || incoming < previous)) merged[day] = previous
+  }
+  return merged
+}
+
 function mergeState(current, incoming) {
   const base = normalizeState(current)
   const next = normalizeState(incoming)
@@ -657,10 +667,7 @@ function mergeState(current, incoming) {
     last_hot10: incomingOrBase("last_hot10", DEFAULT_STATE.last_hot10),
     streaks: incomingOrBase("streaks", DEFAULT_STATE.streaks),
     posted_events: mergeOrderedUnique(base.posted_events, next.posted_events, 500),
-    daily_tweet_count: {
-      ...(base.daily_tweet_count || {}),
-      ...(next.daily_tweet_count || {}),
-    },
+    daily_tweet_count: mergeDailyTweetCounts(base.daily_tweet_count, next.daily_tweet_count),
     pending_confirmations: incomingOrBase("pending_confirmations", DEFAULT_STATE.pending_confirmations),
     drafts: mergeDrafts(base.drafts, next.drafts),
     run_history: mergeRunHistory(base.run_history, next.run_history),

@@ -12,7 +12,7 @@ from src.data.places import has_unregistered_identity, legacy_publication_status
 from copy import deepcopy
 from src.posting import outbox_outcome
 from src.posting.twitter import sender_text_source
-from src.state import _merge_publish_ledger
+from src.state import _merge_publish_ledger, merge_daily_tweet_counts
 
 # ruff: noqa: F403,F405
 from src.orchestrator.common import *
@@ -549,6 +549,14 @@ def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:
     return _possible_creates_on(_merge_publish_ledger({}, ledger), now.date()) >= remaining
 
 
+def _automatic_pacing_hold(bot_state: BotState, now: datetime, spacing: timedelta) -> str | None:
+    if _automatic_daily_cap_reached(bot_state, now):
+        return "daily_cap_deferred"
+    if _automatic_spacing_hold(bot_state, now, spacing):
+        return "spacing_deferred"
+    return None
+
+
 def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
     try:
         from src.two_bot.memory import record_published_draft
@@ -645,6 +653,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     event_id = _publish_event_id(draft, ensure=not tracked)
     intent_id = _publish_intent_id(draft, event_id)
     ledger = _publish_ledger(bot_state)
+    prior_present = event_id in ledger
     prior = ledger.get(event_id)
     expected_publish_ledger = deepcopy(prior)
     if (tracked and event_id in (bot_state.get("posted_events") or [])) or (prior is not None and (
@@ -687,6 +696,26 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     context = publication_observation(snapshot, event_id, row)
     if context is not None:
         row["publication_observations"] = {fingerprint(context): context}
+
+    pacing_hold: str | None = None
+    observed_counts: dict[str, int] | None = None
+    before_write = {}
+    if mode == "auto":
+        pre_intent_ledger = dict(ledger)
+
+        def confirm_pacing(latest: BotState) -> bool:
+            nonlocal pacing_hold, observed_counts
+            observed_counts = merge_daily_tweet_counts(latest.get("daily_tweet_count"), bot_state.get("daily_tweet_count"))
+            pacing_state: BotState = {
+                "drafts": [*bot_state.get("drafts", []), *latest.get("drafts", [])],
+                "daily_tweet_count": observed_counts,
+                "publish_ledger": _merge_publish_ledger(latest.get("publish_ledger"), pre_intent_ledger),
+            }
+            pacing_hold = _automatic_pacing_hold(pacing_state, _utc_now(), _min_tweet_spacing())
+            return pacing_hold is None
+
+        before_write["before_write"] = confirm_pacing
+
     ledger[event_id] = row
     draft["publish_outcome"] = "submitted"
     draft["last_publish_attempt_at"] = row["at"]
@@ -698,9 +727,19 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             bot_state,
             expected_draft=expected_draft,
             expected_publish_ledger=expected_publish_ledger,
+            **before_write,
         )
         if tracked else state.write_state(bot_state)
     )
+    if pacing_hold is not None and expected_draft is not None:
+        # Storage declined the write. Restore only this tentative attempt.
+        if prior_present:
+            ledger[event_id] = prior
+        else:
+            del ledger[event_id]
+        draft.clear()
+        draft.update(expected_draft)
+        return pacing_hold
     if not persisted:
         row["phase"] = "not_sent"
         draft["publish_outcome"] = "not_sent"
@@ -710,6 +749,9 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         print(f"[post] Failed to durably record current publish intent for {event_id}, aborting")
         return "failed"
 
+    if observed_counts is not None:
+        # A later confirmed send increments the count observed at reservation.
+        bot_state["daily_tweet_count"] = observed_counts
     if "media_attachment" not in snapshot:
         media_png, alt_text = _hot10_media_for_draft(snapshot)
     source_hold = _current_nws_source(snapshot, live=True, bot_state=bot_state)
@@ -1058,15 +1100,14 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
     spacing = _min_tweet_spacing()
     for idx, draft in enumerate(due_drafts):
         now = _utc_now()
-        cap_reached = _automatic_daily_cap_reached(bot_state, now)
-        if cap_reached or _automatic_spacing_hold(bot_state, now, spacing):
+        if pacing_hold := _automatic_pacing_hold(bot_state, now, spacing):
             deferred = sum(
                 1 for remaining in due_drafts[idx:]
                 if remaining.get("status") == "pending"
             )
-            guard = "daily cap" if cap_reached else "spacing"
+            guard = "daily cap" if pacing_hold == "daily_cap_deferred" else "spacing"
             print(f"[posting] {guard} guard: deferring {deferred} due drafts")
-            outcomes["daily_cap_deferred" if cap_reached else "spacing_deferred"] += deferred
+            outcomes[pacing_hold] += deferred
             break
 
         if _publish_intent_in_progress(draft, bot_state):
@@ -1214,6 +1255,9 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
 
         requested_identity = draft_identity(draft)
         result = post_approved(draft, bot_state)
+        if result in ("daily_cap_deferred", "spacing_deferred"):
+            outcomes[result] += sum(row.get("status") == "pending" for row in due_drafts[idx:])
+            break
         if result == "posted" and not binding_matches(draft, requested_identity):
             draft["post_error"] = "A prior revision was published; current text was not sent"
             published += 1

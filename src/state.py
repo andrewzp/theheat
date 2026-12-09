@@ -935,9 +935,14 @@ def _strat_take_incoming(base: Any, nxt: Any) -> Any:
     return deepcopy(nxt)
 
 
-def _strat_dict_overlay(base: Any, nxt: Any) -> dict:
-    """Per-key last-writer-wins overlay, deepcopied to avoid aliasing the inputs."""
-    return {**deepcopy(base or {}), **deepcopy(nxt or {})}
+def merge_daily_tweet_counts(base: Any, nxt: Any) -> dict[str, int]:
+    """Keep the larger valid count when two saved observations overlap."""
+    merged = {**deepcopy(base or {}), **deepcopy(nxt or {})}
+    for day, previous in (base or {}).items():
+        incoming = merged[day]
+        if type(previous) is int and previous >= 0 and (type(incoming) is not int or incoming < previous):
+            merged[day] = previous
+    return merged
 
 
 def _attempt_rows(row: Any) -> tuple[list[dict], list[dict]]:
@@ -2150,10 +2155,14 @@ def _expected_draft_matches(current: BotState | dict, expected: dict | None, exp
     )
 
 
-def write_state(state: BotState, *, expected_draft: dict | None = None, expected_publish_ledger: dict | None = None) -> bool:
+def write_state(
+    state: BotState, *, expected_draft: dict | None = None, expected_publish_ledger: dict | None = None,
+    before_write: Callable[[BotState], bool] | None = None,
+) -> bool:
     """Merge a snapshot; optionally reject an observed stale publishing decision.
 
     The expected row must be captured before publication markers are mutated.
+    A caller's precondition can inspect the same read before the merge is saved.
     This checks the latest read, not an atomic compare-and-swap on the Gist.
     """
     # Economics P0.6: fold any buffered per-call LLM usage into the state
@@ -2176,6 +2185,8 @@ def write_state(state: BotState, *, expected_draft: dict | None = None, expected
         if not _expected_draft_matches(current, expected_draft, expected_publish_ledger):
             return False
         try:
+            if before_write is not None and not before_write(cast(BotState, current)):
+                return False
             return sqlite_store.write_state(
                 DB_PATH, cast(dict, _prepare_merged_write(current, normalized))
             )
@@ -2198,6 +2209,8 @@ def write_state(state: BotState, *, expected_draft: dict | None = None, expected
     if not _expected_draft_matches(current, expected_draft, expected_publish_ledger):
         return False
     try:
+        if before_write is not None and not before_write(current):
+            return False
         merged = _prepare_merged_write(current, normalized, log_conflict=True,
                                        matches_prior_ack=any(prior_ack_match))
         return _write_gist_state(merged)
@@ -2672,7 +2685,7 @@ MERGE_SPEC: dict[str, Callable[..., Any]] = {
     "last_hot10": _strat_take_incoming,
     "streaks": _strat_take_incoming,
     "posted_events": _strat_ordered_unique(500),
-    "daily_tweet_count": _strat_dict_overlay,
+    "daily_tweet_count": merge_daily_tweet_counts,
     "co2_annual_count": _strat_max_by_key(0),
     "ch4_annual_count": _strat_max_by_key(0),
     "ch4_last_milestone": _merge_ch4_last_milestone,

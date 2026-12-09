@@ -281,7 +281,7 @@ test("dashboard save keeps the latest warning and errors in sub-millisecond orde
   assert.deepEqual(saved.errors, [...failures.slice(1), latest])
 })
 
-test("dashboard state saves preserve collection evidence in bounded history", async (t) => {
+test("dashboard state saves preserve bounded collection evidence and daily post counts", async (t) => {
   const environment = {
     THEHEAT_STATE_BACKEND: "gist", THEHEAT_DB_PATH: "", GIST_ID: "gist_123", GITHUB_TOKEN: "invented-local-fixture",
   }
@@ -365,6 +365,14 @@ test("dashboard state saves preserve collection evidence in bounded history", as
   assert.deepEqual(saved.run_history, [future, ...newer.slice(2).reverse(), olderConflict])
   const afterFuture = Date.parse("2199-01-01T12:00:00Z")
   assert.equal(recordedBotLaneStarts(saved.run_history, afterFuture).alerts, null)
+
+  const firstCounts = { "2026-12-08": 6, "2026-12-09": 0 }
+  const secondCounts = { "2026-12-08": 5, "2026-12-07": 3 }
+  for (const [current, incoming] of [[firstCounts, secondCounts], [secondCounts, firstCounts]]) {
+    saved = { daily_tweet_count: current }
+    await writeStateStore({ daily_tweet_count: incoming })
+    assert.deepEqual(saved.daily_tweet_count, { "2026-12-07": 3, "2026-12-08": 6, "2026-12-09": 0 })
+  }
 })
 
 test("readStateStore fetches raw gist content when state.json is truncated", async () => {

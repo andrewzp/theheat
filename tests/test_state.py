@@ -582,13 +582,15 @@ class TestMergeStateContract:
         kept = _merge_state({"data_source_failures": {"s": 4}}, {"data_source_failures": {}})
         assert kept["data_source_failures"] == {"s": 4}
 
-    def test_dict_overlay_does_not_alias_input(self):
-        """Codex #2: dict_overlay deepcopies, so a merged value never aliases a source snapshot."""
+    def test_daily_post_count_preserves_the_greater_valid_value_without_aliasing(self):
         from src.state import _merge_state
 
         cur = {"daily_tweet_count": {"2026-06-01": 3}}
-        merged = _merge_state(cur, {"daily_tweet_count": {}})
-        assert merged["daily_tweet_count"] == {"2026-06-01": 3}
+        other = {"daily_tweet_count": {"2026-06-01": 1, "2026-06-02": 0}}
+        merged = _merge_state(cur, other)
+        assert merged["daily_tweet_count"] == _merge_state(other, cur)["daily_tweet_count"] == {
+            "2026-06-01": 3, "2026-06-02": 0,
+        }
         merged["daily_tweet_count"]["2026-06-01"] = 99
         assert cur["daily_tweet_count"]["2026-06-01"] == 3  # source snapshot untouched
 
