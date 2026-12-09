@@ -22,6 +22,8 @@ AUTO_DELAY_MINUTES = 1
 REVISION = "public_product_sha256"
 REREAD_TRANSPORT_UNAVAILABLE = "nws_completed_rainfall_transport_unavailable"
 WINDOW_CLOSED = "nws_completed_rainfall_window_closed"
+SPACING_WINDOW_SHORT = "nws_completed_rainfall_spacing_exceeds_source_window"
+DAILY_CAP_WINDOW_SHORT = "nws_completed_rainfall_daily_cap_exceeds_source_window"
 _EVENT_PREFIX = "nws-lox-cli:cma:"
 
 
@@ -117,7 +119,8 @@ def is_family(payload: object) -> bool:
             or isinstance(proof, dict) and (proof.get("source_product") == SOURCE_KEY or REVISION in proof))
 
 
-def _window(bundle: StoryBundle, now: datetime, *, pending_delay: bool) -> tuple[str, datetime]:
+def _window(bundle: StoryBundle, now: datetime, *, pending_delay: bool,
+            bot_state: BotState | None = None) -> tuple[str, datetime]:
     from src.editorial.approval import autoship_max_age_hours
 
     evidence = bundle.raw_signal_dump["evidence"]
@@ -134,25 +137,36 @@ def _window(bundle: StoryBundle, now: datetime, *, pending_delay: bool) -> tuple
     effective = automatic_review_time(now + timedelta(minutes=AUTO_DELAY_MINUTES)) if pending_delay else now
     if effective >= deadline:
         raise SourceHold(WINDOW_CLOSED)
-    if effective - issued > timedelta(hours=autoship_max_age_hours()):
+    age_limit = timedelta(hours=autoship_max_age_hours())
+    if effective - issued > age_limit:
         raise SourceHold("nws_completed_rainfall_automatic_age_exceeded")
+    if pending_delay and bot_state is not None:
+        from src.orchestrator.posting import _automatic_confirmed_cap_outlasts, _automatic_spacing_hold, _min_tweet_spacing
+
+        # The source day ends at midnight local time. The age limit allows equality.
+        last_send = min(deadline - timedelta(microseconds=1), issued + age_limit)
+        if _automatic_spacing_hold(bot_state, last_send, _min_tweet_spacing()):
+            raise SourceHold(SPACING_WINDOW_SHORT)
+        if _automatic_confirmed_cap_outlasts(bot_state, now, last_send):
+            raise SourceHold(DAILY_CAP_WINDOW_SHORT)
     return citation, issued
 
 
-def bundle_hold(bundle: StoryBundle, *, clock, live: bool = False, pending_delay: bool = False) -> str | None:
+def bundle_hold(bundle: StoryBundle, *, clock, live: bool = False, pending_delay: bool = False,
+                bot_state: BotState | None = None) -> str | None:
     if not is_family(bundle):
         return None
     if hold := settings_hold():
         return hold
     try:
         before = clock()
-        expected_product = _window(bundle, before, pending_delay=pending_delay)
+        expected_product = _window(bundle, before, pending_delay=pending_delay, bot_state=None if live else bot_state)
         if live:
             latest, captured = capture_current(expected_product=expected_product)
             after = clock()
             if not before <= captured <= after or latest is None or latest.to_dict() != bundle.to_dict():
                 return "nws_completed_rainfall_source_changed"
-            _window(bundle, after, pending_delay=pending_delay)
+            _window(bundle, after, pending_delay=pending_delay, bot_state=bot_state)
     except SourceHold as exc:
         return str(exc)
     except (AttributeError, KeyError, OverflowError, TypeError, ValueError):

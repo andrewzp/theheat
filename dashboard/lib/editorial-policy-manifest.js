@@ -155,7 +155,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/nwps_major_forecasts.py": "2ca37dd5e8f7162c4b9feb1c49ab1804fae38c8183d50fe3c02850308c72fef5",
     "src/data/nwps_observed_stage.py": "8fa2bbdfa1d0f696e56a4c0b12cf95b5f22d75ea618dab6fe9522d30b6fc18ae",
     "src/data/nws_alerts.py": "9ef63f03250055f5f9c5baab22885f16aa873fbfd176edf1985a1fd6617099bf",
-    "src/data/nws_completed_rainfall.py": "a6f41fcb80cb2b5ce0b8eac6aaa9bbae530d791f6204fe9dd22e80ee39a95823",
+    "src/data/nws_completed_rainfall.py": "31f2719f95eb6aabd775608b4155aa59e1f250731b177521e7e51ef5c56339f2",
     "src/data/nws_daily_climate.py": "390df2fb6b0bbf44a8009c1fe64b3dfc69dd5c10c52eb4e437d6a79c7cc0abca",
     "src/data/nws_precipitation_summary.py": "79813176809951825a599e7ad8516bcfc46c806c43fac2787df802bedd211c36",
     "src/data/ocean_sst_anomaly.py": "78f0c70c0ce712b969042ffd2a1ac75d9fc0a71a0cee89535de5274fd2973f67",
@@ -269,7 +269,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/sources/nhc_advisory.py": "e14956f0d72e576e851efec730ae97459d1f4ca10aaba14fedb3dd98d1c5a1e4",
     "src/orchestrator/sources/nifc.py": "0e48c67154e1a38fe38e827623187c04dd412ad5a30b215daa9395179fbd8fdb",
     "src/orchestrator/sources/nws_alerts.py": "1990244b25454c4d5dc478494b02a580fd19634f3c79af13f8307739eaf94888",
-    "src/orchestrator/sources/nws_completed_rainfall.py": "8eaef7ffba0bb5cf6f6e108599f29147a97db1b0918763c344e8915d64a69115",
+    "src/orchestrator/sources/nws_completed_rainfall.py": "b234360f639aa36ffe52eb5ec21f66d25b81cb8f0557c0cbe3af51788c2ed1a5",
     "src/orchestrator/sources/ocean_sst_anomaly.py": "495657e1684d67d9b56076084aa29c3bc6262108498ffd966839c74b6679757f",
     "src/orchestrator/sources/official_warning.py": "469554a569f33365b55e919c62438fc6f1cea41fe31c6aecb7681029512d5679",
     "src/orchestrator/sources/open_meteo.py": "dd15608351b4d39404ee1e513bb0021bee1aa29da9193b3f2bff43a6f4490df1",
@@ -277,7 +277,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/sources/river_gauges.py": "970c18abfb91c2422410fcb21142fb6807ac191a459f2b671aa7e2aeea359efa",
     "src/orchestrator/sources/synthesis.py": "e1e101948dde8a2ac07be65d78e37ed0cd8e080c43523ea0ded1b1071cd31522",
     "src/orchestrator/triage.py": "a4c68b6892c1405ac44625a9cee75a1f694ae68012076461c370e3520f14cbf9",
-    "src/orchestrator/triage_queue.py": "5f7eabcfb1f6020dda6ce7cb6f8eecc4a0718a1283fb3f9290ab3a640be9341b",
+    "src/orchestrator/triage_queue.py": "8f350f9215e16c08de4f3c5f57f5dc60955093c9545d4fa22a5d0cdcdc0018a9",
     "src/orchestrator/two_bot_dispatch.py": "acfa6af35460295e353d0c6e6d3e855118dd5f59765cb3dfed1a275e836510a3",
     "src/posting/bluesky.py": "30333265f7978e905a4f4c45039c7bdae997cb192811e9e93701bf31976105a4",
     "src/posting/delivery_receipts.py": "c944f22458726d02bcdbbf70d274d4831486013dc2eb1e47fd6f2a569abd4147",
@@ -345,7 +345,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/json_utils.py": "f29e09dcfaee2001469bbaaaf9a820dfd71cac975a4806914e7a2ae4313d087e",
     "src/two_bot/memory.py": "e21d81280e972adf6d5499b0220291b6da2ab585a1b43e96c03c2a6fb4e3aee1",
     "src/two_bot/multisignal.py": "6faa78ed3c5d94b4bb9305e12f4a61d370e212fddee47190b15997b52fbb243e",
-    "src/two_bot/pipeline.py": "a0cb58e4a45a4c12b56f1fa8d9e7810d2aa68e5cdca5b057dcbc8698382e4d2d",
+    "src/two_bot/pipeline.py": "4352833166f11c2979d5d899e585ed28214e1fbc116645e2de808030ff614e15",
     "src/two_bot/prompts/__init__.py": "b08ec3ae2e477637b1fa3aa7f04935b7744b5ea7548bb384965e20ade7fabd2b",
     "src/two_bot/prompts/critic_prompt.py": "a6993c558cd459c549f5a707aa51e034e4bd2b458c9dd8ccd180041303760439",
     "src/two_bot/prompts/fact_check_prompt.py": "620cf3218d6314466fb6ba80fcfa728df96b1475a57d6a149dadf0652c69ed67",
@@ -365,5 +365,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "b51a34217741601172afe5da170d4da413d92edf60b6a743fb505525679dfbcd"
+  "source_sha256": "285b1ad777c0785c06ebe4014d03e866a49cd683f9212687547bbebb8cb769c8"
 }

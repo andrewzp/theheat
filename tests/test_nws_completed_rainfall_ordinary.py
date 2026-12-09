@@ -393,6 +393,127 @@ def test_completed_rainfall_cutoff_keeps_one_current_alternate(monkeypatch, worl
         assert peer_hold["reasons"] == [f"pre-writer: {expected}"]
 
 
+@pytest.mark.parametrize("visible", ["before_ranking", "after_reread", "changed_reread", "still_fits"])
+def test_rainfall_post_spacing_only_spends_when_the_window_can_fit(monkeypatch, world, visible):
+    transport, state, run, called, _ = world
+    scheduled_selection(monkeypatch)
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    monkeypatch.setenv("THEHEAT_ENGAGEMENT_WINDOW_ENABLED", "0")
+    cutoff = daily.parse_capture(transport.report).deadline
+    started = cutoff - timedelta(minutes=6)
+    coast_copy = coastal_peer(monkeypatch, world, observation_hour=cutoff - timedelta(hours=1))
+    peer_writer, *_ = stage_fakes(called, copy=coast_copy)
+    nws_writer = pipeline.writer.write_tweet
+
+    def write(bundle, *args, **kwargs):
+        selected = nws_writer if bundle.signal_kind == source.KIND else peer_writer
+        return selected(bundle, *args, **kwargs)
+
+    def retain_confirmation():
+        previous = cutoff - timedelta(hours=2, seconds=int(visible == "still_fits"))
+        state["publish_ledger"]["earlier-post"] = {
+            "phase": "confirmed", "confirmed_at": previous.isoformat(), "tweet_id": "123456789",
+        }
+
+    if visible in {"after_reread", "changed_reread"}:
+        if visible == "changed_reread":
+            transport.replace_at = 2
+        original_send = transport.send
+
+        def record_during_reread(adapter, request, **options):
+            response = original_send(adapter, request, **options)
+            if request.url == transport.url and transport.calls.count(transport.url) == 2:
+                retain_confirmation()
+            return response
+
+        monkeypatch.setattr(transport, "send", record_during_reread)
+        transport.install(monkeypatch.setattr)
+    else:
+        retain_confirmation()
+    monkeypatch.setattr(pipeline.writer, "write_tweet", write)
+    run["started_at"] = started.isoformat()
+    assert collect(world, at=started) is state
+    rows = {row["source"]: row for row in run["sources"]}
+    assert rows[source.SOURCE_KEY]["writer_attempted"] == int(visible == "still_fits")
+    if visible == "changed_reread":
+        assert rows["water_levels"]["writer_attempted"] == 0
+        assert called == state["drafts"] == transport.x_posts == []
+        [hold] = [row for row in state["suppressions"] if row["source"] == source.SOURCE_KEY]
+        assert hold["reasons"] == ["nws_completed_rainfall_source_changed"]
+        return
+    assert rows["water_levels"]["writer_attempted"] == int(visible != "still_fits")
+    assert called == ["writer", "safety", "fact_check", "critic"]
+    assert not transport.x_posts
+    [draft] = state["drafts"]
+    if visible == "before_ranking":
+        assert rows[source.SOURCE_KEY]["note"] == "nws_completed_rainfall_spacing_exceeds_source_window"
+        assert rows[source.SOURCE_KEY]["promoted"] == 0
+        assert transport.calls == [daily._INDEX_URL, transport.url]
+    elif visible == "after_reread":
+        [hold] = [row for row in state["suppressions"] if row["source"] == source.SOURCE_KEY]
+        assert hold["reasons"] == ["nws_completed_rainfall_spacing_exceeds_source_window"]
+        assert transport.calls == [daily._INDEX_URL, transport.url] * 2
+    if visible == "still_fits":
+        assert draft["type"] == source.KIND
+        send(monkeypatch, world, at=cutoff - timedelta(seconds=1))
+    else:
+        assert draft["type"] == "coastal_observed_report"
+        send(monkeypatch, world, at=cutoff + timedelta(minutes=2))
+    assert transport.x_posts == [draft["text"]]
+    assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
+
+
+@pytest.mark.parametrize("late_by", [0, 1])
+def test_rainfall_spacing_uses_the_earlier_inclusive_automatic_age_limit(monkeypatch, world, late_by):
+    transport, state, _, called, _ = world
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    monkeypatch.setenv("THEHEAT_AUTOSHIP_MAX_AGE_H", "8")
+    with freeze_time(NOW):
+        bundle, _ = source.capture_current()
+        assert bundle is not None
+        issue = daily.parse_capture(transport.report).issue
+        state["publish_ledger"]["earlier-post"] = {
+            "phase": "confirmed", "tweet_id": "123456789",
+            "confirmed_at": (issue + timedelta(hours=6, seconds=late_by)).isoformat(),
+        }
+        hold = source.bundle_hold(bundle, clock=lambda: NOW, pending_delay=True, bot_state=state)
+    assert hold == (source.SPACING_WINDOW_SHORT if late_by else None)
+    assert not called and not transport.x_posts
+
+
+@pytest.mark.parametrize(("day_slots", "crosses_utc_midnight", "expected_writes"), [
+    (6, False, 0), (6, True, 1), (5, False, 1),
+])
+def test_rainfall_confirmed_daily_cap_respects_the_source_day(
+    monkeypatch, world, day_slots, crosses_utc_midnight, expected_writes,
+):
+    transport, state, run, called, _ = world
+    monkeypatch.setenv("THEHEAT_ENGAGEMENT_WINDOW_ENABLED", "0")
+    cutoff = daily.parse_capture(transport.report).deadline
+    start = cutoff - timedelta(hours=8 if crosses_utc_midnight else 1)
+    run["started_at"] = start.isoformat()
+    state["daily_tweet_count"] = {start.date().isoformat(): day_slots}
+    if day_slots == 5:
+        state["publish_ledger"]["possible-sixth"] = {
+            "phase": "unknown", "at": (start - timedelta(hours=3)).isoformat(),
+            "delivery_outcome": {"stage": "create"},
+        }
+    assert collect(world, at=start) is state
+    row = next(item for item in run["sources"] if item["source"] == source.SOURCE_KEY)
+    assert row["writer_attempted"] == row["drafted"] == expected_writes
+    if not expected_writes:
+        assert row["note"] == "nws_completed_rainfall_daily_cap_exceeds_source_window"
+        assert not called and transport.calls == [daily._INDEX_URL, transport.url]
+    else:
+        assert called == ["writer", "safety", "fact_check", "critic"]
+        [draft] = state["drafts"]
+        send(monkeypatch, world, at=start + timedelta(minutes=2))
+        assert draft["status"] == "pending" and transport.x_posts == []
+        if crosses_utc_midnight:
+            send(monkeypatch, world, at=cutoff - timedelta(hours=6))
+            assert transport.x_posts == [draft["text"]]
+
+
 @pytest.mark.parametrize(("failure", "product_read", "run_attempt", "uses_peer"), [
     (503, 2, "1", True), (429, 2, "1", True), ("index", 2, "1", True), (404, 2, "1", False),
     ("malformed", 2, "1", False), ("changed", 2, "1", False),

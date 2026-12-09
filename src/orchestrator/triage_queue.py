@@ -470,7 +470,7 @@ def _automatic_source_hold(
     if candidate.legacy_type == nws_completed_rainfall.KIND or nws_completed_rainfall.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "nws_completed_rainfall_identity_changed"
-        if hold := nws_completed_rainfall.bundle_hold(bundle, clock=_utc_now, pending_delay=True):
+        if hold := nws_completed_rainfall.bundle_hold(bundle, clock=_utc_now, pending_delay=True, bot_state=bot_state):
             return hold
         if bot_state is not None:
             return nws_completed_rainfall.operation_hold(candidate.event_id, bot_state)
@@ -1478,6 +1478,7 @@ def _drain_and_write_triage_queue(
         (nws_completed_rainfall.SOURCE_KEY, nws_completed_rainfall.KIND): (
             "nws_completed_rainfall_source", (
                 nws_completed_rainfall.REREAD_TRANSPORT_UNAVAILABLE, nws_completed_rainfall.WINDOW_CLOSED,
+                nws_completed_rainfall.SPACING_WINDOW_SHORT, nws_completed_rainfall.DAILY_CAP_WINDOW_SHORT,
             ),
             lambda: nws_completed_rainfall.settings_hold() is None,
         ),

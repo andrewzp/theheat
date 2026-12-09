@@ -34,7 +34,7 @@ def run_nws_completed_rainfall(bot_state: BotState, current_run: dict | None) ->
         _record_source_run(current_run, bot_state, source.SOURCE_KEY, started, status="success", observed=1,
                            note="Completed report has no marked record above twice its prior same-date value")
         return
-    if hold := source.bundle_hold(bundle, clock=_utc_now, pending_delay=True):
+    if hold := source.bundle_hold(bundle, clock=_utc_now, pending_delay=True, bot_state=bot_state):
         _record_source_run(current_run, bot_state, source.SOURCE_KEY, started, status="degraded", observed=1,
                            note=hold)
         return

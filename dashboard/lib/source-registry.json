@@ -810,7 +810,7 @@
     "src/data/nwps_major_forecasts.py": "2ca37dd5e8f7162c4b9feb1c49ab1804fae38c8183d50fe3c02850308c72fef5",
     "src/data/nwps_observed_stage.py": "8fa2bbdfa1d0f696e56a4c0b12cf95b5f22d75ea618dab6fe9522d30b6fc18ae",
     "src/data/nws_alerts.py": "9ef63f03250055f5f9c5baab22885f16aa873fbfd176edf1985a1fd6617099bf",
-    "src/data/nws_completed_rainfall.py": "a6f41fcb80cb2b5ce0b8eac6aaa9bbae530d791f6204fe9dd22e80ee39a95823",
+    "src/data/nws_completed_rainfall.py": "31f2719f95eb6aabd775608b4155aa59e1f250731b177521e7e51ef5c56339f2",
     "src/data/nws_daily_climate.py": "390df2fb6b0bbf44a8009c1fe64b3dfc69dd5c10c52eb4e437d6a79c7cc0abca",
     "src/data/ocean.py": "46987453207a69d4b6772d46de0c61235d4825eaa85b544ca5b61d340c669891",
     "src/data/ocean_sst.py": "7d62eefb7a6c657f014c756a62adb53d2e231e4d113bf2cb210cb213bf3fbeda",
@@ -858,7 +858,7 @@
     "src/orchestrator/sources/nifc.py": "0e48c67154e1a38fe38e827623187c04dd412ad5a30b215daa9395179fbd8fdb",
     "src/orchestrator/sources/nsidc_snow.py": "ddd091dae3900c5bce378010aab09709186c0c6774813bf2766026d269119a5d",
     "src/orchestrator/sources/nws_alerts.py": "1990244b25454c4d5dc478494b02a580fd19634f3c79af13f8307739eaf94888",
-    "src/orchestrator/sources/nws_completed_rainfall.py": "8eaef7ffba0bb5cf6f6e108599f29147a97db1b0918763c344e8915d64a69115",
+    "src/orchestrator/sources/nws_completed_rainfall.py": "b234360f639aa36ffe52eb5ec21f66d25b81cb8f0557c0cbe3af51788c2ed1a5",
     "src/orchestrator/sources/ocean_sst.py": "2d7f803dfe21695b1595053ef9b7f9d17c37f5b4563bfda6dcd5fcfc52cc0a39",
     "src/orchestrator/sources/ocean_sst_anomaly.py": "495657e1684d67d9b56076084aa29c3bc6262108498ffd966839c74b6679757f",
     "src/orchestrator/sources/official_warning.py": "469554a569f33365b55e919c62438fc6f1cea41fe31c6aecb7681029512d5679",
@@ -875,5 +875,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "6ce9c83869beeb128408edd32c294658988427cb86117e8862b0b96846a82711"
+  "registry_sha256": "cf6b9a95aa92f3efd423660ea3094b1a4b27c687f263a0ee43a086fa85d2d21e"
 }

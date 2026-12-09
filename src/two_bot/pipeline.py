@@ -564,7 +564,9 @@ def generate_draft(
             if hold := nws_completed_rainfall.operation_hold(bundle.event_id, state):
                 _record_kill("nws_completed_rainfall_source", hold)
                 return None
-        if source_hold := nws_completed_rainfall.bundle_hold(bundle, clock=_utc_now, live=True, pending_delay=True):
+        if source_hold := nws_completed_rainfall.bundle_hold(
+            bundle, clock=_utc_now, live=True, pending_delay=True, bot_state=state,
+        ):
             _record_kill("nws_completed_rainfall_source", source_hold)
             return None
 
@@ -623,7 +625,7 @@ def generate_draft(
                 _record_kill("rainfall_source", hold)
                 return None
         if bundle.signal_kind == nws_completed_rainfall.KIND:
-            if hold := (nws_completed_rainfall.bundle_hold(bundle, clock=_utc_now, pending_delay=True)
+            if hold := (nws_completed_rainfall.bundle_hold(bundle, clock=_utc_now, pending_delay=True, bot_state=state)
                         or nws_completed_rainfall.operation_hold(bundle.event_id, state)):
                 _record_kill("nws_completed_rainfall_source", hold)
                 return None
