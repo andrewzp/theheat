@@ -544,13 +544,16 @@ test("mounted operator media journey with invented API replies", {
   const sideEffects = async (journal) => (await journal()).calls.filter((call) => ["draftAct", "submitLocalCommand"].includes(call.name))
 
   try {
-    for (const width of [390, 320]) {
-      await t.test(`same-publisher reports have distinct labels and the selected report survives reload at ${width}px`, () => scenario("report-recovery", {
+    for (const [width, expired] of [[390, false], [320, false], [390, true]]) {
+      const outcome = expired ? "expired evidence remains readable without reopening" : "same-publisher report survives reload"
+      await t.test(`${outcome} at ${width}px`, () => scenario(expired ? "report-expiry" : "report-recovery", {
         drafts: [], selected: null,
         configure: (api) => {
           api.reports = ["North Point", "Lake Junction", "South Bank", "West Point"].map((place, index) => ({
             lineage_id: `fixture:report-${index}`, report_sha256: (index + 1).toString(16).repeat(64),
             source_label: "Invented river office", development_status: "not_opened", episode_reference: null,
+            source_url: "https://example.test/invented-river",
+            ...(expired && index === 3 ? { review_until: "2026-10-11T12:30:00Z" } : {}),
             expected_policy_sha256: "b".repeat(64), claims: [{ claim_id: "stage", summary: `Gauge at ${place}`,
               kind: "source_reported_observation", attribution: "Invented river office", original_language: "en",
               geography: { reported_scope: `Invented River near ${place}` }, holds: ["source_review_pending"] }],
@@ -584,9 +587,22 @@ test("mounted operator media journey with invented API replies", {
         const item = { lineage_id: report.lineage_id, report_sha256: report.report_sha256, item_sha256: "c".repeat(64) }
         api.reportResult = { status: "applied", command_id: api.reportOpens[0].command_id,
           actor_subject: "invented-report-editor", report_development: item }
-        api.reports[3] = { ...report, development_status: "evidence_review_required", development: { ...item, current: true } }
+        api.reports[3] = { ...report, development_status: expired ? "evidence_review_expired" : "evidence_review_required",
+          development: { ...item, current: !expired } }
         await page.getByRole("button", { name: "Refresh" }).press("Enter")
-        await page.getByText("Evidence review is open for this revision.").waitFor()
+        if (expired) {
+          const desk = page.getByRole("region", { name: "Reports needing evidence" })
+          await desk.getByRole("status").getByText(/Recheck the source before opening a current review/).waitFor()
+          assert.equal(await desk.getByRole("button", { name: "Open evidence" }).isDisabled(), true)
+          assert.equal(await desk.getByRole("link", { name: /Invented river office/ }).getAttribute("href"),
+            "https://example.test/invented-river")
+          assert.equal(await desk.locator("time").getAttribute("datetime"), report.review_until)
+          assert.equal(await page.getByText("Evidence review is open for this revision.").count(), 0)
+          assert.equal(await picker.inputValue(), report.lineage_id)
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+        } else {
+          await page.getByText("Evidence review is open for this revision.").waitFor()
+        }
         assert.equal(api.reportOpens.length, 1)
         assert.equal(await page.evaluate(() => sessionStorage.length), 0)
       }, { width }))

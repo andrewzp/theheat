@@ -99,7 +99,7 @@ export default function OperatorJourney() {
   return (
     <main className="container" data-scenario={scenario}>
       <h1 className="operator-journey-title">Invented operator media journey</h1>
-      {scenario === "report-recovery" ? <ReportsForReview operatorSubject="invented-report-editor" /> : mounted && (
+      {["report-recovery", "report-expiry"].includes(scenario) ? <ReportsForReview operatorSubject="invented-report-editor" /> : mounted && (
         <DraftWorkbench
           drafts={drafts}
           localCandidates={[]}
