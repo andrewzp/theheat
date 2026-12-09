@@ -148,10 +148,13 @@ def is_automatic_calendar(draft):
     return automatic and _calendar_family(draft, _payload(draft))
 
 
-def calendar_timing_hold(draft, *, now=None, minimum_delay=timedelta(0), publish_at=None):
+def calendar_timing_hold(draft, *, now=None, minimum_delay=timedelta(0), publish_at=None, bot_state=None):
     """Reuse the sender's oldest-source clock; a timer cannot outlive freshness."""
     from src.editorial.approval import autoship_max_age_hours
-    from src.orchestrator.posting import _autoship_freshness_anchor, _parse_iso_utc
+    from src.orchestrator.posting import (
+        _automatic_confirmed_cap_outlasts, _automatic_spacing_hold, _autoship_freshness_anchor,
+        _min_tweet_spacing, _parse_iso_utc,
+    )
 
     try:
         clock = _clock(now)
@@ -159,9 +162,13 @@ def calendar_timing_hold(draft, *, now=None, minimum_delay=timedelta(0), publish
         due = clock + minimum_delay if publish_at is None else _parse_iso_utc(publish_at)
         _require(anchor is not None and anchor <= clock and due is not None,
                  "ghcn_calendar_time_invalid")
-        _require(clock <= anchor + timedelta(hours=autoship_max_age_hours())
-                 and due <= anchor + timedelta(hours=autoship_max_age_hours()),
-                 "ghcn_calendar_review_window_stale")
+        deadline = anchor + timedelta(hours=autoship_max_age_hours())
+        _require(clock <= deadline and due <= deadline, "ghcn_calendar_review_window_stale")
+        if bot_state is not None:
+            _require(not _automatic_spacing_hold(bot_state, deadline, _min_tweet_spacing()),
+                     "ghcn_calendar_spacing_exceeds_source_window")
+            _require(not _automatic_confirmed_cap_outlasts(bot_state, clock, deadline),
+                     "ghcn_calendar_daily_cap_exceeds_source_window")
         return None
     except SourceHeld as exc:
         return str(exc)
@@ -169,7 +176,7 @@ def calendar_timing_hold(draft, *, now=None, minimum_delay=timedelta(0), publish
         return "ghcn_calendar_time_invalid"
 
 
-def automatic_calendar_hold(draft, *, now=None, minimum_delay=timedelta(0)):
+def automatic_calendar_hold(draft, *, now=None, minimum_delay=timedelta(0), bot_state=None):
     """Positive source proof for automatic calendar records; no read or grant.
 
     Manual and unrelated products are not converted into GHCN evidence. The
@@ -186,7 +193,7 @@ def automatic_calendar_hold(draft, *, now=None, minimum_delay=timedelta(0)):
         _calendar_automatic_require(draft, payload)
         _retained(draft, payload, before)
         _require(_clock(now) >= before, "ghcn_source_clock_changed")
-        return calendar_timing_hold(draft, now=now, minimum_delay=minimum_delay)
+        return calendar_timing_hold(draft, now=now, minimum_delay=minimum_delay, bot_state=bot_state)
     except SourceHeld as exc:
         return str(exc)
     except Exception:  # noqa: BLE001 — malformed evidence never buys automatic writing

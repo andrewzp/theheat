@@ -492,8 +492,9 @@ def _automatic_source_hold(
             or getattr(bundle, "signal_kind", None) in ghcn_publication.CALENDAR_SIGNALS):
         return ghcn_publication.automatic_calendar_hold({
             "type": candidate.legacy_type, "event_id": candidate.event_id,
+            "tweet_date": candidate.tweet_date,
             "review_context": {"two_bot": {"bundle": bundle.to_dict()}},
-        }, now=_utc_now, minimum_delay=timedelta(minutes=90))
+        }, now=_utc_now, minimum_delay=timedelta(minutes=90), bot_state=bot_state)
     from src.data import coastal_observed
     from src.data import awc_observed
     from src.data import rainfall_observed
