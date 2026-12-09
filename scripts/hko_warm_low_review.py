@@ -18,12 +18,12 @@ from uuid import UUID
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from src.commands.hko_comparison_generation import NORMAL_METHOD, OBSERVATION_METHOD, retained_document  # noqa: E402
-from src.commands.hko_daily_generation import _unique_json, completed_day_low, normal_maxima  # noqa: E402
+from src.commands.hko_comparison_generation import OBSERVATION_METHOD, normal_anchor_text, retained_document  # noqa: E402
+from src.commands.hko_daily_generation import _unique_json, completed_day_low  # noqa: E402
 from src.commands.preview_ingress import safe_environment  # noqa: E402
 from src.commands.schema import utc_datetime, utc_text  # noqa: E402
 from src.data import hko_daily_capture as collector  # noqa: E402
-from src.data.hko_daily_capture import DAILY_URL, NORMALS_BYTES, NORMALS_URL, OBSERVATION_BYTES, REVIEW_WINDOW  # noqa: E402
+from src.data.hko_daily_capture import DAILY_URL, NORMALS_BYTES, NORMALS_URL, OBSERVATION_BYTES, OPEN_MAXIMA_BYTES, OPEN_MAXIMA_URL, REVIEW_WINDOW  # noqa: E402
 from src.evaluation.file_boundary import read_regular  # noqa: E402
 from src.storage.retained_reports import RetainedReportSession, require, sha  # noqa: E402
 
@@ -45,6 +45,7 @@ class _SourcePair:
     observed_at: datetime
     normals: bytes
     normals_at: datetime
+    normal_url: str
 
 
 def _verify_collector_receipt(receipt: dict, winner: dict, pair: _SourcePair, *, as_of: datetime) -> None:
@@ -94,7 +95,7 @@ def _select_review(rows: list[dict], *, as_of: datetime,
     for day, revisions in sorted(groups.items()):
         result: dict[str, Any] = {"day": day.isoformat()}
         observed_url = f"{DAILY_URL}{day:%Y%m%d}"
-        normals_url = f"{NORMALS_URL}{day.month:02d}.htm"
+        published_url = f"{NORMALS_URL}{day.month:02d}.htm"
         try:
             prepared = []
             for candidate in revisions:
@@ -104,20 +105,20 @@ def _select_review(rows: list[dict], *, as_of: datetime,
                 if max(observed_at, normals_at) > as_of:
                     continue
                 observed = _capture(obs_ref, url=observed_url, limit=OBSERVATION_BYTES)
-                normals = _capture(normal_ref, url=normals_url, limit=NORMALS_BYTES)
-                prepared.append(_SourcePair(observed, observed_at, normals, normals_at))
+                derived = normal_ref.get("url") == OPEN_MAXIMA_URL
+                normal_url, limit = (OPEN_MAXIMA_URL, OPEN_MAXIMA_BYTES) if derived else (published_url, NORMALS_BYTES)
+                normals = _capture(normal_ref, url=normal_url, limit=limit)
+                prepared.append(_SourcePair(observed, observed_at, normals, normals_at, normal_url))
             if not prepared:
                 raise ValueError("hko_review_capture_after_as_of")
-            evidence_ids = {(sha256(pair.observed).hexdigest(), sha256(pair.normals).hexdigest()) for pair in prepared}
+            evidence_ids = {(sha256(pair.observed).hexdigest(), sha256(pair.normals).hexdigest(), pair.normal_url)
+                            for pair in prepared}
             if len(evidence_ids) != 1:
                 raise ValueError("hko_review_conflicting_day")
             pair = min(prepared, key=lambda capture: (max(capture.observed_at, capture.normals_at),
                                                       capture.observed_at, capture.normals_at))
             low, issued = completed_day_low(pair.observed, day=day, retrieved_at=pair.observed_at)
-            published = normal_maxima(pair.normals, day.month)
-            if day.day not in published:
-                raise ValueError("hko_daily_normal_date")
-            high = published[day.day]
+            high = collector.reference_maximum(pair.normals, day, pair.normal_url)
             if as_of >= issued + REVIEW_WINDOW:
                 raise ValueError("hko_review_expired")
             if low <= high:
@@ -128,12 +129,12 @@ def _select_review(rows: list[dict], *, as_of: datetime,
                                                                        reason) else "hko_review_capture_unusable")
         else:
             sources[day.isoformat()] = pair
-            [(observed_sha, normals_sha)] = evidence_ids
+            [(observed_sha, normals_sha, normal_url)] = evidence_ids
             result.update(status="available_for_review", bulletin_at=utc_text(issued),
                 review_until=utc_text(issued + REVIEW_WINDOW), observed_low_c=str(low),
                 normal_daily_max_c=str(high), difference_c=str(low - high),
                 observed_source={"url": observed_url, "sha256": observed_sha},
-                normal_source={"url": normals_url, "sha256": normals_sha})
+                normal_source={"url": normal_url, "sha256": normals_sha})
         cases.append(result)
 
     eligible = [row for row in cases if row["status"] == "available_for_review"]
@@ -190,9 +191,9 @@ def retain_review(authority, rows: list[dict], *, expected_selection: tuple[str,
     observed = anchor(winner["observed_source"], pair.observed, pair.observed_at, "application/json",
                       f'{day} · Observatory daily minimum: {winner["observed_low_c"]} °C',
                       OBSERVATION_METHOD)
-    normal = anchor(winner["normal_source"], pair.normals, pair.normals_at, "text/html",
-                    f'{day[5:]} · Normal daily maximum: {winner["normal_daily_max_c"]} °C',
-                    NORMAL_METHOD)
+    normal_text, method = normal_anchor_text(day, winner["normal_daily_max_c"], pair.normal_url)
+    normal = anchor(winner["normal_source"], pair.normals, pair.normals_at,
+                    "text/csv" if pair.normal_url == OPEN_MAXIMA_URL else "text/html", normal_text, method)
 
     document = retained_document(winner, observed, normal, refs, expected_head=expected_head,
                                  captured_at=utc_text(max(pair.observed_at, pair.normals_at)))

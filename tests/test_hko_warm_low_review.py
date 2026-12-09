@@ -10,12 +10,13 @@ from scripts.hko_warm_low_review import retain_review, select_review
 from src.data import hko_daily_capture as collector
 from src.data.bounded_http import Response
 from src.orchestrator.sources import hko_daily_comparison as source
+from tests.test_hko_daily_capture import open_maxima
 from tests.test_hko_daily_comparison import DATE_ROW, NORMALS, observed
 
 CLOCK = datetime.fromisoformat("2026-12-08T01:00:00Z")
 
 
-def entry(tmp, day, low, *, name=None):
+def entry(tmp, day, low, *, name=None, derived=False):
     date_key = f"202612{day:02d}"
     raw = observed(ReportTimeInfoDate=date_key, BulletinDate=f"202612{day+1:02d}", HKOReadingsMinTemp=low,
                    HKOReadingsMaxTemp="31.0")
@@ -29,13 +30,17 @@ def entry(tmp, day, low, *, name=None):
                 "retrieved_at": "2026-12-08T00:45:00Z", "url": url}
 
     api = "https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=RYES&lang=en&date="
+    normal_ref = (write("normal.csv", open_maxima(), collector.OPEN_MAXIMA_URL) if derived else
+                  write("normal.html", normal, "https://www.weather.gov.hk/en/cis/normal/1991_2020/dnormal12.htm"))
     return {"day":f"2026-12-{day:02d}", "observed":write(name or f"{day}.json", raw, api + date_key),
-            "normals":write("normal.html", normal, "https://www.weather.gov.hk/en/cis/normal/1991_2020/dnormal12.htm")}
+            "normals":normal_ref}
 
 
 def collector_receipt(row, monkeypatch):
+    derived = row["normals"]["url"] == collector.OPEN_MAXIMA_URL
     bodies = {ref["url"]: (Path(ref["path"]).read_bytes(), mime)
-              for ref, mime in ((row["observed"], "application/json"), (row["normals"], "text/html"))}
+              for ref, mime in ((row["observed"], "application/json"),
+                                (row["normals"], "text/csv" if derived else "text/html"))}
     capture = collector.capture_current
     run = {}
 
@@ -43,23 +48,35 @@ def collector_receipt(row, monkeypatch):
         body, mime = bodies[url]
         return Response(url, url, 200, {"content-type":mime}, body, len(body))
 
+    def capture_receipt(*, clock):
+        if derived:
+            return capture(clock=clock, get=read)
+        day = datetime.fromisoformat(row["day"]).date()
+        obs_url, normal_url = row["observed"]["url"], row["normals"]["url"]
+        obs, normal = bodies[obs_url][0], bodies[normal_url][0]
+        low, issued = collector.completed_day_low(obs, day=day, retrieved_at=clock())
+        high = collector.reference_maximum(normal, day, normal_url)
+        return collector.Comparison(day, issued, low, high, collector.SourceCapture(obs_url, obs, clock()),
+                                    collector.SourceCapture(normal_url, normal, clock()))
+
     with monkeypatch.context() as patch:
         patch.setenv(collector.FLAG, "1")
         patch.setattr(source, "_utc_now", lambda: CLOCK)
-        patch.setattr(collector, "capture_current", lambda *, clock: capture(clock=clock, get=read))
+        patch.setattr(collector, "capture_current", capture_receipt)
         source.run_hko_daily_comparison(None, run)
     receipt, = run["sources"]
     return receipt
 
 
-def test_collector_handoff_matches_both_bodies_and_keeps_the_existing_review(tmp_path, monkeypatch):
-    row = entry(tmp_path, 7, "25.2")
+@pytest.mark.parametrize("derived", [False, True])
+def test_collector_handoff_matches_both_bodies_and_keeps_the_existing_review(tmp_path, monkeypatch, derived):
+    row = entry(tmp_path, 7, "25.2", derived=derived)
     receipt = collector_receipt(row, monkeypatch)
     expected = select_review([row], as_of=CLOCK)
     assert select_review([row], as_of=CLOCK, collector_receipt=receipt) == expected
     assert expected["selected"]["difference_c"] == "4.2"
     assert expected["generation_authorized"] is expected["publication_authorized"] is False
-    alternate = entry(tmp_path, 7, "26.1", name="revision.json")
+    alternate = entry(tmp_path, 7, "26.1", name="revision.json", derived=derived)
     with pytest.raises(ValueError, match="^hko_review_collector_receipt_changed$"):
         select_review([alternate], as_of=CLOCK, collector_receipt=receipt)
     with pytest.raises(ValueError, match="^hko_review_collector_selection_required$"):

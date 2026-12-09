@@ -1,6 +1,8 @@
 """Retained Observatory comparisons use the real one-shot local checks."""
 from copy import deepcopy
 from datetime import timedelta
+from hashlib import sha256
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -31,8 +33,8 @@ def retain(store, row, *, head=None, receipt=None):
 
 
 @pytest.fixture
-def source_row(tmp_path):
-    return entry(tmp_path, 7, "25.2")
+def source_row(tmp_path, request):
+    return entry(tmp_path, 7, "25.2", derived=getattr(request, "param", False))
 
 
 @pytest.fixture
@@ -52,6 +54,7 @@ def case(store, core, monkeypatch, source_row):
     return result
 
 
+@pytest.mark.parametrize("source_row", [False, True], indirect=True, ids=("published", "derived"))
 def test_comparison_review_can_request_one_writer_and_admit_only_checked_pending_text(case, monkeypatch):
     store = case["store"]
     before = store.read()[1]
@@ -74,6 +77,13 @@ def test_comparison_review_can_request_one_writer_and_admit_only_checked_pending
     with store.projections._connection() as connection:
         assert utc_text(hko.verify_draft_review(store, connection, draft, now=CLOCK)) == case["deadline"]
     bundle = case["bundle"]
+    if bundle.raw_signal_dump["evidence"]["normals_url"] == hko.OPEN_MAXIMA_URL:
+        assert "derived 1991–2020 daytime baseline" in draft["text"] and hko.OPEN_CREDIT in draft["text"]
+        from src.media.hko_comparison_graphic import alt_text, graphic_spec
+
+        graphic = graphic_spec(bundle)
+        assert "derived five-day" in alt_text(graphic["evidence"])
+        assert hko.OPEN_CREDIT in alt_text(graphic["evidence"])
     assert local_rejection(case["text"], [], bundle, {}) is None
     for edit in ("Dec. 8", "a record", "25.3°C", "4.3°C", "forecast"):
         assert hko.COPY_HOLD in local_rejection(case["text"] + " " + edit, [], bundle, {}).failures
@@ -99,6 +109,31 @@ def test_rereading_the_same_retained_bytes_cannot_buy_again_or_extend_the_deadli
     new_case.pop("request", None)
     result = sourced.request(new_case, now=CLOCK)
     assert result["status"] == "rejected" and result["code"] == "generation_duplicate_engine_purchase"
+
+
+@pytest.mark.parametrize("source_row", [True], indirect=True, ids=("derived",))
+def test_unrelated_open_source_bytes_keep_the_same_purchase_identity(case, core, monkeypatch, tmp_path):
+    assert sourced.request(case, now=CLOCK)["status"] == "applied"
+    updated = deepcopy(case["row"])
+    for role in ("observed", "normals"):
+        old = Path(updated[role]["path"])
+        raw = old.read_bytes() + b"\n"  # Whitespace changes the retained source, without changing the claim.
+        new = tmp_path / f"new-{old.name}"
+        new.write_bytes(raw)
+        updated[role].update(path=str(new), sha256=sha256(raw).hexdigest())
+    store = case["store"]
+    reference = retain(store, updated, head=case["reference"]["report_sha256"])
+    assert reference != case["reference"]
+    enrolled = hko.enroll(store, reference, useful_until=case["deadline"], clock=lambda: CLOCK)
+    with store.projections._connection() as connection:
+        brief = generation.read(connection, generation.INPUT, enrolled["brief_id"])
+    assert brief["source_revision"] == case["brief"]["source_revision"]
+    assert brief["bundle"]["raw_signal_dump"]["evidence"] != case["brief"]["bundle"]["raw_signal_dump"]["evidence"]
+    new_case = dict(case, refs={key: enrolled[key] for key in ("brief_id", "brief_sha256")})
+    configure(new_case, core, monkeypatch)
+    new_case.pop("request", None)
+    decision = sourced.request(new_case, now=CLOCK)
+    assert decision["status"] == "rejected" and decision["code"] == "generation_duplicate_engine_purchase"
 
 
 def test_expired_or_changed_source_pair_is_held_before_enrollment(case, tmp_path):

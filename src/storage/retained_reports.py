@@ -104,7 +104,7 @@ def timestamp(value):
 
 def artifact_metadata(value):
     fixed(value, "media_type source_url retrieved_at original_artifact_id extraction")
-    require(value["media_type"] in {"text/plain", "text/html", "application/pdf", "application/json"})
+    require(value["media_type"] in {"text/plain", "text/html", "text/csv", "application/pdf", "application/json"})
     if value["source_url"] is not None:
         url(value["source_url"])
     if value["retrieved_at"] is not None:

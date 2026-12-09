@@ -54,14 +54,17 @@ const HKO_LOCAL_DAY = new Intl.DateTimeFormat("sv-SE", {
   timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit",
 })
 const HKO_DAY_MS = 24 * 60 * 60 * 1000
+const HKO_OPEN_MAXIMA = "https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=CLMMAXT&rformat=csv&station=HKO"
+const HKO_OPEN_BASELINE = "1991–2020, five-day daily maximum average derived from HKO open data"
 
 function hkoReceipts(c) {
   const day = reportTimestamp(`${c.day}T00:00:00Z`)
-  if (!Number.isFinite(day) || c.baseline !== "1991–2020, five-day window centered on this calendar date") return false
+  const derived = c.baseline === HKO_OPEN_BASELINE
+  if (!Number.isFinite(day) || (!derived && c.baseline !== "1991–2020, five-day window centered on this calendar date")) return false
   const sources = [c.observed_source, c.normal_source]
   const urls = [
     `https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=RYES&lang=en&date=${c.day.replaceAll("-", "")}`,
-    `https://www.weather.gov.hk/en/cis/normal/1991_2020/dnormal${c.day.slice(5, 7)}.htm`,
+    derived ? HKO_OPEN_MAXIMA : `https://www.weather.gov.hk/en/cis/normal/1991_2020/dnormal${c.day.slice(5, 7)}.htm`,
   ]
   if (sources.some((source, index) => source?.url !== urls[index] || !/^[0-9a-f]{64}$/.test(text(source.sha256)))) return false
   const [issued, observed, normal, expiry] = [
@@ -84,12 +87,13 @@ function hkoComparisonOutcome(row, detail) {
   if (values.some(value => !/^-?\d{1,3}\.\d$/.test(text(value)))) return held()
   const [low, high, excess] = values.map(value => Number(value.replace(".", "")))
   if (low - high !== excess) return held()
+  const reference = c.baseline === HKO_OPEN_BASELINE ? "derived daily high baseline" : "normal daily high"
   if (excess <= 0 && c.status === "no_warm_low_comparison") {
-    return outcome("no_event", row, `The completed ${c.day} low did not exceed the normal daily high.`)
+    return outcome("no_event", row, `The completed ${c.day} low stayed at or below the ${reference}.`)
   }
   if (excess <= 0 || c.status !== "available_for_review") return held()
   return outcome("hko_comparison_saved", row, `${c.day} at Hong Kong Observatory: provisional low ${c.observed_low_c}°C, `
-    + `${c.difference_c}°C above the normal daily high of ${c.normal_daily_max_c}°C. This run saved no draft`)
+    + `${c.difference_c}°C above the ${reference} of ${c.normal_daily_max_c}°C. This run saved no draft`)
 }
 
 function fireReportStatus(row, current) {

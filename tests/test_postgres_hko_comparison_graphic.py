@@ -8,6 +8,7 @@ import pytest
 
 from src.commands import postgres_authority
 from src.commands.schema import Command, CommandError, utc_text
+from src.data.hko_daily_capture import OPEN_CREDIT, OPEN_MAXIMA_URL
 from src.media import hko_comparison_graphic as graphic
 from tests import test_postgres_editor_media as editor
 from tests import test_postgres_sourced_generation as sourced, test_postgres_synchronous_generation as synchronous
@@ -54,6 +55,7 @@ def attachment(preview):
                     reason="Local observed comparison labels and meaning reviewed."))
 
 
+@pytest.mark.parametrize("source_row", [False, True], indirect=True, ids=("published", "derived"))
 def test_qualified_chart_attaches_under_joint_review_and_holds_changed_text(prepared_chart, monkeypatch):
     case, at, preview = prepared_chart
     store = case["store"]
@@ -63,7 +65,11 @@ def test_qualified_chart_attaches_under_joint_review_and_holds_changed_text(prep
     proposal = preview["preparation"]["proposal_sha256"]
     png = editor.view(case, now=at, png=proposal)
     assert Image.open(BytesIO(png)).size == (1200, 1500)
-    assert "normal daytime high of 21.0°C" in packet["media"]["alt_text"]
+    normal_url = case["bundle"].raw_signal_dump["evidence"]["normals_url"]
+    if normal_url == OPEN_MAXIMA_URL:
+        assert "baseline of 21.0°C" in packet["media"]["alt_text"] and OPEN_CREDIT in packet["media"]["alt_text"]
+    else:
+        assert "normal daytime high of 21.0°C" in packet["media"]["alt_text"]
     package = store.read_media_proposal(proposal)
     bound = package["capture"]["inputs"]
     with pytest.raises(CommandError, match="native editor"):

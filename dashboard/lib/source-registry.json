@@ -645,10 +645,10 @@
       "entry_point": "src/orchestrator/sources/hko_daily_comparison.py:run_hko_daily_comparison",
       "scope": "One completed Hong Kong Observatory station day and the same station's same-date mean daily maximum.",
       "data_family": "station_points",
-      "provenance": "Hong Kong Observatory RYES daily readings and the 1991–2020 daily climate normals.",
+      "provenance": "Hong Kong Observatory RYES daily readings and a 1991–2020 baseline derived from the CLMMAXT open archive.",
       "collection_rule": "Default off. Two fixed requests at most; no retries, redirects, writer or sender.",
       "time_rule": "Previous completed Hong Kong calendar day; use the original issue time and separate retrieval times.",
-      "claim_limit": "A provisional minimum and its comparison with the mean daytime maximum. Source review only; no record, rank or wider area claim.",
+      "claim_limit": "A provisional minimum and its comparison with a derived mean daytime maximum. Source review only; no record, rank or wider area claim.",
       "evidence_files": [
         "src/orchestrator/sources/hko_daily_comparison.py",
         "src/data/hko_daily_capture.py",
@@ -797,7 +797,7 @@
     "src/data/ghcn_archive_order.py": "a4270ee69ea57f7d9657a92fdb64581846ce03e24319f42993daea491d5a62cb",
     "src/data/ghcn_discovery.py": "3806953a62265cc1788dcf3fc10b4bfc0cef9ec72da80bbb4f6554c35c44b291",
     "src/data/gpm_imerg.py": "105856224e59ef417f86d16615015a8ff037594821fe0368d9d72dbeca41b727",
-    "src/data/hko_daily_capture.py": "12a88b893f0c681fff393fa1c8fb7fd4e7e0a9a0bc2fb1f16886c7d99dda9a91",
+    "src/data/hko_daily_capture.py": "8a29b6284b8834679d103f2fd2fefe07b47a49ee24de5f601fda45478d45497c",
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/jtwc.py": "67096aa7e695c57b7e74252e0801030be82f7d5ce091eca1a47d25e8bf3f63b2",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
@@ -822,7 +822,7 @@
     "src/data/regional_observations.py": "468f4603ecb4b7ca1d360d85633cb8347a030338f7273c9a9fee0df5f62d7b13",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "5fd6b14ceb5bf7caaf7013430c91e0791b7bacc99eeb2b7cc8dca2dca429bb0d",
+    "src/data/source_registry.py": "81d43ab68daa54a403d1a0a3f2d91f4cab4b53be793d2fc179fdb9afd9f0d7f9",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
@@ -849,7 +849,7 @@
     "src/orchestrator/sources/firms.py": "3f19c13d13f3466e3f8dc5f1468692c1e7015b36cce7a8678c75456b67a3ef51",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
     "src/orchestrator/sources/gpm_imerg.py": "d51ce7b20f836638d83cc39a41f2525695fd5d471d333718eb679d78c0fcc46a",
-    "src/orchestrator/sources/hko_daily_comparison.py": "ba70314afb59f125d575fe577a779326f49562a4b8ff58f4a76f1ccb6c70cb8f",
+    "src/orchestrator/sources/hko_daily_comparison.py": "2bc728945ee41a229e74504d26d8feea3e145a097d756bed0f15ebe57545af25",
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
     "src/orchestrator/sources/methane.py": "93647684e6a3c47e429cd9457d9fe806bfa9414bd4d6f3acfd095ded587396e6",
@@ -875,5 +875,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "b951b9005c8fc6e25b97689fbabcc1b70948017179921897951ce00b29793533"
+  "registry_sha256": "79f875325a49737079a6d8ddd33e6fe687781b8dff71a9cdf4699af8507689a5"
 }

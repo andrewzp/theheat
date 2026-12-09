@@ -2,8 +2,8 @@ from copy import deepcopy
 
 import pytest
 
-from src.commands.hko_comparison_generation import NORMAL_SCOPE, expected_copy
-from src.data.hko_daily_capture import DAILY_URL, NORMALS_URL
+from src.commands.hko_comparison_generation import NORMAL_SCOPE, comparison_family, expected_copy
+from src.data.hko_daily_capture import DAILY_URL, NORMALS_URL, OPEN_BASELINE, OPEN_CREDIT, OPEN_MAXIMA_URL
 from src.editorial.revisions import fingerprint
 from src.media.evidence_graphic_render import render_svg
 from src.media.hko_comparison_graphic import ADAPTER_VERSION, TEMPLATE_VERSION, caption_matches, graphic_spec, validate
@@ -71,3 +71,23 @@ def test_changed_normal_window_cannot_render_fixed_1991_2020_label():
     next(row for row in changed.current_facts if row["label"] == "normal_scope")["value"] = "1981–2010 mean minimum"
     with pytest.raises(ValueError, match="Invalid Observatory daily chart evidence"):
         graphic_spec(changed, synthetic=True)
+
+
+def test_open_archive_source_cannot_bypass_comparison_admission():
+    assert comparison_family({"raw_signal_dump": {"source": OPEN_MAXIMA_URL}})
+    assert comparison_family({"current_facts": [{"label": "source_url", "value": OPEN_MAXIMA_URL}]})
+
+
+def test_open_archive_copy_and_chart_require_the_derived_scope_and_credit():
+    story = bundle()
+    evidence = story.raw_signal_dump["evidence"]
+    evidence["normals_url"] = OPEN_MAXIMA_URL
+    assert expected_copy(story) is None
+    next(row for row in story.current_facts if row["label"] == "normal_scope")["value"] = OPEN_BASELINE
+    assert OPEN_CREDIT in expected_copy(story)
+    chart = render_svg(**graphic_spec(story))
+    assert OPEN_CREDIT in chart["alt_text"]
+    assert b"DATA.GOV.HK" in chart["svg"]
+    for wrong in (None, f"{NORMALS_URL}12.htm", f"{NORMALS_URL}11.htm"):
+        evidence["normals_url"] = wrong
+        assert expected_copy(story) is None

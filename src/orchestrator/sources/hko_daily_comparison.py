@@ -22,9 +22,9 @@ def run_hko_daily_comparison(bot_state: BotState, current_run: dict | None) -> N
     evidence = comparison.review_evidence()
     if evidence["status"] == "available_for_review":
         note = (f'Hong Kong Observatory, {evidence["day"]}: provisional low {evidence["observed_low_c"]}°C, '
-                f'{evidence["difference_c"]}°C above the normal daily high ({evidence["normal_daily_max_c"]}°C). '
+                f'{evidence["difference_c"]}°C above the derived daily high baseline ({evidence["normal_daily_max_c"]}°C). '
                 'Available for source review.')
     else:
-        note = "The completed Observatory low did not exceed the normal daily high."
+        note = "The completed Observatory low stayed at or below the derived daily high baseline."
     _record_source_run(current_run, bot_state, hko.SOURCE_KEY, started, status="success", observed=1,
                        note=note, details={"hko_daily_comparison": evidence})

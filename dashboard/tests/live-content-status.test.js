@@ -159,6 +159,14 @@ test("the saved Hong Kong comparison is visible without implying drafting or a l
   assert.equal(saved.state, "hko_comparison_saved")
   assert.match(saved.detail, /provisional low 25\.2°C, 4\.2°C above the normal daily high of 21\.0°C/)
   assert.match(saved.detail, /saved no draft/)
+  const openArchive = { ...comparison, baseline: "1991–2020, five-day daily maximum average derived from HKO open data",
+    normal_source: { ...comparison.normal_source,
+      url: "https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=CLMMAXT&rformat=csv&station=HKO" } }
+  const outcomeFor = c => sourceOutcome({ ...row, details: { hko_daily_comparison: c } })
+  assert.equal(outcomeFor(openArchive).state, "hko_comparison_saved")
+  assert.match(outcomeFor(openArchive).detail, /derived daily high baseline of 21\.0°C/)
+  assert.equal(outcomeFor({ ...openArchive, baseline: comparison.baseline }).state, "hko_comparison_held")
+  assert.equal(outcomeFor({ ...openArchive, normal_source: comparison.normal_source }).state, "hko_comparison_held")
   for (const different of [
     { ...row, status: "degraded" }, { ...row, drafted: 1 }, { ...row, details: {} },
     { ...row, details: { hko_daily_comparison: { ...comparison, day: "2026-02-31" } } },
