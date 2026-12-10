@@ -48,10 +48,14 @@ def test_configuration_file_permissions_identity_and_ambient_credentials(tmp_pat
             FixtureConfiguration.load(link)
         with pytest.raises(ValueError, match="delivery_duplicate_key"):
             strict_json(b'{"invented":true,"invented":false}')
-        for name, value in (("PGHOST", ""), ("TWITTER_ACCESS_TOKEN", "invented-secret"),
-                            ("BLUESKY_PASSWORD", "invented-secret"), ("NODE_ENV", "production")):
+        for name, environment_value in (
+            ("PGHOST", ""),
+            ("TWITTER_ACCESS_TOKEN", "invented-secret"),
+            ("BLUESKY_PASSWORD", "invented-secret"),
+            ("NODE_ENV", "production"),
+        ):
             with monkeypatch.context() as patch:
-                patch.setenv(name, value)
+                patch.setenv(name, environment_value)
                 with pytest.raises(ValueError):
                     clean_environment()
         assert trace == []

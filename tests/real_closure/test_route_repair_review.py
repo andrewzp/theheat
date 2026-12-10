@@ -18,7 +18,6 @@ import io
 import json
 from pathlib import Path
 import subprocess
-import sys
 from urllib import parse
 import uuid
 import zipfile
@@ -26,6 +25,7 @@ import zipfile
 from scripts import gist_command_inbox as inbox
 from src.commands import gist_commands
 from tests.real_closure import route_harness as h
+from tests.workflow_clock import clocked_python
 
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "invented/theheat"
@@ -106,13 +106,13 @@ def test_the_examined_runs_are_bounded_and_the_overflow_is_deferred_not_trusted(
 
 
 def test_route_control_is_signed_by_root_python_and_verified_by_the_node_consumer(tmp_path):
-    built = subprocess.run([sys.executable, "-m", "src.commands.gist_commands", "route-command", "--action", "activate_route",
-                            "--generation", "1", "--actor", "root ünïcode"], cwd=ROOT, env=h.root_env(), capture_output=True, text=True, check=True)
+    built = subprocess.run(clocked_python("-m", "src.commands.gist_commands", "route-command", "--action", "activate_route",
+                            "--generation", "1", "--actor", "root ünïcode"), cwd=ROOT, env=h.root_env(), capture_output=True, text=True, check=True)
     raw = built.stdout.strip()
     command = json.loads(raw)
     assert set(command["auth"]) == {"alg", "kid", "mac"} and command["auth"]["kid"] == "k-ctl-test"
-    unsigned = subprocess.run([sys.executable, "-m", "src.commands.gist_commands", "route-command", "--action", "activate_route",
-                               "--generation", "1", "--actor", "root"], cwd=ROOT, env=h.base_env(), capture_output=True, text=True)
+    unsigned = subprocess.run(clocked_python("-m", "src.commands.gist_commands", "route-command", "--action", "activate_route",
+                               "--generation", "1", "--actor", "root"), cwd=ROOT, env=h.base_env(), capture_output=True, text=True)
     assert unsigned.returncode == 2 and unsigned.stdout == "" and json.loads(unsigned.stderr)["code"] == "route_control_key_invalid"
     tampered = json.dumps({**command, "actor_subject": "someone"}, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     script = ("import('./lib/gist-route-control.js').then(m => { const key = m.controlKey(process.env); const out = [];"

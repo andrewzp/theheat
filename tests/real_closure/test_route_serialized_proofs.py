@@ -16,11 +16,11 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
 from tests.real_closure import route_harness as h
+from tests.workflow_clock import clocked_python
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -186,8 +186,8 @@ def test_stale_revision_from_an_intervening_group_write_is_refused(tmp_path):
 def test_activation_switches_new_code_by_record_and_rollback_restores_legacy(tmp_path):
     root = h.make_root(tmp_path)
     seed = _seed(root, record=False)
-    build = subprocess.run([sys.executable, "-m", "src.commands.gist_commands", "route-command", "--action", "activate_route",
-                            "--generation", "1", "--actor", "root"], cwd=ROOT, env=h.root_env(), capture_output=True, text=True, check=True)
+    build = subprocess.run(clocked_python("-m", "src.commands.gist_commands", "route-command", "--action", "activate_route",
+                            "--generation", "1", "--actor", "root"), cwd=ROOT, env=h.root_env(), capture_output=True, text=True, check=True)
     (root / "dispatches").mkdir()
     (root / "dispatches" / "0001.json").write_text(json.dumps({"workflow": "gist-commands.yml",
                                                                 "body": {"inputs": {"command": build.stdout.strip()}}}))
@@ -201,8 +201,8 @@ def test_activation_switches_new_code_by_record_and_rollback_restores_legacy(tmp
             item.unlink()
         path.rmdir()
     (root / "dispatches" / "0002.json").write_text(json.dumps({"workflow": "gist-commands.yml", "body": {"inputs": {"command": subprocess.run(
-        [sys.executable, "-m", "src.commands.gist_commands", "route-command", "--action", "activate_route", "--generation", "1",
-         "--actor", "root"], cwd=ROOT, env=h.root_env(), capture_output=True, text=True, check=True).stdout.strip()}}}))
+        clocked_python("-m", "src.commands.gist_commands", "route-command", "--action", "activate_route", "--generation", "1",
+         "--actor", "root"), cwd=ROOT, env=h.root_env(), capture_output=True, text=True, check=True).stdout.strip()}}}))
     h.admit_all(root)
     h.run_consumer(root, h.consumer_env(root, run_id="908", route="serialized"), root / "r1.json")
     assert json.loads(h.gist_files(root)["gist-write-route.json"])["mode"] == "serialized"
@@ -220,8 +220,8 @@ def test_activation_switches_new_code_by_record_and_rollback_restores_legacy(tmp
     for path in (root / "dispatches").iterdir():
         path.unlink()
     (root / "dispatches" / "0003.json").write_text(json.dumps({"workflow": "gist-commands.yml", "body": {"inputs": {"command": subprocess.run(
-        [sys.executable, "-m", "src.commands.gist_commands", "route-command", "--action", "deactivate_route", "--generation", "1",
-         "--actor", "root"], cwd=ROOT, env=h.root_env(), capture_output=True, text=True, check=True).stdout.strip()}}}))
+        clocked_python("-m", "src.commands.gist_commands", "route-command", "--action", "deactivate_route", "--generation", "1",
+         "--actor", "root"), cwd=ROOT, env=h.root_env(), capture_output=True, text=True, check=True).stdout.strip()}}}))
     h.admit_all(root)
     h.run_consumer(root, h.consumer_env(root, run_id="909", route="legacy"), root / "r2.json")
     assert json.loads(h.gist_files(root)["gist-write-route.json"])["mode"] == "legacy"
@@ -245,7 +245,7 @@ def test_real_admission_refuses_stale_unauthorized_or_malformed_producers(tmp_pa
     response, = _clients(root, [_reject(seed, "draft_route_1")])
     command = mutate(json.loads(response["body"]["command"]))
     raw = json.dumps(command, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    done = subprocess.run([sys.executable, "-m", "src.commands.gist_commands", "admit", "--out", str(root / "out")], cwd=ROOT,
+    done = subprocess.run(clocked_python("-m", "src.commands.gist_commands", "admit", "--out", str(root / "out")), cwd=ROOT,
                           env=h.base_env() | {"THEHEAT_COMMAND_INPUT": raw}, capture_output=True, text=True, check=True)
     result = json.loads(done.stdout)
     assert result == {"admitted": False, "code": code, "command_id": command["command_id"]}
@@ -259,14 +259,14 @@ def test_real_admission_refuses_stale_unauthorized_or_malformed_producers(tmp_pa
     ("x" * 65536, "command_too_large"),
 ], ids=["duplicate-key", "non-canonical", "float", "oversize"])
 def test_real_admission_refuses_noncanonical_bytes(tmp_path, raw, code):
-    done = subprocess.run([sys.executable, "-m", "src.commands.gist_commands", "admit", "--out", str(tmp_path / "out")], cwd=ROOT,
+    done = subprocess.run(clocked_python("-m", "src.commands.gist_commands", "admit", "--out", str(tmp_path / "out")), cwd=ROOT,
                           env=h.base_env() | {"THEHEAT_COMMAND_INPUT": raw}, capture_output=True, text=True, check=True)
     assert json.loads(done.stdout)["code"] == code
 
 
 def test_python_and_node_agree_on_canonical_bytes_and_digest(tmp_path):
-    build = subprocess.run([sys.executable, "-m", "src.commands.gist_commands", "route-command", "--action", "activate_route",
-                            "--generation", "1", "--actor", "root ünïcode"], cwd=ROOT, env=h.root_env(),
+    build = subprocess.run(clocked_python("-m", "src.commands.gist_commands", "route-command", "--action", "activate_route",
+                            "--generation", "1", "--actor", "root ünïcode"), cwd=ROOT, env=h.root_env(),
                            capture_output=True, text=True, check=True)
     raw = build.stdout.strip()
     script = ("import('./lib/gist-write-route.js').then(m => { const v = m.validateCommandRaw(process.argv[1]);"
