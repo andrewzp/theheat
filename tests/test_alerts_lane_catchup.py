@@ -13,6 +13,8 @@ import sys
 import pytest
 import yaml
 
+from tests.workflow_clock import install_clocked_python
+
 ROOT = Path(__file__).resolve().parents[1]
 from scripts import alerts_lane_catchup as catchup
 
@@ -144,7 +146,7 @@ def _select(tmp_path, *, schedule, gist_id="invented-gist", state=None, gh_fails
                        '[[ "${FIXTURE_TIMEOUT:-0}" != 1 ]] || exit 124\nshift 3\nexec "$@"\n')
     timeout.chmod(0o755)
     (bin_dir / "python").unlink(missing_ok=True)
-    (bin_dir / "python").symlink_to(sys.executable)
+    install_clocked_python(bin_dir)
     step = _mode_step()
     script = step["run"].replace("${{ github.event.schedule }}", schedule)
     output = tmp_path / "github-output"

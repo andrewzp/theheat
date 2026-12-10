@@ -15,12 +15,12 @@ import io
 import json
 from pathlib import Path
 import subprocess
-import sys
 import zipfile
 
 from scripts import gist_command_inbox as inbox
 from src.commands import gist_commands
 from tests.real_closure import route_harness as h
+from tests.workflow_clock import clocked_python
 
 ROOT = Path(__file__).resolve().parents[2]
 TEXT = "PRIVATE unpublished edit: Invented City 1 reached 41 degrees."
@@ -94,7 +94,7 @@ def test_python_admission_and_node_agree_on_sealed_bytes_and_refusals(tmp_path):
     envelope = json.loads(raw)
     tampered = {**envelope, "seal": {**envelope["seal"], "iv": "AAAA"}}
     canonical = json.dumps(tampered, sort_keys=True, separators=(",", ":"))
-    done = subprocess.run([sys.executable, "-m", "src.commands.gist_commands", "admit", "--out", str(tmp_path / "out")], cwd=ROOT,
+    done = subprocess.run(clocked_python("-m", "src.commands.gist_commands", "admit", "--out", str(tmp_path / "out")), cwd=ROOT,
                           env=h.base_env() | {"THEHEAT_COMMAND_INPUT": canonical}, capture_output=True, text=True, check=True)
     assert json.loads(done.stdout) == {"admitted": False, "code": "invalid_envelope", "command_id": envelope["command_id"]}
     check = subprocess.run([h.NODE, "-e", "import('./lib/gist-command-seal.js').then(m => { try { m.parseEnvelope(process.argv[1]); process.stdout.write('ok') }"

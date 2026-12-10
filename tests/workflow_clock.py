@@ -5,7 +5,12 @@ clock hook; the fixture and its explicitly configured children share wall time.
 """
 from contextlib import contextmanager
 import atexit
+import json
+import os
+from pathlib import Path
+import shlex
 import subprocess
+import sys
 from datetime import UTC, datetime, timedelta
 import time
 
@@ -43,12 +48,41 @@ def ticking_workflow_clock(metadata):
 
 
 def start_child_clock(metadata):
-    """Called only by the three credentialless, invented test workers."""
+    """Called only by credentialless, invented test workers."""
     context = ticking_workflow_clock(metadata)
     context.__enter__()
     # Close before interpreter module teardown, including stderr-merged workers.
     atexit.register(context.__exit__, None, None, None)
     return context
+
+
+def current_clock_metadata():
+    return {"fixed_at": datetime.now(UTC).isoformat(), "real_epoch": api.real_time()}
+
+
+def clocked_python(*args):
+    """Use the parent's shifted calendar in an explicitly launched test child."""
+    if not os.environ.get("THEHEAT_TIME_TRAVEL_DAYS"):
+        return [sys.executable, *args]
+    runner = """
+import json, runpy, sys
+from tests.workflow_clock import start_child_clock
+start_child_clock(json.loads(sys.argv[1]))
+sys.argv = sys.argv[2:]
+if sys.argv[0] == "-m":
+    sys.argv.pop(0)
+    runpy.run_module(sys.argv[0], run_name="__main__", alter_sys=True)
+else:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+    return [sys.executable, "-c", runner, json.dumps(current_clock_metadata()), *args]
+
+
+def install_clocked_python(bindir: Path):
+    """Run the exact shell step while giving its Python script the fixture time."""
+    entry = bindir / "python"
+    entry.write_text(f'#!/bin/sh\nexec {shlex.join(clocked_python())} "$@"\n')
+    entry.chmod(0o755)
 
 
 @pytest.fixture
