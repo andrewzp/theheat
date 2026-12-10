@@ -1088,7 +1088,7 @@ from 3 events: 5 killed, 1 pending at B-; none posted).
 > degrees with hemisphere letters and no sign ("near 5°S, 57°W"). Example shape: "About 263 mm (10.4 in) of
 > water-equivalent precipitation in 24 hours at one satellite grid cell near Macau, 8 Dec UTC (NASA IMERG
 > estimate)."
-The example keeps all five required qualifiers and runs about 40 characters shorter than the Dec 10 text.
+The example keeps all five required qualifiers and runs about 35 characters shorter than the Dec 10 text.
 Logged only, outside prompt language: the bundle has no comparator ("One completed day; no historical
 comparator"), so the writer has nothing to scale the figure with and the sentence can't rise above a clean
 report; the fact-checker has treated "NASA IMERG" as an uncovered span on some texts and passed it on this one.
