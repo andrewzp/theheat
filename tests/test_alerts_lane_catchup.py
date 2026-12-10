@@ -16,8 +16,7 @@ import yaml
 from tests.workflow_clock import install_clocked_python
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import alerts_lane_catchup as catchup  # noqa: E402
+from scripts import alerts_lane_catchup as catchup
 
 NOW = datetime(2026, 11, 4, 15, 41, tzinfo=timezone.utc)
 
@@ -76,6 +75,28 @@ def test_completed_month_report_is_known_but_does_not_refresh_alerts_clock(tmp_p
     assert _run(history, tmp_path) == expected
 
 
+@pytest.mark.parametrize("flag", ["configuration_only", "collection_paused"])
+def test_explicit_noncollection_does_not_reset_the_catchup_clock(tmp_path, flag):
+    old = _state(("alerts", NOW - timedelta(hours=9), "partial_failure"))
+    recent = _state(("both", NOW - timedelta(minutes=10), "success"))["run_history"][0]
+    recent[flag] = True
+    old["run_history"].append(recent)
+    assert _run(old, tmp_path) == 0
+    assert _run({"run_history": [recent]}, tmp_path) == 2
+
+
+@pytest.mark.parametrize("extra", [
+    {"collection_paused": "false"},
+    {"configuration_only": 0},
+    {"configuration_only": True, "sources": [{"source": "gpm_imerg", "status": "success"}]},
+    {"collection_paused": True, "sources": {}},
+])
+def test_ambiguous_noncollection_evidence_cannot_enable_catchup(tmp_path, extra):
+    old = _state(("alerts", NOW - timedelta(hours=9), "partial_failure"))
+    old["run_history"][0].update(extra)
+    assert _run(old, tmp_path) == 2
+
+
 def test_completed_month_report_alone_does_not_prove_alerts_history(tmp_path):
     assert _run(_state(("observed_report", NOW, "success")), tmp_path) == 2
 
@@ -113,7 +134,7 @@ def _select(tmp_path, *, schedule, gist_id="invented-gist", state=None, gh_fails
     bin_dir.mkdir(exist_ok=True)
     served = tmp_path / "served-state.json"
     if state is not None:
-        served.write_text(json.dumps(state))
+        served.write_text(state if isinstance(state, str) else json.dumps(state))
     gh = bin_dir / "gh"
     # Offline stand-in: only `gh gist view <id> -f state.json` is answered.
     gh.write_text("#!/bin/bash\ntouch \"$RUNNER_TEMP/gist-queried\"\n"
@@ -149,9 +170,33 @@ def _now_state(hours_since_alerts):
     return _state(("alerts", now - timedelta(hours=hours_since_alerts), "success"))
 
 
+@pytest.mark.parametrize("condition", ["duplicate history", "duplicate start", "nonfinite", "nested"])
+def test_ambiguous_history_keeps_the_existing_sender(tmp_path, condition):
+    stale = json.dumps(_now_state(9))
+    newer = json.dumps(_now_state(1))
+    if condition == "duplicate history":
+        saved = newer[:-1] + "," + stale[1:]
+    elif condition == "duplicate start":
+        recent = _now_state(1)["run_history"][0]["started_at"]
+        saved = stale.replace('"started_at":', f'"started_at":"{recent}","started_at":', 1)
+    elif condition == "nonfinite":
+        saved = '{"invalid":1e9999,' + stale[1:]
+    else:
+        saved = '{"nested":' + "[" * 10000 + "0" + "]" * 10000 + "," + stale[1:]
+    assert _select(tmp_path, schedule="41 * * * *", state=saved) == "mode=auto_publish_due\n"
+    assert _run(saved, tmp_path) == 2
+
+
 def test_real_step_hourly_slot_collects_when_the_lane_is_stale(tmp_path):
     assert _select(tmp_path, schedule="41 * * * *", state=_now_state(11.7)) == "catchup=1\nmode=alerts\n"
     assert (tmp_path / "gist-queried").is_file()
+
+
+@pytest.mark.parametrize("flag", ["configuration_only", "collection_paused"])
+def test_real_hourly_step_preserves_recovery_opportunity_after_noncollection(tmp_path, flag):
+    state = _now_state(9)
+    state["run_history"].append({**_now_state(1)["run_history"][0], flag: True})
+    assert _select(tmp_path, schedule="41 * * * *", state=state) == "catchup=1\nmode=alerts\n"
 
 
 def test_real_step_hourly_slot_stays_sender_when_fresh(tmp_path):

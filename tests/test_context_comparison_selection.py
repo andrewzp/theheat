@@ -1,4 +1,4 @@
-"""Context-format preference through real collection, selection and paid boundaries.
+"""Context-format preference in staged slates with an explicit airport nomination.
 
 HTTP bytes and SDK responses are invented. Actual source qualification, writer,
 safety/fact/critic interpreters and admission run; no sender or live service runs.
@@ -58,7 +58,9 @@ def stage(monkeypatch, state, *, mode="triage", pair=True, event=True, event_age
     for key, value in {
         "THEHEAT_TRIAGE_ENABLED": "0" if mode == "legacy" else "1",
         "THEHEAT_AWC_OBSERVED_GUST": "0", "THEHEAT_PORTFOLIO_SELECTION": "0",
-        "GITHUB_EVENT_NAME": "schedule", "THEHEAT_AUTOMATIC_SELECTION_ONLY": "0",
+        # The ordinary automatic paths hold the comparison before ranking.
+        "GITHUB_EVENT_NAME": "workflow_dispatch", "THEHEAT_VERIFIED_AUTOMATIC_CATCHUP": "false",
+        "THEHEAT_AUTOMATIC_SELECTION_ONLY": "1",
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(wl, "STATIONS", [STATION])
@@ -68,7 +70,7 @@ def stage(monkeypatch, state, *, mode="triage", pair=True, event=True, event_age
         row[2] = "2026-11-13T07:24:00Z"
     transport.observed["data"][-1]["v"] = "1.700"
     transport.install(monkeypatch.setattr)
-    run = {"id": "invented-context-selection", "mode": "alerts", "sources": []}
+    run = {"id": "invented-context-selection", "mode": "metar_report", "sources": []}
     with freeze_time(NOW):
         if pair:
             run_awc_observed(state, run)

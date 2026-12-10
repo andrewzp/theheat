@@ -125,7 +125,7 @@ def test_bot_step_runs_existing_sender_only_before_enabled_scheduled_collection(
     python.write_text(
         '#!/bin/bash\n'
         '[[ "$1" == -m && "$2" == src.main ]] || exit 99\n'
-        'printf "%s\\n" "$3"\n'
+        'printf "%s:%s\\n" "$3" "${THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT:-0}"\n'
         'if [[ "$3" == auto_publish_due ]]; then exit "$SENDER_EXIT"; fi\n'
     )
     python.chmod(0o755)
@@ -144,7 +144,9 @@ def test_bot_step_runs_existing_sender_only_before_enabled_scheduled_collection(
         check=False,
         timeout=5,
     )
-    assert result.stdout.splitlines() == expected
+    assert result.stdout.splitlines() == [
+        f"{phase}:{int(phase in ('alerts', 'both'))}" for phase in expected
+    ]
     assert result.returncode == sender_exit
 
 
@@ -159,6 +161,9 @@ def test_pr_and_display_branch_job_exclusions_remain_explicit(workflow):
     assert workflow["jobs"]["test-dashboard"]["if"] == test["if"]
     assert " ".join(run["if"].split()) == (
         "always() && github.event_name != 'pull_request'"
+        " && (github.event_name != 'workflow_dispatch' || inputs.automatic_catchup_run_id == ''"
+        " || (!cancelled() && needs.automatic-catchup-proof.result == 'success'"
+        " && needs.automatic-catchup-proof.outputs.eligible == 'true'))"
         " && (vars.THEHEAT_PRODUCTION_PAUSED != '1'"
         " || (github.event_name == 'workflow_dispatch'"
         " && github.event.inputs.mode == 'manual_tweet'))"
@@ -440,6 +445,15 @@ def test_immediate_python_output_is_scoped_to_bot_invocations(workflow):
         ("run", "Run bot", "1"),
         ("run", "Service due drafts after scheduled collection", "1"),
     ]
+
+
+def test_current_noaa_snapshot_setting_stays_out_of_the_shared_workflow_environment(workflow):
+    key = "THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT"
+    assert key not in workflow.get("env", {})
+    for job in workflow["jobs"].values():
+        assert key not in job.get("env", {})
+        for step in job["steps"]:
+            assert key not in step.get("env", {})
 
 
 @pytest.mark.parametrize("use_workflow_setting", [True, False], ids=["unbuffered", "buffered-control"])

@@ -563,13 +563,17 @@ def bind_reviewed_revision(draft: dict, mode: str, *, at: str,
     return draft
 
 
-def revoke_approval(draft: dict) -> dict:
+def revoke_approval(draft: dict, *, preserve_publish_request: bool = False) -> dict:
+    """Clear posting authority, keeping an unresolved request for reconciliation when needed."""
     _advance_decision(draft)
     for key in (
         "approval_binding", "approved_at", "auto_approve_at", "auto_approve_requested_at",
-        "publish_requested_at", "publish_intent_id", "autoship_on_critic_pass",
+        "autoship_on_critic_pass",
     ):
         draft.pop(key, None)
+    if not preserve_publish_request:
+        draft.pop("publish_requested_at", None)
+        draft.pop("publish_intent_id", None)
     draft["approval_mode"] = "manual"
     return draft
 

@@ -11,6 +11,7 @@ from src.editorial.approval import (
     AUTOSHIP_ALLOWLIST,
     ApprovalPolicy,
     autoship_on_critic_pass_enabled,
+    routine_airport_hold,
 )
 from src.editorial.newsworthiness import detect_impact_citation
 from src.editorial.revisions import authorize_draft, review_is_current
@@ -278,6 +279,7 @@ def save_draft(
         and history_status != "ambiguous"
         and autoship_on_critic_pass_enabled()
         and tweet_type in AUTOSHIP_ALLOWLIST
+        and not routine_airport_hold(tweet_type)
     ):
         # Phase B: when the flag is ON, this branch governs ALL auto-shipping for the
         # HARD allowlist types — including the armed_auto-policy (strong) variants, so

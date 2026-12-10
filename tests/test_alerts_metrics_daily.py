@@ -9,11 +9,15 @@ import pytest
 import requests
 
 from src import state as storage
+from src.data import rainfall_observed
 from src.data import twitter_metrics as metrics
 from src.orchestrator import hot10
+from tests import test_rainfall_observed_automatic as rainfall_automatic
 from tests.test_awc_alert_modes import alerts as alerts, world as world
 from tests.test_awc_observed import NOW
+from tests.test_rainfall_observed_report import NOW as RAINFALL_NOW
 
+rainfall_world = rainfall_automatic.world
 ID = "123456789"
 
 
@@ -80,16 +84,24 @@ def sends(settings):
     return sum(len(a.sent) for a in settings["adapters"])
 
 
-def test_actual_alerts_keeps_checked_draft_and_reads_existing_receipt_once(world, alerts, metrics_http):
-    transport, state, run, called, _ = world
-    receipts(state)
-    run.update(mode="alerts", started_at=NOW.isoformat())
-    with freeze_time(NOW):
+@pytest.fixture
+def scheduled_rainfall_metrics_run(rainfall_world, metrics_http):
+    _, state, run, _, _, _ = rainfall_world
+    receipts(state, at=RAINFALL_NOW)
+    run["started_at"] = RAINFALL_NOW.isoformat()
+    metrics_http["created_at"] = (RAINFALL_NOW - timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return rainfall_world
+
+
+def test_actual_alerts_keeps_checked_draft_and_reads_existing_receipt_once(scheduled_rainfall_metrics_run, metrics_http):
+    transport, state, run, called, _, alerts = scheduled_rainfall_metrics_run
+    with freeze_time(RAINFALL_NOW, tick=True):
         assert alerts.run_alerts(state, run) is state
     assert sends(metrics_http) == 1
     assert all(a.closed for a in metrics_http["adapters"])
     assert called == ["writer", "safety", "fact_check", "critic"]
-    assert len(state["drafts"]) == 1 and state["drafts"][0]["approval_binding"]["mode"] == "auto"
+    [draft] = state["drafts"]
+    assert draft["type"] == rainfall_observed.KIND and draft["approval_binding"]["mode"] == "auto"
     assert not transport.x_posts
     assert ID in state["tweet_metrics"], [x for x in run["sources"] if x["source"] == "twitter_metrics"]
     assert state["tweet_metrics"][ID]["likes"] == 0
@@ -266,9 +278,10 @@ def test_clock_lost_after_return_holds_sample_and_keeps_attempt_spent(monkeypatc
 
 
 @pytest.mark.parametrize("setting", ["disabled-legacy", "bad-cap", "missing-credentials"])
-def test_alerts_preserve_source_model_and_draft_when_metrics_cannot_run(monkeypatch, world, alerts, metrics_http, setting):
-    transport, state, run, called, _ = world
-    receipts(state)
+def test_alerts_preserve_source_model_and_draft_when_metrics_cannot_run(
+    monkeypatch, scheduled_rainfall_metrics_run, metrics_http, setting,
+):
+    transport, state, run, called, _, alerts = scheduled_rainfall_metrics_run
     if setting == "disabled-legacy":
         monkeypatch.setenv("THEHEAT_METRICS_V2_ENABLED", "1")
         monkeypatch.setenv("THEHEAT_METRICS_ENABLED", "0")
@@ -276,11 +289,11 @@ def test_alerts_preserve_source_model_and_draft_when_metrics_cannot_run(monkeypa
         monkeypatch.setenv("THEHEAT_METRICS_MAX_IDS", "1.0")
     else:
         monkeypatch.setattr(metrics, "API_KEY", "")
-    run["started_at"] = NOW.isoformat()
-    with freeze_time(NOW):
+    with freeze_time(RAINFALL_NOW, tick=True):
         alerts.run_alerts(state, run)
     assert not metrics_http["adapters"] and sends(metrics_http) == 0
-    assert len(state["drafts"]) == 1 and called == ["writer", "safety", "fact_check", "critic"]
+    [draft] = state["drafts"]
+    assert draft["type"] == rainfall_observed.KIND and called == ["writer", "safety", "fact_check", "critic"]
     assert not transport.x_posts
     rows = [x for x in run["sources"] if x["source"] == "twitter_metrics"]
     if setting == "disabled-legacy":

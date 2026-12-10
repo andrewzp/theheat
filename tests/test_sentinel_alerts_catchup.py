@@ -107,6 +107,20 @@ def test_stale_lane_with_no_active_bot_run_dispatches_one_alerts_run(workflow, t
         "-f automatic_only=true -f automatic_catchup_run_id=12344")
 
 
+@pytest.mark.parametrize("flag", ["configuration_only", "collection_paused"])
+def test_real_sentinel_stale_read_ignores_recent_noncollection(workflow, tmp_path, flag):
+    path = _state(tmp_path, timedelta(hours=9))
+    history = json.loads(path.read_text())
+    history["run_history"].append({
+        "mode": "alerts", "started_at": (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+        flag: True, "sources": [],
+    })
+    path.write_text(json.dumps(history))
+    calls = _run_step(workflow, tmp_path, path)
+    assert len(calls) == 2 and calls[0].startswith("run list ")
+    assert calls[1].endswith("-f automatic_only=true -f automatic_catchup_run_id=12344")
+
+
 @pytest.mark.parametrize("age", [timedelta(hours=1), timedelta(minutes=280)])
 def test_recent_lane_dispatches_nothing(workflow, tmp_path, age):
     assert _run_step(workflow, tmp_path, _state(tmp_path, age)) == []

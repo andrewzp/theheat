@@ -1519,13 +1519,16 @@ class TestSqliteBackend:
         }
         full_state_json = _json.dumps(full_state_dict)
         truncated_content = full_state_json[: len(full_state_json) // 2]
-        raw_url = "https://gist.githubusercontent.com/raw/abc/def/state.json"
+        gist_id = "1" * 32
+        raw_url = f"https://gist.githubusercontent.com/fixture/{gist_id}/raw/{'2' * 40}/state.json"
 
         api_response = MagicMock()
         api_response.raise_for_status = MagicMock()
         api_response.json.return_value = {
+            "id": gist_id, "owner": {"login": "fixture"},
             "files": {
                 "state.json": {
+                    "filename": "state.json", "size": len(full_state_json.encode()),
                     "content": truncated_content,
                     "truncated": True,
                     "raw_url": raw_url,
@@ -1533,23 +1536,23 @@ class TestSqliteBackend:
             }
         }
 
-        raw_response = MagicMock()
-        raw_response.raise_for_status = MagicMock()
-        raw_response.text = full_state_json
-
-        def fake_get(url, headers=None, timeout=None):
-            if url == raw_url:
-                return raw_response
-            return api_response
+        raw_response = requests.Response()
+        raw_response.status_code = 200
+        raw_response._content = full_state_json.encode()
+        raw_response._content_consumed = True
 
         with patch.multiple(
             "src.state",
             STATE_BACKEND="gist",
             DB_PATH="",
-            GIST_ID="gist_123",
+            GIST_ID=gist_id,
             GITHUB_TOKEN="token_123",
-        ), patch("src.state.requests.get", side_effect=fake_get):
+        ), patch("src.state.requests.get", return_value=api_response), patch("src.state.requests.Session") as session:
+            session.return_value.__enter__.return_value.get.return_value = raw_response
             state = read_state()
+            session.return_value.__enter__.return_value.get.assert_called_once_with(
+                raw_url, headers={"Cache-Control": "no-cache"}, timeout=30, stream=True, allow_redirects=False,
+            )
 
         # If the bug were still present, json.loads(truncated_content) would
         # raise and read_state would error. We get here only if the raw_url

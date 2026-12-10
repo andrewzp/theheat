@@ -4,7 +4,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from src.two_bot.fact_check import fact_check
+from src.two_bot.fact_check import fact_check, prepare_request, rejection_kind
+from src.two_bot.prompts.fact_check_prompt import FACT_CHECK_SYSTEM_PROMPT, FACT_CHECK_USER_PROMPT_TEMPLATE
 from src.two_bot.types import ExtractedClaim
 
 from tests.two_bot.conftest import _bundle, _state_with_memory
@@ -35,6 +36,7 @@ def test_fact_check_deterministic_tweet_reuse():
 
     assert not result.passed
     assert any("reuse" in failure.lower() for failure in result.failures)
+    assert rejection_kind(result) == "local_deterministic"
 
 
 def test_fact_check_deterministic_era_anchor_reuse_via_extraction():
@@ -59,6 +61,17 @@ def test_fact_check_calls_llm_when_local_passes(mock_gemini):
 
     assert result.passed
     assert mock_gemini.called
+    assert rejection_kind(result) is None
+
+
+def test_non_coastal_checker_retains_the_existing_request():
+    bundle = _bundle()
+    text = "Some clean tweet."
+    request = prepare_request(text, bundle, verification_date=date(2026, 11, 13))
+    original = FACT_CHECK_USER_PROMPT_TEMPLATE.format(
+        tweet=text, bundle_json=json.dumps(bundle.to_dict(), sort_keys=True, allow_nan=False),
+    )
+    assert request["contents"] == (FACT_CHECK_SYSTEM_PROMPT + "\n\nVERIFICATION DATE (UTC): 2026-11-13\n\n" + original)
 
 
 def test_fact_check_accepts_fenced_preamble_response(mock_gemini):
@@ -94,6 +107,8 @@ def test_fact_check_propagates_llm_failure(mock_gemini):
 
     assert not result.passed
     assert any("since 2012" in failure for failure in result.failures)
+    assert rejection_kind(result) == "model_verdict"
+    assert set(result.to_dict()) == {"passed", "failures", "raw_response", "extracted_claims"}
 
 
 def test_fact_check_uses_returned_claims_for_reuse_checks(mock_gemini):
@@ -116,6 +131,7 @@ def test_fact_check_uses_returned_claims_for_reuse_checks(mock_gemini):
     assert result.extracted_claims == [
         ExtractedClaim(text="Spider-Man 2002", kind="era_anchor")
     ]
+    assert rejection_kind(result) == "claim_reuse"
 
 
 def test_fact_check_requires_claims_when_combined_path_has_no_preextract(mock_gemini):
@@ -125,6 +141,7 @@ def test_fact_check_requires_claims_when_combined_path_has_no_preextract(mock_ge
 
     assert not result.passed
     assert any("extracted_claims" in failure for failure in result.failures)
+    assert rejection_kind(result) == "output_contract"
 
 
 def test_fact_check_retains_unsupported_claim_as_unresolved(mock_gemini):
@@ -145,6 +162,15 @@ def test_fact_check_retains_unsupported_claim_as_unresolved(mock_gemini):
     assert not result.passed
     assert any("factual_assertion" in failure for failure in result.failures)
     assert result.raw_response == raw
+    assert rejection_kind(result) == "output_contract"
+
+
+def test_fact_check_accepts_model_shape_but_requires_material_number_coverage(mock_gemini):
+    mock_gemini.return_value = _fact_response(extracted_claims=[{"text": "Mali", "kind": "named_entity"}])
+    result = fact_check("Mali reported 361 MW.", [], _bundle(), _state_with_memory())
+    assert not result.passed
+    assert rejection_kind(result) == "claim_inventory"
+    assert mock_gemini.call_count == 1
 
 
 def test_fact_check_still_raises_on_structurally_bad_claim(mock_gemini):
@@ -233,6 +259,7 @@ class TestJsonParseRetry:
 
         assert result.passed is False
         assert any("invalid JSON across" in f for f in result.failures)
+        assert rejection_kind(result) == "invalid_json"
         assert mock_gemini.call_count == JSON_PARSE_RETRY_BUDGET + 1
 
     def test_no_retry_when_first_attempt_parses(self, mock_gemini):

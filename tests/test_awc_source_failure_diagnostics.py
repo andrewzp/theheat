@@ -9,7 +9,7 @@ from src.data import awc_observed as source
 from tests import live_content_harness as h
 from tests.test_awc_observed import NOW
 from tests.test_awc_observed_automatic import sender
-from tests.test_observed_airport_body_budget import SHORT, ordinary, stage_and_drain
+from tests.test_observed_airport_body_budget import SHORT, nominated_comparison, stage_and_drain
 
 PRIVATE_MARKER = "invented-private-response-and-exception-do-not-log"
 CASES = [
@@ -73,7 +73,7 @@ def fail_history(monkeypatch, kind, status=None, *, at_call=1):
 @pytest.mark.parametrize("consumer", ["bundle", "draft"])
 def test_actual_currentness_consumer_retains_bounded_failure_without_a_retry_or_secret(
         monkeypatch, fresh_state, capsys, kind, status, expected, consumer):
-    transport, models, _run, _budget = ordinary(monkeypatch, fresh_state)
+    transport, models, _run, _budget = nominated_comparison(monkeypatch, fresh_state)
     with freeze_time(NOW, tick=True):
         evidence = source.nominate()
         bundle = source.build_bundle(evidence)
@@ -103,7 +103,7 @@ def test_actual_currentness_consumer_retains_bounded_failure_without_a_retry_or_
 @pytest.mark.parametrize("at_call", [1, 2], ids=["before-intent", "after-intent"])
 def test_real_sender_still_revokes_failed_source_approval_and_names_observed_airport_evidence(
         monkeypatch, fresh_state, capsys, kind, status, expected, at_call):
-    transport, models, run, budget = ordinary(monkeypatch, fresh_state)
+    transport, models, run, budget = nominated_comparison(monkeypatch, fresh_state)
     with freeze_time(NOW, tick=True):
         assert stage_and_drain(fresh_state, run, budget) == 1
     [draft] = fresh_state["drafts"]

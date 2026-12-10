@@ -1,3 +1,12 @@
+## 0.9.109.200 — 2026-12-03
+
+- Recover overdue alerts only after checking collection history and recording one recovery reservation. Preserve the due-sender step before a scheduled catch-up collection.
+- Hold bare airport temperature comparisons and single gust readings before routine and automatic-only drafting. Keep the explicit airport report route available with its required checks.
+- Check coastal reports against the named gauge's observed level and predicted tide at the same time. Keep the date, UTC clock, preliminary status and NOAA attribution attached to the comparison.
+- Check NOAA's current daily update during alerts collection, including the existing earlier-date probes. Show sender outcomes for waiting, held, unresolved and confirmed drafts.
+- Preserve the historical source-product exports. Exercise scheduled writing and metrics together with an eligible observed rainfall case.
+- Keep draft pull request checks free of paid model calls. The keyless check still runs, and paid voice replay uses the existing opt-ins on ready pull requests.
+
 ## 0.9.109.199 — 2026-11-30
 
 - Lead observed coastal reports with how far the named gauge read above the predicted tide. Preserve the exact sample time, date and preliminary label, and use one supported amount.

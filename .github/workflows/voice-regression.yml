@@ -51,13 +51,15 @@ jobs:
   replay:
     # Every paid evaluation needs its independent opt-in; collection resume
     # alone must not buy a replay. PR iterations also retain their separate
-    # opt-in: changing prompts or applying voice-check is not sufficient.
+    # opt-in. Draft PRs run the keyless checks while paid replay waits
+    # for a ready PR event that meets the existing opt-in conditions.
     needs: [changes]
     if: >
       always() && vars.THEHEAT_PRODUCTION_PAUSED != '1' && vars.THEHEAT_PAID_EVALUATION_ENABLED == '1' && (
         github.event_name == 'workflow_dispatch' ||
         (github.event_name == 'schedule' && github.event.schedule == '0 9 * * 0') ||
         (github.event_name == 'pull_request' &&
+          toJSON(github.event.pull_request.draft) == 'false' &&
           vars.THEHEAT_PAID_PR_REPLAY_ENABLED == '1' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           (github.event.action != 'labeled' || github.event.label.name == 'voice-check') &&

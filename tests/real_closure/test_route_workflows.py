@@ -99,7 +99,7 @@ def test_bot_drains_only_in_route_mode_and_keeps_every_existing_default():
         drain = job["steps"][-1]
         assert drain["run"].startswith("node scripts/consume-gist-commands.mjs")
         assert {key: drain["env"][key] for key in ROUTE_DRAIN_ENV} == ROUTE_DRAIN_ENV
-    assert doc["jobs"]["commands-after"]["needs"] == ["commands-before", "run"]
+    assert doc["jobs"]["commands-after"]["needs"] == ["commands-before", "run", "automatic-catchup-proof"]
     # The additional metadata-only role cannot mutate Gist or receive sender keys.
     assert doc["jobs"]["run"]["needs"] == ["test", "commands-before", "automatic-catchup-proof"]
     proof = doc["jobs"]["automatic-catchup-proof"]

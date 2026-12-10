@@ -333,7 +333,11 @@ jobs:
   # only because listing artifacts needs actions permission the run job does not hold;
   # the workflow-level theheat-bot group keeps them inside the same serialized boundary.
   commands-before:
-    if: github.event_name != 'pull_request' && vars.THEHEAT_GIST_WRITE_ROUTE == 'serialized'
+    needs: [automatic-catchup-proof]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && vars.THEHEAT_GIST_WRITE_ROUTE == 'serialized'
+      && (github.event_name != 'workflow_dispatch' || inputs.automatic_catchup_run_id == ''
+      || (needs.automatic-catchup-proof.result == 'success' && needs.automatic-catchup-proof.outputs.eligible == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -395,6 +399,7 @@ jobs:
     timeout-minutes: 2
     outputs:
       eligible: ${{ steps.provenance.outputs.eligible }}
+      valid_until: ${{ steps.provenance.outputs.valid_until }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -413,6 +418,8 @@ jobs:
     needs: [test, commands-before, automatic-catchup-proof]
     env:
       THEHEAT_VERIFIED_AUTOMATIC_CATCHUP: ${{ needs.automatic-catchup-proof.result == 'success' && needs.automatic-catchup-proof.outputs.eligible == 'true' && 'true' || 'false' }}
+      THEHEAT_AUTOMATIC_CATCHUP_VALID_UNTIL: ${{ needs.automatic-catchup-proof.outputs.valid_until }}
+      THEHEAT_AUTOMATIC_CATCHUP_RUN_ID: ${{ inputs.automatic_catchup_run_id }}
     permissions:
       contents: read
       issues: write
@@ -429,6 +436,8 @@ jobs:
     if: |
       always()
       && github.event_name != 'pull_request'
+      && (github.event_name != 'workflow_dispatch' || inputs.automatic_catchup_run_id == ''
+          || (!cancelled() && needs.automatic-catchup-proof.result == 'success' && needs.automatic-catchup-proof.outputs.eligible == 'true'))
       && (vars.THEHEAT_PRODUCTION_PAUSED != '1'
           || (github.event_name == 'workflow_dispatch'
               && github.event.inputs.mode == 'manual_tweet'))
@@ -474,6 +483,15 @@ jobs:
             exit 2
           fi
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            if [[ -n "${THEHEAT_AUTOMATIC_CATCHUP_RUN_ID:-}" ]]; then
+              if [[ "${THEHEAT_VERIFIED_AUTOMATIC_CATCHUP:-}" != true || "$REQUESTED_MODE" != alerts ||
+                    "${THEHEAT_AUTOMATIC_SELECTION_ONLY:-}" != 1 ]]; then
+                echo "Automatic sentinel catch-up proof is unavailable." >&2
+                exit 2
+              fi
+              echo "catchup=1" >> "$GITHUB_OUTPUT"
+              echo "sentinel_catchup=1" >> "$GITHUB_OUTPUT"
+            fi
             echo "mode=$REQUESTED_MODE" >> "$GITHUB_OUTPUT"
           elif [[ "${{ github.event.schedule }}" == "41 * * * *" ||
                   "${{ github.event.schedule }}" == "11 1,2,3,5,6,7,9,10,11,13,14,15,17,18,19,21,22,23 * * *" ]]; then
@@ -516,7 +534,7 @@ jobs:
           python -c "import src.main"
 
       - name: Service hourly sender before catch-up
-        if: steps.mode.outputs.catchup == '1'
+        if: steps.mode.outputs.catchup == '1' && steps.mode.outputs.sentinel_catchup != '1'
         env: &bot_runtime_env
           # Per-request writer selection only; never an approval or publishing switch.
           THEHEAT_AUTOMATIC_SELECTION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.automatic_only && '1' || '0' }}
@@ -715,6 +733,9 @@ jobs:
         id: catchup-reservation
         if: steps.mode.outputs.catchup == '1'
         env:
+          REQUESTED_MODE: ${{ steps.mode.outputs.mode }}
+          THEHEAT_AUTOMATIC_SELECTION_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.automatic_only && '1' || '0' }}
+          THEHEAT_SENTINEL_CATCHUP: ${{ steps.mode.outputs.sentinel_catchup }}
           GIST_ID: ${{ secrets.GIST_ID }}
           GITHUB_TOKEN: ${{ (steps.route-mode.outputs.mode == 'serialized' && secrets.THEHEAT_GIST_WRITER_TOKEN) || (steps.route-mode.outputs.mode == 'legacy' && secrets.GH_GIST_TOKEN) || '' }}
           THEHEAT_GIST_WRITE_ROUTE: ${{ steps.route-mode.outputs.mode }}
@@ -726,7 +747,21 @@ jobs:
           THEHEAT_REFILL_ENABLED: ${{ vars.THEHEAT_REFILL_ENABLED || '0' }}
           THEHEAT_CRITIC_REVISE_ENABLED: ${{ vars.THEHEAT_CRITIC_REVISE_ENABLED || '0' }}
         run: |
-          if timeout -k 1s 20s python -m scripts.alerts_lane_catchup --reserve; then
+          args=(--reserve)
+          if [[ "${THEHEAT_SENTINEL_CATCHUP:-}" == 1 ]]; then
+            if [[ "${THEHEAT_SCHEDULED_ALERTS_CATCHUP:-0}" != 1 || -z "${GIST_ID:-}" || -z "${GITHUB_TOKEN:-}" ]]; then
+              echo "alerts-lane catch-up: sentinel recheck unavailable"
+              exit 0
+            fi
+            state_copy=$(mktemp "${RUNNER_TEMP:-/tmp}/theheat-sentinel-state.XXXXXX")
+            trap 'rm -f -- "$state_copy"' EXIT
+            if ! GH_TOKEN="$GITHUB_TOKEN" timeout -k 1s 8s gh gist view "$GIST_ID" -f state.json > "$state_copy"; then
+              echo "alerts-lane catch-up: sentinel history unavailable"
+              exit 0
+            fi
+            args+=(--reserve-state "$state_copy")
+          fi
+          if timeout -k 1s 20s python -m scripts.alerts_lane_catchup "${args[@]}"; then
             echo "confirmed=1" >> "$GITHUB_OUTPUT"
           fi
 
@@ -773,6 +808,10 @@ jobs:
                 ( "$mode" == alerts || "$mode" == both ) ]]; then
             python -m src.main auto_publish_due
           fi
+          # NOAA can publish a diff ending today with already observed readings.
+          if [[ "$mode" == alerts || "$mode" == both ]]; then
+            export THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT=1
+          fi
           python -m src.main "$mode"
 
       - name: Service due drafts after scheduled collection
@@ -799,8 +838,11 @@ jobs:
             || true
 
   commands-after:
-    needs: [commands-before, run]
-    if: always() && github.event_name != 'pull_request' && vars.THEHEAT_GIST_WRITE_ROUTE == 'serialized'
+    needs: [commands-before, run, automatic-catchup-proof]
+    if: >-
+      always() && github.event_name != 'pull_request' && vars.THEHEAT_GIST_WRITE_ROUTE == 'serialized'
+      && (github.event_name != 'workflow_dispatch' || inputs.automatic_catchup_run_id == ''
+      || (!cancelled() && needs.automatic-catchup-proof.result == 'success' && needs.automatic-catchup-proof.outputs.eligible == 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
