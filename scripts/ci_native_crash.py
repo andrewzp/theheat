@@ -1,8 +1,8 @@
 """Observe a CI pytest SIGSEGV without replaying it or publishing core memory.
 
-Only the Linux PG1, PG2 and PG8 jobs load this CI plugin. All test selections and
-execution limits remain unchanged. PG2's replay checks require a single-threaded
-process. PG1/PG8's 300-second diagnostic uses normal Python frame references.
+Only Linux PG1, PG2, PG5 and PG8 jobs load this CI plugin. All test selections and
+execution limits remain unchanged. PG2 and PG5 use postmortem evidence without
+an in-process timer. PG1 and PG8 use the GIL-held Python frame diagnostic.
 Core files stay in a private runner directory and are deleted after one bounded
 GDB read. Only sanitized function names, frame counts and statuses reach stdout;
 arguments, locals, addresses, environment and raw debugger output never do.
@@ -164,7 +164,7 @@ def pytest_configure(config: Any) -> None:
         shard = config.getoption("--ci-postgres-shard")
     except ValueError:
         return  # A nested pytest need not load this repository's conftest.
-    if partition != "postgres" or shard not in {"1", "2", "8"}:
+    if partition != "postgres" or shard not in {"1", "2", "5", "8"}:
         return
     directory = Path(os.environ["THEHEAT_CI_CORE_DIR"])
     _directory(directory)
@@ -183,9 +183,9 @@ def pytest_configure(config: Any) -> None:
         "pid": os.getpid(), "executable": str(Path(sys.executable).resolve()),
     })
     thread_diagnostic = os.environ.get("THEHEAT_CI_SAFE_DIAGNOSTIC")
-    if shard == "2":
+    if shard in {"2", "5"}:
         if thread_diagnostic != "0":
-            raise ValueError("pg2_thread_diagnostic_refused")
+            raise ValueError(f"pg{shard}_thread_diagnostic_refused")
         if float(config.getini("faulthandler_timeout")) != 0:
             raise ValueError("unsafe_native_timer_still_enabled")
         return

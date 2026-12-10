@@ -309,24 +309,24 @@ def test_original_suite_string_and_matrix_remain_exact():
     assert job["timeout-minutes"] == 45
     assert len(job["strategy"]["matrix"]["include"]) == 15
     suite = next(step for step in job["steps"] if step.get("run", "").startswith("python -m pytest tests/ -v "))
-    assert suite["run"] == 'python -m pytest tests/ -v -m "not voice_replay" --ci-partition=${{ matrix.partition }} --ci-postgres-shard=${{ matrix.postgres-shard }} --ci-core-shard=${{ matrix.core-shard || \'all\' }} --ci-critical-first --maxfail=1 --durations=20 -o faulthandler_timeout=${{ matrix.partition == \'postgres\' && (matrix.postgres-shard == \'1\' || matrix.postgres-shard == \'2\' || matrix.postgres-shard == \'8\') && \'0\' || \'300\' }}'
+    assert suite["run"] == 'python -m pytest tests/ -v -m "not voice_replay" --ci-partition=${{ matrix.partition }} --ci-postgres-shard=${{ matrix.postgres-shard }} --ci-core-shard=${{ matrix.core-shard || \'all\' }} --ci-critical-first --maxfail=1 --durations=20 -o faulthandler_timeout=${{ matrix.partition == \'postgres\' && (matrix.postgres-shard == \'1\' || matrix.postgres-shard == \'2\' || matrix.postgres-shard == \'5\' || matrix.postgres-shard == \'8\') && \'0\' || \'300\' }}'
     assert "continue-on-error" not in suite
     assert suite["env"] == {"THEHEAT_TEST_POSTGRES": "1", "THEHEAT_POSTGRES_BINDIR": "/usr/lib/postgresql/17/bin", "THEHEAT_CI_SAFE_DIAGNOSTIC": "${{ matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '8') && '1' || '0' }}"}
-    prepare = next(step for step in job["steps"] if step.get("name") == "Prepare private PG1/PG2/PG8 crash evidence")
-    assert prepare["if"] == "matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '8')"
+    prepare = next(step for step in job["steps"] if step.get("name") == "Prepare private PG1/PG2/PG5/PG8 crash evidence")
+    assert prepare["if"] == "matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '5' || matrix.postgres-shard == '8')"
     assert prepare["timeout-minutes"] == 3
     packages = next(step for step in job["steps"] if step.get("name") == "Install PostgreSQL 17 contract-test binaries")
     assert packages["env"] == {"THEHEAT_CI_INSTALL_GDB": "${{ " + prepare["if"] + " && '1' || '0' }}"}
     assert job["steps"].index(packages) < job["steps"].index(prepare)
-    cleanup = next(step for step in job["steps"] if step.get("name") == "Observe and remove private PG1/PG2/PG8 crash evidence")
-    assert cleanup["if"] == "always() && matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '8') && env.THEHEAT_CI_CORE_DIR != ''"
+    cleanup = next(step for step in job["steps"] if step.get("name") == "Observe and remove private PG1/PG2/PG5/PG8 crash evidence")
+    assert cleanup["if"] == "always() && matrix.partition == 'postgres' && (matrix.postgres-shard == '1' || matrix.postgres-shard == '2' || matrix.postgres-shard == '5' || matrix.postgres-shard == '8') && env.THEHEAT_CI_CORE_DIR != ''"
     assert cleanup["timeout-minutes"] == 2
     assert cleanup["env"]["THEHEAT_CI_TEST_OUTCOME"] == "${{ steps.offline-suite.outcome }}"
     assert workflow["jobs"]["test"]["needs"] == ["test-partition", "test-dashboard"]
 
 
 @pytest.mark.parametrize("outcome", ["success", "failure"])
-@pytest.mark.parametrize("shard", ["1", "2", "8"])
+@pytest.mark.parametrize("shard", ["1", "2", "5", "8"])
 def test_selected_shard_records_its_owned_interpreter_and_keeps_outcome(facade, capsys, monkeypatch, outcome, shard):
     _, _, calls, _, prepare, _ = facade
     directory = prepare()
@@ -365,18 +365,22 @@ def test_native_job_cannot_disable_the_required_replacement(facade, capsys, monk
 
 
 @pytest.mark.parametrize(("thread_witness", "native_timeout", "error"), [
-    ("1", 0, "pg2_thread_diagnostic_refused"),
+    ("1", 0, "thread_diagnostic"),
     ("0", 300, "unsafe_native_timer_still_enabled"),
 ])
-def test_pg2_refuses_both_in_process_diagnostic_timers(facade, capsys, monkeypatch, thread_witness, native_timeout, error):
+@pytest.mark.parametrize("shard", ["2", "5"])
+def test_threadless_shard_refuses_both_in_process_diagnostic_timers(
+    facade, capsys, monkeypatch, shard, thread_witness, native_timeout, error,
+):
     _, _, _, _, prepare, _ = facade
     directory = prepare()
     monkeypatch.setenv("THEHEAT_CI_SAFE_DIAGNOSTIC", thread_witness)
     config = types.SimpleNamespace(getoption=lambda name: {
-        "--ci-partition": "postgres", "--ci-postgres-shard": "2"}[name],
+        "--ci-partition": "postgres", "--ci-postgres-shard": shard}[name],
         getini=lambda name: native_timeout,
-        pluginmanager=types.SimpleNamespace(register=lambda *_: pytest.fail("PG2 diagnostic thread registered")))
-    with pytest.raises(ValueError, match=error):
+        pluginmanager=types.SimpleNamespace(register=lambda *_: pytest.fail("threadless shard registered a diagnostic thread")))
+    match = f"pg{shard}_thread_diagnostic_refused" if error == "thread_diagnostic" else error
+    with pytest.raises(ValueError, match=match):
         observer.pytest_configure(config)
     assert observer.finish(directory, "failure") == 0
     assert rows(capsys)[-1]["test_outcome"] == "failure"
@@ -397,7 +401,7 @@ def test_nested_native_job_never_installs_a_second_timer(facade, capsys, monkeyp
     rows(capsys)
 
 
-@pytest.mark.parametrize("shard", ["0", "3", "4", "5", "6", "7", "9", "10", "11", "all"])
+@pytest.mark.parametrize("shard", ["0", "3", "4", "6", "7", "9", "10", "11", "all"])
 def test_unselected_postgres_shards_cannot_record_a_crash_identity(facade, capsys, shard):
     _, _, calls, _, prepare, _ = facade
     directory = prepare()

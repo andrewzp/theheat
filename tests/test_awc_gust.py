@@ -9,7 +9,11 @@ from freezegun import freeze_time
 import pytest
 
 from src.data import awc_gust as gust, awc_observed as awc
+from src.editorial.revisions import authorize_draft
+from src.orchestrator import posting, triage_queue
+from src.orchestrator.candidate_budget import CandidateBudget
 from src.orchestrator.metar_report import run_metar_report
+from src.orchestrator.sources.awc_observed import run_awc_observed
 from src.two_bot import pipeline, writer
 from src.voice import safety
 from tests import live_content_harness as h
@@ -107,12 +111,56 @@ def world(monkeypatch, fresh_state):
 
 
 def generate(world):
+    _, state, run, _, _ = world
+    with freeze_time(NOW, tick=True), pytest.MonkeyPatch.context() as env:
+        env.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
+        run_awc_observed(state, run)
+        triage_queue._drain_and_write_triage_queue(state, run, candidate_budget=CandidateBudget("alerts", 1))
+
+
+def generate_automatic(world):
     with freeze_time(NOW, tick=True):
         run_metar_report(world[1], world[2])
 
 
+def manual_sender(monkeypatch, world, at=NOW + timedelta(minutes=2), **before_send):
+    from src.posting import twitter
+
+    transport, state, _, _, _ = world
+    draft, = state["drafts"]
+    if draft["status"] != "posted":
+        with freeze_time(NOW + timedelta(minutes=1)):
+            authorize_draft(draft, "manual", intent_id="invented-gust-intent")
+        draft["status"] = "approved"
+        draft.update(before_send)
+    transport.gist = {"state.json": json.dumps(state)}
+    monkeypatch.setattr("src.state.GIST_ID", h.GIST_ID)
+    monkeypatch.setattr("src.state.GITHUB_TOKEN", "invented-no-access")
+    for key in ("API_KEY", "API_SECRET", "ACCESS_TOKEN", "ACCESS_SECRET"):
+        monkeypatch.setattr(twitter, key, "invented-no-access")
+    monkeypatch.setenv("DRAFT_ID", draft["id"])
+    monkeypatch.setenv("PUBLISH_INTENT_ID", "invented-gust-intent")
+    monkeypatch.setenv("THEHEAT_SENDER_TEXT_SOURCE", "state")
+    monkeypatch.setattr(posting, "run_safety_pipeline", safety.run_safety_pipeline)
+    with freeze_time(at, tick=True):
+        posting.run_manual_tweet(state, {"sources": []})
+
+
+def retained_auto_draft(world):
+    """An invented pending draft with the authority issued by the previous policy."""
+    generate(world)
+    draft, = world[1]["drafts"]
+    with freeze_time(NOW + timedelta(minutes=1)):
+        authorize_draft(draft, "auto")
+    draft.update(approval_policy={"mode": "armed_auto", "can_auto_approve": True},
+                 approval_mode="policy_auto", autoship_on_critic_pass=True,
+                 auto_approve_requested_at=(NOW + timedelta(minutes=1)).isoformat(),
+                 auto_approve_at=(NOW + timedelta(minutes=2)).isoformat())
+    return draft
+
+
 @pytest.mark.parametrize("triage", ["0", "1"])
-def test_gust_real_transport_collector_checks_and_sender_once(world, monkeypatch, triage):
+def test_gust_real_transport_collector_checks_and_manual_sender_once(world, monkeypatch, triage):
     transport, state, run, called, _ = world
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", triage)
     generate(world)
@@ -124,10 +172,14 @@ def test_gust_real_transport_collector_checks_and_sender_once(world, monkeypatch
     assert len(draft["text"]) <= 200
     assert len(transport.awc_calls) == 6
     assert run["sources"][0]["promoted"] == 1
+    assert draft["approval_mode"] == "manual" and "approval_binding" not in draft
+    assert "auto_approve_at" not in draft
     sender(monkeypatch, world)
+    assert transport.x_posts == []
+    manual_sender(monkeypatch, world)
     assert draft["status"] == "posted" and draft["tweet_id"] == "invented-x-1"
     assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
-    sender(monkeypatch, world)
+    manual_sender(monkeypatch, world)
     generate(world)
     assert transport.x_posts == [draft["text"]] and len(state["drafts"]) == 1
     assert called == ["writer", "safety", "fact_check", "critic", "safety"]
@@ -235,7 +287,7 @@ def test_source_correction_never_promotes_or_sends(world, monkeypatch, boundary)
     if boundary == "before-sender":
         assert len(state["drafts"]) == 1
         change()
-        sender(monkeypatch, world)
+        manual_sender(monkeypatch, world)
         assert state["drafts"][0]["status"] != "posted"
     else:
         assert state["drafts"] == []
@@ -252,7 +304,7 @@ def test_source_correction_never_promotes_or_sends(world, monkeypatch, boundary)
 ])
 def test_invalid_operation_settings_spend_nothing(world, monkeypatch, key, value):
     monkeypatch.setenv(key, value)
-    generate(world)
+    generate_automatic(world)
     assert world[0].awc_calls == [] and world[3] == [] and world[1]["drafts"] == []
 
 
@@ -272,7 +324,7 @@ def test_real_writer_request_contains_only_compact_observed_gust_facts(world, mo
     monkeypatch.setattr(writer, "write_tweet", REAL_WRITER)
     generate(world)
     assert len(requests) == 1 and world[3] == ["writer", "safety", "fact_check", "critic"]
-    sender(monkeypatch, world)
+    manual_sender(monkeypatch, world)
     assert len(world[0].x_posts) == 1
 
 
@@ -318,29 +370,33 @@ def test_changed_review_authority_source_or_delivery_cannot_send(world, monkeypa
     state = world[1]
     draft = state["drafts"][0]
     at = NOW + timedelta(minutes=2)
+    changes = {}
     if change == "flag":
         monkeypatch.setenv(gust.ENABLE_FLAG, "0")
     elif change == "text":
-        draft["text"] = draft["text"].replace("120", "140")
+        changes["text"] = draft["text"].replace("120", "140")
     elif change == "kind":
-        draft["type"] = awc.KIND
+        changes["type"] = awc.KIND
     elif change == "checks":
-        draft["review_context"]["two_bot"]["fact_check"]["passed"] = False
+        context = deepcopy(draft["review_context"])
+        context["two_bot"]["fact_check"]["passed"] = False
+        changes["review_context"] = context
     elif change == "expired":
         at = NOW + timedelta(hours=3)
     else:
         state["publish_ledger"][draft["event_id"]] = {"phase": "unknown", "at": NOW.isoformat()}
-    sender(monkeypatch, world, at)
+    manual_sender(monkeypatch, world, at, **changes)
     assert world[0].x_posts == [] and draft["status"] != "posted"
     if change == "unknown":
         assert state["publish_ledger"][draft["event_id"]]["phase"] == "unknown"
 
 
-def test_both_profiles_compete_for_one_paid_slot(world, monkeypatch):
-    monkeypatch.setenv(awc.ENABLE_FLAG, "1")
-    generate(world)
-    assert world[3] == ["writer", "safety", "fact_check", "critic"]
-    assert len(world[1]["drafts"]) == 1 and world[1]["drafts"][0]["type"] == gust.KIND
+def test_automatic_metar_run_holds_bare_gusts_before_paid_calls(world):
+    transport, state, run, called, _ = world
+    generate_automatic(world)
+    assert len(transport.awc_calls) == 2
+    assert run["sources"][0]["details"]["gust_nominated"] == 1
+    assert called == [] and state["drafts"] == [] and transport.x_posts == []
 
 
 @pytest.mark.parametrize("hours,held", [(23, True), (24, False), (25, False)])

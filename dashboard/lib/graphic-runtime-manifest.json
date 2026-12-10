@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "e04c4de7d35020abbf6e3ff5083af14718a5526e92795b1ea799c2e5e9dc1263",
+    "archive_sha256": "efede6eeefecfcf20ee35650079142c423bf677d0d23bb194bee478e299ff134",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -59,7 +59,7 @@
       "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
       "src/editorial/__init__.py": "ae88e85a4a7a2d49e32df9e41a7e424f8d61492db308742ece8f2fb6cac24896",
       "src/editorial/_util.py": "98efd5327d85052022b73cbee72931790a8457e7f133f0ff2bbd109cee5bfa05",
-      "src/editorial/approval.py": "42779ff5a0cc303fc3ef651734b9736f109a12e0a3dc33673c0e268b0493c821",
+      "src/editorial/approval.py": "4114833e361f82126723e03061e5bdb0f6fd2bc90cc0f5cf2a3c51ef084ffeec",
       "src/editorial/candidates.py": "80d50c488f44fd879c137751701a306cfae78eb376c3da33b9b7f3150cf9270d",
       "src/editorial/hot10_contract.py": "68dbb3c9081af24c7869ede677659a530a701a7270606307b122624a706fa534",
       "src/editorial/marine_evidence.py": "d6c9bb8c7ca12133eefa9ddf6283977c7a86da65ef50869d686c352263c1099d",
@@ -124,7 +124,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "11931ef33f262c554e85240010e2e180a52ad18f20c0c64bfaa032027322b88f",
+    "policy_source_sha256": "09f7fa1dc210fcf0db4247a1d35722b626df99eb700823f98eeac2d506da911f",
     "resource_sources": {
       "src/data/registry/cities.csv": "data/cities.csv",
       "src/data/registry/country_codes.json": "data/country_codes.json",
@@ -134,5 +134,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "24f46f645004f6651bc140997639c183029b7a60c6eb5196391a568afdde4531"
+  "runtime_sha256": "62244180cb91f47dcaa027184dc1218eb010bb84d2be0ed1f962419c4ec52a97"
 }
