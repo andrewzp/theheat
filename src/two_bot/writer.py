@@ -208,6 +208,31 @@ def airport_copy_reference(bundle: StoryBundle, budget: dict | None) -> dict | N
     return {"body": body, "body_scalars": len(body)}
 
 
+def _rainfall_copy_reference(bundle: StoryBundle, budget: dict) -> dict | None:
+    """Offer wording that fits the exact citation budget and keeps the source's scope explicit."""
+    from src.data import rainfall_grid, rainfall_observed
+
+    if budget["citation"] != rainfall_observed.SOURCE_URL:
+        return None
+    try:
+        facts = {fact["label"]: fact["value"] for fact in bundle.current_facts}
+        amount = f"{facts['precipitation_mm']:.1f}".removesuffix(".0")
+        scope = (f"over one grid cell in {facts['map_region']}" if rainfall_grid.is_family(bundle)
+                 else f"over one grid cell near {facts['location']}, {facts['country']}")
+        body = (f"{amount} mm of water-equivalent precipitation {scope} in 24 hours on "
+                f"{facts['source_date_utc']} UTC, NASA satellites estimate.")
+        complete = body + "\n" + rainfall_observed.SOURCE_URL
+        # The completed-day boundary is for checking the retained claim only.
+        # The collector and sender still own live freshness and re-reads.
+        at = rainfall_observed._time(bundle.when)
+        if (len(body) > budget["body_max_scalars"] or automatic_text_hold(complete) is not None
+                or rainfall_observed.claim_failures(complete, bundle, now=at)):
+            return None
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        return None
+    return {"body": body, "body_scalars": len(body)}
+
+
 def build_writer_user_prompt(
     bundle: StoryBundle,
     memory: MemorySlice,
@@ -386,7 +411,7 @@ def build_writer_user_prompt(
                    "Leave that next-day date out of the copy. "
                    "Use estimate or estimates; never say recorded or measured. "
                    + scope +
-                   "A correct rounded inch conversion may help a reader understand the amount. "
+                   "Leave out the optional inch conversion if it pushes the complete post over its copy budget. "
                    "The daily total does not establish rain/snow phase. No historical comparator, gauge measurement or impact finding is supplied. "
                    "Prefer one short sentence; the exact NASA citation is appended before checks.")
     budget = automatic_copy_budget(bundle)
@@ -407,6 +432,12 @@ def build_writer_user_prompt(
                        "without its citation in the required JSON object's tweet field and return "
                        "the complete required JSON object. You may instead use the normal JSON decline contract. "
                        "The same required checks apply to your exact reply; the reference is never a fallback.")
+        if bundle.signal_kind == "satellite_precipitation_report" and (reference := _rainfall_copy_reference(bundle, budget)):
+            prompt += "\nobserved_rainfall_compact_reference: " + json.dumps(reference, ensure_ascii=False)
+            prompt += ("\nUse or improve this body within body_max_scalars, or use the normal JSON decline. "
+                       "Preserve the amount, estimated water-equivalent precipitation, geographic scope, "
+                       "UTC date and period, and NASA attribution. The exact reply still goes through "
+                       "the required checks.")
     if revision_constraint:
         prompt = f"{prompt}\n\n[Revision context: {revision_constraint}]"
     return prompt

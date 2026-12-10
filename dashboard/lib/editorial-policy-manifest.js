@@ -363,9 +363,9 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/synchronous_writer.py": "3a05a469917cd25e28adf6e046aca20f454dbc68543505628bd17ad31b4cca31",
     "src/two_bot/trial_budget.py": "da8de235919094e69d4b4823f119f2a70ed8d9c2a70889a6c7335ee1344f8f24",
     "src/two_bot/types.py": "9a69eb885c3215007c7a6dedf483a98c2c5a3cafa8cbb326a20e0f2606a1b790",
-    "src/two_bot/writer.py": "fbcf0edf9363aa75ad88b085f65be9f18666e59614a921ec864ec7e804565c81",
+    "src/two_bot/writer.py": "8c747e9fecbf5518cb45c9aa1a5187831b0f0b211d3e61fbb04c3a19ce5eb6a3",
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "62be975f8b78384ad6d07d4574877f5e9738bc9ad6b012f4f7b71476cb03665f"
+  "source_sha256": "b0854f747a8197a6eb6501db703931b92a07cdb5145e021733a4b0955bc930a9"
 }

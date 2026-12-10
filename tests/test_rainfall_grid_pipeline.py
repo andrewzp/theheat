@@ -197,6 +197,12 @@ def test_actual_grid_through_real_writer_checks_save_and_fixture_x(monkeypatch, 
     assert "use the source_date_utc value in current_facts" in actual_prompt
     assert "The when and accumulation_end values mark midnight after that day" in actual_prompt
     assert "Leave that next-day date out of the copy" in actual_prompt
+    reference_line = next(line for line in request["messages"][0]["content"].splitlines()
+                          if line.startswith("observed_rainfall_compact_reference: "))
+    reference = json.loads(reference_line.split(": ", 1)[1])
+    assert "over one grid cell in Brazil in 24 hours on 15 Nov UTC" in reference["body"]
+    assert reference["body_scalars"] == len(reference["body"])
+    assert len(reference["body"] + "\n" + gpm_public_url()) <= 200
     [draft] = state["drafts"]
     assert draft["text"] == COPY + "\n" + gpm_public_url()
     assert len(draft["text"]) <= 200
@@ -209,6 +215,40 @@ def test_actual_grid_through_real_writer_checks_save_and_fixture_x(monkeypatch, 
     assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
     send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=4))
     assert transport.x_posts == [draft["text"]]
+
+
+@pytest.mark.parametrize("over_budget", [False, True])
+def test_writer_reply_from_a_request_with_a_fitting_reference(monkeypatch, ordinary_grid_world, over_budget):
+    from src.editorial.automatic_text import OVER_CAP
+
+    transport, state, _, models, _ = ordinary_grid_world
+    writer_reply = models.writer_json
+
+    def reply(request):
+        line = next(line for line in request["messages"][0]["content"].splitlines()
+                    if line.startswith("observed_rainfall_compact_reference: "))
+        reference = json.loads(line.split(": ", 1)[1])
+        if over_budget:
+            models.copy = COPY.replace(
+                "190.5 mm", "190.5 mm (about 7.5 inches)",
+            ).replace(
+                "in one grid cell", "over the entirety of one satellite 0.1-degree grid cell",
+            ).removesuffix(".") + ", not a gauge measurement."
+        else:
+            models.copy = reference["body"]
+        return writer_reply(request)
+
+    monkeypatch.setattr(models, "writer_json", reply)
+    assert collect(ordinary_grid_world) is state
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"]
+    [draft] = state["drafts"]
+    expected = models.copy + "\n" + gpm_public_url()
+    assert draft["text"] == expected
+    assert (len(expected) > 200) == over_budget
+    assert draft.get("automatic_text_hold") == (OVER_CAP if over_budget else None)
+    assert ("auto_approve_at" in draft) != over_budget
+    send(monkeypatch, ordinary_grid_world)
+    assert transport.x_posts == ([] if over_budget else [expected])
 
 
 def gpm_public_url():
