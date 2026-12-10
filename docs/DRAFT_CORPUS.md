@@ -131,6 +131,7 @@ same sentence as the 93. Third time this station was a candidate in 31 hours: he
 - Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
 - Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped. State
   gist touched 7.85 MB at Dec 10 08:18Z, the highest logged, with the size warning on every run.
+  `ROUTINE_BEACON` write blocked again (403 on the Actions variables path), 4th cycle.
 
 ---
 
