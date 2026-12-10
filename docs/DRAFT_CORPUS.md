@@ -11,6 +11,129 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-10 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 10 08:52Z, `_state_rev` 3767,
+`publication_control.enabled=true`). 2 pending. 1 fresh: Macau `satellite_precipitation_report`
+`draft_20261209_175346_79` (created Dec 9 17:53Z, ~21h, score 81 against 72). 1 carry-over, graded Dec 3 and
+not re-graded: Yakutsk/Newman `draft_20261203_150516_73` (B, ~168h).
+
+**Why this one stayed in pending:** the type is `armed_auto` with a 1-minute delay, but the draft carries
+`automatic_text_hold: automatic_text_over_200_scalars` and `approval_mode: manual`. Text plus link is 203
+scalars. It is three characters over the line and waits for a person.
+
+Four alert runs since the Dec 9 pull (Dec 9 17:51Z; Dec 10 02:59Z, 08:15Z, 08:49Z). Three writer attempts,
+three drafts: Macau held, two auto-posted within ~90s. The 08:49Z run promoted nothing.
+
+Auto-posted (not graded):
+- Yakutsk/Learmonth `observed_metar_contrast` (Dec 10 03:03Z, score 80 against 72): "Yakutsk Arpt, Russia:
+  −43°C; Learmonth Arpt, Australia: 37°C—an 80°C airport gap at 02:30 UTC, 10 Dec."
+- Shepherd Bay `observed_metar_gust` (Dec 10 08:19Z, score 81 against 72): "Shepherd Bay airport, Canada: an
+  85 mph (137 km/h) gust reported at 08:04 UTC, 10 Dec."
+
+Nothing killed with writer text.
+
+Held without writer text:
+- `precipitation_extreme`, `type_has_no_automatic_arming_route`: Macau again, as a 3-day total
+  (`gpm_precip_3d_...2026-12-08`, score 75 against 70), in four runs. Same cell, same rain, second type.
+- `triage_cap` (`global_cap=1`), both behind Macau at 17:51Z: Kayes/Yakutsk pair (80), Shepherd Bay gust (81).
+  Shepherd Bay then took the 08:15Z slot and posted.
+- `cyclone_land_threat`, `editorial_forecast_excluded`: Kaani, North Indian Ocean (70 against 70), two runs.
+  Forecast row, out of scope by design.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 87, 94, 95 and 95 rows in the four runs, scores
+  83–88. Utah and Colorado SNOTEL sites for the most part (Seeley Creek, Red Pine Ridge, Schofield Pass).
+- Warm anomaly over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`): Natchitoches #2 (75).
+  Fifth cycle. Four more sat one to three points under the gate.
+- `record`: Eden (74 against 72) held `autoship_source_stale`, third cycle for that reason.
+- `automatic_policy`: 10 FIRMS fire rows. `fire_footprint` source failed in all four runs.
+- No sea-ice, coastal or observed-cyclone candidate in the log. The log keeps 100 rows and `absolute_extreme`
+  alone nearly fills it, so earlier runs were read from gist history.
+
+**Grade distribution (1 fresh):** 0 A / 1 B (B-) / 0 C / 0 D-F. **A-rate: 0% (0/1).** Gap from bar: 50 pp. n=1.
+
+**Headline finding:** the first satellite-rain text to reach pending, after five killed ones, and the first
+with a place name instead of a coordinate pair. The number is large and the sentence spends itself qualifying
+it. One figure carries six hedges: "Near", "estimates", "~", "~", "water-equivalent", "one grid cell, not a
+city-wide total". The reader finishes knowing exactly what the number isn't. Nothing says what 263 mm in a day
+is for Macau in December, and the bundle has no comparator to say it with ("One completed day; no historical
+comparator").
+
+### B-range
+
+**[2] Macau, Macao — satellite_precipitation_report — score 81 — B-**
+> Near Macau, Macao: NASA IMERG satellite estimates ~263 mm (~10.4 in) of water-equivalent precipitation in the
+> 24 hours of 8 Dec UTC — one grid cell, not a city-wide total.
+
+- Violation: present in the data, not in the sentence. 263 mm in 24 hours is a serious day of rain anywhere.
+  The text gives no scale for it.
+- Benign: yes, to a fault. The register is a footnote.
+- Setup → punchline: setup only. The close is a disclaimer, the same subtype as Charleston's "preliminary NOAA
+  reading" (Nov 26) and The Battery's "(preliminary, NOAA)" (Nov 28).
+- Mechanic: none. Data delivery with caveats.
+- Wodehouse: not trying to be funny, which is right. It is trying to be safe, and it shows. Two tildes on one
+  measurement, on top of "estimates". "one grid cell, not a city-wide total" says the scope twice; the second
+  half is restate-padding. "Macau, Macao" is the bundle's `location` and `country` fields printed side by
+  side.
+- Forced versus free: the writer's own reasoning lists the required qualifiers as "estimate, satellite,
+  water-equivalent, one grid cell, UTC date". Those five stay. The second tilde, the restated scope, the
+  product name in the sentence and the label opener are the writer's.
+- What moved since Dec 6: the coordinates are gone. The bundle now names a place, so the mis-signed
+  "-5.05°N, -56.85°W" class can't recur on a text like this one. "(~10.4 in)" is right (10.35).
+- Why B- and not C+: the place is named, the figure is exact to the bundle (262.99 → 263), the date is a
+  completed day and nothing in it is wrong. Why not B: the METAR card earns its B by being short. This is the
+  same card at twice the length.
+
+### Observed (not graded)
+**Yakutsk/Learmonth (posted)** — the card: colon labels, "Arpt" ×2, unspaced em dash (every pair text since Nov 30),
+"airport gap", timestamp close. 80°C, the widest posted (was 77°C, Sarh/Mirny). First pair through fact-check
+since the three `invalid_claim_span` kills of Dec 8–9, so that fault is intermittent too. Yakutsk is back as
+the cold half after two Mirny posts; Russian Far East cold half 10/10 posted pairs. Learmonth was the warm half
+of the killed Mirny/Learmonth text ~25h earlier.
+
+**Shepherd Bay (posted)** — label opener, no close: 10/10 gust posts. **Leads with mph**, on a Canadian
+station: "an 85 mph (137 km/h) gust". The nine before it led with km/h (the first, Ushuaia, with knots). 137
+km/h is the strongest of the ten by a wide margin (94, 96, 94, 94, 98, 93, 98, 104, 94, 137), and it got the
+same sentence as the 93. Third time this station was a candidate in 31 hours: held on
+`awc_gust_bundle_changed` (Dec 9 01:51Z), capped behind Macau (17:51Z), posted (Dec 10 08:19Z).
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~168h (created Dec 3 15:05Z), strict stale, 6th cycle past the line. Still
+  pending at gist HEAD 08:52Z. Bot TTL was due ~15:05Z today, about when this pull ran.
+
+### Patterns
+1. **P_sat_rain +1 (3 cycles; first graded, first to reach pending).** Coordinates gone, fixed upstream by the
+   place name. Product name still in the sentence (6/6 texts). "water-equivalent precipitation" 4/4 since
+   Brazil. New on this text: double tilde, restated scope as the close, `location, country` label. The
+   qualifier load is also what put it over 200 scalars.
+2. **P_close +1 (graded; disclaimer subtype).** Third type to close on a caveat after the two coastal drafts.
+3. **P_event_sat +1 (20 cycles, weak).** Macau is in the log under two types for one rain event (the pending
+   1-day report and a 3-day `precipitation_extreme` row in four runs). Shepherd Bay was a candidate three
+   times before posting. Neither is a repeat on the timeline.
+4. **P_metar_card +1 (18 cycles, observational).** One pair post and one gust post on the card. The gust lead
+   unit, logged as fixed upstream on Nov 28, came back as mph once.
+5. **P_coastal_lead not seen.** No coastal candidate. Last Dec 8. 2nd cycle unseen and the first graded one;
+   no opportunity.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No stranded mechanic.
+   No A-grade mechanic to log.
+
+### Followups
+- Operator: Macau is pending and manual. It is ~21h old and reports "8 Dec UTC"; it crosses 48h at Dec 11
+  17:53Z. Approve or reject from the dashboard. If approved as written it posts the six-hedge version.
+- Operator: the Shepherd Bay post leads with mph on a Canadian station. One instance after nine km/h leads.
+  Logging only; the lead unit is set upstream of the prompt.
+- Operator: the pair type passed fact-check again (Yakutsk/Learmonth). The `\u0000`/`\u0087` span fault of
+  Dec 8–9 is intermittent, 3 kills then 1 pass. Still checker-side.
+- Operator: Yakutsk/Newman, if the TTL has not taken it, reject from the dashboard. Seventh ask.
+- Operator: `absolute_extreme` still has no arming route (95 rows a run, 83–88) and now crowds every other
+  suppression out of the 100-row log within one run.
+- Operator: `bundle_capture_too_large` (5th cycle), `autoship_source_stale` (3rd), `fire_footprint` failing
+  every run since Dec 9.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped. State
+  gist touched 7.85 MB at Dec 10 08:18Z, the highest logged, with the size warning on every run.
+
+---
+
 ## 2026-12-09 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 9 13:03Z, `_state_rev` 3750,
