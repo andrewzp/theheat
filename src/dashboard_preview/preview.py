@@ -15,6 +15,9 @@ from src.media.temperature_graphic_adapter import _StoredBundle, temperature_gra
 from src.media.viirs_map_graphic_adapter import PLATFORMS as VIIRS_PRODUCTS, viirs_map_graphic_spec
 from src.two_bot.types import StoryBundle
 
+from src.dashboard_preview.delivered_renderer import matches_delivered_descriptor
+from src.media import nino12_graphic_adapter as nino12
+
 MAX_RESPONSE = 1024 * 1024
 MEDIA_TEMPERATURE = "gist_temperature_comparator_v1"
 SHA = re.compile(r"[a-f0-9]{64}")
@@ -204,23 +207,33 @@ def delivered_snapshot(draft, receipt):
     the receipt's identity selects the snapshot, and nothing else qualifies.
     """
     if not (isinstance(receipt, dict) and receipt.get("phase") == "confirmed" and isinstance(receipt.get("tweet_id"), str)
-            and receipt["tweet_id"] and all(key in receipt for key in _IDENTITY)):
+            and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", receipt["tweet_id"])
+            and all(key in receipt for key in _IDENTITY)):
         return None
     candidates = [draft]
     history = draft.get("revision_history")
     for row in reversed(history if isinstance(history, list) else []):
         if not isinstance(row, dict) or not all(key in row for key in ("text", *_IDENTITY)):
             continue
-        snapshot = {key: value for key, value in deepcopy(draft).items() if key not in ("media_attachment", "revision_history")}
+        snapshot = {
+            key: value for key, value in deepcopy(draft).items()
+            if key not in ("media_attachment", "revision_history", "tweet_id")
+        }
         snapshot.update(text=row["text"], content_revision=row["content_revision"])
         snapshot["review_context"] = deepcopy(row.get("review_context"))
         if "media_attachment" in row:
             snapshot["media_attachment"] = deepcopy(row["media_attachment"])
+        if "tweet_id" in row:
+            snapshot["tweet_id"] = row["tweet_id"]
         candidates.append(snapshot)
     for candidate in candidates:
         try:
             if all(draft_identity(candidate)[key] == receipt[key] for key in _IDENTITY):
-                return candidate
+                event_id = candidate.get("event_id") or candidate.get("id")
+                if not isinstance(event_id, str) or not event_id:
+                    return None
+                resolved = {**candidate, "publish_outcome": "confirmed"}
+                return None if has_unresolved_publish(resolved, {"publish_ledger": {event_id: receipt}}) else candidate
         except (ValueError, TypeError):
             continue
     return None
@@ -236,6 +249,8 @@ def _delivered_store_backed(request, snapshot, attachment, receipt, *, policy_sh
     from src.media import gist_media
     bundle = deepcopy(snapshot["review_context"]["two_bot"]["bundle"])
     _retained_bundle_json(bundle)
+    if nino12.claims(snapshot, bundle):
+        raise PreviewError("graphic_unavailable")
     try:
         kind = gist_media.kind_of(attachment)
         if kind == gist_media.NWPS:
@@ -250,9 +265,9 @@ def _delivered_store_backed(request, snapshot, attachment, receipt, *, policy_sh
         if isinstance(code, str) and code.startswith("media_"):
             raise PreviewError("media_hold", code) from None
         raise
-    if prepared["descriptor"] != attachment:
+    if not matches_delivered_descriptor(attachment, prepared["descriptor"]):
         raise PreviewError("media_hold", "media_renderer_changed")
-    result = _store_backed_result(request, prepared, policy_sha, runtime_sha, bundle)
+    result = _store_backed_result(request, {**prepared, "descriptor": attachment}, policy_sha, runtime_sha, bundle)
     result.pop("posting_window")
     result["schema_version"] = 6
     result["delivered"] = {"tweet_id": receipt["tweet_id"], "text": snapshot["text"],
@@ -292,12 +307,18 @@ def _delivered_preview(request, *, policy_sha, runtime_sha, read_state, budget, 
         raise PreviewError("draft_unavailable")
     bundle = deepcopy(snapshot["review_context"]["two_bot"]["bundle"])
     _retained_bundle_json(bundle)
-    spec, source, context = qualified_spec(bundle, include_viirs=True, include_temperature=True, include_awc=True)
+    if nino12.claims(snapshot, bundle):
+        if attachment["kind"] != nino12.MEDIA_KIND or not nino12.caption_matches(snapshot, bundle):
+            raise PreviewError("graphic_unavailable")
+        spec = nino12.direct_graphic_spec(bundle)
+        source, context = nino12.SOURCE_LABEL, nino12.source_context(spec["evidence"])
+    else:
+        spec, source, context = qualified_spec(bundle, include_viirs=True, include_temperature=True, include_awc=True)
     budget.remaining()
     prepared = gist_media.prepare_media(bundle)
-    if prepared["descriptor"] != attachment:
+    if not matches_delivered_descriptor(attachment, prepared["descriptor"]):
         raise PreviewError("media_hold", "media_renderer_changed")
-    descriptor = prepared["descriptor"]
+    descriptor = attachment
     assert receipt is not None and spec is not None
     # Temperature's existing descriptor binds its PNG and one full alt text;
     # expose those exact fields in the delivered envelope without a new recipe.
@@ -340,6 +361,10 @@ def build_preview(request, *, policy_sha, runtime_sha, read_state, budget, synth
         draft = _selected(read_state(), request)
         original_status = draft["status"]
         bundle = deepcopy(draft["review_context"]["two_bot"]["bundle"])
+        nino12_chart = nino12.claims(draft, bundle)
+        if nino12_chart and (request.get("format") != "png" or "retained_input_sha256" in request
+                             or draft.get("type") != nino12.KIND or bundle.get("signal_kind") != nino12.KIND):
+            raise PreviewError("graphic_unavailable")
         if bundle.get("signal_kind") == "observed_metar_contrast" and request.get("format") != "png":
             raise PreviewError("graphic_unavailable")
         # Bound the full retained story before canonical hashing and validation.
@@ -364,9 +389,13 @@ def build_preview(request, *, policy_sha, runtime_sha, read_state, budget, synth
         else:
             if "retained_input_sha256" in request:
                 raise PreviewError("bad_request")
-            spec, source, context = qualified_spec(bundle, synthetic=synthetic, include_viirs=True,
-                                                  include_temperature=True, include_awc=True,
-                                                  nwps_source_capture=nwps_source_capture)
+            if nino12_chart:
+                spec = nino12.spec_for_saved_nomination(draft, synthetic=synthetic, policy_source_sha256=policy_sha)
+                source, context = nino12.SOURCE_LABEL, nino12.source_context(spec["evidence"])
+            else:
+                spec, source, context = qualified_spec(bundle, synthetic=synthetic, include_viirs=True,
+                                                      include_temperature=True, include_awc=True,
+                                                      nwps_source_capture=nwps_source_capture)
         budget.remaining()
         if river_attachment:
             prepared = gist_nwps_media.prepare(bundle, draft["review_context"], store)
@@ -388,6 +417,8 @@ def build_preview(request, *, policy_sha, runtime_sha, read_state, budget, synth
                 or _retained_bundle_json(current["review_context"]["two_bot"]["bundle"],
                                          code="stale_preview") != retained_bundle):
             raise PreviewError("stale_preview")
+        if nino12_chart:
+            nino12.spec_for_saved_nomination(current, synthetic=synthetic, policy_source_sha256=policy_sha)
         budget.remaining()
         if store_backed:
             result = _store_backed_result(request, prepared, policy_sha, runtime_sha, bundle)

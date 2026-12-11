@@ -95,7 +95,8 @@ test("the route schedules a model-reviewed draft at the cap but refuses one char
     const manual = await post(request(current(), "approve"))
     assert.equal(manual.status, 200) // The cap never applies to ordinary manual approval.
     assert.equal(dispatches.length, 1)
-    assert.equal(dispatches[0].inputs.tweet_text, OVER)
+    assert.equal(dispatches[0].inputs.text_source, "state")
+    assert.equal(Object.hasOwn(dispatches[0].inputs, "tweet_text"), false)
   })
 })
 

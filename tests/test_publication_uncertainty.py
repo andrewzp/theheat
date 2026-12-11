@@ -8,7 +8,7 @@ import subprocess
 import pytest
 
 from src.editorial.revisions import has_unresolved_publish
-from src.state import _merge_publish_ledger
+from src.state import _expected_draft_matches, _merge_publish_ledger
 
 
 FIXTURE_PATH = Path(__file__).parent / "fixtures/publication_uncertainty_contract.json"
@@ -20,11 +20,24 @@ DRAFT = {"id": "draft", "event_id": "event", "text": "Current reviewed text.", "
 @pytest.mark.parametrize("case", CASES, ids=lambda case: case["name"])
 @pytest.mark.parametrize("outcome", [None, "not_sent", "confirmed", "unknown"])
 def test_shared_uncertainty_gate_never_uses_draft_outcome_to_clear_conflicts(case, outcome):
-    draft = {**DRAFT, **({"publish_outcome": outcome} if outcome else {})}
-    state = {"publish_ledger": {"event": case["row"]} if "row" in case else {}}
+    draft = {**DRAFT, **case.get("draft", {}), **({"publish_outcome": outcome} if outcome else {})}
+    state = {"publish_ledger": case.get("ledger", {"event": case["row"]} if "row" in case else {}),
+             "posted_events": case.get("posted_events", [])}
     original = deepcopy([draft, state])
     assert has_unresolved_publish(draft, state) is (case["unresolved"] or outcome == "unknown")
     assert [draft, state] == original
+
+
+@pytest.mark.parametrize("added", [
+    {"publish_ledger": {"draft": {"phase": "submitted"}}},
+    {"publish_ledger": {" event ": {"phase": "unknown"}}},
+    {"posted_events": ["event"]},
+], ids=["draft-id", "untrimmed-event-id", "posted-marker"])
+def test_last_state_read_holds_new_publication_evidence(added):
+    earlier = {"drafts": [DRAFT], "publish_ledger": {}}
+    assert _expected_draft_matches(earlier, deepcopy(DRAFT), None)
+    changed = {**earlier, **added}
+    assert not _expected_draft_matches(changed, deepcopy(DRAFT), None)
 
 
 def malformed_subtrees(row):

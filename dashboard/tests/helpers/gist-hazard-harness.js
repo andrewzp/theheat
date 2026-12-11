@@ -17,14 +17,23 @@ export const FAMILIES = (process.env.THEHEAT_GIST_HAZARD_FAMILIES || "pm25,modis
 const root = path.resolve(new URL("../../..", import.meta.url).pathname)
 const python = process.env.THEHEAT_TEST_PYTHON || "python3"
 const digest = bytes => createHash("sha256").update(bytes).digest("hex")
-const trap = "import json,sys,socket\nsocket.socket.connect=lambda *a,**k: (_ for _ in ()).throw(AssertionError('external connection trapped'))\n"
+const trap = "import json,sys,socket,os\nsocket.socket.connect=lambda *a,**k: (_ for _ in ()).throw(AssertionError('external connection trapped'))\n"
 const fixtureCode = trap + `
 value=json.load(sys.stdin)
 if value['family'] in ('crw','crw_collected','radar','cone'):
     from tests.gist_store_helpers import CLOCKS, saved_state
+elif value['family'] == 'nino12':
+    from tests.test_nino12_workbench_preview import saved_nomination
+    from tests.test_nino12_observed_report import NOW
+    os.environ['THEHEAT_OBSERVED_WEATHER_ONLY'] = '1'
+    state = saved_nomination()
+    state['drafts'][0].update(id='invented-nino12', created_at=NOW.isoformat())
+    state.update(publish_ledger={}, errors=[], run_history=[value['runtime']])
+    CLOCKS = {'nino12': ('2026-12-03T12:31:00Z', '2027-01-01T00:01:00Z')}
 else:
     from tests.gist_hazard_helpers import CLOCKS, saved_state
-state=saved_state(value['family'],runtime=value['runtime'])
+if value['family'] != 'nino12':
+    state=saved_state(value['family'],runtime=value['runtime'])
 print(json.dumps(dict(raw_state=json.dumps(state,ensure_ascii=False),clocks=CLOCKS[value['family']],
   raw_bundle=json.dumps(state['drafts'][0]['review_context']['two_bot']['bundle'],ensure_ascii=False))))
 `

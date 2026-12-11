@@ -57,7 +57,7 @@ for (const family of FAMILIES) {
       assert.equal(approvalIsCurrent(saved, "manual", policy), true)
       assert.deepEqual(saved.media_attachment, preview.media_descriptor)
       assert.equal(t.dispatches.length, 1)
-      assert.deepEqual(t.dispatches[0].inputs, { mode: "manual_tweet", tweet_text: original.text, draft_id: original.id, publish_intent_id: saved.publish_intent_id })
+      assert.deepEqual(t.dispatches[0].inputs, { mode: "manual_tweet", text_source: "state", draft_id: original.id, publish_intent_id: saved.publish_intent_id })
       assert.equal((await t.post(body(saved, "approve"))).status, 409); assert.equal(t.dispatches.length, 1)
       assert.deepEqual(t.state().unrelated, { preserve: true })
     })

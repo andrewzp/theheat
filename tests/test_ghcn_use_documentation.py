@@ -37,9 +37,9 @@ HISTORICAL_HASHES = (
 )
 
 
-def test_default_v9_adds_only_three_partial_use_facts_to_the_existing_inventory():
+def test_v9_adds_only_three_partial_use_facts_to_the_existing_inventory():
     previous = products.product_contract_document(schema=V8)
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=V9)
     assert current["schema"] == V9
     old, new = by_id(previous), by_id(current)
     assert set(old) == set(new)

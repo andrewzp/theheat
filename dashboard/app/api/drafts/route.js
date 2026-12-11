@@ -9,7 +9,8 @@ import { nwsSourceTiming } from "../../../lib/nws-source-timing.js"
 import { confirmDraftDecision } from "../../../lib/draft-decision-confirm.js"
 import { DRAFT_ACTIONS as ACTIONS, applyBulkReject, applyDraftAction, assertExpected, assertMutable, bulkRejectSelected, fail, validIdentity } from "../../../lib/draft-operations.js"
 import { submitDraftUpdates, submittedResponse } from "../../../lib/gist-route-submit.js"
-import { publicationAttempt } from "../../../lib/publication-recovery.js"
+import { publicationAttempt } from "../../../lib/publication-attempt.js"
+import { senderDispatchInputs } from "../../../lib/gist-sender-outbox.js"
 import {
   approvalIsCurrent,
   draftIdentity,
@@ -174,12 +175,7 @@ export async function POST(request) {
       res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/bot.yml/dispatches`, {
         method: "POST",
         headers: { ...githubHeaders(), "Content-Type": "application/json" },
-        body: JSON.stringify({ ref: "main", inputs: {
-          mode: "manual_tweet",
-          tweet_text: updatedDraft.text,
-          draft_id: updatedDraft.id,
-          publish_intent_id: publishIntentId,
-        } }),
+        body: JSON.stringify({ ref: "main", inputs: senderDispatchInputs(updatedDraft, { publish_intent_id: publishIntentId }) }),
       })
     } catch {
       // The request may have reached GitHub. Keep its exact approval/intent;
@@ -188,7 +184,6 @@ export async function POST(request) {
     }
     if (res.ok || res.status === 204) return Response.json({ ok: true, action: "approved", draft: projection(updatedDraft, updatedState, null, updatedReport) })
 
-    const errorText = await res.text()
     // A failed old dispatch must never roll back a newer edit or approval.
     let rollbackSkipped = false
     try {
@@ -203,7 +198,7 @@ export async function POST(request) {
       if (rollbackError.status === 409 || rollbackError.statusCode === 409) rollbackSkipped = true
       else throw rollbackError
     }
-    return Response.json({ error: `Failed to trigger workflow: ${res.status} ${errorText}`, rollbackSkipped }, { status: 500 })
+    return Response.json({ error: `Failed to trigger workflow: ${res.status}`, rollbackSkipped }, { status: 500 })
   } catch (failure) {
     const invalidData = /^(Invalid (?:draft text|content revision|decision revision|Unicode)|Draft text must|Revision evidence must)/.test(failure.message)
     return Response.json({ error: failure.message, code: failure.code || (invalidData ? "invalid_draft_data" : undefined), ...(action === "bulk_reject_below" ? { changedIds, count: changedIds.length } : {}) }, { status: failure.status || failure.statusCode || (invalidData ? 422 : 500) })

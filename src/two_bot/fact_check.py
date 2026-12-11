@@ -266,6 +266,10 @@ def local_rejection(
         failures.extend(scientific_claim_failures(tweet, bundle))
         if isinstance(tweet, str):
             failures.extend(temperature_claim_failures(tweet, bundle))
+            from src.data.nino12_monthly_contract import COPY_HOLD, expected_copy, is_nino12
+
+            if is_nino12(bundle) and expected_copy(bundle) != tweet:
+                failures.append(COPY_HOLD)
             from src.data.rainfall_supply import rainfall_claim_failures
             from src.two_bot.intern.nwps_forecast import forecast_text_hold, is_nwps_forecast
             failures.extend(rainfall_claim_failures(tweet, bundle))

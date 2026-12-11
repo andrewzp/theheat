@@ -1,6 +1,8 @@
 // Browser-only presentation contract. Source qualification stays in Python.
 import { EDITORIAL_POLICY_MANIFEST } from "./editorial-policy-manifest.js"
 import { hasReadableGHCNMarker, readableGHCNWarrantForDisplay } from "./ghcn-readable-warrant.js"
+import deliveredRendererProfiles from "./delivered-renderer-profiles.json" with { type: "json" }
+import { NINO12, NINO12_FAMILY, NINO12_PRODUCT } from "./nino12-graphic.js"
 const SHA = /^[a-f0-9]{64}$/
 const isSHA = value => typeof value === "string" && SHA.test(value)
 const LIMIT = 1024 * 1024
@@ -163,6 +165,8 @@ export function temperaturePreviewSourceStatus(draft) {
 }
 
 const templates = {
+  nino12_monthly_comparator: { version: "nino12-monthly-bars-1", source: "NOAA CPC · monthly OISST v2.1",
+    adapter: "src/media/nino12_graphic_adapter.py", context: "nino12_monthly_comparator" },
   awc_airport_temperature_pair: { version: "p31-awc-airport-pair-2", source: "NOAA Aviation Weather Center",
     adapter: "src/media/awc_graphic_adapter.py", context: "awc_airport_pair" },
   nwps_river_forecast: { version: "p31-nwps-river-2", source: "NOAA/NWS National Water Prediction Service",
@@ -205,6 +209,20 @@ function utcTimestamp(value) {
 function sourceContext(value, template) {
   const context = value.source_context
   if (context?.kind !== template.context) return false
+  if (template.context === "nino12_monthly_comparator") {
+    const month = key => typeof context[key] === "string" && calendarDate(context[key] + "-01")
+    if (!month("current_month") || !month("previous_month")) return false
+    const following = new Date(`${context.current_month}-01T00:00:00Z`)
+    following.setUTCMonth(following.getUTCMonth() + 1)
+    return exactKeys(context, ["kind", "table_sha256", "current_month", "previous_month", "first_month",
+      "current_departure_c", "previous_departure_c", "captured_at"])
+      && isSHA(context.table_sha256) && context.first_month === "1982-01"
+      && context.first_month <= context.previous_month && context.previous_month < context.current_month
+      && utcTimestamp(context.captured_at) && context.captured_at.slice(0, 7) === following.toISOString().slice(0, 7)
+      && [context.current_departure_c, context.previous_departure_c].every(Number.isFinite)
+      && context.current_departure_c > 0 && context.current_departure_c <= 15
+      && -15 <= context.previous_departure_c && context.previous_departure_c < context.current_departure_c
+  }
   if (template.context === "awc_airport_pair") {
     const label = (value, max) => typeof value === "string" && value.length > 0 && value.length <= max && value.isWellFormed()
     return exactKeys(context, ["kind", "observed_at", "retrieved_at", "difference_c", "points"])
@@ -299,6 +317,7 @@ const pin = (files, path) => files?.[path] ?? EDITORIAL_POLICY_MANIFEST.files[pa
 const HAZARD_FILES = ["src/media/gist_media.py", "src/media/gist_hazard_media.py", "src/media/canonical_png.py", "src/media/fonts/DejaVuSansMono.ttf",
   "src/media/evidence_graphic.py", "src/media/temperature_graphic_adapter.py"]
 const HAZARD_MEDIA = {
+  [NINO12]: NINO12_FAMILY,
   gist_awc_observed_pair_v1: { template: "awc_airport_temperature_pair", templateVersion: "p31-awc-airport-pair-2",
     adapterVersion: "p31-awc-observed-pair-2", derivation: "awc_pair_delivery_v2",
     files: ["src/media/gist_media.py", "src/media/gist_hazard_media.py", "src/media/canonical_png.py", "src/media/fonts/DejaVuSansMono.ttf",
@@ -402,7 +421,18 @@ function postingWindow(value) {
         && typeof value.reason === "string" && value.reason.length > 0 && value.reason.length <= 200)
 }
 
-async function validateHazardPNGResponse(value, request, manifest) {
+function rendererFilesMatch(saved, active, kind, delivered) {
+  const paths = Object.keys(active)
+  if (!exactKeys(saved, paths) || !paths.every(path => isSHA(active[path]))) return false
+  if (paths.every(path => saved[path] === active[path])) return true
+  if (!delivered) return false
+  return deliveredRendererProfiles.profiles.some(profile => profile.kinds.includes(kind) && paths.every(path => {
+    if (!Object.hasOwn(profile.files, path)) return saved[path] === active[path]
+    return active[path] === deliveredRendererProfiles.current[path] && saved[path] === profile.files[path]
+  }))
+}
+
+async function validateHazardPNGResponse(value, request, manifest, delivered = false) {
   const descriptor = value?.media_descriptor, family = HAZARD_MEDIA[value?.media_kind]
   const template = family ? templates[family.template] : null
   const r = descriptor?.renderer, d = descriptor?.description, image = descriptor?.image, files = manifest?.identity?.files
@@ -429,10 +459,8 @@ async function validateHazardPNGResponse(value, request, manifest) {
       || r.version !== (family.rendererVersion ?? "gist-hazard-png-2") || r.pillow !== "12.2.0" || r.layout !== "basic" || r.width !== 1200 || r.height !== 1500
       || r.png_codec !== PNG_CODEC
       // Native families pin only the sealed runtime; the store-backed CRW family may use the policy manifest.
-      || !exactKeys(r.files, family.files) || !family.files.every(path => {
-        const expected = family.rendererVersion ? pin(files, path) : files?.[path]
-        return isSHA(expected) && r.files[path] === expected
-      })
+      || !rendererFilesMatch(r.files, Object.fromEntries(family.files.map(path =>
+        [path, family.rendererVersion ? pin(files, path) : files?.[path]])), value.media_kind, delivered)
       || !exactKeys(image, ["mime_type", "png_sha256", "byte_count", "width", "height", "mode"])
       || image.png_sha256 !== value.png_sha256 || !isSHA(value.png_sha256)
       || !exactKeys(d, ["derivation", "delivery_text", "delivery_sha256", "delivery_scalars", "delivery_bytes", "full_sha256", "full_bytes"])
@@ -440,6 +468,11 @@ async function validateHazardPNGResponse(value, request, manifest) {
       || d.delivery_scalars !== [...value.delivery_text].length || d.delivery_bytes !== encoder.encode(value.delivery_text).length
       || d.full_bytes !== encoder.encode(value.expanded_description).length) throw new Error("invalid preview")
   const bytes = pngBytes(value.png_base64)
+  if (value.media_kind === NINO12 && (
+      descriptor.source?.source_product !== NINO12_PRODUCT
+      || descriptor.source?.evidence_sha256 !== await typedFingerprint(value.source_context)
+      || descriptor.source?.table_sha256 !== value.source_context.table_sha256
+      || descriptor.source?.captured_at !== value.source_context.captured_at)) throw new Error("invalid preview")
   if (value.media_kind === "gist_awc_observed_pair_v1" && (
       descriptor.source?.points_sha256 !== await typedFingerprint(value.source_context.points)
       || descriptor.source?.observed_at !== value.source_context.observed_at
@@ -467,7 +500,7 @@ function inspection(value, product) {
     && value.required_attestations.every(row => exactKeys(row, ["name", "text"]) && text(row.text, 300))
 }
 
-async function validatePublishedResponse(value, request, manifest) {
+async function validatePublishedResponse(value, request, manifest, delivered = false) {
   const descriptor = value?.media_descriptor, product = PUBLISHED[descriptor?.product]
   const a = descriptor?.asset, c = descriptor?.converter, d = descriptor?.description, files = manifest?.identity?.files
   if (!product || !exactKeys(value, publishedKeys) || value.schema_version !== 5 || value.draft_id !== request.draft_id
@@ -486,7 +519,8 @@ async function validatePublishedResponse(value, request, manifest) {
       || a.width < 1 || a.width > 2400 || a.height < 1 || a.height > 2400
       || !exactKeys(c, ["version", "method", "png_codec", "pillow", "files"]) || c.version !== "gist-published-png-1"
       || c.method !== "decode_rgba_canonical_png_v1" || c.png_codec !== PNG_CODEC || c.pillow !== "12.2.0"
-      || !exactKeys(c.files, PUBLISHED_FILES) || !PUBLISHED_FILES.every(path => isSHA(pin(files, path)) && c.files[path] === pin(files, path))
+      || !rendererFilesMatch(c.files, Object.fromEntries(PUBLISHED_FILES.map(path => [path, pin(files, path)])),
+        value.media_kind, delivered)
       || canonical(descriptor.attestations) !== canonical({ version: 1, required: product.attestations })
       || !exactKeys(d, ["derivation", "delivery_text", "delivery_sha256", "delivery_scalars", "delivery_bytes", "full_sha256", "full_bytes"])
       || d.derivation !== product.derivation || d.delivery_text !== value.delivery_text || !text(value.delivery_text, 1000)
@@ -523,7 +557,7 @@ async function validateDeliveredResponse(value, request, manifest) {
   if (published) {
     if (!isSHA(descriptor?.asset?.manifest_sha256)) throw new Error("invalid preview")
     await validatePublishedResponse({ ...rest, schema_version: 5, posting_window: window },
-      { ...request, retained_input_sha256: descriptor.asset.manifest_sha256 }, manifest)
+      { ...request, retained_input_sha256: descriptor.asset.manifest_sha256 }, manifest, true)
     return value
   }
   if (value.media_kind === "gist_temperature_comparator_v1") {
@@ -533,11 +567,11 @@ async function validateDeliveredResponse(value, request, manifest) {
     return value
   }
   if (value.media_kind === "gist_nwps_forecast_v1") {
-    await validateRiverAttachmentResponse({ ...rest, schema_version: 4, posting_window: window }, request, manifest)
+    await validateRiverAttachmentResponse({ ...rest, schema_version: 4, posting_window: window }, request, manifest, true)
     return value
   }
   const retained = HAZARD_MEDIA[value?.media_kind]?.rendererVersion ? { retained_input_sha256: descriptor?.source?.packet_artifact_sha256 } : {}
-  await validateHazardPNGResponse({ ...rest, schema_version: 4, posting_window: window }, { ...request, ...retained }, manifest)
+  await validateHazardPNGResponse({ ...rest, schema_version: 4, posting_window: window }, { ...request, ...retained }, manifest, true)
   return value
 }
 
@@ -574,30 +608,35 @@ async function validatePNGResponse(value, request, manifest) {
   return value
 }
 
-function validRiverBinding(binding, files) {
+function validRiverBinding(binding, files, delivered = false) {
   return exactKeys(binding, ["template", "template_version", "renderer_version", "source_evidence_sha256",
     "source_context_sha256", "png_sha256", "alt_sha256", "renderer_sha256", "canvas_sha256", "codec_sha256", "font_sha256"])
     && binding.template === "nwps_river_forecast" && binding.template_version === templates.nwps_river_forecast.version
     && binding.renderer_version === "p31-nwps-png-1"
     && Object.entries(binding).filter(([k]) => k.endsWith("sha256")).every(([, v]) => isSHA(v))
     && binding.renderer_sha256 === files["src/media/nwps_forecast_png.py"]
-    && binding.canvas_sha256 === files["src/media/gist_hazard_media.py"]
+    && rendererFilesMatch({ "src/media/gist_hazard_media.py": binding.canvas_sha256 },
+      { "src/media/gist_hazard_media.py": files["src/media/gist_hazard_media.py"] }, "gist_nwps_forecast_v1", delivered)
     && binding.codec_sha256 === files["src/media/canonical_png.py"]
     && binding.font_sha256 === files["src/media/fonts/DejaVuSansMono.ttf"]
 }
 
 export function validRiverMediaShape(descriptor, manifest) {
+  return riverMediaShape(descriptor, manifest, false)
+}
+
+function riverMediaShape(descriptor, manifest, delivered) {
   const ref = descriptor?.reference
   return exactKeys(descriptor, ["kind", "schema_version", "reference", "binding", "series_sha256", "alt_text", "byte_count"])
     && descriptor.kind === "gist_nwps_forecast_v1" && descriptor.schema_version === 1
     && exactKeys(ref, ["schema_version", "artifact_sha256", "capture_sha256", "bundle_sha256"])
     && ref.schema_version === 1 && [ref.artifact_sha256, ref.capture_sha256, ref.bundle_sha256, descriptor.series_sha256].every(isSHA)
-    && validRiverBinding(descriptor.binding, manifest.identity.files)
+    && validRiverBinding(descriptor.binding, manifest.identity.files, delivered)
     && text(descriptor.alt_text, 1000) && encoder.encode(descriptor.alt_text).length <= 1000
     && Number.isSafeInteger(descriptor.byte_count) && descriptor.byte_count > 0 && descriptor.byte_count <= 750000
 }
 
-async function validateRiverFrame(value, request, manifest, binding, altText) {
+async function validateRiverFrame(value, request, manifest, binding, altText, delivered = false) {
   const template = templates.nwps_river_forecast
   if (value.draft_id !== request.draft_id
       || canonical(value.revision_identity) !== canonical(request.expected_revision)
@@ -607,7 +646,7 @@ async function validateRiverFrame(value, request, manifest, binding, altText) {
       || value.width !== 1200 || value.height !== 1500 || value.source !== template.source
       || !sourceContext(value, template)
       || ![value.title, altText, value.scope].every(field => text(field, 10000))
-      || !validRiverBinding(binding, manifest.identity.files)
+      || !validRiverBinding(binding, manifest.identity.files, delivered)
       || await digest(JSON.stringify(bindingPayload(value.source_context))) !== binding.source_context_sha256
       || await digest(altText) !== binding.alt_sha256) throw new Error("invalid preview")
   const png = pngBytes(value.png_base64)
@@ -625,14 +664,14 @@ async function validateRiverPNGResponse(value, request, manifest) {
   return value
 }
 
-async function validateRiverAttachmentResponse(value, request, manifest) {
+async function validateRiverAttachmentResponse(value, request, manifest, delivered = false) {
   const descriptor = value?.media_descriptor
   if (!exactKeys(value, hazardKeys) || value.schema_version !== 4 || Object.hasOwn(request, "retained_input_sha256")
-      || value.media_kind !== "gist_nwps_forecast_v1" || !validRiverMediaShape(descriptor, manifest)
+      || value.media_kind !== "gist_nwps_forecast_v1" || !riverMediaShape(descriptor, manifest, delivered)
       || value.png_sha256 !== descriptor.binding.png_sha256 || value.delivery_text !== descriptor.alt_text
       || value.expanded_description !== descriptor.alt_text || !postingWindow(value.posting_window)
       || await typedFingerprint(descriptor) !== value.media_descriptor_sha256
-      || await validateRiverFrame(value, request, manifest, descriptor.binding, descriptor.alt_text) !== descriptor.byte_count)
+      || await validateRiverFrame(value, request, manifest, descriptor.binding, descriptor.alt_text, delivered) !== descriptor.byte_count)
     throw new Error("invalid preview")
   return value
 }

@@ -907,6 +907,7 @@ def _drain_and_write_triage_queue(
     funnel_sink: dict | None = None,
     generation_client=None,
     candidate_budget: CandidateBudget | None = None,
+    maintain_pending: bool = True,
 ) -> int:
     """Drain the triage queue and call _try_two_bot_draft() for each survivor.
 
@@ -948,7 +949,7 @@ def _drain_and_write_triage_queue(
 
     triage_enabled = _triage_enabled()
     refill_enabled = _caps.refill_enabled()
-    if triage_enabled or refill_enabled:
+    if maintain_pending and (triage_enabled or refill_enabled):
         # Airport source windows are hours, not the generic pending TTL's days.
         # Retire only intact, unattempted expired pairs before the type cap.
         try:

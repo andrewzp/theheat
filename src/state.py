@@ -29,7 +29,7 @@ from src.two_bot.json_utils import json_default
 from src.two_bot.usage_observations import merge_observations
 from src.editorial.publication import automatic_approval_allowed, merge_publication_control
 from src.data.temperature_history import merge_temperature_history
-from src.editorial.revisions import decision_revision, draft_identity, fingerprint, merge_passive_maps, passive_comparison_value, normalize_passive_snapshots
+from src.editorial.revisions import decision_revision, draft_identity, fingerprint, has_unresolved_publish, merge_passive_maps, passive_comparison_value, normalize_passive_snapshots
 
 GIST_ID = os.environ.get("GIST_ID", "")
 GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN", "")
@@ -1918,10 +1918,12 @@ def _expected_draft_matches(current: BotState | dict, expected: dict | None, exp
     if (expected.get("approval_binding") or {}).get("mode") == "auto" and not automatic_approval_allowed(expected, current):
         return False
     draft = next((row for row in current.get("drafts", []) if row.get("id") == expected.get("id")), None)
-    event_id = str(expected.get("event_id") or expected.get("id") or "")
+    event_id = str(expected.get("event_id") or expected.get("id") or "").strip()
     ledger_row = current.get("publish_ledger", {}).get(event_id)
     return (
         draft is not None
+        and event_id not in (current.get("posted_events") or [])
+        and not has_unresolved_publish(draft, current)
         and fingerprint(_passive_guard_payload(draft)) == fingerprint(_passive_guard_payload(json.loads(json.dumps(expected, default=json_default))))
         and fingerprint(_passive_guard_payload(ledger_row)) == fingerprint(_passive_guard_payload(expected_publish_ledger))
     )

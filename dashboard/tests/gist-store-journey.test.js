@@ -167,7 +167,7 @@ test("owned retained-asset preview, inspection, attach, attested review, approva
           assert.equal((await act(page.getByRole("button", { name: "Approve + Post", exact: true }))).ok, true)
           const approved = await saved(id), dispatches = (await control()).dispatches
           assert.equal(approved.status, "approved"); assert.equal(dispatches.length, 1)
-          assert.deepEqual(dispatches[0].inputs, { mode: "manual_tweet", tweet_text: reviewed.text, draft_id: id, publish_intent_id: approved.publish_intent_id })
+          assert.deepEqual(dispatches[0].inputs, { mode: "manual_tweet", text_source: "state", draft_id: id, publish_intent_id: approved.publish_intent_id })
           result.expired_approval_refused = true; result.approved_dispatches = 1
         } else if (family === "crw_collected") {
           // Any other valid packet is a named hold with no write; then the attached graphic is removed.

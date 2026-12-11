@@ -1,5 +1,6 @@
 "use client"
 
+import { claimsNOAARecord, noaaCaptionMatches, NINO12_TEMPLATE } from "../../lib/nino12-graphic.js"
 import React, { useEffect, useRef, useState } from "react"
 import manifest from "../../lib/graphic-runtime-manifest.json" with { type: "json" }
 import { createGraphicPreviewController, firePreviewSourceStatus, graphicRequest, graphicRequestKey, hot10PreviewSourceStatus,
@@ -98,6 +99,8 @@ export function GraphicPreviewFigure({ value, url, originalURL = null }) {
   const timing = context.kind === "hot10_bulletin" ? `${localDays(context.local_days)} · forecast daily highs`
     : context.kind === "awc_airport_pair"
     ? `${context.observed_at.slice(0, 16).replace("T", " ")} UTC · two observed airport reports`
+    : context.kind === NINO12_TEMPLATE
+    ? `Monthly archive · NOAA table saved ${context.captured_at.slice(0, 10)} UTC`
     : context.kind === "nwps_forecast_points"
     ? `Gauge ${context.gauge} · forecast issued ${context.issued_at} · ${context.point_count} supplied points in feet`
     : context.kind === "crw_product_day"
@@ -114,6 +117,7 @@ export function GraphicPreviewFigure({ value, url, originalURL = null }) {
       h("strong", null, value.title),
       h("p", { className: "graphic-kind" }, context.kind === "hot10_bulletin" ? "Forecast departure table (sampled cities)"
         : context.kind === "awc_airport_pair" ? "Observed airport temperature comparison (two points, not a global ranking)"
+        : context.kind === NINO12_TEMPLATE ? "Monthly ocean-temperature comparison"
         : context.kind === "crw_product_day" ? "Satellite-analysis anomaly chart (sampled cells, not a continuous surface)"
         : context.kind === "nwps_forecast_points" ? "Saved river-stage forecast"
         : context.kind === "pm25_forecast_day" ? "Model forecast chart"
@@ -313,6 +317,7 @@ function SavedPreview({ request, family, fireSource, draft, onAction, storeFamil
         RETAINED_INPUT_REFUSALS[RETAINED_INPUT_REFUSAL_CODE(retainedInput)])),
     h("p", null, storeFamily ? STORE_LABELS[storeFamily][1] : draft.type === "air_quality_hazard"
       ? "Build a chart from the saved PM2.5 model forecast. No new source fetch or AI generation."
+      : family === "nino12" ? "Compare the new and previous monthly records in the saved NOAA table."
       : family === "awc" ? "Build a colour comparison of the two saved airport observations. No new source fetch or AI generation."
       : family === "hot10" ? "Build the ten-row table from the saved qualified Hot 10 bulletin. No new source fetch, re-ranking or AI generation."
       : family === "temperature" ? "Compare the saved observed station reading with its qualified archive samples. No new source fetch or AI generation."
@@ -343,6 +348,7 @@ function SavedPreview({ request, family, fireSource, draft, onAction, storeFamil
 // Families with a complete reviewed Gist post-image path. Python independently
 // qualifies every retained row; this only chooses which request to offer.
 function postImageFamily(draft) {
+  if (claimsNOAARecord(draft)) return noaaCaptionMatches(draft) ? "nino12" : null
   const store = storeFamilyFor(draft)
   if (store) return store
   if (draft?.type === "observed_metar_contrast") return "awc"
@@ -369,7 +375,7 @@ export function GraphicRequirement({ family, draft, mediaStore = null }) {
 export function GraphicPreview({ draft, editing = false, updating = false, onAction, mediaStore = null }) {
   const family = postImageFamily(draft)
   const present = Object.hasOwn(draft ?? {}, "media_attachment")
-  const storeFamily = storeFamilyFor(draft)
+  const storeFamily = claimsNOAARecord(draft) ? null : storeFamilyFor(draft)
   const riverSource = riverPreviewSourceStatus(draft)
   if (!["fire", "air_quality_hazard"].includes(draft?.type) && !family && riverSource === "unsupported") {
     // A present attachment on a draft without a reviewed image path stays removable.

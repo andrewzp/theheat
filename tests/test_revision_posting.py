@@ -341,6 +341,58 @@ def test_attempt_conflict_blocks_even_when_top_receipt_matches(external):
     external[1].assert_not_called()
 
 
+@pytest.mark.parametrize("path", ["manual", "auto", "queued_manual", "due"])
+@pytest.mark.parametrize("evidence", ["nested", "draft_only", "draft_with_not_sent", "alias_unknown", "alias_confirmed"])
+def test_retained_receipt_blocks_real_sender(external, monkeypatch, path, evidence):
+    draft = _draft("auto" if path in ("auto", "due") else "manual")
+    state = _state(draft)
+    receipt = {**draft_identity(draft), "phase": "confirmed", "tweet_id": "already_on_x"}
+    ledger = state["publish_ledger"]
+    if evidence == "nested":
+        ledger[draft["event_id"]] = {"phase": "not_sent", "attempt_conflicts": [receipt]}
+    elif evidence == "alias_unknown":
+        ledger[draft["id"]] = {"phase": "unknown", "intent_id": "prior_attempt"}
+    elif evidence == "alias_confirmed":
+        ledger[draft["id"]] = receipt
+    else:
+        draft["tweet_id"] = receipt["tweet_id"]
+        if evidence == "draft_with_not_sent":
+            ledger[draft["event_id"]] = {"phase": "not_sent"}
+    original = deepcopy(ledger)
+
+    if path == "queued_manual":
+        monkeypatch.setenv("DRAFT_ID", draft["id"])
+        monkeypatch.setenv("PUBLISH_INTENT_ID", draft["publish_intent_id"])
+        monkeypatch.setenv("THEHEAT_SENDER_TEXT_SOURCE", "state")
+        posting.run_manual_tweet(state)
+    elif path == "due":
+        posting.process_due_drafts(state)
+    else:
+        assert posting.post_approved(draft, state) == "failed"
+
+    external[1].assert_not_called()
+    external[0].write_state.assert_not_called()
+    posting.run_safety_pipeline.assert_not_called()
+    assert state["publish_ledger"] == original
+    assert draft.get("status") != "posted"
+
+
+def test_distinct_confirmed_ids_do_not_repair_an_interrupted_draft(external):
+    draft = _draft("auto")
+    draft.update(publish_outcome="submitted", autoship_attempted=True)
+    state = _state(draft)
+    receipt = {**draft_identity(draft), "phase": "confirmed", "tweet_id": "one_receipt"}
+    receipt["attempt_conflicts"] = [{**receipt, "tweet_id": "another_receipt"}]
+    state["publish_ledger"][draft["event_id"]] = deepcopy(receipt)
+
+    posting.process_due_drafts(state)
+
+    external[1].assert_not_called()
+    assert draft["publish_outcome"] == "submitted"
+    assert draft.get("status") != "posted"
+    assert state["publish_ledger"][draft["event_id"]] == receipt
+
+
 @pytest.mark.parametrize("case", MALFORMED, ids=lambda case: case["name"])
 @pytest.mark.parametrize("path", ["manual", "auto", "queued_manual", "due"])
 def test_malformed_conflicts_never_reach_storage_or_platform(external, monkeypatch, case, path):

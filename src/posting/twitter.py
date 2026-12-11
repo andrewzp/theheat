@@ -15,6 +15,11 @@ ACCESS_TOKEN = os.environ.get("TWITTER_ACCESS_TOKEN", "")
 ACCESS_SECRET = os.environ.get("TWITTER_ACCESS_SECRET", "")
 
 
+def sender_text_source() -> str:
+    """The shared mode used for the manual sender and its transport diagnostics."""
+    return os.environ.get("THEHEAT_SENDER_TEXT_SOURCE", "").strip()
+
+
 def _get_client() -> tweepy.Client | None:
     if not all([API_KEY, API_SECRET, ACCESS_TOKEN, ACCESS_SECRET]):
         return None
@@ -94,6 +99,7 @@ def post_tweet(
     transient rate limits from permanent failures.
     """
     from src.posting.outbox_outcome import refuse_before_egress
+    private_logs = sender_text_source() == "state"
     client = _get_client()
     if not client:
         print("[twitter] No credentials configured, skipping post")
@@ -116,7 +122,14 @@ def post_tweet(
 
         response = create_post(client, text, media_ids)
         tweet_id = response.data["id"]
-        print(f"[twitter] Posted tweet {tweet_id}: {text[:60]}...")
+        if private_logs:
+            # Leave the exact receipt recoverable if the final state save fails.
+            if isinstance(tweet_id, str) and 1 <= len(tweet_id) <= 24 and tweet_id.isascii() and tweet_id.isdecimal():
+                print(f"[twitter] X post ID {tweet_id}")
+            else:
+                print("[twitter] X create acknowledged")
+        else:
+            print(f"[twitter] Posted tweet {tweet_id}: {text[:60]}...")
         return {"id": tweet_id, "text": text}
     except tweepy.TooManyRequests:
         print("[twitter] Rate limited (429), tweet will stay in drafts for retry")
@@ -125,5 +138,10 @@ def post_tweet(
         print("[twitter] Auth failure (401)")
         return None
     except tweepy.TweepyException as e:
-        print(f"[twitter] Error: {e}")
+        if private_logs:
+            status = getattr(getattr(e, "response", None), "status_code", None)
+            detail = f" (HTTP {status})" if type(status) is int and 400 <= status <= 599 else ""
+            print(f"[twitter] X publish request failed{detail}")
+        else:
+            print(f"[twitter] Error: {e}")
         return None

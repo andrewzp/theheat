@@ -1,0 +1,61 @@
+{
+  "current": {
+    "src/media/gist_hazard_media.py": "cf4d4a7dbd8511cb6aab3d710bc24a5e4368e883221462173932161e0887973c",
+    "src/media/gist_media.py": "a2c5d96287386c15ecce4811e6244a30a1947f72b00927bb1add6870b0ac97f0",
+    "src/editorial/revisions.py": "5f1bb2b7d94b36d446abb1e012391499f3eaf7c454881078df7df0b2dc287944"
+  },
+  "profiles": [
+    {
+      "commit": "34ceddf0",
+      "kinds": [
+        "gist_awc_observed_pair_v1",
+        "gist_pm25_forecast_v1",
+        "gist_modis_locator_v1",
+        "gist_viirs_locator_v1",
+        "gist_hot10_bulletin_v1",
+        "gist_crw_anomaly_v1",
+        "gist_nwps_forecast_v1",
+        "gist_published_radar_v1",
+        "gist_published_chart_v1"
+      ],
+      "files": {
+        "src/media/gist_hazard_media.py": "910b98da8db10ce32ec9e12b6c9b328abc7c294bbfcf5fe35bb6a265dd7398f4",
+        "src/media/gist_media.py": "d1df9d0aace5214074598670e0a8a8c4b63a6f4bb18b218499f56bddb31b3319",
+        "src/editorial/revisions.py": "3dd1a98539d2d8fc98647a847edbcf253d8dd38376f0e8eecb0f087cecb3f34c"
+      }
+    },
+    {
+      "commit": "83aa7397",
+      "kinds": [
+        "gist_awc_observed_pair_v1",
+        "gist_pm25_forecast_v1",
+        "gist_hot10_bulletin_v1",
+        "gist_nino12_monthly_record_v1"
+      ],
+      "files": {
+        "src/media/gist_hazard_media.py": "cf4d4a7dbd8511cb6aab3d710bc24a5e4368e883221462173932161e0887973c",
+        "src/media/gist_media.py": "a2c5d96287386c15ecce4811e6244a30a1947f72b00927bb1add6870b0ac97f0",
+        "src/editorial/revisions.py": "ad1f6c4b45be9573aef270ae06524ea331913ae9d4dcf14f5ecb2201e95615be"
+      }
+    },
+    {
+      "commit": "fc249318",
+      "kinds": [
+        "gist_awc_observed_pair_v1",
+        "gist_pm25_forecast_v1",
+        "gist_modis_locator_v1",
+        "gist_viirs_locator_v1",
+        "gist_hot10_bulletin_v1",
+        "gist_crw_anomaly_v1",
+        "gist_nwps_forecast_v1",
+        "gist_published_radar_v1",
+        "gist_published_chart_v1"
+      ],
+      "files": {
+        "src/media/gist_hazard_media.py": "910b98da8db10ce32ec9e12b6c9b328abc7c294bbfcf5fe35bb6a265dd7398f4",
+        "src/media/gist_media.py": "d1df9d0aace5214074598670e0a8a8c4b63a6f4bb18b218499f56bddb31b3319",
+        "src/editorial/revisions.py": "9475b8b743ebe1b0afd94427a17115e9a0461fce9c15e760c579ea2ce8f96027"
+      }
+    }
+  ]
+}

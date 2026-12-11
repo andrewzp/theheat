@@ -8,6 +8,7 @@ from src.data.places import has_unregistered_identity, legacy_publication_status
 
 from copy import deepcopy
 from src.posting import outbox_outcome
+from src.posting.twitter import sender_text_source
 
 # ruff: noqa: F403,F405
 from src.orchestrator.common import *
@@ -41,6 +42,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.warning_runtime import current_warning_source
     from src.two_bot.intern.nwps_forecast import current_nwps_forecast
     from src.data.c3s_monthly import current_draft_hold
+    from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
     from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
@@ -53,6 +55,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or _current_air_quality_source(draft, live=live) or _current_warning_auto_source(draft)
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
             or current_draft_hold(draft, live=live, now=_utc_now())
+            or nino12_draft_hold(draft, live=live, clock=_utc_now)
             or coastal_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or coastal_observed.legacy_station_day_hold(draft, bot_state)
             or awc_observed.current_draft_hold(draft, live=live, now=_utc_now)
@@ -161,7 +164,8 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "observed_metar_contrast": "Observed airport report",
-                                       "observed_metar_gust": "Observed airport gust"}
+                                       "observed_metar_gust": "Observed airport gust",
+                                       "nino12_monthly_sst_record": "NOAA monthly ocean record"}
     source = "GHCN station record" if reason.startswith("ghcn_") else source_names.get(draft.get("type"), "NWS warning")
     draft["post_error"] = f"{source} needs fresh source review: {reason}"
     _touch_draft(draft)
@@ -213,6 +217,13 @@ def _hot10_card_enabled() -> bool:
     return os.environ.get("THEHEAT_HOT10_CARD_ENABLED", "0") == "1"
 
 
+def _log_publish_error(summary: str, error: Exception) -> None:
+    if sender_text_source() == "state":
+        print(summary)
+    else:
+        print(f"{summary}: {error!r}")
+
+
 def _hot10_media_for_draft(draft: dict) -> tuple[bytes | None, str | None]:
     if not _hot10_card_enabled():
         return None, None
@@ -236,7 +247,7 @@ def _hot10_media_for_draft(draft: dict) -> tuple[bytes | None, str | None]:
             return render_hot10_bulletin(bundle), hot10_bulletin_alt_text(bundle)
         return render_hot10_card(rows), build_hot10_alt_text(rows)
     except Exception as exc:
-        print(f"[post] Hot 10 card render failed; posting text-only: {exc!r}")
+        _log_publish_error("[post] Hot 10 card render failed; posting text-only", exc)
         return None, None
 
 
@@ -333,7 +344,7 @@ def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
 
         record_published_draft(bot_state, draft)
     except Exception as exc:  # noqa: BLE001
-        print(f"[post] Failed to record two-bot publish memory: {exc!r}")
+        _log_publish_error("[post] Failed to record two-bot publish memory", exc)
 
 
 def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
@@ -549,7 +560,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         try:
             result = post_tweet(tweet_text, media_png=media_png, alt_text=alt_text)
         except Exception as exc:  # A lost response must never authorize a blind retry.
-            print(f"[post] Publication outcome unknown: {exc!r}")
+            _log_publish_error("[post] Publication outcome unknown", exc)
             result = None
     outcome = outbox_outcome.classify(stage_report, result)
     if stage_report["stages"] or stage_report["refused_before_egress"]:
@@ -585,7 +596,10 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         state.record_event(bot_state, event_id)
     _record_published_two_bot_memory(bot_state, snapshot)
     state.increment_daily_count(bot_state)
-    print(f"[post] Posted to X: {tweet_text[:60]}...")
+    if sender_text_source() == "state":
+        print("[post] X delivery confirmed")
+    else:
+        print(f"[post] Posted to X: {tweet_text[:60]}...")
     return "posted"
 
 
@@ -601,7 +615,7 @@ def run_manual_tweet(bot_state: BotState, current_run: dict | None = None) -> Bo
     tweet_text = os.environ.get("TWEET_TEXT", "")
     draft_id = os.environ.get("DRAFT_ID", "").strip()
     publish_intent_id = os.environ.get("PUBLISH_INTENT_ID", "").strip()
-    text_source = os.environ.get("THEHEAT_SENDER_TEXT_SOURCE", "").strip()
+    text_source = sender_text_source()
     _reconcile_publish_ledger(bot_state)
     if not draft_id:
         _record_source_run(current_run, bot_state, "manual_publish", manual_start,

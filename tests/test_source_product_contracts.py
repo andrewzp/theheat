@@ -58,18 +58,52 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 36
+    assert len(CONTRACTS) == 37
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison and owner-supplied regional observed packets (W05) are explicit,
     # default-absent adapters, not autonomous feeds.
     assert len([row for row in CONTRACTS
                 if row.source_id not in ("official_warning", "nhc_advisory", "regional_observed",
-                                         "nwps_major_forecasts", "c3s_monthly", "awc_observed")]) == 30
+                                         "nwps_major_forecasts", "c3s_monthly", "awc_observed",
+                                         "nino12_monthly_record")]) == 30
     for row in CONTRACTS:
         legs = [leg for leg in products.LEGS if leg.source_id == row.source_id]
         assert legs and {key for leg in legs for key in leg.health_keys} == set(row.health_keys)
         # No manufactured "unknown" product per adapter: every leg names real code.
         assert all(leg.code_refs for leg in legs)
+
+
+def test_nino12_product_export_keeps_prior_inventory_and_declares_exact_manual_scope():
+    previous = products.product_contract_document(schema="theheat.source-product-contracts/v9")
+    current = products.product_contract_document()
+    source_id = "nino12_monthly_record"
+    [added] = [row for row in current["products"] if row["source_id"] == source_id]
+    assert [row for row in current["products"] if row["source_id"] != source_id] == previous["products"]
+    assert [row for row in current["adapters"] if row["source_id"] != source_id] == previous["adapters"]
+    assert added["provider"] == "noaa_cpc" and added["data_kind"] == "derived_index"
+    assert added["status"] == "conditional" and "manually reviewed" in added["configured_collection_rule"]
+    assert added["upstream"] == "noaa_cpc.oisst_v2_1_monthly_nino12"
+    assert added["claim_permission_granted"] is False
+    assert all(added[field] is None for field in products.UNKNOWN_FIELDS)
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+    assert products.serving_disposition(source_id, status="success")["serving_product_ids"] == []
+
+
+@pytest.mark.parametrize(("version", "digest"), [
+    (1, "9642145d299b8ccb3bbfb273d8bc4f773d9f15420e715e4d7663b5fb0a1f793d"),
+    (2, "8e62a0c9286a7c13ed6c1f174b4e0677c8200d9cd26f2912d581d18beff7c50d"),
+    (3, "d5819ca2cebf14d6b9b4e228068683d56fad3e630e94901ba14efd3553e25109"),
+    (4, "4259529d8814a9122aaf7f27bac65aa98e90f360053515477d7555617493ebbd"),
+    (5, "5e24fa251ef2b69fb32ade64d8c4d61c73c7f5c6652b5d80d7d17693035ab6d4"),
+    (6, "339ee401017652ea7da65a411b0f39e017518d2bbaa947e495a70a919d1cffc5"),
+    (7, "9f402cebd6afdb957255fcb88be34400e4ab72df082f1037950c35181a8eae2b"),
+    (8, "02b752db87d440de8800dbf4eb6b76171e11efee7f3d126998ea136c8cd93ea6"),
+    (9, "a14a21e435d9a868d2d66c563f5cd2b4deb38d10052b0ce660afd7fde6430403"),
+])
+def test_nino12_does_not_change_historical_product_export_identity(version, digest):
+    document = products.product_contract_document(schema=f"theheat.source-product-contracts/v{version}")
+    assert document["contracts_sha256"] == digest
+    assert products.verify_product_contract_document(document) == digest
 
 
 def test_every_code_and_restriction_reference_names_a_real_module_symbol():

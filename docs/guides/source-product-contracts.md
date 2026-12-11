@@ -8,9 +8,10 @@ cache, retired or unresolved), provider, data kind, health keys, geographic, tim
 and unit limits, provenance, any code request bound and the claim restrictions
 already in force.
 
-`product_contract_document()` returns a separate versioned export
-(`theheat.source-product-contracts/v9`). The v1 registry and its dashboard JSON
-are unchanged; nothing is added to old registry rows.
+`product_contract_document()` returns the versioned product export
+(`theheat.source-product-contracts/v11`). It covers the explicitly nominated
+NOAA CPC monthly Niño 1+2 series as a regional index with manual review.
+The separate source registry describes collectors and health keys.
 
 What the contracts do not do:
 
@@ -59,7 +60,7 @@ fire/drought/heat overlap, and the CRW DHW / regional SST anomaly pairing. The
 pairing keeps each component's own date and footprint; a configured association
 is not a shared footprint.
 
-`decode_product_contract_document()` validates a detached v1 through v9 export. A matching
+`decode_product_contract_document()` validates detached v1–v9 and v11 exports. A matching
 digest only binds bytes. The rows must decode to the supported finite inventory
 with valid kinds, parents, health keys, restrictions and scoped enforcement.
 `missing_work`, `unmet_criteria` and the upstream groups are recomputed from those

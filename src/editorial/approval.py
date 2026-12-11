@@ -122,6 +122,10 @@ def recommend_approval_policy(
         return ApprovalPolicy(key="nominated_observed_report", mode="armed_auto",
             recommended_delay_minutes=1, can_auto_approve=True,
             reason="One explicitly nominated completed-month official finding; required model checks and a current-source reread still apply.")
+    if tweet_type == "nino12_monthly_sst_record":
+        return ApprovalPolicy(key="nino12_monthly_manual", mode="manual_only",
+                              recommended_delay_minutes=None, can_auto_approve=False,
+                              reason="Review the completed-month record and its previous NOAA series high.")
     if tweet_type == "coastal_observed_report":
         armed = enabled() and autoship_on_critic_pass_enabled()
         return ApprovalPolicy(key="coastal_observed_point", mode="armed_auto" if armed else "manual_only",
