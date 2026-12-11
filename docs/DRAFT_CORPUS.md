@@ -11,6 +11,136 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-11 — Daily corpus grading (2 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 11 08:10Z, `_state_rev` 3780,
+`publication_control.enabled=true`). 3 pending, all `satellite_precipitation_report`, all score 81 against 72,
+all `approval_mode: manual`. 2 fresh: Tuen Mun `draft_20261210_200159_82` (created Dec 10 20:01Z, ~19h) and
+Bolivia `draft_20261211_023537_83` (created Dec 11 02:35Z, ~12.5h). 1 carry-over, graded Dec 10 and not
+re-graded: Macau `draft_20261209_175346_79` (B-, ~45h). Yakutsk/Newman is gone: rejected by the bot's
+`staleness_ttl_7d` at Dec 10 20:01Z.
+
+**Why these stayed in pending:**
+- Tuen Mun: `automatic_text_over_200_scalars`, same hold as Macau. 205 scalars with the link.
+- Bolivia: 174 scalars, under the line, so auto-approve armed and the send ran at Dec 11 02:37Z. The send
+  failed. `publish_outcome: unknown`, no `tweet_id`, `post_error: "Publication outcome unknown; reconcile before
+  another attempt"`, and the draft dropped back to manual. The same alerts run logged `twitter_metrics` failed
+  with `403 Forbidden`. It was the first send since Shepherd Bay (Dec 10 08:19Z), and the first under a new
+  editorial-policy hash (`execution_sha256` `b37ba050…` on Tuen Mun, `d429f164…` on Bolivia); main took #906,
+  #908 and #909 between Dec 10 19:51Z and Dec 11 02:06Z, and they touch `src/posting/`. Nothing has posted
+  since.
+
+Four alert runs since the Dec 10 pull (Dec 10 19:57Z; Dec 11 02:33Z, 05:51Z, 08:02Z). Two writer attempts,
+both `gpm_imerg`, two drafts, both pending. Nothing auto-posted. Nothing killed with writer text.
+
+Held without writer text:
+- METAR pairs and gusts, new reasons: `awc_format_spacing` (Dec 10 19:57Z), then
+  `awc_contrast_reader_context_unavailable` in all three Dec 11 runs and `awc_gust_reader_context_unavailable`
+  at 05:51Z. Six nominations, none reached the writer. This is the release note "Hold bare airport temperature
+  comparisons and single gust readings before routine and automatic-only drafting" taking effect.
+- `satellite_precipitation_report`, `triage_cap` (`pending_type_cap=3`): a second Hong Kong cell for 9 Dec
+  (`...pl0224...`, score 81), twice in the 08:02Z run. The three pending rain drafts are the cap.
+- `precipitation_extreme`, `type_has_no_automatic_arming_route`: 8 rows in the 08:02Z run, Hong Kong's 3-day
+  total among them (75 against 70).
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 83 rows in the 08:02Z run, 2 more on
+  `bundle_retention`.
+- `fire`, `type_has_no_automatic_arming_route`: 4 FIRMS rows (Queensland, 74 against 64).
+- Coastal: 12 stations read each run, none promoted. 4 withheld at 08:02Z.
+- The suppression log holds 100 rows and the 08:02Z run filled it (08:04Z–08:08Z), so the three earlier runs
+  are read from run history only.
+
+**Grade distribution (2 fresh):** 0 A / 2 B (B-, B-) / 0 C / 0 D-F. **A-rate: 0% (0/2).** Gap from bar: 50 pp.
+
+**Headline finding:** the Macau sentence came back with the nouns changed. Tuen Mun is the same sentence,
+down to both tildes and "one grid cell, not a city-wide total". Two named-place rain texts,
+one skeleton. Bolivia is the other bundle shape, a bare grid cell with no place name, and it reads differently:
+scope once, in a parenthesis, no disclaimer close, about 30 characters shorter. It is the shorter one that got
+through the 200-scalar hold and was sent without review, which is the side effect the Dec 10 plan note
+predicted. The send is the part that broke.
+
+### B-range
+
+**[2] Tuen Mun, Hong Kong — satellite_precipitation_report — score 81 — B-**
+> Near Tuen Mun, Hong Kong: NASA IMERG satellite estimates ~176 mm (~6.9 in) of water-equivalent precipitation
+> in 24 hours on 9 Dec UTC — one grid cell, not a city-wide total.
+
+- Violation: in the data. 176 mm in a day in Hong Kong's dry season. The sentence gives no scale for it and
+  the bundle has none to give ("One completed day; no historical comparator").
+- Benign: yes. Footnote register again.
+- Setup → punchline: setup only. Disclaimer close, identical to Macau's.
+- Mechanic: none. Data delivery with caveats.
+- Wodehouse: the same faults as Macau, all of them. Tilde on each unit on top of "estimates". Scope said twice,
+  the second time as the close. Product name in the sentence.
+- Against Macau: one change, "in the 24 hours of 8 Dec UTC" is now "in 24 hours on 9 Dec UTC", the wording
+  0.9.109.199 prescribes. One word shorter and reads better. "Tuen Mun, Hong Kong" is a real
+  place-and-territory pair, so the "Macau, Macao" echo is not here. 175.8 → 176 and 6.9 in (6.92) are right.
+- Why B-: same reasons as Dec 10. Nothing wrong, nothing said about the number, and the hedges outnumber the
+  facts.
+
+**[3] Bolivia — satellite_precipitation_report — score 81 — B-**
+> Bolivia (one IMERG grid cell, ~17°S/65°W): NASA satellite estimates ~159 mm (~6.3 in) water-equivalent
+> precipitation in 24 hours on 9 Dec UTC.
+
+- Violation: in the data, weaker than the other two. 159 mm in a day in the Bolivian wet season, at a point
+  the reader can't place.
+- Benign: yes.
+- Setup → punchline: setup only. No close; it ends on the date. Better than ending on a disclaimer.
+- Mechanic: none.
+- Wodehouse: three tildes now (coordinates, mm, inches). The opener makes the reader get through "one IMERG
+  grid cell, ~17°S/65°W" before the number arrives. "IMERG" in the label and "NASA satellite" in the clause
+  name the source twice.
+- What it does right: scope stated once. Whole degrees with hemisphere letters and no signs, the form the
+  Dec 6 texts got wrong (−17.25 → 17°S, −65.15 → 65°W, both correct). No restated scope. 143 characters
+  before the link.
+- Forced versus free: the bundle gives `map_region: Bolivia` and a coordinate pair and nothing else, so
+  "Bolivia" plus coordinates is the only location available. The parenthesis-first order, the third tilde and
+  the double source credit are the writer's.
+- Why B- and not B: it is the cleaner sentence but the vaguer fact. "Bolivia" is a country the size of
+  France and Spain together, and the coordinates don't help anyone who isn't going to look them up. Why not
+  C+: nothing in it is wrong and it does not pad.
+
+### Carry-over (not re-graded)
+- Macau — B- (Dec 10). ~45h at this pull (created Dec 9 17:53Z), reports "8 Dec UTC". Crosses 48h at
+  Dec 11 17:53Z, under three hours after this run. Not a strict candidate yet.
+
+### Patterns
+1. **P_sat_rain +1 (4 cycles; 3 graded texts, all B-).** Named-place skeleton 2/2 (Macau, Tuen Mun): label
+   opener, "NASA IMERG satellite estimates", double tilde, "one grid cell, not a city-wide total". Cell-only
+   skeleton 1/1 (Bolivia): scope in the opener, no close. Double tilde 3/3. Product name in copy 8/8 texts.
+   The date phrase is fixed upstream ("in 24 hours on 9 Dec UTC", 2/2 since the change). First text under 200
+   scalars, first auto-send attempt for the type.
+2. **P_close +1 (graded).** Tuen Mun repeats the disclaimer close. Bolivia has no close (weak form).
+3. **P_event_sat +1 (21 cycles).** Macau (8 Dec) and Tuen Mun (9 Dec) face each other across the Pearl River
+   estuary and are pending together in one sentence shape. A second Hong Kong cell for 9 Dec is capped behind
+   them and Hong Kong's 3-day total sits in `precipitation_extreme`. The whole pending queue is one type, and
+   two of its three texts are one region on consecutive days. Distinct event ids, so dedupe doesn't see it.
+4. **P_metar_card not seen, and now can't be.** Pairs and gusts are held before the writer
+   (`awc_*_reader_context_unavailable`). Last text Dec 10. 1st cycle unseen.
+5. **P_coastal_lead: fix is in main.** #906 (merged Dec 10 19:51Z) rewrites the coastal writer line: lead with
+   the difference from the predicted tide, one amount, no gauge height, no "MLLW". No coastal text since, so
+   unconfirmed. 3rd cycle without a coastal candidate.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No stranded mechanic.
+   No A-grade mechanic to log.
+
+### Followups
+- Operator: reconcile Bolivia. Check the timeline for the 02:37Z text, then check X API access; the metrics
+  call got a 403 about a minute before the send failed. This is the second `publish_outcome: unknown` on record
+  here after Charleston (Nov 26, never reconciled).
+- Operator: Macau crosses 48h at 17:53Z today. Reject it from the dashboard unless it is going out as written.
+  Tuen Mun crosses Dec 12 20:01Z.
+- Operator: with three rain drafts pending and manual, `pending_type_cap=3` now blocks every further
+  satellite-rain candidate. Clearing Macau reopens the slot.
+- Operator: confirm the airport hold is meant to be total. Six pair/gust nominations in four runs, zero
+  writer attempts. If it is, P_metar_card can be parked.
+- Operator: P_sat_rain is ready and is now the only type producing text. The shorter rewrite takes named-place
+  texts under the 200-scalar hold, so decide first whether the type should post unreviewed.
+- Operator: `absolute_extreme` still has no arming route (83 rows in one run) and fills the 100-row log.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: no staleness write attempted (0 strict candidates). State gist 7.97 MB at HEAD, touched 8.01 MB at
+  Dec 11 08:09Z, the highest logged, with the size warning on every run. `EARTHDATA_TOKEN` expires Dec 29.
+
+---
+
 ## 2026-12-10 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 10 08:52Z, `_state_rev` 3767,
