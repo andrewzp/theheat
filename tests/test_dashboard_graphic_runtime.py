@@ -22,6 +22,8 @@ def test_archive_is_exact_reproducible_public_allowlist():
     assert manifest["identity"]["archive_sha256"] == sha256(archive).hexdigest()
     with zipfile.ZipFile(BytesIO(archive)) as z:
         assert z.namelist() == [*SOURCES, *(name for name, _ in RESOURCES)]
+        assert not any(name.startswith("src/editorial/scoring/") for name in z.namelist())
+        assert "src/editorial/thresholds.py" not in z.namelist()
         for info in z.infolist():
             assert info.date_time == (1980, 1, 1, 0, 0, 0)
             assert info.filename.startswith("src/") and ".." not in info.filename
@@ -36,6 +38,19 @@ def test_generator_refuses_an_oversized_allowlist_before_publishing_outputs(monk
     with pytest.raises(ValueError, match="sealed archive byte bound"):
         generator.generate()
     assert (ROOT / "dashboard/graphic-runtime.zip").read_bytes() == original
+
+
+def test_generator_refuses_to_package_stale_current_delivered_renderer_pins(monkeypatch):
+    path = ROOT / "src/editorial/revisions.py"
+    read_bytes = Path.read_bytes
+
+    def changed_revision(filename):
+        content = read_bytes(filename)
+        return content + b"\n# changed renderer dependency\n" if filename == path else content
+
+    monkeypatch.setattr(Path, "read_bytes", changed_revision)
+    with pytest.raises(ValueError, match="Stale delivered renderer pin: src/editorial/revisions.py"):
+        generate()
 
 
 def test_packaged_audit_refuses_mapped_fire_without_importing_local_resolver():
@@ -109,6 +124,7 @@ print(json.dumps({"unavailable": m["PreviewHandler"] is m["UnavailableHandler"],
     else:
         assert payload["sources"] and all(name.startswith(str(tmp_path / "graphic-runtime.zip") + "/")
                                            for name in payload["sources"])
+        assert all("/editorial/scoring/" not in name for name in payload["sources"])
 
 
 @pytest.mark.parametrize("name", ["ne_110m_land_v4_1_0.zip", "ne_110m_land_v4_1_0.json", "manifest.json"])

@@ -246,15 +246,16 @@ def prepare(authority, c, state, version, command, actor, *, now, editorial_poli
         counts=envelope["source_outcome"]["counters"], holds=[])
     raw, fields = p._snapshot(runtime)
     result_receipt = authority.projections._record(c, inputs.RESULT, "run:"+value["supply_run_id"], raw, fields)
-    from src.state import record_source_health
+    from src.state import record_source_health, retain_run_history
     record_source_health(updated, "ghcn", runtime["source_status"], timestamp=value["acquisition_completed_at"],
         metrics=dict(duration_ms=value["duration_ms"], **runtime["counts"]))
     history = updated.setdefault("run_history", [])
     require(type(history) is list, "ghcn_run_history_invalid")
-    updated["run_history"] = [dict(id="ghcn-source:"+value["supply_run_id"], mode="local_source_result", status="applied",
+    row = dict(id="ghcn-source:"+value["supply_run_id"], mode="local_source_result", status="applied",
         started_at=value["acquisition_started_at"], ended_at=value["acquisition_completed_at"],
         supply_sha256=value["supply_sha256"], runtime_input_sha256=receipt.canonical_sha256,
-        result_sha256=result_receipt.canonical_sha256), *history][:20]
+        result_sha256=result_receipt.canonical_sha256)
+    updated["run_history"] = retain_run_history([row, *history])
     return shared.SourceTransition(updated, updated != state, outcome(result_receipt, runtime), shared.final_clock(command, at))
 
 

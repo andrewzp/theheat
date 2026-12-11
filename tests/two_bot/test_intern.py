@@ -549,16 +549,14 @@ def test_build_anomaly_bundle_classifies_kind_by_sign():
     assert build_anomaly_bundle(cold).signal_kind == "anomaly_cold"
 
 
-def test_build_fire_bundle_adds_sahel_climate_context():
+def test_build_fire_bundle_omits_unqualified_local_climate_context():
     fire = _fire_event(lat=13.5, lon=-4.2, region="Mali", country="ML")
     bundle = build_fire_bundle(fire)
 
     labels = {f["label"]: f["value"] for f in bundle.current_facts}
-    assert labels["region_climate_system"] == "the Sahel"
-    assert labels["climate_mechanism_note"] == (
-        "a semi-arid transition zone sits between the Sahara and wetter savanna"
-    )
-    assert labels["season_context"] == "sharp wet-dry seasonal transition"
+    assert {"region_climate_system", "climate_mechanism_note", "local_topography_note", "season_context"}.isdisjoint(labels)
+    assert labels["country"] == "ML"
+    assert labels["nearest_region"] == "Mali"
 
 
 def test_build_monthly_high_bundle_adds_western_pacific_warm_pool_context():

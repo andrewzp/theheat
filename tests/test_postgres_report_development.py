@@ -1,7 +1,7 @@
 """Invented retained reports; actual local PG and current P20 story consumer."""
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import hashlib
 from types import SimpleNamespace
 from uuid import uuid4
@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from src.commands import postgres_report_development as domain
-from src.commands.schema import Principal
+from src.commands.schema import Principal, utc_text
 from src.editorial.policy import current_editorial_policy
 from src.editorial.report_development import prepare_report_development, resolve_story_context
 from src.state_schema import BotState
@@ -140,6 +140,59 @@ def test_report_kinds_open_without_sensor_or_draft_mutation(repository, kind):
     assert view["reports"][0]["claims"][0]["quantity"]["scope"] == "cumulative"
 
 
+def test_report_review_deadline_keeps_historical_claims_and_holds_current_episode(repository):
+    repo = repository[1]
+    _, _, head, _ = retained(repo)
+    _, physical_head, _, _ = episodes_fixture.seed(repo)
+    episode = dict(episode_id=episodes_fixture.EPISODE, revision_sha256=physical_head, claim_id="claim1")
+    authority, config = authority_fixture(repo, head, episode)
+    deadline = NOW + timedelta(minutes=5)
+    config["current_reports"][0]["review_until"] = utc_text(deadline)
+    command = command_fixture(head, episode)
+    actor = Principal("fixture-editor", "editor", "fixture-session")
+    with repo._connection(writing=True) as c:
+        repo._validate(c)
+        outcome = domain.prepare(authority, c, {}, command, actor, now=NOW, editorial_policy=current_editorial_policy()).outcome
+    current = domain.projection(authority, now=deadline - timedelta(microseconds=1))["reports"][0]
+    expired = domain.projection(authority, now=deadline)["reports"][0]
+    assert current["development_status"] == "evidence_review_required" and current["development"]["current"]
+    assert current["related_story"]["association_status"] == "source_identity_reference_only"
+    assert expired["development_status"] == "evidence_review_expired" and not expired["development"]["current"]
+    assert expired["review_until"] == utc_text(deadline) and expired["related_story"] is None
+    assert expired["claims"] == current["claims"] and expired["development"]["item_sha256"] == outcome["item_sha256"]
+    assert expired["reference_review"] == current["reference_review"]
+    with repo._connection(writing=True) as c:
+        with pytest.raises(ReportError, match="report_review_expired"), c.transaction():
+            domain.prepare(authority, c, {}, command, actor, now=deadline, editorial_policy=current_editorial_policy())
+        assert domain._latest(c, command.payload["lineage_id"])[1]["sequence"] == 1
+
+
+@pytest.mark.parametrize("review_until", [None, "2026-10-11T12:30:00+00:00", "2026-02-30T12:00:00Z"])
+def test_report_review_deadline_requires_exact_utc_configuration(review_until):
+    config = dict(current_reports=[dict(lineage_id="fixture:report1", report_sha256="a"*64,
+                                        episode_reference=None, review_until=review_until)], decision_refs=[])
+    authority = SimpleNamespace(environment="local", report_configuration=lambda: config)
+    with pytest.raises(ReportError, match="report_configuration_invalid"):
+        domain.configuration(authority)
+
+
+def test_report_declines_when_deadline_passes_after_preparation(repository):
+    repo = repository[1]
+    _, _, head, _ = retained(repo)
+    authority, config = authority_fixture(repo, head)
+    deadline = NOW + timedelta(minutes=5)
+    config["current_reports"][0]["review_until"] = utc_text(deadline)
+    clock = iter([NOW, deadline])
+    command = command_fixture(head)
+    actor = Principal("fixture-editor", "editor", "fixture-session")
+    with repo._connection(writing=True) as c:
+        repo._validate(c)
+        with pytest.raises(ReportError, match="report_review_expired"), c.transaction():
+            domain.prepare(authority, c, {}, command, actor, now=NOW, editorial_policy=current_editorial_policy(),
+                           clock_now=lambda: next(clock))
+        assert domain._latest(c, command.payload["lineage_id"]) is None
+
+
 def test_review_status_needs_trusted_actual_decision_not_caller_label(repository):
     session, document, _ = report_fixture(repository[1], language="pt")
     claim = document["claims"][0]
@@ -150,6 +203,42 @@ def test_review_status_needs_trusted_actual_decision_not_caller_label(repository
         with pytest.raises(ReportError, match="report_review_unavailable"):
             session.document(changed)
     assert claim["source_review"]["status"] == "pending"
+
+
+@pytest.mark.parametrize(("source", "original_source", "link"), [
+    ("https://example.test/measurements", None, True),
+    ("https://example.test/rank", "https://example.test/rank", True),
+    ("https://example.test/rank", "https://example.test/wrong", False),
+    ("http://example.test/legacy", None, False),
+    (None, None, False),
+])
+def test_report_review_binds_links_to_retained_excerpts(repository, source, original_source, link):
+    repo = repository[1]
+    session, document, _ = report_fixture(repo)
+    claim = document["claims"][0]
+    anchor = claim["anchors"][0]
+    metadata = meta(source_url=source)
+    if original_source:
+        original = b"<p>Invented agency bulletin</p>"
+        original_receipt = session.retain_artifact(original, declared_sha256=hashlib.sha256(original).hexdigest(),
+            metadata=meta(media_type="text/html", source_url=original_source))
+        metadata.update(original_artifact_id=original_receipt.snapshot_id,
+                        extraction=dict(method="fixture", version="1", section="rank"))
+        document["artifact_refs"].append(original_receipt.snapshot_id)
+    excerpt = session.retain_artifact(anchor["text"].encode(), declared_sha256=anchor["content_sha256"],
+                                      metadata=metadata)
+    document["artifact_refs"].remove(anchor["artifact_id"])
+    document["artifact_refs"].append(excerpt.snapshot_id)
+    anchor["artifact_id"] = excerpt.snapshot_id
+    head = session.retain_revision(document, expected_head=None, operation_id=str(uuid4()))["report_sha256"]
+    authority, _ = authority_fixture(repo, head)
+
+    row, = domain.projection(authority, now=NOW)["reports"]
+    assert row["report_sha256"] == head
+    assert row["excerpt_sources"] == ({excerpt.snapshot_id: source} if link else {})
+    assert row["claims"][0]["excerpts"][0]["artifact_id"] == excerpt.snapshot_id
+    assert "source_review_pending" in row["claims"][0]["holds"]
+    assert row["generation_available"] is row["publication_enabled"] is False
 
 
 @pytest.mark.parametrize("mode", ["text", "offset", "hash", "boolean_offset", "missing_artifact", "gold", "geometry", "nan", "oversize", "translation_label"])

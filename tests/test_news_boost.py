@@ -3,10 +3,8 @@
 Spec §4: a strong, sourced newsworthiness match can pull a BELOW-threshold fire
 signal back into contention — flat +8, hard floor threshold−8, ≥1 structured/
 verified impact entry required, provenance in score.reasons. Rescue-only: a
-passing score is returned untouched. Boosts are BATCH-planned per runner pass
-(``plan_fire_boosts``) so a nameless news event that matches several same-state
-fires rescues NONE — identity discipline identical to A1's enrich matcher.
-Fire-only wiring in v1 (FIRMS + NIFC runners). All fixture dates today-relative.
+passing score is returned untouched. Boosts are batch-planned for named NIFC
+incidents with explicit place and time evidence. All dates are today-relative.
 """
 
 from __future__ import annotations
@@ -40,7 +38,7 @@ def _fire_event(
     *,
     country: str = "United States",
     admin1: str | None = "CO",
-    name: str | None = None,
+    name: str | None = "Alpine",
     confidence: str = "structured",
     impact: list[dict] | None = None,
     window_start: str | None = None,
@@ -67,7 +65,7 @@ def _fire_event(
 
 def _colorado_fire(fire_id: str = "f1") -> dict:
     return {"id": fire_id, "country": "United States", "when": _iso(0),
-            "lat": 39.0, "lon": -105.5}
+            "us_state": "CO", "incident_name": "Alpine Fire"}
 
 
 class TestFlag:
@@ -88,23 +86,33 @@ class TestFlag:
 
 
 class TestPlanFireBoosts:
-    def test_single_nameless_match_is_planned(self):
+    def test_saved_report_with_reversed_dates_cannot_rescue_a_fire_score(self):
+        event = _fire_event(window_start=_iso(0), window_end=_iso(1))
+        assert set(plan_fire_boosts([_fire_event()], [_colorado_fire()])) == {"f1"}
+        assert plan_fire_boosts([event], [_colorado_fire()]) == {}
+
+    def test_single_named_match_is_planned(self):
         plan = plan_fire_boosts([_fire_event()], [_colorado_fire()])
         assert set(plan) == {"f1"}
+
+    def test_multiple_named_source_incidents_hold_regardless_of_source_order(self):
+        fires = [_colorado_fire("alpine-one"), _colorado_fire("alpine-two")]
+        assert plan_fire_boosts([_fire_event()], fires) == {}
+        assert plan_fire_boosts([_fire_event()], fires[::-1]) == {}
 
     def test_nameless_event_matching_two_fires_plans_none(self):
         # THE codex A2-r1 P1 scenario: one nameless verified Colorado event,
         # two near-miss Colorado hotspots — identity is ambiguous, rescue none.
-        plan = plan_fire_boosts(
-            [_fire_event()],
-            [_colorado_fire("f1"), _colorado_fire("f2")],
-        )
+        plan = plan_fire_boosts([_fire_event(name=None)], [
+            {"id": f"hotspot-{i}", "country": "United States", "when": _iso(0), "lat": 39.0, "lon": -105.5}
+            for i in (1, 2)
+        ])
         assert plan == {}
 
     def test_named_event_requires_name_agreement(self):
         named = _fire_event(name="Alpine")
         fires = [
-            {**_colorado_fire("hotspot")},  # nameless FIRMS hotspot
+            {"id": "hotspot", "country": "United States", "when": _iso(0), "lat": 39.0, "lon": -105.5},
             {"id": "alpine", "country": "United States", "when": _iso(0),
              "us_state": "CO", "incident_name": "Alpine Fire"},
         ]
@@ -119,20 +127,10 @@ class TestPlanFireBoosts:
                         "incident_name": "Alpine Fire"}
         assert plan_fire_boosts([_fire_event(name=None)], [complex_fire]) == {}
 
-    def test_cross_runner_double_rescue_is_structurally_impossible(self):
-        # codex A2-r2 P1: one nameless CO event, a FIRMS hotspot planned in one
-        # runner and a NIFC crossing planned in the other. The namespace
-        # partition (nameless↔nameless, named↔named) means the per-runner
-        # plans can never BOTH award the event.
-        ev = _fire_event(name=None)
-        firms_plan = plan_fire_boosts([ev], [_colorado_fire("hotspot")])
-        nifc_plan = plan_fire_boosts([ev], [{
-            "id": "crossing", "country": "United States", "when": _iso(0),
-            "us_state": "CO", "incident_name": "Alpine Fire",
-        }])
-        awards = len(firms_plan) + len(nifc_plan)
-        assert awards == 1
-        assert set(firms_plan) == {"hotspot"}
+    def test_thermal_cell_with_copied_incident_name_stays_out_of_boost_plan(self):
+        cell_id = f"fire_39.00_-105.50_{_iso(0)}_utc1"
+        for key in (cell_id, cell_id.removesuffix("_utc1")):
+            assert plan_fire_boosts([_fire_event()], [_colorado_fire(key)]) == {}
 
     def test_nifc_seam_excludes_nameless_crossings_from_planning(self, monkeypatch):
         # codex A2-r3 P1: an UNNAMED NIFC crossing must not re-open the
@@ -172,8 +170,7 @@ class TestPlanFireBoosts:
         assert enqueued == []  # 62 < 64, no boost for a nameless crossing
 
     def test_wrong_state_never_planned(self):
-        vermont = {"id": "vt", "country": "United States", "when": _iso(0),
-                   "lat": 44.0, "lon": -72.6}
+        vermont = {**_colorado_fire("vt"), "us_state": "VT"}
         assert plan_fire_boosts([_fire_event(admin1="CO")], [vermont]) == {}
 
     def test_us_event_without_state_never_planned(self):
@@ -181,7 +178,7 @@ class TestPlanFireBoosts:
 
     def test_non_us_fire_matches_on_country(self):
         pt_event = _fire_event(country="Portugal", admin1=None)
-        pt_fire = {"id": "pt1", "country": "Portugal", "when": _iso(0)}
+        pt_fire = {"id": "pt1", "country": "Portugal", "when": _iso(0), "incident_name": "Alpine"}
         assert set(plan_fire_boosts([pt_event], [pt_fire])) == {"pt1"}
 
     def test_unverified_event_never_planned(self):
@@ -304,7 +301,7 @@ class TestProvenanceSurvivesKills:
 
 
 class TestRunnerSeams:
-    """The flag-gated seam in the FIRMS runner: batch plan → boost → gate."""
+    """The FIRMS runner selects thermal evidence on its own merits."""
 
     def _fire(self, lat: float = 39.0, lon: float = -105.5):
         from tests.fire_source_fixtures import fire_event
@@ -334,16 +331,14 @@ class TestRunnerSeams:
         firms_runner.run_firms(state, None)
         return enqueued
 
-    def test_firms_seam_rescues_near_miss_when_flag_on(self, monkeypatch):
+    def test_nameless_news_cannot_rescue_a_thermal_point_when_flag_on(self, monkeypatch):
         monkeypatch.setenv("THEHEAT_NEWSWORTHINESS_ENABLED", "1")
         monkeypatch.setenv("THEHEAT_NEWS_BOOST_ENABLED", "1")
         enqueued = self._run(
             monkeypatch, fires=[self._fire()],
-            news_events=[_fire_event()], score_total=62,
+            news_events=[_fire_event(name=None)], score_total=62,
         )
-        assert len(enqueued) == 1
-        assert enqueued[0]["score"].total == 62 + MAX_NEWS_BOOST
-        assert any("news_boost" in r for r in enqueued[0]["score"].reasons)
+        assert enqueued == []
 
     def test_firms_seam_two_hotspots_one_nameless_event_rescues_neither(self, monkeypatch):
         # End-to-end codex A2-r1 P1: identity ambiguity rescues none.

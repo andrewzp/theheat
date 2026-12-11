@@ -1,7 +1,8 @@
 import { sourceHistoryTime } from "./source-history-time.js"
+import { ALERT_RUN_MODES, collectionMarker, retainedCollectionInstant } from "./collection-history.js"
 
 import { sourceContract, sourceInventory } from "./source-registry.js"
-import { coverageRow, draftStatusCounts, sourceOutcome } from "./live-content-status.js"
+import { coverageRow, cwaReviewReceipt, draftStatusCounts, jmaReviewReceipt, sourceCheckWindow, sourceOutcome } from "./live-content-status.js"
 import { sourceIncidents } from "./source-incidents.js"
 import { selectionTrace } from "./selection-trace.js"
 import { rainfallReadiness } from "./rainfall-readiness.js"
@@ -309,36 +310,63 @@ export const COVERAGE_MIN_EVENTS = 20
 export const COVERAGE_CONCENTRATION = 0.85
 export const COVERAGE_DATA_FLOOR = 5
 const COVERAGE_WATCHED_CLASSES = ["heat"]
+const COVERAGE_CONTINENTS = new Set([
+  "Africa", "Antarctica", "Asia", "Europe", "North America", "Oceania", "South America",
+])
 
 function botIsDrafting(runHistory) {
   return (runHistory || []).some((r) => r && (r.mode === "alerts" || r.mode === "both"))
 }
 
 export function coverageWatch(coverageLog, runHistory, now = new Date()) {
-  const cutoff = new Date(now.getTime() - COVERAGE_WINDOW_DAYS * 86400000).toISOString().slice(0, 10)
-  const drafting = botIsDrafting(runHistory)
+  const cutoffTime = now.getTime() - COVERAGE_WINDOW_DAYS * 86400000
+  const cutoff = new Date(cutoffTime).toISOString().slice(0, 10)
+  const through = now.toISOString().slice(0, 10)
+  const collecting = (Array.isArray(runHistory) ? runHistory : []).some(run => {
+    if (!ALERT_RUN_MODES.has(run?.mode) || collectionMarker(run) !== "actual") return false
+    const started = retainedCollectionInstant(run.started_at, BigInt(now.getTime()) * 1000n)
+    return started && started.microseconds >= BigInt(cutoffTime) * 1000n
+  })
   const findings = []
   for (const cls of COVERAGE_WATCHED_CLASSES) {
-    const recs = (coverageLog || []).filter((r) => r && r.cls === cls && String(r.date || "") >= cutoff)
-    const n = recs.length
-    if (n < COVERAGE_DATA_FLOOR) {
-      if (drafting) findings.push({ cls, kind: "no_data", dominant: "—", share: 0, events: n, distribution: {} })
+    const locations = new Map()
+    for (const row of Array.isArray(coverageLog) ? coverageLog : []) {
+      if (row?.cls !== cls || typeof row.event_id !== "string" || !row.event_id.trim()
+          || typeof row.date !== "string" || row.date < cutoff || row.date > through
+          || !retainedCollectionInstant(`${row.date}T00:00:00Z`)) continue
+      const country = typeof row.country === "string" ? row.country.trim() : ""
+      const geography = country && country.toLowerCase() !== "unknown" && COVERAGE_CONTINENTS.has(row.continent)
+        ? JSON.stringify([country, row.continent]) : null
+      if (!locations.has(row.event_id)) locations.set(row.event_id, new Set())
+      locations.get(row.event_id).add(geography)
+    }
+    const known = []
+    for (const rows of locations.values()) {
+      if (rows.size === 1 && !rows.has(null)) known.push(JSON.parse(rows.values().next().value))
+    }
+    const events = locations.size
+    const finding = { cls, kind: "insufficient_data", dominant: "—", share: 0,
+      events, known_events: known.length, distribution: {} }
+    if (events < COVERAGE_DATA_FLOOR) {
+      if (collecting) findings.push({ ...finding, kind: events ? "sparse_data" : "no_data" })
       continue
     }
-    if (n < COVERAGE_MIN_EVENTS) {
-      findings.push({ cls, kind: "insufficient_data", dominant: "—", share: 0, events: n, distribution: {} })
-      continue
-    }
-    for (const axis of ["country", "continent"]) {
-      const counts = {}
-      for (const r of recs) { const k = String(r[axis] || "Unknown"); counts[k] = (counts[k] || 0) + 1 }
-      const [dominant, top] = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]
-      if (dominant !== "Unknown" && top / n >= COVERAGE_CONCENTRATION) {
-        findings.push({ cls, kind: "mono_regional", dominant, share: Math.round((top / n) * 1000) / 1000,
-          events: n, distribution: counts })
-        break
+    if (known.length >= COVERAGE_MIN_EVENTS) {
+      for (const axis of [0, 1]) {
+        const counts = new Map()
+        for (const row of known) counts.set(row[axis], (counts.get(row[axis]) || 0) + 1)
+        const ranked = [...counts].sort((a, b) => b[1] - a[1])
+        const [dominant, top] = ranked[0]
+        if (top / known.length >= COVERAGE_CONCENTRATION) {
+          Object.assign(finding, { kind: "mono_regional", dominant,
+            share: Math.round(top / known.length * 1000) / 1000, distribution: Object.fromEntries(ranked) })
+          break
+        }
       }
+      // An adequately diverse, complete sample has no dashboard advisory.
+      if (finding.kind !== "mono_regional" && known.length === events) continue
     }
+    findings.push(finding)
   }
   return findings
 }
@@ -443,6 +471,22 @@ export function sourceDetailsAreCurrent(state, run, row, clock, sourceKey, metri
     && metrics.every(metricMatches)
 }
 
+export function rainfallRecheckContext(state, run, row, clock) {
+  if (row?.source !== "gpm_imerg") return null
+  const outcomeMetrics = ["writer_attempted", "drafted"]
+  if (row.writer_attempted !== 1) {
+    return sourceDetailsAreCurrent(state, run, row, clock, "gpm_imerg", ["observed", "promoted", ...outcomeMetrics])
+      ? { run } : null
+  }
+  // Source health is written at acquisition, before the writer and draft counts are known.
+  const samples = state?.source_health?.gpm_imerg?.runs
+  const collected = Array.isArray(samples) ? samples.at(-1) : null
+  if (!collected || !sourceDetailsAreCurrent(state, run, row, clock, "gpm_imerg")) return null
+  const conflicting = outcomeMetrics.some(key => Object.hasOwn(collected, key)
+    && collected[key] !== 0 && collected[key] !== row[key])
+  return conflicting ? null : { run, acquiredAt: collected.ts }
+}
+
 export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Date().toISOString() } = {}) {
   const durableHealth = state?.source_health && Object.keys(state.source_health).length > 0
   const history = durableHealth
@@ -464,10 +508,11 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
     }
   }
   const clock = sourceHistoryTime([], { asOf }).as_of
+  const fullHistory = Array.isArray(state?.run_history) ? state.run_history : []
   // The newest retained row per source carries its plain outcome and coverage denominators.
   const latestRows = new Map()
   const latestRuns = new Map()
-  for (const run of Array.isArray(state?.run_history) ? state.run_history : []) {
+  for (const run of fullHistory) {
     for (const row of Array.isArray(run?.sources) ? run.sources : []) if (row?.source && !latestRows.has(row.source)) {
       latestRows.set(row.source, row)
       latestRuns.set(row.source, run)
@@ -478,7 +523,9 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
     const latest = latestRows.get(source.source)
     const run = latestRuns.get(source.source)
     source.outcome = sourceOutcome(latest ?? null, rejections, {
+      checkWindow: sourceCheckWindow(fullHistory, run, clock),
       rainfallNominationCurrent: source.source !== "gpm_imerg" || sourceDetailsAreCurrent(state, run, latest, clock, "gpm_imerg"),
+      rainfallRecheck: rainfallRecheckContext(state, run, latest, clock),
       ghcnIntakeContext: source.source === "open_meteo_extreme_signals" ? {
         current: sourceDetailsAreCurrent(state, run, latest, clock, "open_meteo_extreme_signals"),
         started_at: run?.started_at, ended_at: run?.ended_at,
@@ -487,6 +534,29 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
         && sourceDetailsAreCurrent(state, run, latest, clock, "fire_footprint",
           ["observed", "promoted", "triaged_in", "triaged_out", "writer_attempted", "drafted"]),
     })
+    if (source.outcome.state === "jma_highs_saved" && ALERT_RUN_MODES.has(run?.mode)
+        && collectionMarker(run) === "actual"
+        && sourceDetailsAreCurrent(state, run, latest, clock, source.source,
+          ["observed", "promoted", "writer_attempted", "drafted"])) {
+      const receipt = jmaReviewReceipt(latest, run, asOf)
+      if (receipt) {
+        source.jma_review = receipt
+        source.outcome.next_action = "Save the CSV and receipt together for source review."
+      }
+    }
+    if (source.source === "cwa_taipei_review" && ["cwa_taipei_saved", "no_event"].includes(source.outcome.state)
+        && ALERT_RUN_MODES.has(run?.mode)
+        && collectionMarker(run) === "actual"
+        && sourceDetailsAreCurrent(state, run, latest, clock, source.source,
+          ["observed", "promoted", "writer_attempted", "drafted"])) {
+      const receipt = cwaReviewReceipt(latest, run, asOf)
+      if (receipt) {
+        source.cwa_review = receipt
+        source.outcome.next_action = source.outcome.state === "no_event"
+          ? "If a prior Taipei report is open, use this receipt to check whether it needs a correction."
+          : "Use this receipt to verify the exact edition for source review."
+      }
+    }
     source.coverage_row = latest ? coverageRow(latest) : null
     source.incidents = sourceIncidents(state?.run_history, source.source)
     source.rainfall_readiness = rainfallReadiness(state?.run_history, source.source, { asOf: clock })
@@ -523,6 +593,6 @@ export function buildSourceHealthPayload(state, { runsLimit = 20, asOf = new Dat
     writer: writerWatch(state?.suppressions, state?.run_history, new Date(clock)),
     queue: queueWatch(state?.drafts, new Date(clock)),
     drafts: draftStatusCounts(state),
-    selection_trace: selectionTrace(state),
+    selection_trace: selectionTrace(state, { asOf }),
   }
 }

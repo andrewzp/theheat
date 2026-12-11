@@ -77,6 +77,81 @@ an outage. `THEHEAT_HMS_PREVIOUS_DAY_FILE=1` (default off) reads the previous
 day's published file once in that case. Acceptance: an early-UTC run records the
 current granule as missing and the previous one as qualified.
 
+## Retained NWS storm summary for local review
+
+Use a saved HTML capture of the [NWS Los Angeles/Oxnard precipitation summary](https://forecast.weather.gov/product.php?format=txt&glossary=0&issuedby=LOX&product=RRM&site=LOX&version=1).
+Keep the actual retrieval time and SHA-256 with the capture. The command
+stores the exact HTML and its extracted product, then prints a report input
+file for the existing local evidence desk. Use the initialized local
+PostgreSQL socket and runtime role from that preview. Run with provider
+and production credentials absent.
+
+```sh
+(
+  umask 077
+  set -C
+  python -m src.commands.retain_nws_rainfall \
+    --source "$THEHEAT_CAPTURE_HTML" --source-sha256 "$THEHEAT_CAPTURE_DIGEST" \
+    --captured-at "$THEHEAT_CAPTURE_UTC" --socket-directory "$THEHEAT_PREVIEW_SOCKET" \
+    --database-port "$THEHEAT_PREVIEW_PORT" --database "$THEHEAT_PREVIEW_DATABASE" \
+    --user "$THEHEAT_PREVIEW_ROLE" > new-rainfall-report-inputs.json
+)
+```
+
+In the local preview, supply the new file via `--report-inputs`. It
+contains only the imported report and an empty decision list. Keep any
+existing configuration file and use the review workflow's ordinary
+configuration update to add a reference to it. On refusal, inspect the
+capture separately and leave the current configuration in use. The
+same capture, digest and retrieval time return the same reference.
+Interpret the gauge data as preliminary and scoped to the named point.
+
+To review copy for one named gauge, pass the saved report's lineage and
+digest to the local copy preparation command. It rereads the retained HTML
+and verifies the selected gauge claim against the original issue.
+
+```sh
+(
+  umask 077
+  set -C
+  python -m src.commands.prepare_nws_rainfall \
+    --lineage-id "$THEHEAT_REPORT_LINEAGE" --report-sha256 "$THEHEAT_REPORT_DIGEST" \
+    --gauge "$THEHEAT_REPORT_GAUGE" --socket-directory "$THEHEAT_PREVIEW_SOCKET" \
+    --database-port "$THEHEAT_PREVIEW_PORT" --database "$THEHEAT_PREVIEW_DATABASE" \
+    --user "$THEHEAT_PREVIEW_ROLE" > new-rainfall-copy-review.json
+)
+```
+
+The result contains proposed copy and its source brief for private review.
+Required checks, approval and delivery remain separate.
+
+The December 1 Ventura County notice can be included by supplying both
+`--county-lineage-id` and `--county-report-sha256` from its saved reference.
+Copy then dates and attributes the county's statements separately from the
+gauge reading. This option accepts the exact verified county notice on
+the gauge's local cutoff date. A revised notice is held for fresh review.
+The notice's publication date gives context for the report and its
+closures as of that date. The time of flooding and any later reopening
+remain unknown.
+
+Use `--writer-review-until` with an explicit UTC deadline to retain this
+brief for the existing local synchronous writer queue. The command
+returns a brief ID. Configure that ID and its exact existing local
+allowance before requesting generation in the workbench. The deadline
+sets the local editorial window. The command leaves writer dispatch,
+required checks and pending draft admission to the existing authority.
+Each stage rechecks the selected report revisions. The source input is
+available only in the local preview.
+
+The local writer and media checks also compare the selected issue with
+the newest indexed NWS Los Angeles/Oxnard transmission. An older issue
+still opens for private review, but replaying it cannot restore writer
+eligibility. The index describes retained captures. Verify the issuing
+clock and freshness separately when collecting the official product.
+For a capture saved before indexing was added, rerun the intake with
+its original HTML, SHA-256 and retrieval time to index that exact issue.
+Use those same inputs to recover if the database acknowledgement is lost.
+
 ## Turning on a reviewed control
 
 Set the repository variable to exactly `1` (`gh variable set NAME --body 1`); the

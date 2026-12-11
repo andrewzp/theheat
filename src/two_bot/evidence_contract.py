@@ -5,7 +5,9 @@ from __future__ import annotations
 from src.data import coastal_observed
 
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import hashlib
+import re
 from numbers import Number
 from typing import Any, Literal
 
@@ -33,6 +35,15 @@ class EvidenceAudit:
 
 class EvidenceContractError(ValueError):
     """Raised when a bundle is missing evidence required before generation."""
+
+
+def thermal_impact_failure(bundle: StoryBundle) -> str | None:
+    """A thermal measurement cannot warrant an incident impact in copy."""
+    if getattr(bundle, "human_impact", None):
+        from src.data.fire_evidence import is_thermal
+        if is_thermal(bundle):
+            return "thermal detection has no incident-bound impact warrant"
+    return None
 
 
 _SOURCE_LIKE_TOKENS = (
@@ -218,11 +229,21 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
     from src.data.rainfall_observed import bundle_failures as rainfall_report_failures
     for reason in rainfall_report_failures(bundle):
         issues.append(_issue("error", "rainfall_observation_unqualified", "raw_signal_dump", reason))
+    if bundle.signal_kind == "observed_river_stage" or (
+        isinstance(raw_signal_dump, dict)
+        and {"nwps_observed_stage", "nwps_observed_stage_capture_sha256"}.intersection(raw_signal_dump)
+    ):
+        from src.data.nwps_observed_stage import bundle_hold as river_stage_hold
+        if reason := river_stage_hold(bundle):
+            issues.append(_issue("error", "river_stage_unqualified", "raw_signal_dump", reason))
 
     from src.data.air_quality_evidence import bundle_failures as aq_failures
     from src.data.c3s_monthly import bundle_failures as c3s_failures
+    from src.data.c3s_daily_record import bundle_failures as c3s_daily_failures
     for reason in c3s_failures(bundle):
         issues.append(_issue("error", "c3s_finding_unqualified", "raw_signal_dump", reason))
+    for reason in c3s_daily_failures(bundle):
+        issues.append(_issue("error", "c3s_daily_finding_unqualified", "raw_signal_dump", reason))
     for reason in aq_failures(bundle):
         issues.append(_issue("error", "air_quality_window_unqualified", "raw_signal_dump", reason))
 
@@ -231,6 +252,8 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
         issues.append(_issue("error", "marine_source_unqualified", "raw_signal_dump", reason))
 
     from src.data.fire_evidence import fire_bundle_failures
+    if reason := thermal_impact_failure(bundle):
+        issues.append(_issue("error", "thermal_source_unqualified", "raw_signal_dump", reason))
     for reason in fire_bundle_failures(bundle):
         issues.append(_issue("error", "thermal_source_unqualified", "raw_signal_dump", reason))
 
@@ -241,9 +264,35 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
     ):
         # This collector is absent from the sealed graphics runtime. Other
         # families must not import it; NIFC reports still require its full audit.
-        from src.data.fire_footprint import report_bundle_hold
+        from src.data.fire_footprint import PERSONNEL_EVIDENCE_CLASS, report_bundle_hold, report_personnel_fact
         if reason := report_bundle_hold(bundle):
             issues.append(_issue("error", "nifc_report_unqualified", "raw_signal_dump.evidence", reason))
+        impacts = bundle.human_impact or []
+        if impacts:
+            staffing = [entry for entry in impacts if isinstance(entry, dict)
+                        and entry.get("evidence_class") == PERSONNEL_EVIDENCE_CLASS]
+            supplied = [entry for entry in impacts if isinstance(entry, dict)
+                        and entry.get("evidence_class") == "attributed_report_statement"]
+            unbound = len(staffing) + len(supplied) != len(impacts)
+            if staffing:
+                unbound |= (len(staffing) != 1 or type(staffing[0].get("value")) is not int
+                            or staffing[0] != report_personnel_fact(bundle))
+            if supplied:
+                from src.two_bot.bundle_capture import BundleCaptureError, capture_bundle
+                try:
+                    source_bundle = capture_bundle(replace(bundle, human_impact=[]))
+                    target_sha = hashlib.sha256(source_bundle.serialized.encode()).hexdigest()
+                except BundleCaptureError:
+                    unbound = True
+                else:
+                    unbound |= any(
+                        entry.get("target_bundle_sha256") != target_sha
+                        or not re.fullmatch(r"[0-9a-f]{64}", str(entry.get("retained_text_sha256")))
+                        for entry in supplied
+                    )
+            if unbound:
+                issues.append(_issue("error", "nifc_impact_unbound", "human_impact",
+                                     "Incident context needs an exact retained record or supplied report"))
 
     from src.data.temperature_evidence import temperature_aggregate_failures, ghcn_record_point_failures
     from src.data.crw_contract import reference_climatology_failures

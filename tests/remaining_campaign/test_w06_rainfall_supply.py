@@ -198,10 +198,12 @@ def test_complete_packet_reaches_the_held_manual_path_and_the_real_floor_refuses
     # Flag off (today): the complete packet is still withheld at admission for missing provenance.
     state, sent, _ = _journey(offline, CELL_COPY)
     assert sent == [] and state["suppressions"][-1]["stage"] == "evidence_contract"
+    assert "promoted" not in state["source_health"]["gpm_imerg"]["runs"][-1]
     offline.setenv("THEHEAT_RAINFALL_WINDOW_PROVENANCE", "1")
     state, sent, _ = _journey(offline, CELL_COPY)
     drafts = [d for d in state["drafts"] if (d.get("review_context") or {}).get("source_key") == "gpm_imerg"]
     assert drafts and drafts[0]["status"] == "pending" and "writer" in sent
+    assert state["source_health"]["gpm_imerg"]["runs"][-1]["promoted"] == 1
     window = drafts[0]["review_context"]["two_bot"]["bundle"]["raw_signal_dump"]["rainfall_window"]
     assert window["footprint"]["kind"] == "grid_cell"
     state, sent, _ = _journey(offline, NATIONAL_COPY)
@@ -307,6 +309,15 @@ def test_physical_evidence_types_corroborate_only_their_own_claims():
     rain = {"claim_kind": "heavy_rain_amount", "place_id": "ux2", "window": window, "value": 100, "direction": "at_least"}
     assert rs.corroboration(rain, {"evidence_type": "gauge_observed", "place_id": "ux2", "window": window,
                                    "value": 60})["reason"] == "conflict_visible"
+
+
+@pytest.mark.parametrize("measured", [None, "not recorded", float("nan"), True])
+def test_numeric_join_requires_a_finite_measured_quantity(measured):
+    window = ["2026-10-28T00:00:00Z", "2026-10-29T00:00:00Z"]
+    claim = {"claim_kind": "heavy_rain_amount", "place_id": "ux2", "window": window,
+             "value": 100, "direction": "at_least"}
+    observed = {"evidence_type": "gauge_observed", "place_id": "ux2", "window": window, "value": measured}
+    assert rs.corroboration(claim, observed) == {"corroborates": False, "reason": "value_unverified"}
 
 
 def test_readiness_rows_come_from_retained_scan_details(tmp_path):

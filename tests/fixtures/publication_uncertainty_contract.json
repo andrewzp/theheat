@@ -1,6 +1,10 @@
 [
   {"name":"absent attempt","unresolved":false,"malformed":false},
   {"name":"known not sent","row":{"phase":"not_sent"},"unresolved":false,"malformed":false},
+  {"name":"known not sent with empty confirmed time","row":{"phase":"not_sent","confirmed_at":null},"unresolved":false,"malformed":false},
+  {"name":"confirmation time contradicts no-send phase","row":{"phase":"not_sent","confirmed_at":"2026-12-08T02:02:00Z"},"unresolved":true,"malformed":false},
+  {"name":"confirmation time on aliased no-send attempt","ledger":{" event ":{"phase":"not_sent","confirmed_at":"2026-12-08T02:02:00Z"}},"unresolved":true,"malformed":false},
+  {"name":"confirmation time on nested no-send attempt","row":{"phase":"not_sent","attempt_conflicts":[{"phase":"not_sent","confirmed_at":"2026-12-08T02:02:00Z"}]},"unresolved":true,"malformed":false},
   {"name":"empty conflicts","row":{"phase":"not_sent","attempt_conflicts":[]},"unresolved":false,"malformed":false},
   {"name":"nested known not sent","row":{"phase":"not_sent","attempt_conflicts":[{"phase":"not_sent","attempt_conflicts":[]}]},"unresolved":false,"malformed":false},
   {"name":"unknown attempt","row":{"phase":"unknown"},"unresolved":true,"malformed":false},

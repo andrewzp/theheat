@@ -60,18 +60,19 @@ def _classify_tier(hectares: float) -> int:
     return tier
 
 
-# Name kept as GWIS_URL for plan-import compatibility; actual source is NIFC WFIGS.
-GWIS_URL = (
+NIFC_QUERY_URL = (
     "https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services"
     "/WFIGS_Incident_Locations_Current/FeatureServer/0/query"
-    "?where=IncidentTypeCategory%3D%27WF%27+AND+ActiveFireCandidate%3D1"
-    "&outFields=IncidentName,CpxName,IsCpxChild,IncidentSize,POOState"
-    ",FireDiscoveryDateTime,ModifiedOnDateTime_dt,UniqueFireIdentifier,IrwinID"
-    ",IncidentTypeCategory,ActiveFireCandidate"
-    "&f=json"
-    "&resultRecordCount=2000"
-    "&orderByFields=IncidentSize+DESC"
 )
+_REPORT_FIELDS = (
+    "IncidentName,CpxName,IsCpxChild,IncidentSize,POOState,FireDiscoveryDateTime,"
+    "ModifiedOnDateTime_dt,UniqueFireIdentifier,IrwinID,IncidentTypeCategory,ActiveFireCandidate"
+)
+_REPORT_QUERY = NIFC_QUERY_URL + "?where=IncidentTypeCategory%3D%27WF%27+AND+ActiveFireCandidate%3D1"
+_REPORT_QUERY_LIMITS = "&f=json&resultRecordCount=2000&orderByFields=IncidentSize+DESC"
+_PREVIOUS_REPORT_URL = f"{_REPORT_QUERY}&outFields={_REPORT_FIELDS}{_REPORT_QUERY_LIMITS}"
+# Name kept for plan-import compatibility. Only new captures request staffing.
+GWIS_URL = f"{_REPORT_QUERY}&outFields={_REPORT_FIELDS},TotalIncidentPersonnel{_REPORT_QUERY_LIMITS}"
 
 HECTARES_FLOOR = TIERS_HECTARES[0]
 
@@ -82,6 +83,8 @@ REPORT_SCHEMA = "nifc-incident-size-capture-v1"
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_AGE_DAYS = 4
 IDENTITY_SCHEMA = "nifc-source-memory/v1"
+PERSONNEL_EVIDENCE_CLASS = "nifc_reported_personnel"
+MIN_PERSONNEL_CONTEXT = 500
 
 
 def report_record_identity(attrs: dict) -> dict:
@@ -142,7 +145,9 @@ def _record_values(attrs: dict, captured: datetime) -> dict:
     if attrs.get("IncidentTypeCategory") != "WF" or type(attrs.get("ActiveFireCandidate")) is not int or attrs["ActiveFireCandidate"] != 1:
         raise ValueError("inactive_or_other_type")
     size = attrs.get("IncidentSize")
-    if type(size) not in (int, float) or not math.isfinite(size) or size <= 0:
+    if type(size) is not int and type(size) is not float:
+        raise ValueError("invalid_size")
+    if not math.isfinite(size) or size <= 0:
         raise ValueError("invalid_size")
     hectares = size / _ACRES_PER_HECTARE
     if hectares < HECTARES_FLOOR:
@@ -187,7 +192,7 @@ def validated_report(fc: FireComplex) -> dict | None:
     try:
         if not isinstance(packet, dict) or packet.get("schema") != REPORT_SCHEMA or packet.get("source_product") != SOURCE_PRODUCT:
             return None
-        if packet.get("source_url") != GWIS_URL or packet.get("measurement_interval_known") is not False:
+        if packet.get("source_url") not in (GWIS_URL, _PREVIOUS_REPORT_URL) or packet.get("measurement_interval_known") is not False:
             return None
         if packet.get("value_kind") != "reported_incident_size" or packet.get("original_unit") != "acres":
             return None
@@ -254,6 +259,53 @@ def historical_report_bundle_hold(bundle) -> str | None:
     return _report_bundle_hold(bundle, historical=True)
 
 
+def report_personnel_fact(bundle, *, now: datetime | None = None) -> dict | None:
+    """Staffing from the same qualified incident record, at its recorded revision."""
+    if bundle.signal_kind != KIND:
+        return None
+    raw = bundle.raw_signal_dump
+    packet = raw.get("evidence") if isinstance(raw, dict) else None
+    if not isinstance(packet, dict) or packet.get("source_url") != GWIS_URL:
+        return None
+    attrs = packet.get("source_record")
+    if not isinstance(attrs, dict):
+        return None
+    personnel = attrs.get("TotalIncidentPersonnel")
+    if type(personnel) is not int or not MIN_PERSONNEL_CONTEXT <= personnel <= 2**31 - 1:
+        return None
+    if not (isinstance(attrs.get("IncidentName"), str) and attrs["IncidentName"].strip()):
+        return None
+    if report_bundle_hold(bundle):
+        return None
+    if now is not None:
+        captured = datetime.fromisoformat(packet["retrieved_at"].replace("Z", "+00:00"))
+        modified = datetime.fromisoformat(packet["record_modified_at"].replace("Z", "+00:00"))
+        if not modified <= captured <= now or (now.date() - modified.date()).days > MAX_AGE_DAYS:
+            return None
+    return {
+        "claim": f"NIFC listed {personnel:,} personnel assigned to this incident",
+        "value": personnel,
+        "source_name": "NIFC",
+        "url": NIFC_QUERY_URL,
+        "as_of": packet["record_modified_at"],
+        "evidence_class": PERSONNEL_EVIDENCE_CLASS,
+        "source_record_sha256": packet["source_record_sha256"],
+    }
+
+
+def staffing_claim_failures(text: str, bundle) -> list[str]:
+    """Hold recognizable numeric staffing claims without a qualified attached count."""
+    counts = re.findall(r"([\d,.]+)\s+(?:incident\s+)?personnel\b", text, re.IGNORECASE)
+    if not counts:
+        return []
+    fact = report_personnel_fact(bundle)
+    if fact is not None and fact in (bundle.human_impact or []):
+        allowed = (f"{fact['value']}", f"{fact['value']:,}")
+        if all(count in allowed for count in counts):
+            return []
+    return ["nifc_staffing_unqualified: a personnel count needs the exact attached incident report"]
+
+
 def fetch_active_fire_perimeters(*, strict: bool = False, metrics_out: dict | None = None) -> list["FireComplex"]:
     """Fetch current NIFC reported incident sizes above the existing floor.
 
@@ -277,12 +329,22 @@ def fetch_active_fire_perimeters(*, strict: bool = False, metrics_out: dict | No
         return []
     captured = datetime.now(timezone.utc)
     counts: dict[str, int] = {}
-    complexes: list[FireComplex] = []
+    seen: dict[tuple[str, str], set[str | None]] = {}
+    complexes: dict[tuple[str, str], FireComplex] = {}
     for feature in data.get("features", []) or []:
         try:
             attrs = feature.get("attributes") if isinstance(feature, dict) else None
             if not isinstance(attrs, dict):
                 raise ValueError("record_shape")
+            identity = report_record_identity(attrs)
+            key = (identity["identifier_kind"], identity["source_event_id"])
+            digests = seen.setdefault(key, set())
+            try:
+                digest = _canonical_sha(attrs)
+            except (ValueError, TypeError, RecursionError):
+                digests.add(None)
+                raise
+            digests.add(digest)
             values = _record_values(attrs, captured)
             modified = _instant(attrs["ModifiedOnDateTime_dt"])
             assert modified is not None
@@ -291,23 +353,27 @@ def fetch_active_fire_perimeters(*, strict: bool = False, metrics_out: dict | No
                         "record_modified_at": _utc_iso(modified), "measurement_interval_known": False,
                         "evidence_type": "official_reported_incident_size",
                         "value_kind": "reported_incident_size", "original_unit": "acres",
-                        "source_record": deepcopy(attrs), "source_record_sha256": _canonical_sha(attrs),
+                        "source_record": deepcopy(attrs), "source_record_sha256": digest,
                         "source_payload_sha256": hashlib.sha256(wire).hexdigest(),
                         "source_payload_bytes": len(wire)}
-            complexes.append(FireComplex(**values, evidence=evidence))
+            complexes[key] = FireComplex(**values, evidence=evidence)
         except Exception as exc:  # One malformed row cannot lend facts to another.
             reason = str(exc) if type(exc) is ValueError else "record_invalid"
             if reason not in {"child", "inactive_or_other_type", "invalid_size", "below_floor", "identity", "region", "report_clock", "discovery_clock", "stale", "name", "record_shape"}:
                 reason = "record_invalid"
             counts[reason] = counts.get(reason, 0) + 1
             continue
+    reports = [report for key, report in complexes.items() if len(seen[key]) == 1]
+    conflicts = len(complexes) - len(reports)
+    if conflicts:
+        counts["conflicting_incident_rows"] = conflicts
     held = sum(value for key, value in counts.items() if key not in {"child", "inactive_or_other_type", "below_floor"})
     if metrics_out is not None:
-        metrics_out.update(raw_rows=len(data["features"]), qualified_rows=len(complexes), held_rows=held,
+        metrics_out.update(raw_rows=len(data["features"]), qualified_rows=len(reports), held_rows=held,
                            row_holds=counts, coverage_truncated=bool(data.get("exceededTransferLimit")))
-    if counts.get("stale") and not complexes:
+    if counts.get("stale") and not reports:
         raise SourceFetchError("fire_footprint stale data: no eligible current incident report")
-    return complexes
+    return reports
 
 
 def detect_tier_crossings(

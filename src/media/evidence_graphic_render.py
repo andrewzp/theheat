@@ -17,7 +17,7 @@ import subprocess
 
 from src.editorial.revisions import fingerprint
 from src.media.evidence_graphic import (
-    HEIGHT, MAP_TEMPLATES, WIDTH, template_version, adapter_filename, VARIABLE_LABELS, build_alt_text, chart_title,
+    HEIGHT, HKO_TEMPLATES, MAP_TEMPLATES, SEASONAL_RANK_TEMPLATE, WIDTH, template_version, adapter_filename, VARIABLE_LABELS, build_alt_text, chart_title, hko_chart,
     date_only, point_label, validate_graphic,
 )
 
@@ -221,6 +221,17 @@ def _drawing(template, evidence):
                                       "viirs_thermal_detection_map": "VIIRS"}[template]:
             raise ValueError("Map template and validated instrument disagree")
         _map_drawing(drawing, evidence, colors)
+    elif template == SEASONAL_RANK_TEMPLATE:
+        from src.media.fews_rank_map import draw
+        draw(drawing, evidence, text, colors)
+    elif template in HKO_TEMPLATES:
+        hko_chart(template).draw(drawing, evidence, text, colors)
+    elif template == "nws_rainfall_gauges":
+        from src.media.nws_rainfall_graphic import draw
+        draw(drawing, evidence, text, colors)
+    elif template == "nws_rainfall_region":
+        from src.media.nws_rainfall_graphic import draw_regional
+        draw_regional(drawing, evidence, text, colors)
     elif template == "modis_thermal_detections":
         from src.media.fire_graphic_adapter import coordinate_label, frp_axis, frp_label
         from reportlab.graphics.shapes import Line

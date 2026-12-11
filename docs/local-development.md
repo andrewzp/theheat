@@ -43,6 +43,14 @@ No dashboard or Vercel login is needed for these tests. The local fixture suites
 may open loopback sockets; a system permission error is an environment failure
 to resolve explicitly, not permission to remove a test.
 
+From the repository root, `python scripts/theheat_onboard.py preflight`
+reports the installed dashboard package versions and runs the seven generated
+checks. A matching checkout lockfile can sit beside an older installation.
+If the report lists a mismatch, run `npm ci` in the intended development checkout
+and rerun preflight. Optional graphics, database or source inputs can still
+produce exit status 1. Read the individual feature results to see which
+ordinary checks are available.
+
 ## Full ordinary validation
 
 Back at the repository root with the Python environment active:

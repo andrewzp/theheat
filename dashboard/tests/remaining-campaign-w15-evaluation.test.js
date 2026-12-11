@@ -76,6 +76,91 @@ test("weekly review keeps revision feedback separate from opinions and never cou
   assert.equal(report.exclusions.invalid_opinions, 0)
 })
 
+test("published history and weekly review count one exact in-window note, excluding stale, future and copied feedback", () => {
+  const s = state(), draft = s.drafts[0]
+  const records = [
+    { received_at:"2026-10-12T00:00:00.000Z" },
+    { received_at:"2026-10-12T00:00:00.000Z" },
+    { request_id:"7f1c2a4e-9b7d-4e21-8a3c-5d6e7f809a1b", tags:["incorrect"],
+      target:{ ...revisionTarget(draft, s), content_revision:0 } },
+    { request_id:"8f1c2a4e-9b7d-4e21-8a3c-5d6e7f809a1b", tags:["incorrect"], received_at:"2026-10-15T00:00:00.000Z" },
+    { request_id:"9f1c2a4e-9b7d-4e21-8a3c-5d6e7f809a1b", tags:["incorrect"], received_at:"2026-10-10T18:00:00.000Z" },
+  ].map(overrides => ({
+    request_id:id, target:revisionTarget(draft, s), subject:"copy", tags:["useful"], note:"Invented comment.",
+    schema_version:2, kind:"dashboard_revision_feedback", category:"human_feedback", received_at:"2026-10-12T00:00:00.000Z", ...overrides,
+  }))
+  const asOf = "2026-10-14T00:00:00.000Z"
+  const historical = postOutcomes(s, { now:Date.parse(asOf), feedbackRecords:records }).posts[0].feedback
+  assert.equal(historical.revision_tags.useful, 1)
+  assert.equal(historical.revision_tags.incorrect, 0)
+  const report = buildWeeklyReview({ state:s, feedbackRecords:records, asOf })
+  assert.equal(report.revision_feedback.records, 1)
+  assert.equal(report.revision_feedback.tags.incorrect, 0)
+})
+
+test("a conflicting feedback ID is withheld in either order, including malformed competing records", () => {
+  const s = state(), draft = s.drafts[0]
+  const record = { request_id:id, target:revisionTarget(draft, s), subject:"copy", tags:["useful"], note:"",
+    schema_version:2, kind:"dashboard_revision_feedback", category:"human_feedback", received_at:"2026-10-12T00:00:00.000Z" }
+  const asOf = "2026-10-14T00:00:00.000Z"
+  for (const competing of [{ ...record, tags:["incorrect"] }, { ...record, tags:["unrecognized"] }]) {
+    for (const feedbackRecords of [[record, competing], [competing, record]]) {
+      const historical = postOutcomes(s, { now:Date.parse(asOf), feedbackRecords }).posts[0].feedback
+      assert.equal(historical.status, "none_recorded")
+      const report = buildWeeklyReview({ state:s, feedbackRecords, asOf })
+      assert.equal(report.revision_feedback.records, 0)
+    }
+  }
+})
+
+test("feedback from an earlier week stays in history without counting in a later weekly review", () => {
+  const s = state(), draft = s.drafts[0]
+  const feedbackRecords = [{ request_id:id, target:revisionTarget(draft, s), subject:"copy", tags:["useful"], note:"",
+    schema_version:2, kind:"dashboard_revision_feedback", category:"human_feedback", received_at:"2026-10-12T00:00:00.000Z" }]
+  const asOf = "2026-10-21T00:00:00.000Z"
+  assert.equal(postOutcomes(s, { now:Date.parse(asOf), feedbackRecords }).posts[0].feedback.revision_tags.useful, 1)
+  assert.equal(buildWeeklyReview({ state:s, feedbackRecords, asOf }).revision_feedback.records, 0)
+})
+
+test("a note cannot predate the exact posted revision or round back from after the cutoff", () => {
+  const s = state(), draft = s.drafts[0]
+  draft.posted_at = "2026-10-10T19:00:00.000002Z"
+  const asOf = "2026-10-14T00:00:00.000Z"
+  const record = { request_id:id, target:revisionTarget(draft, s), subject:"copy", tags:["useful"], note:"",
+    schema_version:2, kind:"dashboard_revision_feedback", category:"human_feedback" }
+  for (const [received_at, expected] of [
+    ["2026-10-10T19:00:00.000001Z", 0], ["2026-10-10T19:00:00.000002Z", 1],
+    ["2026-10-14T00:00:00.000001Z", 0], ["2026-10-13T23:59:59.999999Z", 1],
+  ]) {
+    const feedbackRecords = [{ ...record, received_at }]
+    assert.equal(postOutcomes(s, { now:Date.parse(asOf), feedbackRecords }).posts[0].feedback.revision_tags.useful, expected)
+    assert.equal(buildWeeklyReview({ state:s, feedbackRecords, asOf }).revision_feedback.records, expected)
+  }
+})
+
+for (const [location, addClaim] of [
+  ["extra ledger row", (s, draft) => { s.publish_ledger.other = { ...s.publish_ledger[draft.event_id] } }],
+  ["zero-padded ledger ID", (s, draft) => { s.publish_ledger.other = { phase:"confirmed", tweet_id:`0${draft.tweet_id}` } }],
+  ["nested alternate receipt", (s, draft) => { s.publish_ledger.other = { phase:"not_sent",
+    attempt_conflicts:[{ published_revision:{ tweet_id:`0${draft.tweet_id}` } }] } }],
+  ["receipt nested in another draft", (s, draft) => { s.drafts.push({ id:"different-draft", status:"pending",
+    published_revision:{ tweet_id:`0${draft.tweet_id}` } }) }],
+]) test(`${location} holds the conflicting feedback without hiding a qualified peer`, () => {
+  const s = state(), draft = s.drafts[0], pending = s.drafts[1]
+  const record = { request_id:id, target:revisionTarget(draft, s), subject:"copy", tags:["incorrect"], note:"",
+    schema_version:2, kind:"dashboard_revision_feedback", category:"human_feedback", received_at:"2026-10-12T00:00:00.000Z" }
+  const feedbackRecords = [record, { ...record, request_id:"7f1c2a4e-9b7d-4e21-8a3c-5d6e7f809a1b",
+    target:revisionTarget(pending, s), tags:["useful"] }]
+  addClaim(s, draft)
+  const asOf = "2026-10-14T00:00:00.000Z"
+  const history = postOutcomes(s, { now:Date.parse(asOf), feedbackRecords }).posts[0].feedback
+  assert.equal(history.status, "none_recorded")
+  const report = buildWeeklyReview({ state:s, feedbackRecords, asOf })
+  assert.equal(report.revision_feedback.records, 1)
+  assert.equal(report.revision_feedback.tags.incorrect, 0)
+  assert.equal(report.revision_feedback.tags.useful, 1)
+})
+
 test("the form offers tags only; nothing is pre-selected and the graphic choice needs a graphic", () => {
   const s = state()
   const revision = { target:revisionTarget(s.drafts[1], s), feedback:[], summary:revisionFeedbackSummary([]) }
@@ -114,7 +199,8 @@ test("fresh-process metrics intake appends a sample that the outcome view reads 
 test("outcome view links feedback and review-only corrections, and names missing evidence", () => {
   const s = state()
   s.publish_ledger[posted.event_id].text_sha256 = textHash(posted.text)
-  const feedbackRecords = [{ kind:"dashboard_revision_feedback", target:{ tweet_id:posted.tweet_id }, tags:["incorrect"] }]
+  const feedbackRecords = [{ request_id:id, target:revisionTarget(s.drafts[0], s), subject:"copy", tags:["incorrect"], note:"",
+    schema_version:2, kind:"dashboard_revision_feedback", category:"human_feedback", received_at:"2026-10-12T00:00:00.000Z" }]
   const correctionReport = { candidates:[{ tweet_id:posted.tweet_id, claim:"49.1C", kind:"value", uncertainty:"Invented: provisional QC.",
     source_evidence:{ retrieved_at:"2026-10-18T00:00:00Z", statement:"Invented table shows 48.7C." }, automatic_correction:false, deletion:false }], incomplete:[] }
   const outcomes = postOutcomes(s, { now:Date.parse("2026-10-20T00:00:00Z"), feedbackRecords, correctionReport })

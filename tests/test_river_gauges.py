@@ -21,6 +21,7 @@ from src.data.river_gauges import (
 )
 from src.two_bot.intern import build_river_flood_bundle
 from src.two_bot.prompts.fact_check_prompt import FACT_CHECK_SYSTEM_PROMPT
+from src.orchestrator.sources.river_gauges import run_river_gauges
 
 TEST_STATIONS = [
     ("07010000", "Mississippi River", "St. Louis, MO"),
@@ -180,6 +181,71 @@ class TestOpenMeteoFloodWitness:
         assert readings[0].source_leg == "open_meteo_flood"
         assert readings[0].gauge_height_ft is None
         assert readings[0].discharge_m3s == 1200.0
+
+    @pytest.mark.parametrize("observed_only", ["0", "1"])
+    @responses.activate
+    @patch("src.data._http.time.sleep")
+    def test_collector_only_uses_forecast_fallback_outside_observed_mode(
+        self, _sleep, monkeypatch, fresh_state, observed_only,
+    ):
+        monkeypatch.setenv("THEHEAT_OBSERVED_WEATHER_ONLY", observed_only)
+        monkeypatch.setattr("src.data.river_gauges.MAJOR_STATIONS", TEST_STATIONS[:1])
+        for _ in range(3):
+            responses.add(responses.GET, USGS_URL, status=503)
+        responses.add(responses.GET, OPEN_METEO_FLOOD_URL, json={
+            "daily": {"time": ["2026-06-15"], "river_discharge": [5000.0],
+                      "river_discharge_mean": [1100.0], "river_discharge_p75": [1000.0]},
+        })
+        run = {"id": "invented-river-outage", "sources": []}
+        run_river_gauges(fresh_state, run)
+        [record] = run["sources"]
+        calls = [call.request.url for call in responses.calls]
+        assert sum(url.startswith(USGS_URL) for url in calls) == 3
+        if observed_only == "1":
+            assert not any(url.startswith(OPEN_METEO_FLOOD_URL) for url in calls)
+            assert record["status"] == "failed" and record["promoted"] == 0
+            assert "503" in record["error"]
+            assert not fresh_state.get("_triage_queue")
+        else:
+            assert sum(url.startswith(OPEN_METEO_FLOOD_URL) for url in calls) == 1
+            assert record["status"] == "degraded" and record["promoted"] == 1
+            [queued] = fresh_state["_triage_queue"]
+            assert queued.bundle.headline_metric["label"] == "modeled_discharge_m3s"
+
+    @responses.activate
+    def test_successful_gauge_read_cannot_count_as_qualified_source_evidence(self, monkeypatch, fresh_state):
+        from copy import deepcopy
+
+        payload = deepcopy(SAMPLE_USGS_RESPONSE)
+        values = payload["value"]["timeSeries"][0]["values"][0]["value"]
+        values[0]["value"] = "44.5"
+        responses.add(responses.GET, USGS_URL, json=payload)
+        _add_nwps_stage("07010000", 30.0)
+        _add_nwps_stage("07374000", 35.0)
+        monkeypatch.setenv("THEHEAT_OBSERVED_WEATHER_ONLY", "1")
+        monkeypatch.setattr("src.data.river_gauges.MAJOR_STATIONS", TEST_STATIONS)
+        run = {"id": "invented-observed-river", "sources": []}
+        run_river_gauges(fresh_state, run)
+        [record] = run["sources"]
+        assert record["status"] == "success" and record["observed"] == 2 and record["promoted"] == 0
+        assert not fresh_state.get("_triage_queue")
+        [rejection] = fresh_state["suppressions"]
+        assert rejection["source"] == "river_gauges" and rejection["stage"] == "evidence_contract"
+        assert rejection["reasons"][0].startswith("missing_provenance")
+        assert len(responses.calls) == 3
+
+    def test_refused_river_evidence_does_not_count_as_a_queue_promotion(self, monkeypatch, fresh_state):
+        monkeypatch.setenv("THEHEAT_OBSERVED_WEATHER_ONLY", "1")
+        unwanted = RiverReading("Invented River", "Invented Reach", "07010000", None, None, True,
+                                "2026-06-15", "river_model_07010000_2026-06-15", source_leg="open_meteo_flood",
+                                discharge_m3s=5000, discharge_threshold_m3s=1000, discharge_ratio=5)
+        monkeypatch.setattr("src.data.river_gauges.fetch_river_levels", lambda **_: [unwanted])
+        run = {"id": "invented-river-refused", "sources": []}
+        run_river_gauges(fresh_state, run)
+        [record] = run["sources"]
+        assert record["promoted"] == 0
+        assert not fresh_state.get("_triage_queue")
+        assert any(row["stage"] == "editorial_scope" for row in fresh_state["suppressions"])
 
     def test_riverflood_only_known_coords(self, monkeypatch):
         calls = []

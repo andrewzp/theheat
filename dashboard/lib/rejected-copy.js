@@ -1,4 +1,5 @@
 import { fingerprint, textHash } from "./draft-revisions.js"
+import { retainedInstant } from "./retained-timestamp.js"
 
 const object = value => value !== null && typeof value === "object"
   && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
@@ -104,6 +105,38 @@ export function rejectedCopyPreview(row) {
   } catch { return { status: "invalid" } }
 }
 
+function cycloneWarningReview(row, review, reason) {
+  if (row.source !== "jtwc" || row.category !== "cyclone_tier_crossing"
+      || !Array.isArray(row.reasons) || row.reasons.length !== 1 || row.reasons[0] !== reason
+      || !exact(review, ["advisory_number", "issued_at", "from_category", "to_category", "wind_kt", "url"]))
+    return null
+  const identity = typeof row.event_id === "string"
+    && /^jtwc_tier_([0-9]{2})([abpsw])_([0-9]{1,4})_cat([2-5])$/.exec(row.event_id)
+  if (!identity || review.advisory_number !== identity[3] || review.to_category !== Number(identity[4])
+      || !Number.isInteger(review.from_category) || review.from_category < 1
+      || review.from_category >= review.to_category || !Number.isInteger(review.wind_kt)
+      || review.wind_kt > 250 || [64, 83, 96, 113, 137].filter(min => review.wind_kt >= min).length !== review.to_category)
+    return null
+  const selection = retainedInstant(row.ts, BigInt(Date.now()) * 1000n)
+  if (!selection || typeof review.issued_at !== "string"
+      || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(review.issued_at)
+      || review.issued_at.length !== 20
+      || !retainedInstant(review.issued_at, selection.microseconds)) return null
+  const prefix = { a: "io", b: "io", p: "sh", s: "sh", w: "wp" }[identity[2]]
+  const season = Number(review.issued_at.slice(0, 4)) + (prefix === "sh" && Number(review.issued_at.slice(5, 7)) >= 7 ? 1 : 0)
+  const year = String(season % 100).padStart(2, "0")
+  if (review.url !== `https://www.metoc.navy.mil/jtwc/products/${prefix}${identity[1]}${year}web.txt`) return null
+  return review
+}
+
 export function projectSuppression(row) {
-  return { ...row, rejected_copy: rejectedCopyPreview(row) }
+  const result = { ...row, rejected_copy: rejectedCopyPreview(row) }
+  if (!object(row) || row.stage !== "triage_cap" || !cycloneWarningReview(row, row.cyclone_cap_review, "global_cap=1")) {
+    delete result.cyclone_cap_review
+  }
+  if (!object(row) || row.stage !== "automatic_policy"
+      || !cycloneWarningReview(row, row.cyclone_warning_review, "pre-writer: type_has_no_automatic_arming_route")) {
+    delete result.cyclone_warning_review
+  }
+  return result
 }

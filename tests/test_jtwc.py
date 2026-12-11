@@ -3,6 +3,7 @@
 from datetime import UTC, date, datetime, time, timedelta
 from email.utils import format_datetime
 
+import pytest
 import responses
 
 from src.data import jtwc
@@ -63,6 +64,27 @@ class TestJTWCParsing:
         assert advisory.category == 5
         assert advisory.classification == "Super Typhoon"
 
+    @pytest.mark.parametrize(("header", "rss_time", "expected"), [
+        ("151200", "Fri, 15 May 2026 13:30:02 +0000", "2026-05-15T12:00:00Z"),
+        ("151200", "Fri, 15 May 2026 14:30:02 +0000", "2026-05-15T12:00:00Z"),
+        ("151200", "Fri, 15 May 2026 14:30:02 GMT", "2026-05-15T12:00:00Z"),
+        ("302100", "Fri, 01 May 2026 00:15:02 +0000", "2026-04-30T21:00:00Z"),
+        ("312100", "Thu, 01 Jan 2026 00:15:02 +0000", "2025-12-31T21:00:00Z"),
+        ("151500", "Fri, 15 May 2026 14:30:02 +0000", None),
+        ("391200", "Fri, 15 May 2026 14:30:02 +0000", None),
+        ("150199", "Fri, 15 May 2026 14:30:02 +0000", None),
+        ("121200", "Fri, 15 May 2026 14:30:02 +0000", None),
+        ("151200", "", None),
+        ("", "Fri, 15 May 2026 14:30:02 +0000", None),
+    ])
+    def test_wmo_warning_clock_uses_feed_only_as_utc_calendar_reference(self, header, rss_time, expected):
+        envelope = f"WTPN31 PGTW {header}".rstrip()
+        advisory = jtwc.parse_warning_text(f"{envelope}\r\n{WARNING_TEXT}", fallback_issued_at=rss_time)
+        if expected is None:
+            assert advisory is None
+        else:
+            assert advisory is not None and advisory.issued_at == expected
+
     @responses.activate
     def test_fetch_active_cyclones_follows_warning_links_from_rss(self):
         rss = """<?xml version="1.0"?>
@@ -72,6 +94,8 @@ class TestJTWCParsing:
             <link>https://s3.amazonaws.com/www.metoc.navy.mil/jtwc/jtwc.html</link>
             <description><![CDATA[
               <a href="https://www.metoc.navy.mil/jtwc/products/wp0226web.txt">WP0226 Warning</a>
+              <a href="https://www.metoc.navy.mil/jtwc/products/wp0226prog.txt">Prognostic Reasoning</a>
+              <a href="https://www.metoc.navy.mil/jtwc/products/wp0226fix.txt">Satellite Fix Bulletin</a>
             ]]></description>
             <pubDate>{FRESH_PUB_DATE}</pubDate>
           </item>
@@ -84,11 +108,26 @@ class TestJTWCParsing:
             body=WARNING_TEXT,
             status=200,
         )
+        for suffix in ("prog", "fix"):
+            responses.add(responses.GET, f"https://www.metoc.navy.mil/jtwc/products/wp0226{suffix}.txt",
+                          body=WARNING_TEXT, status=200)
 
         advisories = jtwc.fetch_active_cyclones()
 
         assert len(advisories) == 1
         assert advisories[0].storm_name == "Mawar"
+        assert len(responses.calls) == 2
+
+    @responses.activate
+    def test_direct_companion_link_cannot_fall_back_to_inline_warning(self):
+        companion_url = "https://www.metoc.navy.mil/jtwc/products/wp0226prog.txt"
+        rss = f"""<rss><channel><item>
+          <title>Prognostic reasoning for warning NR 012</title><link>{companion_url}</link>
+          <description>{WARNING_TEXT}</description><pubDate>{FRESH_PUB_DATE}</pubDate>
+        </item></channel></rss>"""
+        responses.add(responses.GET, companion_url, body=WARNING_TEXT, status=200)
+        assert jtwc.parse_rss(rss) == []
+        assert len(responses.calls) == 0
 
     @responses.activate
     def test_fetch_active_cyclones_tries_plain_rss_when_enhanced_feed_is_forbidden(self, capsys):

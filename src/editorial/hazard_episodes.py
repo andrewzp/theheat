@@ -25,6 +25,7 @@ from typing import Any
 
 SCHEMA = "theheat.hazard-episode-ledger/v1"
 BINDING_SCHEMA = "theheat.physical-episode-binding/v1"
+COPERNICUS_MAPPING_EVIDENCE = "mapping_activation"
 # Default off: runners bind episodes and fence repeated polls only when exactly "1".
 FLAG = "THEHEAT_HAZARD_EPISODES"
 HAZARDS = frozenset({"fire", "flood", "disaster", "earthquake", "heat", "rainfall", "smoke", "drought", "cyclone",
@@ -352,22 +353,74 @@ def material_update(published: Mapping[str, Any] | None, current: Mapping[str, A
 
 
 # --- 07.6 report-to-physical joins --------------------------------------------------------
+def _report_join_id(report: str, claim: Mapping[str, Any], observed: Mapping[str, Any],
+                    observed_input_sha: str, episode: str) -> str:
+    return _sha(["theheat.report-observation-scope/v1", report, claim, observed, observed_input_sha, episode])[:24]
+
+
+def _gauge_episode_place_mismatch(episode: Mapping[str, Any], observed: Mapping[str, Any]) -> bool:
+    """Use explicit gauge scope, never a river name or a country label."""
+    if episode.get("hazard") != "flood" or observed.get("evidence_type") != "gauge_observed":
+        return False
+    for member in episode["members"]:
+        place = member["assertion"].get("place_id")
+        if place is not None and place != observed.get("place_id"):
+            return True
+    return False
+
+
 def join_report(ledger: dict[str, Any], *, report_sha256: str, claim: Mapping[str, Any],
                 observation: Mapping[str, Any], episode_id: str, actor: str) -> dict[str, Any]:
     """Explicit report↔physical match; unmatched report language stays a report claim."""
     from src.data.rainfall_supply import corroboration
 
-    _episode(ledger, episode_id)
+    episode = _episode(ledger, episode_id)
     if not re.fullmatch(r"[0-9a-f]{64}", str(report_sha256)):
         raise ValueError("report_reference")
-    verdict = corroboration(claim, observation)
-    row = {"join_id": _sha([report_sha256, claim, observation, episode_id])[:24], "episode_id": episode_id,
+    fields: tuple[str, ...] = ("evidence_type", "place_id", "window")
+    if claim.get("direction") == "at_least":
+        fields += ("value",)
+    observed = {key: deepcopy(observation[key]) for key in fields
+                if key in observation}
+    observed_input_sha = _sha(observation)
+    verdict = corroboration(claim, observed)
+    if verdict["corroborates"] and _gauge_episode_place_mismatch(episode, observed):
+        raise ValueError("report_episode_place_mismatch")
+    row = {"join_id": _report_join_id(report_sha256, claim, observed, observed_input_sha, episode_id),
+           "episode_id": episode_id,
            "report_sha256": report_sha256, "claim": deepcopy(dict(claim)),
-           "observation_type": observation.get("evidence_type"), "status": "matched" if verdict["corroborates"]
+           "observation_type": observed.get("evidence_type"), "status": "matched" if verdict["corroborates"]
            else "report_claim_only", "reason": verdict["reason"], "removed": False}
+    if verdict["corroborates"]:
+        row["observation"] = observed
+        row["observation_input_sha256"] = observed_input_sha
+    existing = next((item for item in ledger["report_joins"] if item["join_id"] == row["join_id"]), None)
+    if existing is not None:
+        if {**existing, "removed": False} != row:
+            raise ValueError("report_join_identity_conflict")
+        return existing
     ledger["report_joins"].append(row)
     _op(ledger, "join_report", {"join_id": row["join_id"], "status": row["status"]}, actor)
     return row
+
+
+def _report_join_hold(episode: Mapping[str, Any], row: Mapping[str, Any]) -> str | None:
+    from src.data.rainfall_supply import corroboration
+
+    claim, observed = row.get("claim"), row.get("observation")
+    report, observed_input_sha, episode_id = (row.get(key) for key in
+                                             ("report_sha256", "observation_input_sha256", "episode_id"))
+    if not (isinstance(claim, Mapping) and isinstance(observed, Mapping)
+            and isinstance(report, str) and re.fullmatch(r"[0-9a-f]{64}", report) is not None
+            and isinstance(observed_input_sha, str) and re.fullmatch(r"[0-9a-f]{64}", observed_input_sha) is not None
+            and isinstance(episode_id, str)
+            and row.get("observation_type") == observed.get("evidence_type")
+            and row.get("join_id") == _report_join_id(report, claim, observed, observed_input_sha, episode_id)
+            and corroboration(claim, observed)["corroborates"]):
+        return "observation_scope_unverified"
+    if _gauge_episode_place_mismatch(episode, observed):
+        return "report_episode_place_mismatch"
+    return None
 
 
 def writer_statements(ledger: Mapping[str, Any], episode_id: str) -> list[dict[str, Any]]:
@@ -384,25 +437,30 @@ def writer_statements(ledger: Mapping[str, Any], episode_id: str) -> list[dict[s
              "join_id": j["join_id"], "report_sha256": j["report_sha256"], "episode_id": episode_id,
              "claim_id": j["claim"].get("claim_id")}
             for j in ledger["report_joins"] if j["episode_id"] == episode_id and j["status"] == "matched"
-            and not j["removed"] and isinstance(j.get("claim"), dict)
+            and not j["removed"] and _report_join_hold(episode, j) is None
             and all(isinstance(j["claim"].get(key), str) and j["claim"][key].strip()
-                    for key in ("text", "attribution"))
-            and isinstance(j["claim"].get("window"), list) and len(j["claim"]["window"]) == 2
-            and all(isinstance(value, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}Z)?", value)
-                    for value in j["claim"]["window"])]
+                    for key in ("text", "attribution"))]
 
 
 def remove_join(ledger: dict[str, Any], join_id: str, *, actor: str) -> dict[str, Any]:
-    row = next((j for j in ledger["report_joins"] if j["join_id"] == join_id and not j["removed"]), None)
-    if row is None:
+    rows = [j for j in ledger["report_joins"] if j["join_id"] == join_id and not j["removed"]]
+    if not rows:
         raise ValueError("report_join_unknown")
-    row["removed"] = True  # the report bytes/hash stay retained; only the join is withdrawn
+    for row in rows:  # Older ledgers may contain duplicate join IDs.
+        row["removed"] = True  # The report bytes/hash stay retained.
     _op(ledger, "remove_join", {"join_id": join_id}, actor)
-    return {"affected_episodes": [row["episode_id"]]}
+    return {"affected_episodes": list(dict.fromkeys(row["episode_id"] for row in rows))}
 
 
 # --- 07.2/07.6 editor projection: why records are joined or separate -------------------------
 JOIN_VIEW_FIELDS = ("join_id", "report_sha256", "claim", "observation_type", "status", "reason", "removed")
+
+
+def _report_join_view(episode: Mapping[str, Any], row: Mapping[str, Any]) -> dict[str, Any]:
+    result = {key: deepcopy(row.get(key)) for key in JOIN_VIEW_FIELDS}
+    if row.get("status") == "matched" and (hold := _report_join_hold(episode, row)):
+        result.update(status="report_claim_only", reason=hold)
+    return result
 
 
 def project_binding(ledger: Mapping[str, Any], episode_id: str) -> dict[str, Any]:
@@ -412,7 +470,7 @@ def project_binding(ledger: Mapping[str, Any], episode_id: str) -> dict[str, Any
             "episode_revision": episode["revision"],
             "historical_hold": _historical_hold(episode, ledger=ledger),
             "relationships": [deepcopy(row) for row in ledger["relationships"] if episode_id in row["episodes"]],
-            "report_joins": [{key: deepcopy(row.get(key)) for key in JOIN_VIEW_FIELDS}
+            "report_joins": [_report_join_view(episode, row)
                              for row in ledger["report_joins"] if row["episode_id"] == episode_id]}
 
 
@@ -538,10 +596,10 @@ def gdacs_assertion(event: Any) -> dict[str, Any]:
 
 
 def copernicus_assertion(activation: Any) -> dict[str, Any]:
-    """An EMS activation code is the flood episode; its severity tier and update time are revisions."""
+    """Group revisions of a mapping activation under the provider's exact code."""
     return {"hazard": "flood", "issuer": "copernicus_ems",
             "source_event_id": _source_id(getattr(activation, "activation_id", None)),
-            "candidate_id": getattr(activation, "event_id", None), "evidence_type": "satellite_derived",
+            "candidate_id": getattr(activation, "event_id", None), "evidence_type": COPERNICUS_MAPPING_EVIDENCE,
             "value": getattr(activation, "affected_area_km2", None) or None, "unit": "km2",
             "places": _countries(getattr(activation, "country", None)), "tier": getattr(activation, "severity", None),
             "retrieved_at": getattr(activation, "last_update", None) or None}
@@ -567,12 +625,14 @@ class Admission:
 
 def _priors(bot_state: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
     """Earlier bindings of this episode: retained drafts first, then this run's live queue."""
+    from src.editorial.revisions import has_unresolved_publish
+
     rows = []
     for draft in bot_state.get("drafts") or []:
         binding = (draft.get("review_context") or {}).get("physical_episode") if isinstance(draft, dict) else None
         if isinstance(binding, Mapping) and binding.get("episode_id") == key:
-            rows.append({**binding, "delivery": "unknown" if draft.get("publish_outcome") == "unknown"
-                         else draft.get("status")})
+            delivery = "unknown" if has_unresolved_publish(draft, bot_state) else draft.get("status")
+            rows.append({**binding, "delivery": delivery})
     for row in list(bot_state.get("_triage_queue") or []):
         binding = (getattr(row, "review_context", None) or {}).get("physical_episode")
         if isinstance(binding, Mapping) and binding.get("episode_id") == key:
@@ -597,7 +657,9 @@ def admit(bot_state: Any, assertion: Mapping[str, Any], *, source: str, event_id
     priors = _priors(bot_state, key)
     if any(row.get("delivery") == "unknown" for row in priors):
         eligibility = material_update(None, assertion, delivery="unknown")
-    elif priors and priors[-1].get("source_revision") == revision:
+    # A provider can reissue an older revision under a new daily candidate ID.
+    # Exact retained facts remain a repeat even after a later material update.
+    elif any(row.get("source_revision") == revision for row in priors):
         eligibility = {"eligible": False, "reasons": ["same_source_revision"], "ignored_changes": []}
     elif priors:
         eligibility = material_update(priors[-1].get("material") or {}, assertion)

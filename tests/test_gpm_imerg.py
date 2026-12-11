@@ -4,6 +4,7 @@ import re
 import time
 from unittest.mock import patch
 
+import pytest
 import responses
 
 from src.data.gpm_imerg import (
@@ -598,6 +599,65 @@ class TestPrecipDetection:
         }
         events = detect_precip_records([_reading(mm=71.25)], state)
         assert [e for e in events if e.kind == "multi_day_accumulation"] == []
+
+    @pytest.mark.parametrize("second_day", [
+        {}, {"mm": None}, {"mm": "not a measurement"}, {"mm": "61.0"},
+        {"mm": True}, {"mm": float("nan")}, {"mm": float("inf")}, {"mm": -3},
+    ])
+    def test_a_bad_history_day_cannot_mint_a_total_or_stop_the_next_location(self, second_day):
+        from src.data.gpm_imerg import _city_key
+
+        suspect = _reading(mm=100.0)
+        valid = _reading(city="Fictional Peer", mm=90.0)
+        retained = {"precip_recent_by_city": {
+            _city_key(suspect): [{"date": "2026-05-12", "mm": 82.0},
+                                 {"date": "2026-05-13", **second_day}],
+            _city_key(valid): [{"date": "2026-05-12", "mm": 85.0},
+                               {"date": "2026-05-13", "mm": 81.0}],
+        }}
+        events = detect_precip_records([suspect, valid], retained)
+        assert [(row.location, row.period_days, row.mm_total) for row in events] == [
+            ("Fictional Peer", 3, 256.0),
+        ]
+
+    @pytest.mark.parametrize("values,qualifies", [([75, 75], True), ([75, 74], False), ([74, 75], False)])
+    def test_duplicate_day_counts_once_and_conflicting_values_break_the_window(self, values, qualifies):
+        from src.data.gpm_imerg import _city_key
+
+        reading = _reading(mm=86.0)
+        history = [{"date": "2026-05-12", "mm": value} for value in values]
+        history.append({"date": "2026-05-13", "mm": 84.0})
+        events = detect_precip_records([reading], {"precip_recent_by_city": {_city_key(reading): history}})
+        assert [event.mm_total for event in events] == ([245.0] if qualifies else [])
+
+    @pytest.mark.parametrize("amount,warn", [(0, False), (21, False), (71.25, True)])
+    def test_repeat_diagnostic_only_flags_an_extreme_eligible_window(self, amount, warn, capsys):
+        from src.data.gpm_imerg import _city_key
+
+        reading = _reading(mm=amount)
+        history = [{"date": day, "mm": amount} for day in ("2026-05-12", "2026-05-13")]
+        assert detect_precip_records([reading], {"precip_recent_by_city": {_city_key(reading): history}}) == []
+        assert bool(capsys.readouterr().out.strip()) is warn
+
+    @pytest.mark.parametrize("retained_end,qualifies", [(86, True), (99, False), (None, False)])
+    def test_retained_endpoint_must_agree_with_the_current_reading(self, retained_end, qualifies):
+        from src.data.gpm_imerg import _city_key
+
+        reading = _reading(mm=86.0)
+        prior = [{"date": day, "mm": value} for day, value in (
+            ("2026-05-12", 75.0), ("2026-05-13", 84.0), ("2026-05-14", retained_end), ("2026-05-15", 100),
+        )]
+        events = detect_precip_records([reading], {"precip_recent_by_city": {_city_key(reading): prior}})
+        assert [event.mm_total for event in events] == ([245.0] if qualifies else [])
+
+    @pytest.mark.parametrize("amounts,qualifies", [([86, 86], True), ([86, 99, 86], False), ([99, 86], False)])
+    def test_current_endpoint_duplicates_have_one_decision(self, amounts, qualifies):
+        from src.data.gpm_imerg import _city_key
+
+        readings = [_reading(mm=mm) for mm in amounts]
+        prior = [{"date": "2026-05-12", "mm": 75.0}, {"date": "2026-05-13", "mm": 84.0}]
+        events = detect_precip_records(readings, {"precip_recent_by_city": {_city_key(readings[0]): prior}})
+        assert [event.mm_total for event in events] == ([245.0] if qualifies else [])
 
     def test_varied_window_still_mints_an_accumulation(self):
         # The guard must not kill real storms: same total, varied dailies.

@@ -20,7 +20,8 @@ def test_all_actual_alert_runners_health_keys_and_serial_calls_have_one_contract
     runners = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
                and isinstance(node.func, ast.Name) and node.func.id == "SourceRunner"]
     # Explicit CLI modes are not serial/concurrent run_alerts adapters.
-    contracts = {row.source_id: row for row in CONTRACTS if row.source_id not in {"leaderboard", "c3s_monthly", "nino12_monthly_record"}}
+    contracts = {row.source_id: row for row in CONTRACTS
+                 if row.source_id not in {"leaderboard", "c3s_monthly", "c3s_daily_record", "nino12_monthly_record"}}
     assert len(runners) == len(contracts)
     source_functions = set()
     for runner in runners:

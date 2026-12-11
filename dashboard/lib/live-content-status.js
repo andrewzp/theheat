@@ -2,6 +2,8 @@
 // state only. Plain language for the Health tab and Workbench; nothing here fetches,
 // probes a credential or infers availability. Unknown stays unknown (null), never 0.
 import { automaticTextHold } from "./automatic-text.js"
+import { latestCollectionRun, retainedCollectionInstant } from "./collection-history.js"
+import { reportTimestamp } from "./runtime-report.js"
 import { latestIncidentState } from "./source-incidents.js"
 
 const OUTCOMES = Object.freeze({
@@ -16,6 +18,12 @@ const OUTCOMES = Object.freeze({
   reachable_unqualified: ["Reachable, not qualified", "The provider answered without qualified product rows; this is not recovery."],
   alternate_served: ["Served by an alternate leg", "The primary product is not recovered; an alternate leg of the same adapter is not independent corroboration."],
   regional_hold: ["Regional service held", "Each named national service needs its owner access and schema contract; supplied regions are unaffected and nothing is inferred for the held ones."],
+  hko_comparison_saved: ["Observatory comparison saved", "Recheck the source and open it for editorial review before drafting."],
+  hko_comparison_held: ["Observatory comparison held", "Inspect the daily readings and the same-date normal before another review."],
+  jma_highs_saved: ["Japan station comparisons saved", "Use a current completed-day run to open source review."],
+  jma_highs_held: ["Japan station comparisons held", "Check the saved source result or the flagged station data."],
+  cwa_taipei_saved: ["Taipei streak saved", "Wait for a current Taipei capture to open source review."],
+  cwa_taipei_held: ["Taipei source held", "Check the saved capture result."],
   unavailable: ["Source unavailable", "Retry on the next scheduled run; other sources are unaffected."],
   no_event: ["Checked, no qualifying event", "Nothing to do; an empty result is not proof of complete coverage."],
   policy_excluded: ["Excluded by observed-only policy", "Forecast air-quality collection was intentionally skipped. Current service availability is unverified; previous errors remain in history."],
@@ -27,6 +35,10 @@ const OUTCOMES = Object.freeze({
   rainfall_nominations: ["Rainfall report nominations recorded", "Inspect the saved nomination dispositions; nomination and queue counts do not establish a saved draft."],
   rainfall_reports_held: ["Rainfall reports held", "Check the named saved configuration hold; no nomination result was established."],
   rainfall_grid_held: ["Inland rainfall scan held", "Inspect the scan reason; city results remain separate."],
+  rainfall_recheck_hold: ["Rainfall source recheck failed before writing", "Check the saved source-access evidence. A fresh candidate needs a successful recheck."],
+  rainfall_save_recheck_hold: ["Rainfall source recheck failed at draft save", "Check the source evidence before another writer attempt."],
+  rainfall_window_hold: ["Rainfall timing hold before writing", "Wait for a completed source day with enough time left for review and delivery."],
+  rainfall_save_window_hold: ["Rainfall timing hold at draft save", "Wait for a completed source day with enough time left for review and delivery."],
   rainfall_nominations_unavailable: ["Rainfall report nomination unavailable", "Inspect this source run's retained details; missing or inconsistent counts are not zero."],
   ghcn_intake_empty: ["No usable GHCN station-days retained", "Inspect the recorded exclusions and missing diffs; historical record qualification is a separate step."],
   ghcn_intake_unavailable: ["GHCN intake details unavailable", "Inspect a complete bound source run; missing or contradictory diagnostics cannot establish zero observations."],
@@ -41,6 +53,164 @@ const OUTCOMES = Object.freeze({
 
 function text(value) { return typeof value === "string" ? value : "" }
 function count(value) { return Number.isInteger(value) && value >= 0 ? value : null }
+
+const HKO_LOCAL_DAY = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Hong_Kong", year: "numeric", month: "2-digit", day: "2-digit",
+})
+const TAIPEI_LOCAL_DAY = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit",
+})
+const CWA_SOURCE = "cwa_taipei_review"
+const HKO_DAY_MS = 24 * 60 * 60 * 1000
+const HKO_OPEN_MAXIMA = "https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=CLMMAXT&rformat=csv&station=HKO"
+const HKO_OPEN_BASELINE = "1991–2020, five-day daily maximum average derived from HKO open data"
+
+function hkoReceipts(c) {
+  const day = reportTimestamp(`${c.day}T00:00:00Z`)
+  const derived = c.baseline === HKO_OPEN_BASELINE
+  if (!Number.isFinite(day) || (!derived && c.baseline !== "1991–2020, five-day window centered on this calendar date")) return false
+  const sources = [c.observed_source, c.normal_source]
+  const urls = [
+    `https://data.weather.gov.hk/weatherAPI/opendata/opendata.php?dataType=RYES&lang=en&date=${c.day.replaceAll("-", "")}`,
+    derived ? HKO_OPEN_MAXIMA : `https://www.weather.gov.hk/en/cis/normal/1991_2020/dnormal${c.day.slice(5, 7)}.htm`,
+  ]
+  if (sources.some((source, index) => source?.url !== urls[index] || !/^[0-9a-f]{64}$/.test(text(source.sha256)))) return false
+  const [issued, observed, normal, expiry] = [
+    c.bulletin_at, sources[0].retrieved_at, sources[1].retrieved_at, c.review_until,
+  ].map(value => text(value).endsWith("Z") ? reportTimestamp(value) : NaN)
+  if (!(issued <= observed && observed <= normal && normal < expiry && expiry - issued === 1.5 * HKO_DAY_MS)) return false
+  const following = new Date(day + HKO_DAY_MS).toISOString().slice(0, 10)
+  return [issued, observed, normal].every(at => HKO_LOCAL_DAY.format(at) === following)
+}
+
+function hkoComparisonOutcome(row, detail) {
+  const c = detail.hko_daily_comparison
+  const held = () => outcome("hko_comparison_held", row)
+  if (row.status === "skipped") return outcome("unknown", row)
+  if (row.status !== "success" || row.observed !== 1 || row.promoted !== 0
+      || row.writer_attempted !== 0 || row.drafted !== 0 || c?.station !== "Hong Kong Observatory"
+      || c.timezone !== "Asia/Hong_Kong" || c.provisional !== true
+      || !hkoReceipts(c)) return held()
+  const values = [c.observed_low_c, c.normal_daily_max_c, c.difference_c]
+  if (values.some(value => !/^-?\d{1,3}\.\d$/.test(text(value)))) return held()
+  const [low, high, excess] = values.map(value => Number(value.replace(".", "")))
+  if (low - high !== excess) return held()
+  const reference = c.baseline === HKO_OPEN_BASELINE ? "derived daily high baseline" : "normal daily high"
+  if (excess <= 0 && c.status === "no_warm_low_comparison") {
+    return outcome("no_event", row, `The completed ${c.day} low stayed at or below the ${reference}.`)
+  }
+  if (excess <= 0 || c.status !== "available_for_review") return held()
+  return outcome("hko_comparison_saved", row, `${c.day} at Hong Kong Observatory: provisional low ${c.observed_low_c}°C, `
+    + `${c.difference_c}°C above the ${reference} of ${c.normal_daily_max_c}°C. This run saved no draft`)
+}
+
+const JMA_LOCAL_DAY = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Asia/Tokyo", year: "numeric", month: "2-digit", day: "2-digit",
+})
+
+function jmaRecordLeader(leader, observedDay) {
+  if (!leader) return null
+  const { station_id, prefecture, station, high_c, prior_high_c, difference_c, prior_day, first_year } = leader
+  if (!/^[0-9]{5}$/.test(text(station_id)) || [prefecture, station].some(name =>
+    !text(name) || [...name].length > 100 || /[\p{C}\p{Z}]/u.test(name.replaceAll(" ", "")))) return null
+  if (typeof prior_day !== "string" || !retainedCollectionInstant(`${prior_day}T00:00:00Z`)
+      || prior_day.slice(5, 7) !== observedDay.slice(5, 7)
+      || prior_day >= observedDay || !Number.isSafeInteger(first_year) || first_year < 1800
+      || first_year > Number(prior_day.slice(0, 4))) return null
+  const values = [high_c, prior_high_c, difference_c]
+  if (values.some(value => !/^-?[0-9]{1,3}\.[0-9]$/.test(text(value)))) return null
+  const [high, previous, excess] = values.map(value => Number(value.replace(".", "")))
+  if (excess <= 0 || high - previous !== excess) return null
+  return { station_id, prefecture, station, high_c, prior_high_c, difference_c, prior_day, first_year }
+}
+
+function jmaHighsCapture(row, detail) {
+  const c = detail.jma_completed_highs
+  if (row.status !== "success" || !c || c.timezone !== "Asia/Tokyo"
+      || row.promoted !== 0 || row.writer_attempted !== 0 || row.drafted !== 0) return null
+  const { day, timezone, station_rows, normal_observations, records_broken, records_tied,
+    held_marked_records, url, sha256, retrieved_at } = c
+  const counts = [station_rows, normal_observations, records_broken, records_tied, held_marked_records]
+  if (counts.some(value => count(value) === null || value > 2000)) return null
+  if (!normal_observations || normal_observations > station_rows || normal_observations !== row.observed
+      || records_broken + records_tied > normal_observations
+      || records_broken + records_tied + held_marked_records > station_rows) return null
+  if (typeof day !== "string") return null
+  const dayAt = reportTimestamp(`${day}T00:00:00Z`)
+  const retrieved = retainedCollectionInstant(retrieved_at)
+  if (!Number.isFinite(dayAt) || !retrieved || !/:\d{2}(?:\.(?!000000)\d{6})?Z$/.test(text(retrieved_at))
+      || new Date(dayAt).toISOString().slice(0, 10) !== day
+      || !/^[0-9a-f]{64}$/.test(text(sha256))
+      || url !== `https://www.data.jma.go.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext${day.slice(5).replace("-", "")}.csv`) return null
+  const following = new Date(dayAt + HKO_DAY_MS).toISOString().slice(0, 10)
+  if (following !== JMA_LOCAL_DAY.format(Date.parse(retrieved.iso))) return null
+  const leader = records_broken ? jmaRecordLeader(c.leader, day) : null
+  if (records_broken ? !leader : c.leader !== null) return null
+  return { day, timezone, station_rows, normal_observations, records_broken, records_tied, held_marked_records,
+    leader, url, sha256, retrieved_at }
+}
+
+function jmaHighsOutcome(row, detail) {
+  const c = jmaHighsCapture(row, detail)
+  if (!c) return outcome("jma_highs_held", row)
+  const { station_rows: stations, records_broken: broken, records_tied: tied, held_marked_records: withheld } = c
+  const summary = `${c.day} Japan local day: ${broken} new daily station highs for that calendar month, ${tied} ties, ${withheld} held among ${stations} listed stations. This run saved no draft.`
+  return outcome(broken || tied ? "jma_highs_saved" : withheld ? "jma_highs_held" : "no_event", row, summary)
+}
+
+export function jmaReviewReceipt(row, run, asOf) {
+  const c = jmaHighsCapture(row, row.details ?? {})
+  if (!c || !(c.records_broken || c.records_tied)) return null
+  const [start, end, captured, current] = [
+    run.started_at, run.ended_at, c.retrieved_at, asOf,
+  ].map(value => retainedCollectionInstant(value))
+  if (!(start && end && captured && current && start.microseconds <= captured.microseconds
+      && captured.microseconds <= end.microseconds && end.microseconds <= current.microseconds)
+      || JMA_LOCAL_DAY.format(Date.parse(captured.iso)) !== JMA_LOCAL_DAY.format(Date.parse(current.iso))) return null
+  const { source, status, observed, promoted, writer_attempted, drafted } = row
+  return { source, status, observed, promoted, writer_attempted, drafted, details: { jma_completed_highs: c } }
+}
+
+function cwaTaipeiCapture(row, details) {
+  const c = details?.[CWA_SOURCE], capture = c?.capture
+  if (row.status !== "success" || row.observed !== 1 || row.promoted !== 0
+      || row.writer_attempted !== 0 || row.drafted !== 0 || c?.station_id !== "466920" || !capture) return null
+  const { observation_day, publisher_issued_at, latest_maximum_c, streak_days, status } = c
+  const { catalog_url, download_product, catalog_http, catalog_sha256, body_sha256, body_bytes, completed_utc, requests } = capture
+  const captured = retainedCollectionInstant(completed_utc), issued = retainedCollectionInstant(publisher_issued_at)
+  const day = reportTimestamp(`${observation_day}T00:00:00Z`)
+  const available = status === "available_for_source_review"
+  if (!Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== observation_day
+      || !issued || !captured || issued.microseconds > captured.microseconds
+      || TAIPEI_LOCAL_DAY.format(Date.parse(issued.iso)) !== new Date(day + HKO_DAY_MS).toISOString().slice(0, 10)
+      || TAIPEI_LOCAL_DAY.format(Date.parse(issued.iso)) !== TAIPEI_LOCAL_DAY.format(Date.parse(captured.iso))
+      || !/^-?[0-9]{1,2}\.[0-9]$/.test(text(latest_maximum_c)) || Number(latest_maximum_c) <= -10 || Number(latest_maximum_c) >= 50
+      || (available ? observation_day.slice(5, 7) !== "12" || Number(latest_maximum_c) <= 30
+                     || count(streak_days) === null || streak_days < 4 || streak_days > 32
+                    : status !== "no_qualifying_streak" || streak_days !== 0)) return null
+  if (catalog_url !== "https://data.gov.tw/dataset/9206" || download_product !== "C-B0024-001" || catalog_http !== 200
+      || !/^[0-9a-f]{64}$/.test(text(body_sha256)) || !/^[0-9a-f]{64}$/.test(text(catalog_sha256))
+      || count(body_bytes) === null || body_bytes < 1 || body_bytes > 16 * 1024 * 1024
+      || !Array.isArray(requests) || requests.length !== 2
+      || requests[0]?.host !== "opendata.cwa.gov.tw" || requests[0]?.status !== 302
+      || requests[1]?.host !== "cwaopendata.s3.ap-northeast-1.amazonaws.com" || requests[1]?.status !== 200) return null
+  return { capture: { catalog_url, download_product, catalog_http, catalog_sha256, body_sha256, body_bytes, completed_utc,
+    requests: requests.map(({ host, status }) => ({ host, status })) },
+    station_id: c.station_id, observation_day, publisher_issued_at, latest_maximum_c, streak_days, status }
+}
+
+export function cwaReviewReceipt(row, run, asOf) {
+  const evidence = cwaTaipeiCapture(row, row.details)
+  if (!evidence) return null
+  const [start, end, captured, current] = [
+    run?.started_at, run?.ended_at, evidence.capture.completed_utc, asOf,
+  ].map(value => retainedCollectionInstant(value))
+  if (!(start && end && captured && current && start.microseconds <= captured.microseconds
+      && captured.microseconds <= end.microseconds && end.microseconds <= current.microseconds)
+      || TAIPEI_LOCAL_DAY.format(Date.parse(captured.iso)) !== TAIPEI_LOCAL_DAY.format(Date.parse(current.iso))) return null
+  const { source, status, observed, promoted, writer_attempted, drafted } = row
+  return { source, status, observed, promoted, writer_attempted, drafted, details: { [CWA_SOURCE]: evidence } }
+}
 
 function fireReportStatus(row, current) {
   if (row.source !== "fire_footprint" || !["success", "degraded", "partial_failure"].includes(row.status)) return null
@@ -286,7 +456,10 @@ function ghcnArchiveIntake(m, context) {
         || [tracked, selection.candidates].some(lane => !object(lane)
           || Object.keys(lane).sort().join() !== laneKeys.sort().join())
         || selection.same_bucket_retries_reuse_selection !== true || selection.timely_verification_guaranteed !== false
-        || selection.coverage_bound_scope !== "Selection only; stable lane membership and limit, with a run in every consecutive four-hour bucket. Source failures and news freshness are not covered."
+        || ![
+          "Selection only; stable lane membership and limit, with a run in every consecutive four-hour bucket. Source failures and news freshness are not covered.",
+          "Selection only; stable lane membership and limit, unchanged rotation order, and a run in every consecutive four-hour bucket. Source failures and news freshness are not covered.",
+        ].includes(selection.coverage_bound_scope)
         || selection.verification_scope !== "Current archive fetched and parsed; candidate QC and comparator coverage remain separate qualification gates.") return null
   }
   if (trackedOnly) {
@@ -646,10 +819,123 @@ function rainfallNomination(row, current) {
     + " Retained decisions, not coverage, source truth, drafts or posts." }
 }
 
-export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent = true, ghcnIntakeContext = null, fireReportCurrent = false } = {}) {
+const RAINFALL_RECHECK_REASONS = new Set(["rainfall_current_source_unavailable", "rainfall_current_source_access_refused"])
+const RAINFALL_HOLD_STAGES = new Set(["rainfall_source", "rainfall_save_source", "autoship_source"])
+const RAINFALL_REVIEW_WINDOW_REASON = "rainfall_source_insufficient_window"
+const RAINFALL_REVIEW_WINDOW_DETAIL = "A queued grid candidate did not have enough time left in its source window for the automatic review delay."
+const RAINFALL_EXPIRED_WINDOW_REASON = "rainfall_completed_window_expired"
+const RAINFALL_EXPIRED_WINDOW_DETAIL = "A queued grid candidate's source window had expired before writing."
+const RAINFALL_SPACING_REASON = "rainfall_spacing_exceeds_source_window"
+const RAINFALL_SPACING_DETAIL = "The queued grid candidate would have expired before the next send allowed by post spacing."
+const RAINFALL_DAILY_CAP_REASON = "rainfall_daily_cap_exceeds_source_window"
+const RAINFALL_DAILY_CAP_DETAIL = "The queued grid candidate would have expired before the daily automatic posting limit reset."
+const RAINFALL_WINDOW_DETAILS = new Map([
+  [RAINFALL_REVIEW_WINDOW_REASON, ["rainfall_source", RAINFALL_REVIEW_WINDOW_DETAIL]],
+  [`pre-writer: ${RAINFALL_REVIEW_WINDOW_REASON}`, ["rainfall_source", RAINFALL_REVIEW_WINDOW_DETAIL]],
+  [RAINFALL_EXPIRED_WINDOW_REASON, ["rainfall_source", RAINFALL_EXPIRED_WINDOW_DETAIL]],
+  [`pre-writer: ${RAINFALL_EXPIRED_WINDOW_REASON}`, ["rainfall_source", RAINFALL_EXPIRED_WINDOW_DETAIL]],
+  [RAINFALL_SPACING_REASON, ["rainfall_source", RAINFALL_SPACING_DETAIL]],
+  [`pre-writer: ${RAINFALL_SPACING_REASON}`, ["rainfall_source", RAINFALL_SPACING_DETAIL]],
+  [RAINFALL_DAILY_CAP_REASON, ["rainfall_source", RAINFALL_DAILY_CAP_DETAIL]],
+  [`pre-writer: ${RAINFALL_DAILY_CAP_REASON}`, ["rainfall_source", RAINFALL_DAILY_CAP_DETAIL]],
+  ["pre-writer: autoship_source_stale", ["autoship_source", "A queued grid candidate exceeded the configured age limit for automatic publishing."]],
+])
+
+function rainfallSourceHold(row, rejections, context) {
+  const atSave = row.writer_attempted === 1
+  const run = context?.run
+  if (row.source !== "gpm_imerg" || !run || typeof run.id !== "string" || !run.id
+      || !["success", "degraded", "partial_failure"].includes(row.status)
+      || !safeCount(row.promoted) || row.promoted < 1 || (!atSave && row.writer_attempted !== 0) || row.drafted !== 0) return null
+  const start = reportTimestamp(run.started_at)
+  const end = reportTimestamp(run.ended_at)
+  const stage = atSave ? "rainfall_save_source" : "rainfall_source"
+  const relevant = rejections.filter(rejection => {
+    if (rejection?.run_id !== run.id || rejection.source !== row.source
+        || !RAINFALL_HOLD_STAGES.has(rejection.stage)
+        || typeof rejection.event_id !== "string" || !/^rain_report_imerg_cell_[0-9]+_[0-9]+_[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(rejection.event_id)) return false
+    const at = reportTimestamp(rejection.ts)
+    return at >= start && at <= end
+  })
+  const eventCounts = new Map()
+  for (const { event_id: id } of relevant) eventCounts.set(id, (eventCounts.get(id) ?? 0) + 1)
+  const unique = relevant.filter(rejection => eventCounts.get(rejection.event_id) === 1)
+  const holds = unique.filter(rejection => rejection.stage === stage)
+  if (atSave && (relevant.filter(rejection => rejection.stage === stage).length !== 1
+      || holds.length !== 1 || !(reportTimestamp(holds[0].ts) >= reportTimestamp(context.acquiredAt)))) return null
+  const hold = holds.find(({ reasons }) => Array.isArray(reasons)
+    && RAINFALL_RECHECK_REASONS.has(reasons[0])
+    && ((!atSave && reasons[0] === "rainfall_current_source_unavailable") || reasons.length === 1))
+  if (hold) return { reason: hold.reasons[0], atSave }
+  if (atSave) {
+    const { reasons } = holds[0]
+    if (!Array.isArray(reasons) || reasons.length !== 1) return null
+    if (reasons[0] === RAINFALL_EXPIRED_WINDOW_REASON) {
+      return { atSave, timing: "The source window had expired at draft save." }
+    }
+    return reasons[0] === RAINFALL_REVIEW_WINDOW_REASON
+      ? { atSave, timing: "At draft save, the source window no longer allowed time for the automatic review delay." }
+      : null
+  }
+  const timing = unique.find(({ reasons, stage }) => Array.isArray(reasons)
+    && reasons.length === 1 && RAINFALL_WINDOW_DETAILS.get(reasons[0])?.[0] === stage)
+  return timing ? { timing: RAINFALL_WINDOW_DETAILS.get(timing.reasons[0])[1] } : null
+}
+
+const CHECK_REJECTION_STAGES = new Set(["writer", "safety", "fact_check", "critic", "honesty_gate", "copy_gate"])
+
+export function sourceCheckWindow(history, run, asOf) {
+  // Suppressions outlive individual collection attempts. An unbound or
+  // contradictory receipt can contribute to history but cannot explain a run.
+  if (typeof run?.id !== "string" || !run.id.trim() || !Array.isArray(run.sources)
+      || history.filter(item => item?.id === run.id).length !== 1 || latestCollectionRun([run]) !== run) return null
+  const start = reportTimestamp(run.started_at), end = reportTimestamp(run.ended_at)
+  if (!(start <= end && end <= reportTimestamp(asOf))) return null
+  return { id: run.id, start, end, sources: run.sources }
+}
+
+export function isRunCheckRejection(item, window) {
+  if (!window || item?.run_id !== window.id || !CHECK_REJECTION_STAGES.has(item.stage)) return false
+  const at = reportTimestamp(item.ts)
+  return at >= window.start && at <= window.end
+}
+
+function sourceCheckRejected(row, rejections, window) {
+  if (!window?.sources.includes(row) || window.sources.filter(item => item?.source === row.source).length !== 1) return false
+  return rejections.some(item => item?.source === row.source && isRunCheckRejection(item, window))
+}
+
+function regionalPacketDays(regional) {
+  if (regional?.coverage_unit !== "station_reporting_day") return null
+  const missing = { checked: null, usable: null, conflicts: null }
+  const rows = Object.values(regional.regions ?? {}).filter(row => row?.status === "processed")
+  if (!rows.length) return missing
+  let checked = 0, usable = 0, conflicts = 0
+  for (const row of rows) {
+    const { requested_station_days: requested, returned_station_days: returned, qualified_station_days: qualified } = row
+    const held = row.exclusions?.conflicting_station_day_across_packets ?? 0
+    if ([requested, returned, qualified, held].some(value => !Number.isSafeInteger(value) || value < 0)
+        || returned > requested || qualified + held > returned) return missing
+    checked += requested
+    usable += qualified
+    conflicts += held
+  }
+  return [checked, usable, conflicts].every(Number.isSafeInteger) ? { checked, usable, conflicts } : missing
+}
+
+export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent = true, rainfallRecheck = null, ghcnIntakeContext = null, fireReportCurrent = false, checkWindow = null } = {}) {
   if (!row || typeof row !== "object") return outcome("unknown", row)
   if (row.source === "twitter_metrics") return twitterMetricsOutcome(row)
   const error = text(row.error), note = text(row.note), details = row.details && typeof row.details === "object" ? row.details : {}
+  if (row.source === "hko_daily_comparison") return hkoComparisonOutcome(row, details)
+  if (row.source === "jma_completed_highs") return jmaHighsOutcome(row, details)
+  if (row.source === CWA_SOURCE) {
+    const c = cwaTaipeiCapture(row, details)
+    if (!c) return outcome("cwa_taipei_held", row)
+    return c.status === "available_for_source_review"
+      ? outcome("cwa_taipei_saved", row, `${c.streak_days} consecutive completed December days above 30°C at Taipei station`)
+      : outcome("no_event", row)
+  }
   const gate = details.rainfall_opportunity?.primary_gate
   if (gate === "credential_expired" || /token expired|credential_expired|expired \d{4}-\d{2}-\d{2}/i.test(error)) {
     return outcome("access_expired", row, row.source === "gpm_imerg" ? "GPM Earthdata token expired: a named access block." : null)
@@ -673,7 +959,14 @@ export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent 
   const held = regional && typeof regional === "object"
     ? Object.entries(regional).filter(([, r]) => r?.status !== "processed").map(([id, r]) => `${id}: ${text(r?.text) || text(r?.hold)}`)
     : []
-  if (held.length && !((count(row.promoted) ?? 0) > 0)) return outcome("regional_hold", row, held.join("; "))
+  const regionalConflicts = row.source === "regional_observed" ? regionalPacketDays(details.regional_observed)?.conflicts : null
+  const conflictDetail = regionalConflicts
+    ? `${regionalConflicts} station-day${regionalConflicts === 1 ? "" : "s"} held before writing because retained packets conflict.`
+    : null
+  if ((held.length || conflictDetail) && !((count(row.promoted) ?? 0) > 0)) {
+    return outcome("regional_hold", row, [conflictDetail, held.join("; ")].filter(Boolean).join(" "),
+      conflictDetail ? "Resolve the conflicting source rows for those station-days." : null)
+  }
   if (row.status === "failed") {
     const acquisition = ghcnIntake(row, ghcnIntakeContext)?.acquisitionDetail
     return outcome("unavailable", row, [named, acquisition].filter(Boolean).join(" ") || null)
@@ -693,8 +986,27 @@ export function sourceOutcome(row, rejections = [], { rainfallNominationCurrent 
   const gridHold = rainfall?.state === "rainfall_nominations" ? rainfallGridHold(row) : null
   const intake = ghcnIntake(row, ghcnIntakeContext)
   const fire = fireReportStatus(row, fireReportCurrent)
-  const admission = [nwsAdmissionDetail(row) ?? rainfall?.detail, gridHold, intake?.detail, fire?.detail].filter(Boolean).join(" ") || null
-  if (rejections.some(r => r?.source === row.source && ["writer", "safety", "fact_check", "critic", "honesty_gate", "copy_gate"].includes(r?.stage))) {
+  const admission = [nwsAdmissionDetail(row) ?? rainfall?.detail, gridHold, intake?.detail, fire?.detail, conflictDetail].filter(Boolean).join(" ") || null
+  const recheck = rainfallSourceHold(row, rejections, rainfallRecheck)
+  if (recheck?.timing) return outcome(recheck.atSave ? "rainfall_save_window_hold" : "rainfall_window_hold", row, [
+    recheck.timing, recheck.atSave ? "This source recorded one writer attempt and zero drafts."
+      : "This source recorded zero writer attempts and zero drafts.", admission,
+  ].filter(Boolean).join(" "))
+  if (recheck) {
+    const refused = recheck.reason === "rainfall_current_source_access_refused"
+    if (recheck.atSave) return outcome("rainfall_save_recheck_hold", row, [
+      refused ? "NASA grid access was refused during the reread required to save the draft."
+        : "The NASA grid could not be verified again at draft save.",
+      "This source recorded one writer attempt and zero drafts.", admission,
+    ].filter(Boolean).join(" "), refused ? "Check Earthdata access for the required grid reread." : null)
+    return outcome("rainfall_recheck_hold", row, [
+      refused ? "NASA grid access was refused during the reread, so the candidate was held before writing."
+        : "A queued candidate was held because the NASA grid could not be verified again before writing.",
+      "This source recorded zero writer attempts and zero drafts.",
+      admission,
+    ].filter(Boolean).join(" "), refused ? "Check Earthdata access for the required grid reread." : null)
+  }
+  if (sourceCheckRejected(row, rejections, checkWindow)) {
     return outcome("writer_or_check_rejection", row, admission)
   }
   if (fire?.state === "fire_reports_unavailable") return outcome(fire.state, row, fire.detail)
@@ -734,8 +1046,11 @@ export function coverageRow(row) {
   const regions = details.regional_observed?.regions && typeof details.regional_observed.regions === "object"
     ? Object.values(details.regional_observed.regions).filter(r => r?.status === "processed") : null
   const sum = key => regions.reduce((total, r) => total === null || count(r?.[key]) === null ? null : total + r[key], 0)
+  const stationDays = row?.source === "regional_observed" ? regionalPacketDays(details.regional_observed) : null
   const universe = metrics
     ? { checked: lookup ? row.observed : null, usable: lookup ? row.promoted : null, label: "requested X post metrics" }
+    : stationDays
+    ? { checked: stationDays.checked, usable: stationDays.usable, label: "station-days in supplied packets" }
     : regions?.length
     ? { checked: sum("requested_stations"), usable: sum("qualified_station_days"), label: "named stations in supplied packets" }
     : aq

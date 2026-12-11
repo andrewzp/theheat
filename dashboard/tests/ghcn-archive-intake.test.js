@@ -89,7 +89,8 @@ test("source or required-check failures keep their priority over an intake expla
   failed.source_health.open_meteo_extreme_signals.runs.at(-1).status = "failed"
   assert.equal(project(failed).state, "unavailable")
   const rejected = structuredClone(fixtures.fresh)
-  rejected.suppressions = [{ source: "open_meteo_extreme_signals", stage: "critic" }]
+  const run = rejected.run_history[0]
+  rejected.suppressions = [{ source: "open_meteo_extreme_signals", stage: "critic", run_id: run.id, ts: run.ended_at }]
   assert.equal(project(rejected).state, "writer_or_check_rejection")
   assert.match(project(rejected).detail, /already-verified station archives/)
 })

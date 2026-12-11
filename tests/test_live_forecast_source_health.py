@@ -98,7 +98,7 @@ def test_a_matching_asset_is_downloaded_and_still_checksum_bound(tmp_path):
 
 
 @pytest.mark.parametrize("outcome", ["failure", "skipped", "cancelled", "unknown", "anything"])
-def test_unverified_thresholds_withhold_only_the_ghcn_leg(monkeypatch, outcome):
+def test_unverified_thresholds_withhold_only_the_ghcn_leg(monkeypatch, capsys, outcome):
     from src.orchestrator.sources import open_meteo as runner
 
     monkeypatch.setenv("THEHEAT_GHCN_THRESHOLD_VERIFICATION", outcome)
@@ -107,6 +107,11 @@ def test_unverified_thresholds_withhold_only_the_ghcn_leg(monkeypatch, outcome):
     metrics: dict = {}
     assert runner._verified_ghcn_signals(deepcopy(DEFAULT_STATE), metrics) == ([], [])
     assert metrics["status"] == "failed" and metrics["error"] == "threshold_baseline_unavailable"
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"[alerts] GHCN intake: status=failed threshold={metrics['threshold_verification']} "
+        "diff_dates_fetched=unknown diff_dates_attempted=unknown diff_station_days=unknown "
+        "stations_with_obs=unknown station_days=unknown scientific_signal_bundles=unknown"
+    )
 
 
 # ---------------------------------------------------------------- E2: forecast coverage isolation

@@ -20,10 +20,10 @@ import { confirmDraftDecision } from "./draft-decision-confirm.js"
 import { validGistMedia } from "./gist-media.js"
 import { applyEpisodeCommand } from "./hazard-episodes.js"
 import { applyBulkReject, applyDraftAction, assertExpected, bulkRejectSelected, CONFIRM_ACTIONS, OPERATION_PARAMS, validIdentity } from "./draft-operations.js"
-import { draftMutationSnapshot, mergeDraftIntoState, numericIdentitySha256, patchStateGistFiles, readStateGistSnapshot,
+import { draftMutationSnapshot, mergeDraftIntoState, numericIdentitySha256, patchStateGistFiles, readStateGistResults, readStateGistSnapshot,
   reconciliationNumericSha256, reconciliationSnapshot, reparseGistState, revisionConflict } from "./state-store.js"
 import { feedbackFilename, feedbackInputOf, loadFeedbackStores, patchFeedbackGist, planFeedbackSave } from "./post-feedback.js"
-import { CODE_GENERATION, configuredRouteMode, FEEDBACK_ACTIONS, parseCommandRaw, ROUTE_CONTROL_ACTIONS, producerGenerationCode, RESULTS_FILE, ROUTE_FILE,
+import { assertDirectGistWrite, CODE_GENERATION, configuredRouteMode, FEEDBACK_ACTIONS, parseCommandRaw, ROUTE_CONTROL_ACTIONS, producerGenerationCode, RESULTS_FILE, ROUTE_FILE,
   resultsDocumentFromFiles, resultsFileContent, RouteError, routeActive, routeApplyCode, routeCredentialCode, serializedWriterMarker } from "./gist-write-route.js"
 import { openEnvelope, sealKey } from "./gist-command-seal.js"
 import { controlKey, verifyRouteControl } from "./gist-route-control.js"
@@ -145,15 +145,19 @@ async function applyDraftUpdate(item, ctx) {
       // The legacy confirmation (confirmContext) against THIS read, bound to what the operator
       // confirmed at submit; it runs before the operation so a policy/epoch/source change reports
       // the same code the legacy second read reports.
-      if (CONFIRM_ACTIONS.includes(operation)) {
+      const needsConfirmation = CONFIRM_ACTIONS.includes(operation)
+      const sourceDecision = needsConfirmation || operation === "attach_graphic"
+      if (needsConfirmation) {
         confirmDraftDecision(state, { runtimeReport: ctx.runtimeReport }, { action: operation, draftId: update.draft_id,
-          checkedPolicySha: payload.checked_policy_sha256, checkedAutomaticEpoch: payload.checked_automatic_epoch })
+          checkedPolicySha: payload.checked_policy_sha256, checkedAutomaticEpoch: payload.checked_automatic_epoch,
+          now: ctx.now().getTime() })
       }
       const done = await applyDraftAction(draft, state, { runtimeReport: ctx.runtimeReport, action: operation, body: params,
-        prepareMedia: sealedMedia(media), now: () => ctx.at, newPublishIntentId: () => payload.publish_intent_id })
+        prepareMedia: sealedMedia(media), now: sourceDecision ? ctx.now : () => ctx.at,
+        newPublishIntentId: () => payload.publish_intent_id })
       nextDraft = done.draft
       // The decision stays bound to what the operator confirmed at submit.
-      if (CONFIRM_ACTIONS.includes(operation) && done.checkedPolicySha !== payload.checked_policy_sha256) throw refusal("editorial_policy_changed")
+      if (needsConfirmation && done.checkedPolicySha !== payload.checked_policy_sha256) throw refusal("editorial_policy_changed")
       if (operation === "auto_approve" && done.checkedAutomaticEpoch !== payload.checked_automatic_epoch) throw refusal("automatic_publication_paused")
     }
     assertGistEvidenceUnchanged(document, [nextDraft])
@@ -296,7 +300,7 @@ async function consumeState(items, rejectedItems, snapshot, ctx, report) {
 }
 
 function feedbackDocument(loaded) {
-  return resultsDocumentFromFiles(loaded.resultsMeta ? { [RESULTS_FILE]: loaded.resultsMeta } : {})
+  return resultsDocumentFromFiles(loaded.resultsFiles)
 }
 
 async function consumeFeedback(items, ctx, report) {
@@ -345,7 +349,7 @@ export async function consumeGistCommands(entries, { env = process.env, now = ()
   if (!marker) throw new RouteError("serialized_writer_marker_required", 503)
   configuredRouteMode(env)
   const at = now()
-  const ctx = { env, marker, at, consumedAt: at.toISOString() }
+  const ctx = { env, marker, at, now, consumedAt: at.toISOString() }
   const report = { marker, consumed_at: ctx.consumedAt, invalid: [], applied: [], refused: [], duplicates: [], reused: [], rejected: [],
     skipped: [], deferred: 0, outbox_queued: [], outbox_active: 0, state_patches: 0, feedback_patches: 0 }
   const parsed = [], rejected = []
@@ -435,6 +439,7 @@ export async function runSenderOutbox({ env = process.env, now = () => new Date(
   if (!routeActive(snapshot.route, env)) return { ...report, status: "route_not_active" }
   const credentialCode = routeCredentialCode(env)
   if (credentialCode) return { ...report, status: credentialCode }
+  assertDirectGistWrite(snapshot.route, env)
   const document0 = snapshot.resultsDocument
   if (!Object.keys(document0.outbox).length) return report
   const at = now()
@@ -453,15 +458,19 @@ export async function runSenderOutbox({ env = process.env, now = () => new Date(
   // process stops; only the single in-flight entry can be left `dispatching` (later: uncertain, fenced).
   // Only this serialized job writes the results file during this step, so the in-memory document is current.
   for (const id of plan.dispatch.slice(0, MAX_DISPATCHES_PER_DRAIN)) {
-    const attempt = startAttempt(document.outbox[id], now().toISOString())
+    const prior = document.outbox[id]
+    const attempt = startAttempt(prior, now().toISOString())
     document = { ...document, outbox: { ...document.outbox, [id]: attempt } }
     await persist()
     const draft = snapshot.state.drafts.find(candidate => candidate.id === attempt.draft_id)
-    const outcome = await dispatchSender(draft, attempt, { fetchImpl, token, repo })
-    document = { ...document, outbox: { ...document.outbox, [id]: { ...attempt, state: outcome.state, code: outcome.code,
-      run_id: outcome.run_id ?? null, updated_at: now().toISOString() } } }
+    const outcome = await dispatchSender(draft, attempt, { fetchImpl, token, repo, now })
+    const sentRequest = outcome.state !== "superseded"
+    const updated = sentRequest ? { ...attempt, run_id: outcome.run_id ?? null } : prior
+    document = { ...document, outbox: { ...document.outbox, [id]: { ...updated, state: outcome.state, code: outcome.code,
+      updated_at: now().toISOString() } } }
     await persist()
-    report.dispatches.push({ publish_intent_id: id, command_id: attempt.command_id, state: outcome.state, code: outcome.code })
+    if (sentRequest) report.dispatches.push({ publish_intent_id: id, command_id: attempt.command_id, state: outcome.state, code: outcome.code })
+    else report.changes.push({ publish_intent_id: id, from: prior.state, to: outcome.state, code: outcome.code })
   }
   report.deferred_dispatches = Math.max(0, plan.dispatch.length - MAX_DISPATCHES_PER_DRAIN)
   return report
@@ -474,18 +483,30 @@ export async function runSenderOutbox({ env = process.env, now = () => new Date(
 export const SETTLED_RUNS_RETENTION_MS = (24 * 60 + 15 + 60) * 60000
 export const MAX_SETTLED_RUNS = 5000
 
+function settledRunKey(id, attempt) {
+  if (!Number.isSafeInteger(id) || id <= 0 || !Number.isSafeInteger(attempt) || attempt <= 0) return null
+  return attempt === 1 ? String(id) : `${id}:${attempt}`
+}
+
 export function settledRunsFrom(entries, acknowledged, emptyCompleted = []) {
   const byRun = new Map()
   for (const entry of entries) {
     if (!Number.isSafeInteger(entry.run_id)) continue
-    const row = byRun.get(entry.run_id) ?? { created_at: entry.run_created_at ?? null, all: 0, acked: 0 }
+    const key = entry.run_completed === true ? settledRunKey(entry.run_id, entry.run_attempt) : null
+    const row = byRun.get(entry.run_id) ?? { key, created_at: entry.run_created_at, all: 0, acked: 0 }
+    if (row.key !== key || row.created_at !== entry.run_created_at) row.key = null
     row.all += 1
     if (acknowledged.some(item => item.artifact_id === entry.artifact_id)) row.acked += 1
     byRun.set(entry.run_id, row)
   }
   const settled = {}
-  for (const [runId, row] of byRun) if (row.all > 0 && row.acked === row.all) settled[runId] = row.created_at
-  for (const row of emptyCompleted) if (Number.isSafeInteger(row?.run_id)) settled[row.run_id] = row.created_at ?? null
+  for (const row of byRun.values()) {
+    if (row.key && Number.isFinite(Date.parse(row.created_at)) && row.acked === row.all) settled[row.key] = row.created_at
+  }
+  for (const row of emptyCompleted) {
+    const key = settledRunKey(row?.run_id, row?.run_attempt)
+    if (key && !byRun.has(row.run_id) && Number.isFinite(Date.parse(row.created_at))) settled[key] = row.created_at
+  }
   return settled
 }
 
@@ -505,12 +526,15 @@ export async function recordSettledRuns(settled, { now = () => new Date(), disco
     files["gist-command-discovery.json"] = { content: JSON.stringify(discovery) }
   }
   if (count) {
-    const document0 = (await readStateGistSnapshot()).resultsDocument
+    const document0 = await readStateGistResults()
     const cutoff = now().getTime() - SETTLED_RUNS_RETENTION_MS
     const merged = Object.entries({ ...document0.settled, ...settled })
       .filter(([, created]) => !(Date.parse(created) < cutoff))
       .sort((a, b) => String(b[1]).localeCompare(String(a[1]))).slice(0, MAX_SETTLED_RUNS)
     files[RESULTS_FILE] = { content: resultsFileContent({ ...document0, settled: Object.fromEntries(merged) }) }
+  } else if (Object.keys(files).length) {
+    // A discovery-only PATCH is still performed by the active writer.
+    await readStateGistResults()
   }
   if (Object.keys(files).length) await patchStateGistFiles(files)
   return { recorded: count }
@@ -522,23 +546,31 @@ export async function recordSettledRuns(settled, { now = () => new Date(), disco
 export function acknowledgeable(entries, { stateDocument, feedbackDocument: feedback = { results: {}, rejected: {} } }) {
   const out = []
   for (const entry of entries) {
-    const id = entry.admission?.command_id, digest = entry.admission?.digest
-    if (!Number.isSafeInteger(entry.artifact_id) || typeof id !== "string" || typeof digest !== "string") continue
-    // The admission receipt names the form: route control is settled only in its own namespace.
-    const row = ROUTE_CONTROL_ACTIONS.has(entry.admission.action) ? stateDocument.control?.[id] : (stateDocument.results[id] ?? feedback.results[id])
-    if (row) out.push({ artifact_id: entry.artifact_id, command_id: id, reason: row.digest === digest ? "result_persisted" : "command_id_reused" })
-    else if (stateDocument.rejected[digest]) out.push({ artifact_id: entry.artifact_id, command_id: id, reason: "envelope_rejected" })
+    const id = entry.admission?.command_id, digest = entry.admission?.digest, action = entry.admission?.action
+    if (!Number.isSafeInteger(entry.artifact_id) || typeof id !== "string" || typeof digest !== "string" || !HEX.test(digest)) continue
+    // Match the consumer's namespaces. A state receipt cannot settle a
+    // feedback command that happens to have the same ID.
+    const row = ROUTE_CONTROL_ACTIONS.has(action) ? stateDocument.control?.[id]
+      : FEEDBACK_ACTIONS.has(action) ? feedback.results[id]
+      : action === "draft_update" || action === "reconcile_delivery" ? stateDocument.results[id] : undefined
+    if (["applied", "refused"].includes(row?.status) && typeof row.digest === "string" && HEX.test(row.digest)) {
+      out.push({ artifact_id: entry.artifact_id, command_id: id, reason: row.digest === digest ? "result_persisted" : "command_id_reused" })
+    } else {
+      const rejection = stateDocument.rejected[digest]
+      if (typeof rejection?.code === "string" && CODE.test(rejection.code)) {
+        out.push({ artifact_id: entry.artifact_id, command_id: id, reason: "envelope_rejected" })
+      }
+    }
   }
   return out
 }
 
 export async function acknowledgeArtifacts(entries, { fetchImpl = globalThis.fetch, token, repo, readFeedback = true }) {
-  const stateDocument = (await readStateGistSnapshot()).resultsDocument
+  const stateDocument = await readStateGistResults()
   let feedback = { results: {}, rejected: {} }
-  if (readFeedback) { try { feedback = feedbackDocument(await loadFeedbackStores(null)) } catch { feedback = null } }
-  const candidates = acknowledgeable(entries, { stateDocument, feedbackDocument: feedback ?? { results: {}, rejected: {} } })
-    // Without a readable feedback Gist, only state-recorded artifacts are acknowledged.
-    .filter(row => feedback || stateDocument.results[row.command_id] || stateDocument.control?.[row.command_id] || row.reason === "envelope_rejected")
+  // An unreadable feedback Gist leaves its own command artifacts queued.
+  if (readFeedback) { try { feedback = feedbackDocument(await loadFeedbackStores(null)) } catch { /* no feedback receipts */ } }
+  const candidates = acknowledgeable(entries, { stateDocument, feedbackDocument: feedback })
   const deleted = [], failed = []
   for (const row of candidates) {
     try {

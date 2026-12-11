@@ -144,6 +144,11 @@ export function publicationIdentity(draft) {
   return { eventId, isAlias }
 }
 
+export function recordedNoSend(row) {
+  return row !== null && typeof row === "object" && !Array.isArray(row) && row.phase === "not_sent"
+    && (row.tweet_id == null || row.tweet_id === "") && (row.confirmed_at == null || row.confirmed_at === "")
+}
+
 export function hasUnresolvedPublish(draft, state) {
   let confirmedId = null
   function unresolved(attempt) {
@@ -159,7 +164,7 @@ export function hasUnresolvedPublish(draft, state) {
       if (Object.hasOwn(attempt, "text_sha256")) return !bindingMatches(draft, attempt)
       return typeof attempt.text === "string" && attempt.text !== draft.text
     }
-    return attempt.phase !== "not_sent"
+    return !recordedNoSend(attempt)
   }
   const ledger = state.publish_ledger || {}
   const { eventId, isAlias } = publicationIdentity(draft)

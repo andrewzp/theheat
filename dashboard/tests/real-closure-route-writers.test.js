@@ -10,7 +10,7 @@ import { importFresh } from "./helpers/import-fresh.js"
 import { CONTROL_ENV, consumerMarker, installMemoryGist, routeConsumerEnv, routeEnv, TEST_SEAL_KEY } from "./helpers/route-memory-gist.js"
 import { policy, runtimeRun, initializeRevision, draftIdentity, textHash, fingerprint } from "./helpers/review-policy.js"
 import { consumeGistCommands } from "../lib/gist-command-consumer.js"
-import { assertDirectGistWrite, buildCommand, CODE_GENERATION, ROUTE_FILE } from "../lib/gist-write-route.js"
+import { assertDirectGistWrite, buildCommand, CODE_GENERATION, RESULTS_FILE, ROUTE_FILE } from "../lib/gist-write-route.js"
 import { reconcileDeliveryStore, updateDraftStore, writeStateStore } from "../lib/state-store.js"
 import { savePostFeedback } from "../lib/post-feedback.js"
 import { openEnvelope, parseEnvelope, sealKey } from "../lib/gist-command-seal.js"
@@ -115,6 +115,30 @@ test("dashboard_state: the whole-state writer has no route caller and refuses in
   }
 })
 
+test("dashboard state refuses inconsistent route metadata before any write", async t => {
+  const content = ROUTE_ON.replace('"serialized"', '"legacy"')
+  const size = Buffer.byteLength(content)
+  for (const metadata of [null, { content, filename: "other.json", size }, { content, size: size + 1 },
+    { content, truncated: null }, { content: content.replace('"mode":', '"mode":"serialized","mode":') }]) {
+    await t.test(JSON.stringify(metadata), async () => {
+      await scenario({}, { "state.json": JSON.stringify(seed()), [ROUTE_FILE]: content }, async gist => {
+        const memoryFetch = globalThis.fetch
+        globalThis.fetch = async (url, options = {}) => {
+          const response = await memoryFetch(url, options)
+          if ((options.method || "GET") !== "GET") return response
+          const data = await response.json()
+          data.files[ROUTE_FILE] = metadata
+          return Response.json(data)
+        }
+        try {
+          await assert.rejects(writeStateStore({ errors: [] }), { code: "gist_write_route_unreadable" })
+          assert.deepEqual(gist.patches, [])
+        } finally { globalThis.fetch = memoryFetch }
+      })
+    })
+  }
+})
+
 test("dashboard_reconciliation: legacy unchanged; route mode submits the CAS decision or refuses without a submitter", async () => {
   const request = VECTORS.cases[0].steps[0].request
   const at = "2026-10-30T11:00:00Z"
@@ -157,6 +181,56 @@ test("post_feedback: legacy writes only its record file; route mode submits; a d
     assert.equal(routed.submitted.input.request_id, value.request_id)
     assert.deepEqual(gist.patches, [])
   })
+})
+
+test("serialized feedback is held on an incomplete archive or unreadable result, then writes once", async () => {
+  const initial = seed()
+  const draft = initial.drafts[0]
+  const value = { request_id: "31111111-2222-4333-8444-555555555555", subject: "copy", tags: ["useful"], note: "",
+    target: { draft_id: draft.id, status: "pending", tweet_id: null, ...draftIdentity(draft), graphic_sha256: null } }
+  await scenario({ THEHEAT_GIST_WRITE_ROUTE: "serialized", THEHEAT_COMMAND_SEAL_KEY: TEST_SEAL_KEY },
+    { "state.json": JSON.stringify(initial), [ROUTE_FILE]: ROUTE_ON }, async gist => {
+      const submitted = await post("app/api/post-feedback/route.js", value, { origin: "http://localhost" })
+      assert.equal(submitted.status, 202)
+      const command = entry(submitted.body.command)
+      Object.assign(process.env, routeConsumerEnv)
+      const memoryFetch = globalThis.fetch
+      for (const defect of ["truncated", "null_result", "short_results", "short_state"]) {
+        globalThis.fetch = async (url, options = {}) => {
+          const response = await memoryFetch(url, options)
+          const gistId = new URL(url).pathname.split("/").at(-1)
+          const expected = defect === "short_state" ? "routestategist" : "routefeedbackgist"
+          if (gistId !== expected || (options.method || "GET") !== "GET") return response
+          const metadata = await response.json()
+          if (defect === "truncated") metadata.truncated = true
+          else if (defect === "null_result") metadata.files[RESULTS_FILE] = null
+          else if (defect === "short_results") {
+            const content = '{"schema_version":1,"results":{}}'
+            metadata.files[RESULTS_FILE] = { content, truncated: false, size: Buffer.byteLength(content) + 1 }
+          } else {
+            const state = metadata.files["state.json"]
+            state.size = Buffer.byteLength(state.content) + 1
+          }
+          return Response.json(metadata)
+        }
+        try {
+          if (defect === "short_state") {
+            await assert.rejects(consumeGistCommands([command]), /inline state/)
+          } else {
+            const code = defect === "truncated" ? "feedback_store_unavailable" : "command_results_unreadable"
+            await assert.rejects(consumeGistCommands([command]), error => error.code === code)
+          }
+          assert.deepEqual(gist.patches, [])
+        } finally { globalThis.fetch = memoryFetch }
+      }
+      const applied = await consumeGistCommands([command])
+      assert.equal(applied.feedback_patches, 1)
+      assert.equal(applied.state_patches, 0)
+      assert.equal((await consumeGistCommands([command])).duplicates.length, 1)
+      assert.equal(gist.patches.length, 1)
+      assert.equal(gist.patches[0].id, "routefeedbackgist")
+      assert.equal(gist.patches[0].files.length, 2)
+    })
 })
 
 test("gist_command_consumer: runs only with a valid serialized-group marker at a current generation", async () => {

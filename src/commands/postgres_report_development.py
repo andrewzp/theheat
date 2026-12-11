@@ -32,6 +32,15 @@ def private_configuration(path):
     return load
 
 
+def _review_deadline(ref):
+    if "review_until" not in ref:
+        return None
+    try:
+        return utc_datetime(ref["review_until"])
+    except CommandError:
+        raise ReportError("report_configuration_invalid") from None
+
+
 def configuration(authority):
     load = getattr(authority, "report_configuration", None)
     require(authority.environment == "local" and callable(load), "report_development_unavailable")
@@ -42,7 +51,10 @@ def configuration(authority):
     require(type(value["decision_refs"]) is list and len(value["decision_refs"]) <= 32)
     seen = set()
     for row in value["current_reports"]:
-        fixed(row, "lineage_id report_sha256 episode_reference")
+        require(type(row) is dict, "report_configuration_invalid")
+        keys = "lineage_id report_sha256 episode_reference"
+        fixed(row, keys + " review_until" if "review_until" in row else keys)
+        _review_deadline(row)
         identifier(row["lineage_id"])
         sha(row["report_sha256"])
         require(row["lineage_id"] not in seen, "report_configuration_invalid")
@@ -80,22 +92,28 @@ def _latest(c, lineage_id):
     return receipt, value
 
 
-def projection(authority, *, now):
+def projection(authority, *, now, clock_now=None):
     config = configuration(authority)
     session = configured_session(authority, config)
     rows = []
     for ref in config["current_reports"]:
         try:
-            receipt, document = session.read_current(ref["lineage_id"], ref["report_sha256"])
+            receipt, document, sources = session.read_current_with_excerpt_sources(ref["lineage_id"], ref["report_sha256"])
             row = review_projection(receipt, document)
+            row["excerpt_sources"] = sources
             row["episode_reference"] = frozen(ref["episode_reference"])
             row["expected_policy_sha256"] = digest(current_editorial_policy())
+            deadline = _review_deadline(ref)
+            expired = deadline is not None and now >= deadline
+            if deadline is not None:
+                row["review_until"] = utc_text(deadline)
             with authority.projections._connection() as c:
                 authority._validate(c)
                 latest = _latest(c, ref["lineage_id"])
             if latest:
                 value = latest[1]
-                current = value["report_sha256"] == ref["report_sha256"] and value["episode_reference"] == ref["episode_reference"]
+                current = (not expired and value["report_sha256"] == ref["report_sha256"]
+                           and value["episode_reference"] == ref["episode_reference"])
                 row["development_status"] = "evidence_review_required" if current else "evidence_changed_refresh_required"
                 row["development"] = dict(item_id=value["item_id"], item_sha256=latest[0].canonical_sha256,
                                           opened_at=value["opened_at"], current=current)
@@ -116,7 +134,16 @@ def projection(authority, *, now):
                 development_status="unavailable", episode_reference=None, related_story=None,
                 generation_available=False, publication_enabled=False))
     require(configuration(authority) == config, "report_configuration_changed")
-    return dict(enabled=True, reports=rows, reviewed_at=utc_text(now), generation_available=False, publication_enabled=False)
+    finished = clock_now() if clock_now is not None else now
+    require(finished >= now, "report_read_clock_regressed")
+    for row in rows:
+        deadline = _review_deadline(row)
+        if deadline is not None and finished >= deadline:
+            row["development_status"] = "evidence_review_expired"
+            row["related_story"] = None
+            if "development" in row:
+                row["development"]["current"] = False
+    return dict(enabled=True, reports=rows, reviewed_at=utc_text(finished), generation_available=False, publication_enabled=False)
 
 
 @dataclass(frozen=True)
@@ -124,7 +151,7 @@ class ReportTransition:
     outcome: dict
 
 
-def prepare(authority, c, state, command, actor, *, now, editorial_policy):
+def prepare(authority, c, state, command, actor, *, now, editorial_policy, clock_now=None):
     """Called inside the command savepoint; no draft or provider reservation."""
     authorize(actor, command.action)
     require(command.action == "open_report_evidence" and actor.subject == command.actor_subject
@@ -137,6 +164,9 @@ def prepare(authority, c, state, command, actor, *, now, editorial_policy):
     matches = [ref for ref in config["current_reports"] if ref["lineage_id"] == payload["lineage_id"]]
     require(len(matches) == 1 and matches[0]["report_sha256"] == payload["report_sha256"]
             and matches[0]["episode_reference"] == payload["episode_reference"], "report_not_currently_configured")
+    deadline = _review_deadline(matches[0])
+    if deadline is not None:
+        require(now < deadline, "report_review_expired")
     lineage = payload["lineage_id"]
     # The command authority already serializes its own consumer. Also hold the
     # report/episode writers' existing deterministic locks through final commit.
@@ -146,6 +176,8 @@ def prepare(authority, c, state, command, actor, *, now, editorial_policy):
     if episode is not None:
         lock = int(digest(episode["episode_id"])[:16], 16)
         c.execute("SELECT pg_advisory_xact_lock(%s)", (lock if lock < 2**63 else lock-2**64,))
+    if deadline is not None:
+        require(now <= (clock_now() if clock_now is not None else now) < deadline, "report_review_expired")
     session = configured_session(authority, config)
     developed = prepare_report_development(session, lineage, payload["report_sha256"], episode_reference=episode, snapshot=state, now=utc_text(now))
     refs = [dict(opportunity_id=row["opportunity_id"], bundle_sha256=row["bundle_sha256"],
@@ -166,6 +198,8 @@ def prepare(authority, c, state, command, actor, *, now, editorial_policy):
         raw, fields = p._snapshot(value)
         receipt = p.PostgresProjectionRepository._record(c, DEVELOPMENT, value["item_id"]+f':{sequence:010d}', raw, fields)
     require(configuration(authority) == config and digest(current_editorial_policy()) == digest(editorial_policy), "report_context_changed")
+    if deadline is not None:
+        require(now <= (clock_now() if clock_now is not None else now) < deadline, "report_review_expired")
     return ReportTransition(dict(item_id=value["item_id"], item_sha256=receipt.canonical_sha256,
         lineage_id=lineage, report_sha256=payload["report_sha256"], status="evidence_review_required", reused=reused,
         draft_mutated=False, provider_request_created=False, publication_enabled=False))
@@ -179,4 +213,7 @@ def expected_domain_failures():
     try:
         yield
     except (ReportError, CycloneSupplyError) as exc:
-        raise CommandError(str(exc), "Retained report evidence changed or requires review. Refresh this report.") from None
+        message = ("Recheck the source before opening a current review."
+                   if str(exc) == "report_review_expired"
+                   else "Retained report evidence changed or requires review. Refresh this report.")
+        raise CommandError(str(exc), message) from None

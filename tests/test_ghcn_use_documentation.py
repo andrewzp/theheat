@@ -34,10 +34,12 @@ HISTORICAL_HASHES = (
     "b0ec4fa9d893180389ce6eadf3c33d2061915886268372ec9bac33581bed873d",
     "9a84f5050f0b5ebb5ea925c3db2a7d6f0d11ee85f39b9376f4945a8cae98573e",
     "647ad22b9c58651f86ee2a31cd7e8216d2766e363b27949c78ac206912a76946",
+    "adad7b27381f6bb39a847aa065b439aefea087ab260d5faf4f336e0fa8f0f09f",
+    "31fb477008180530223968233919671c3bf776cef7e37db2d0daa30d0590dc0b",
 )
 
 
-def test_v9_adds_only_three_partial_use_facts_to_the_existing_inventory():
+def test_historical_v9_adds_only_three_partial_use_facts_to_the_existing_inventory():
     previous = products.product_contract_document(schema=V8)
     current = products.product_contract_document(schema=V9)
     assert current["schema"] == V9
@@ -72,14 +74,15 @@ def test_use_fact_preserves_citation_and_international_redistribution_limits(pro
                and product_id in gap["products"] for gap in document["unmet_criteria"])
 
 
-@pytest.mark.parametrize("version", range(1, 9))
-def test_all_eight_historical_exports_keep_their_complete_bytes_and_decode(version):
+@pytest.mark.parametrize("version", range(1, 11))
+def test_all_ten_historical_exports_keep_their_complete_bytes_and_decode(version):
     document = products.product_contract_document(schema=f"theheat.source-product-contracts/v{version}")
     raw = json.dumps(document, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
                      allow_nan=False).encode()
     assert hashlib.sha256(raw).hexdigest() == HISTORICAL_HASHES[version - 1]
     assert products.verify_product_contract_document(document) == document["contracts_sha256"]
-    assert all(by_id(document)[key]["reuse_rights"] is None for key in GHCN if key in by_id(document))
+    if version < 9:
+        assert all(by_id(document)[key]["reuse_rights"] is None for key in GHCN if key in by_id(document))
 
 
 @pytest.mark.parametrize("product_id", sorted(GHCN))

@@ -176,6 +176,7 @@ async function main() {
   const version = (path) => JSON.parse(readFileSync(path, "utf8")).version
   const sources = [
     "app/components/DraftWorkbench.js", "app/components/GraphicPreview.js", "app/components/EditorMedia.js",
+    "app/components/ReportsForReview.js", "lib/local-command-recovery.js",
     "lib/graphic-preview.js", "lib/editor-media.js", "app/dashboard.css", TEST,
     "app/components/GhcnReadableWarrant.js", "lib/ghcn-readable-warrant.js", "tests/helpers/ghcn-readable.js",
     "tests/fixtures/operator-journey/app/page.js", "tests/fixtures/operator-journey/app/layout.js",

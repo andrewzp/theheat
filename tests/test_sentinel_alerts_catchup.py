@@ -21,6 +21,7 @@ from tests.workflow_clock import install_clocked_python
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/source-health-sentinel.yml"
 STEP = "Dispatch one alerts run when the lane is stale"
+ACTIVE_STATUSES = ("requested", "waiting", "pending", "queued", "in_progress")
 
 
 @pytest.fixture
@@ -57,7 +58,8 @@ def _state(tmp_path: Path, age: timedelta | None) -> Path:
     return path
 
 
-def _run_step(workflow, tmp_path: Path, state: Path, *, active: str = "0", list_exit: int = 0):
+def _run_step(workflow, tmp_path: Path, state: Path, *, older_active_status: str = "", list_exit: int = 0,
+              list_value: str = "0"):
     step = next(s for s in _job(workflow)["steps"] if s.get("name") == STEP)
     ready = next(s for s in _job(workflow)["steps"] if s.get("id") == "catchup-ready")
     assert step["if"] == "steps.catchup-ready.outputs.eligible == 'true'"
@@ -71,7 +73,11 @@ def _run_step(workflow, tmp_path: Path, state: Path, *, active: str = "0", list_
         'printf "%s\\n" "$*" >> "$GH_CALLS"\n'
         'if [[ "$1 $2" == "run list" ]]; then\n'
         '  [[ "$GH_LIST_EXIT" == 0 ]] || exit "$GH_LIST_EXIT"\n'
-        '  printf "%s\\n" "$GH_ACTIVE"\n'
+        '  if [[ -n "$GH_OLDER_ACTIVE_STATUS" && " $* " == *" --status $GH_OLDER_ACTIVE_STATUS "* ]]; then\n'
+        '    printf "1\\n"\n'
+        '  else\n'
+        '    printf "%s\\n" "$GH_LIST_VALUE"\n'
+        '  fi\n'
         "fi\n"
     )
     gh.chmod(0o755)
@@ -83,7 +89,8 @@ def _run_step(workflow, tmp_path: Path, state: Path, *, active: str = "0", list_
         "PATH": f"{bindir}:{os.environ.get('PATH', '')}",
         "RUNNER_TEMP": str(runner_temp), "GITHUB_OUTPUT": str(output),
         "GITHUB_REPOSITORY": "andrewzp/theheat", "GITHUB_RUN_ID": "12344",
-        "GH_CALLS": str(calls), "GH_ACTIVE": active, "GH_LIST_EXIT": str(list_exit),
+        "GH_CALLS": str(calls), "GH_OLDER_ACTIVE_STATUS": older_active_status,
+        "GH_LIST_VALUE": list_value, "GH_LIST_EXIT": str(list_exit),
     }
     result = subprocess.run(
         ["/bin/bash", "-e", "-o", "pipefail", "-c", ready["run"]],
@@ -100,11 +107,17 @@ def _run_step(workflow, tmp_path: Path, state: Path, *, active: str = "0", list_
     return calls.read_text().splitlines() if calls.exists() else []
 
 
+def _status_checked(call):
+    assert call.startswith("run list --repo andrewzp/theheat --workflow bot.yml --branch main ")
+    assert call.endswith(" --limit 1 --json status --jq length")
+    return call.split("--status ", 1)[1].split()[0]
+
+
 def test_stale_lane_with_no_active_bot_run_dispatches_one_alerts_run(workflow, tmp_path):
     calls = _run_step(workflow, tmp_path, _state(tmp_path, timedelta(hours=9)))
-    assert len(calls) == 2 and calls[0].startswith("run list ")
-    assert calls[1] == ("workflow run bot.yml --repo andrewzp/theheat --ref main -f mode=alerts "
-        "-f automatic_only=true -f automatic_catchup_run_id=12344")
+    assert tuple(map(_status_checked, calls[:-1])) == ACTIVE_STATUSES
+    assert calls[-1] == ("workflow run bot.yml --repo andrewzp/theheat --ref main -f mode=alerts "
+                        "-f automatic_only=true -f automatic_catchup_run_id=12344")
 
 
 @pytest.mark.parametrize("flag", ["configuration_only", "collection_paused"])
@@ -117,8 +130,8 @@ def test_real_sentinel_stale_read_ignores_recent_noncollection(workflow, tmp_pat
     })
     path.write_text(json.dumps(history))
     calls = _run_step(workflow, tmp_path, path)
-    assert len(calls) == 2 and calls[0].startswith("run list ")
-    assert calls[1].endswith("-f automatic_only=true -f automatic_catchup_run_id=12344")
+    assert tuple(map(_status_checked, calls[:-1])) == ACTIVE_STATUSES
+    assert calls[-1].endswith("-f automatic_only=true -f automatic_catchup_run_id=12344")
 
 
 @pytest.mark.parametrize("age", [timedelta(hours=1), timedelta(minutes=280)])
@@ -135,11 +148,16 @@ def test_unreadable_or_missing_alerts_evidence_dispatches_nothing(workflow, tmp_
     assert _run_step(workflow, other, bad) == []
 
 
-def test_active_bot_run_holds_the_dispatch(workflow, tmp_path):
-    calls = _run_step(workflow, tmp_path, _state(tmp_path, timedelta(hours=9)), active="1")
-    assert len(calls) == 1 and calls[0].startswith("run list ")
+@pytest.mark.parametrize("active_status", ACTIVE_STATUSES)
+def test_older_active_bot_run_outside_recent_page_holds_the_dispatch(workflow, tmp_path, active_status):
+    calls = _run_step(workflow, tmp_path, _state(tmp_path, timedelta(hours=9)), older_active_status=active_status)
+    # The fake unfiltered recent page has only completed runs. The active
+    # run appears only when the query filters the complete workflow history.
+    assert not any(call.startswith("workflow run ") for call in calls)
+    assert tuple(map(_status_checked, calls)) == ACTIVE_STATUSES[:ACTIVE_STATUSES.index(active_status) + 1]
 
 
-def test_unknown_bot_activity_holds_the_dispatch(workflow, tmp_path):
-    calls = _run_step(workflow, tmp_path, _state(tmp_path, timedelta(hours=9)), list_exit=1)
-    assert len(calls) == 1 and calls[0].startswith("run list ")
+@pytest.mark.parametrize("kwargs", [{"list_exit": 1}, {"list_value": ""}, {"list_value": "unexpected"}])
+def test_unknown_bot_activity_holds_the_dispatch(workflow, tmp_path, kwargs):
+    calls = _run_step(workflow, tmp_path, _state(tmp_path, timedelta(hours=9)), **kwargs)
+    assert tuple(map(_status_checked, calls)) == ACTIVE_STATUSES[:1]

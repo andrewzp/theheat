@@ -118,15 +118,23 @@ assert "src.storage.retained_reports" not in sys.modules and "src.two_bot.pipeli
     assert result.returncode == 0, result.stderr
 
 
-def test_previous_noaa_recipe_is_readable_only_with_an_exact_receipt(tmp_path):
+@pytest.mark.parametrize("revision_pin", [
+    # NOAA preview stage 83aa7397 and reviewed release 83e769fd.
+    "ad1f6c4b45be9573aef270ae06524ea331913ae9d4dcf14f5ecb2201e95615be",
+    "5f1bb2b7d94b36d446abb1e012391499f3eaf7c454881078df7df0b2dc287944",
+])
+def test_previous_noaa_recipe_is_readable_only_with_an_exact_receipt(tmp_path, revision_pin):
     state = saved_nomination()
     draft = state["drafts"][0]
     draft["created_at"] = utc_text(NOW)
     active = json.loads(preview(state, preview_request(state)))
     previous = deepcopy(active["media_descriptor"])
-    previous["renderer"]["files"]["src/editorial/revisions.py"] = (
-        "ad1f6c4b45be9573aef270ae06524ea331913ae9d4dcf14f5ecb2201e95615be"  # 83aa7397
-    )
+    # The two historical renderers differ only in the pinned revision code.
+    previous["renderer"]["files"].update({
+        "src/editorial/revisions.py": revision_pin,
+        "src/media/gist_hazard_media.py": "cf4d4a7dbd8511cb6aab3d710bc24a5e4368e883221462173932161e0887973c",
+        "src/media/gist_media.py": "a2c5d96287386c15ecce4811e6244a30a1947f72b00927bb1add6870b0ac97f0",
+    })
     with pytest.raises(MediaWithheld, match="render profile changed"):
         gist_media.validate_descriptor(previous, draft["review_context"]["two_bot"]["bundle"])
 

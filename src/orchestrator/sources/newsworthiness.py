@@ -108,6 +108,13 @@ def run_newsworthiness(bot_state: BotState, current_run: dict | None, *, retenti
                 or result.verify_fetch_failures > 0 or result.verify_errors > 0)
     budget_limited = result.verify_budget_skips > 0 or result.verify_fetch_budget_skips > 0
     status = "degraded" if failures or budget_limited else "success"
+    stages = usage["allowance"]["stages"]
+    search = stages["newsworthiness_search"]
+    grounded = sum(event.get("retrieved_via") == "grounded_search" for event in result.events)
+    print(f"[newsworthiness] status={status} search_attempts={search['physical_attempts']} "
+          f"search_malformed={search['outcomes']['malformed']} "
+          f"verify_attempts={stages['newsworthiness_verify']['physical_attempts']} "
+          f"returned_events={observed} grounded_events={grounded}")
     _record_source_run(
         current_run, bot_state, SOURCE_KEY, source_start,
         status=status, observed=observed, note=" | ".join(note_bits),

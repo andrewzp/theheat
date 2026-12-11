@@ -107,12 +107,21 @@ jobs:
           if ! python scripts/alerts_lane_catchup.py "$RUNNER_TEMP/state.json"; then
             exit 0
           fi
-          active=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow bot.yml --branch main --limit 20 \
-            --json status --jq '[.[] | select(.status != "completed")] | length') || active=unknown
-          if [[ "$active" != 0 ]]; then
-            echo "alerts catch-up: bot run already active ($active); not dispatching"
-            exit 0
-          fi
+          # GitHub's serialized queue can retain more than a recent page.
+          # Filter on the server before taking the first matching run.
+          for status in requested waiting pending queued in_progress; do
+            active=$(timeout -k 1s 5s gh run list --repo "$GITHUB_REPOSITORY" --workflow bot.yml --branch main \
+              --status "$status" --limit 1 --json status --jq 'length') || active=unknown
+            case "$active" in
+              0) ;;
+              1)
+                echo "alerts catch-up: bot run already active ($status); not dispatching"
+                exit 0 ;;
+              *)
+                echo "alerts catch-up: bot activity unavailable ($status); not dispatching"
+                exit 0 ;;
+            esac
+          done
           echo "eligible=true" >> "$GITHUB_OUTPUT"
 
       - name: Dispatch one alerts run when the lane is stale

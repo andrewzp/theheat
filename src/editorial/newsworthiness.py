@@ -10,13 +10,13 @@ Matching is deliberately conservative — **no match beats a wrong match**,
 because a wrong match risks attaching a death toll to the wrong event, which
 is worse than missing it (spec §3). Concretely:
 
-- kind families are strict: fire news ↔ fire candidates, heat-mortality news
+- kind families are strict: fire news ↔ named incident reports, heat-mortality news
   ↔ hot-side temperature candidates (cold records never host a heat toll);
-- country must agree; US events additionally require state agreement (a
-  country-wide US match could pin a Texas toll on a Vermont record) — FIRMS
-  hotspots resolve their state from lat/lon via the census bounding boxes;
-- when BOTH sides carry an incident name and the names disagree, the match is
-  blocked (a fatality figure must never ride a different fire's tweet);
+- WFIGS incident reports use staffing from their own retained source row.
+  A thermal observation has no incident identity. Other name-based fire
+  matching requires country and, in the US, explicit state agreement;
+- a declared heat-impact province or incident must agree with explicit
+  candidate facts before the score can choose among potential matches;
 - an event that matches several candidates attaches to the highest-scored one
   only, so the same impact fact is never duplicated across a cycle's drafts.
 
@@ -33,15 +33,21 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass, replace
-from datetime import date, timedelta
-from typing import Any
+from datetime import UTC, date, datetime
+from typing import Any, TYPE_CHECKING
 
+from src.data.fire_evidence import is_thermal
+from src.data.fire_identity import is_source_cell_event_id
+from src.data.newsworthiness import report_window
 from src.editorial._regions import lat_lon_to_state
+
+if TYPE_CHECKING:
+    from src.data.fire_footprint import FireComplex
 
 # Candidate legacy_type families per news kind (spec §3: fire↔fire,
 # heat_mortality↔heat classes). Hot-side only — attaching excess-mortality
 # to a cold record would be a category error.
-_FIRE_TYPES: frozenset[str] = frozenset({"fire", "fire_footprint"})
+_FIRE_TYPES: frozenset[str] = frozenset({"fire_footprint"})
 _HEAT_TYPES: frozenset[str] = frozenset({
     "record", "monthly_high", "all_time_high", "anomaly_hot",
     "absolute_extreme", "regional_anomaly", "wet_bulb_extreme",
@@ -143,8 +149,12 @@ def _fact_value(bundle: Any, label: str) -> Any:
     return None
 
 
+def _region_token(raw: Any) -> str:
+    return " ".join(raw.split()).casefold() if isinstance(raw, str) else ""
+
+
 def _normalize_country(raw: Any) -> str:
-    text = str(raw or "").strip().lower()
+    text = _region_token(raw)
     if text in _US_COUNTRY_TOKENS:
         return "united states"
     return text
@@ -179,25 +189,16 @@ def _normalize_us_state(raw: Any) -> str:
     return ""
 
 
-def _candidate_us_state(bundle: Any) -> str:
-    """The candidate's SINGLE US state, canonical full name lowercase; "" when
-    unresolvable.
-
-    GHCN temperature bundles carry a full-name ``state`` fact; NIFC complexes
-    carry a 2-letter ``region`` fact; FIRMS hotspots carry only lat/lon, which
-    resolve through ``lat_lon_to_state`` — the repo's bbox + nearest-centroid
-    resolver, single-valued by construction. A raw bbox-membership SET here let
-    a nameless New York event match a Vermont-border hotspot whose point sat
-    inside three overlapping boxes (codex P1, round 2); centroid tie-breaking
-    picks exactly one state, so a wrong-state event can no longer ride the
-    overlap.
-    """
+def _candidate_us_state(bundle: Any, *, allow_coordinate_fallback: bool = True) -> str:
+    """Resolve an explicit state fact or the existing optional regional fallback."""
     explicit = _normalize_us_state(_fact_value(bundle, "state"))
     if explicit:
         return explicit
     region = _normalize_us_state(_fact_value(bundle, "region"))
     if region:
         return region
+    if not allow_coordinate_fallback:
+        return ""
     lat = _fact_value(bundle, "lat")
     lon = _fact_value(bundle, "lon")
     if isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
@@ -207,15 +208,40 @@ def _candidate_us_state(bundle: Any) -> str:
     return ""
 
 
+def _explicit_scope_matches(bundle: Any, label: str, expected: str, *, extra: Any = None) -> bool:
+    values = {_region_token(fact.get("value")) for fact in getattr(bundle, "current_facts", None) or []
+              if isinstance(fact, dict) and fact.get("label") == label}
+    if extra not in ("", None):
+        values.add(_region_token(extra))
+    return bool(expected) and values == {expected}
+
+
 def _normalize_incident_name(raw: Any) -> str:
     """Lowercased incident name with fire/complex noise words stripped, so
     "Alpine Fire" and "Alpine" compare equal."""
     text = str(raw or "").strip().lower()
     text = re.sub(r"\b(fire|complex|incident)\b", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
+    name = re.sub(r"\s+", " ", text).strip()
+    return "" if name in {"unnamed", "unknown"} else name
+
+
+def ambiguous_fire_incidents(incidents: list[FireComplex]) -> set[str]:
+    """Retain competing incident identities before draft and score filtering."""
+    by_name: dict[tuple[str, str, str], set[str]] = {}
+    for record in incidents:
+        name = _normalize_incident_name(record.name)
+        if name:
+            place = (_normalize_country(record.country), _normalize_us_state(record.region), name)
+            by_name.setdefault(place, set()).add(record.event_id)
+    return {event_id for group in by_name.values() if len(group) > 1 for event_id in group}
 
 
 def _candidate_incident_name(bundle: Any) -> str:
+    if getattr(bundle, "signal_kind", "") == "reported_fire_incident_size":
+        raw = getattr(bundle, "raw_signal_dump", None)
+        evidence = raw.get("evidence") if isinstance(raw, dict) else None
+        record = evidence.get("source_record") if isinstance(evidence, dict) else None
+        return _normalize_incident_name(record.get("IncidentName")) if isinstance(record, dict) else ""
     for label in ("complex_name", "incident_name", "name"):
         name = _normalize_incident_name(_fact_value(bundle, label))
         if name:
@@ -244,21 +270,8 @@ def _candidate_window(bundle: Any) -> tuple[date, date] | None:
     return None
 
 
-def _event_window(ev: dict) -> tuple[date, date] | None:
-    start = _parse_date(ev.get("window_start"))
-    end = _parse_date(ev.get("window_end"))
-    if start and end and start <= end:
-        return (start, end)
-    if start:
-        return (start, start)
-    if end:
-        return (end, end)
-    return None
-
-
 def _windows_overlap(a: tuple[date, date], b: tuple[date, date], slack_days: int) -> bool:
-    slack = timedelta(days=slack_days)
-    return a[0] - slack <= b[1] and b[0] - slack <= a[1]
+    return (a[0] - b[1]).days <= slack_days and (b[0] - a[1]).days <= slack_days
 
 
 def _valid_impact_entry(entry: Any) -> bool:
@@ -294,14 +307,20 @@ def _score_total(candidate: Any) -> int:
 
 def _event_matches_candidate(ev: dict, candidate: Any) -> bool:
     bundle = getattr(candidate, "bundle", None)
-    if bundle is None:
+    if bundle is None or is_thermal(bundle) or getattr(candidate, "legacy_type", "") == "fire":
         return False
     if "physical_episode" in (getattr(bundle, "raw_signal_dump", None) or {}):
         # This matcher has no retained episode/claim-time link contract yet.
         # Country/name/time proximity cannot become impact or identity evidence.
         return False
 
-    families = _NEWS_KIND_TO_LEGACY_TYPES.get(str(ev.get("kind") or ""))
+    kind = str(ev.get("kind") or "")
+    if getattr(bundle, "signal_kind", "") == "reported_fire_incident_size":
+        # Rebuild official staffing from the draft's own retained row.
+        return False
+    if kind == "fire" and (getattr(candidate, "review_context", None) or {}).get("fire_news_identity_ambiguous"):
+        return False
+    families = _NEWS_KIND_TO_LEGACY_TYPES.get(kind)
     if not families or getattr(candidate, "legacy_type", "") not in families:
         return False
 
@@ -318,41 +337,37 @@ def _event_matches_candidate(ev: dict, candidate: Any) -> bool:
     raw_place = ev.get("place")
     place: dict[str, Any] = raw_place if isinstance(raw_place, dict) else {}
     event_country = _normalize_country(place.get("country"))
-    candidate_country = _candidate_country(bundle)
-    if not event_country or not candidate_country or event_country != candidate_country:
+    admin1, name = place.get("admin1"), place.get("name")
+    scoped_foreign_heat = (kind == "heat_mortality" and event_country != "united states"
+                           and (admin1 is not None or name is not None))
+    if not event_country:
+        return False
+    if scoped_foreign_heat:
+        if not _explicit_scope_matches(bundle, "country", event_country, extra=getattr(bundle, "country", None)):
+            return False
+    elif event_country != _candidate_country(bundle):
         return False
 
     if event_country == "united states":
         # A country-wide US match is too coarse to pin an impact figure on one
         # station/hotspot — require state agreement on both sides.
-        event_state = _normalize_us_state(place.get("admin1"))
-        if not event_state or event_state != _candidate_us_state(bundle):
+        event_state = _normalize_us_state(admin1)
+        if not event_state or event_state != _candidate_us_state(bundle, allow_coordinate_fallback=kind != "fire"):
+            return False
+    elif scoped_foreign_heat and admin1 is not None:
+        area = _region_token(admin1)
+        if area == event_country or not _explicit_scope_matches(bundle, "state", area):
             return False
 
-    event_name = _normalize_incident_name(place.get("name"))
-    candidate_name = _candidate_incident_name(bundle)
-    if str(ev.get("kind") or "") == "fire":
-        if event_name:
-            # A NAMED fire event is incident-scoped: its impact belongs to
-            # THAT fire and no other. Nameless FIRMS hotspots in the same
-            # state are not it — requiring the same name on the candidate
-            # (NIFC complexes carry one) is the only way a named death toll
-            # can never ride a different fire's tweet (codex P0, A1 round 1).
-            if not candidate_name or event_name != candidate_name:
-                return False
-        elif candidate_name:
-            # A NAMELESS fire event never matches a NAMED complex either: if
-            # the news is about that complex, the retrieval lane's NIFC leg
-            # produces a NAMED event for it — a nameless report matching a
-            # named entity is a weaker identity claim than the lane can
-            # already make. This also partitions fire events by candidate
-            # namespace (nameless↔FIRMS, named↔NIFC), which is what makes
-            # per-runner boost planning sound (codex P1, A2 round 2).
+    if kind == "fire":
+        event_name = _normalize_incident_name(name)
+        if not event_name or event_name != _candidate_incident_name(bundle):
             return False
-    elif event_name and candidate_name and event_name != candidate_name:
-        return False
+    elif name is not None:
+        if not _explicit_scope_matches(bundle, "incident_name", _region_token(name)):
+            return False
 
-    ev_window = _event_window(ev)
+    ev_window = report_window(ev)
     cand_window = _candidate_window(bundle)
     if ev_window is None or cand_window is None:
         return False
@@ -369,12 +384,8 @@ def match_news_to_candidates(
     event matching several candidates attaches to the highest-scored one only,
     so the same impact fact never appears in two drafts of the same cycle.
 
-    Fire tightening (codex P0, round 1): fire news is INCIDENT-scoped, so a
-    nameless fire event that matches more than one candidate attaches to NONE
-    — two same-state fires in-window cannot be told apart, and guessing by
-    score is exactly the wrong-fire death-toll failure. Heat-mortality news is
-    REGION-scoped (a country heatwave is one event), so the spec's
-    highest-score rule stands there.
+    Fire news requires a named incident. Heat-mortality news retains its
+    existing regional matching.
     """
     pairs: list[tuple[dict, Any]] = []
     for ev in news_events or []:
@@ -383,13 +394,8 @@ def match_news_to_candidates(
         hits = [c for c in candidates if _event_matches_candidate(ev, c)]
         if not hits:
             continue
-        if len(hits) > 1 and str(ev.get("kind") or "") == "fire":
-            raw_place = ev.get("place")
-            place: dict[str, Any] = raw_place if isinstance(raw_place, dict) else {}
-            if not _normalize_incident_name(place.get("name")):
-                # Nameless fire event, several plausible hosts: ambiguous
-                # identity — attach to none rather than guess.
-                continue
+        if ev.get("kind") == "fire" and len({c.event_id for c in hits}) != 1:
+            continue
         hits.sort(key=_score_total, reverse=True)
         pairs.append((ev, hits[0]))
     return pairs
@@ -399,9 +405,25 @@ def attach_human_impact(queue: list[Any], news_events: list[dict] | None) -> int
     """Attach matched events' impact facts to their candidates' bundles, in
     place. Returns the number of candidates that gained facts. Dedup on
     (claim, url); total facts per bundle capped."""
+    from src.data.fire_footprint import KIND, report_personnel_fact
     from src.editorial.report_supply import attach_supplied_reports
 
+    reports = [candidate for candidate in queue if candidate.bundle.signal_kind == KIND
+               and candidate.event_id == candidate.bundle.event_id]
+    for candidate in reports:
+        # Strip previous derived context before the supplied-report loader
+        # verifies its target against the original source-only bundle.
+        candidate.bundle.human_impact = []
     enriched = attach_supplied_reports(queue, max_items=MAX_IMPACT_FACTS_PER_BUNDLE)
+    now = datetime.now(UTC)
+    for candidate in reports:
+        bundle = candidate.bundle
+        existing = bundle.human_impact
+        if len(existing) < MAX_IMPACT_FACTS_PER_BUNDLE:
+            staffing = report_personnel_fact(bundle, now=now)
+            if staffing is not None:
+                existing.append(staffing)
+                enriched.add(id(candidate))
     for ev, candidate in match_news_to_candidates(news_events, queue):
         bundle = candidate.bundle
         existing = list(getattr(bundle, "human_impact", None) or [])
@@ -551,51 +573,26 @@ def _fire_event_matches_identity(
     *,
     country: str,
     when: str,
-    lat: float | None,
-    lon: float | None,
     us_state: str | None,
     incident_name: str | None,
 ) -> bool:
-    """The enrich matcher's identity rules, evaluated at the RUNNER (before a
-    candidate exists) against one fire's raw fields. Boost attaches NO claim
-    to any tweet — a wrong boost drafts a borderline fire that still faces the
-    writer/critic gates — but the identity discipline is kept identical to
-    enrich so the two consumers never disagree about what "a match" means."""
-    if str(ev.get("kind") or "") != "fire":
+    """Match a named incident for the existing pre-writer score rescue."""
+    if ev.get("kind") != "fire":
         return False
     raw_place = ev.get("place")
     place: dict[str, Any] = raw_place if isinstance(raw_place, dict) else {}
-
     event_country = _normalize_country(place.get("country"))
     if not event_country or event_country != _normalize_country(country):
         return False
-
     if event_country == "united states":
         event_state = _normalize_us_state(place.get("admin1"))
-        candidate_state = _normalize_us_state(us_state)
-        if not candidate_state and isinstance(lat, (int, float)) and isinstance(lon, (int, float)):
-            resolved = lat_lon_to_state(float(lat), float(lon))
-            candidate_state = resolved.lower() if resolved else ""
-        if not event_state or event_state != candidate_state:
+        if not event_state or event_state != _normalize_us_state(us_state):
             return False
-
     event_name = _normalize_incident_name(place.get("name"))
-    fire_name = _normalize_incident_name(incident_name)
-    if event_name and event_name != fire_name:
-        # Named news is incident-scoped; a nameless fire (FIRMS hotspot) or a
-        # differently-named complex is not it.
-        return False
-    if not event_name and fire_name:
-        # And a nameless report never matches a NAMED complex (see the enrich
-        # matcher's identical rule). Because FIRMS fires are nameless and NIFC
-        # crossings are named, this partitions events by runner — a nameless
-        # event can only ever be planned within the FIRMS batch, so the
-        # per-runner ambiguity guard is cycle-sound without shared state
-        # (codex P1, A2 round 2: one nameless CO event + a FIRMS hotspot +
-        # a NIFC crossing must not be rescued twice).
+    if not event_name or event_name != _normalize_incident_name(incident_name):
         return False
 
-    ev_window = _event_window(ev)
+    ev_window = report_window(ev)
     fire_date = _parse_date(when)
     if ev_window is None or fire_date is None:
         return False
@@ -606,48 +603,23 @@ def plan_fire_boosts(
     news_events: list[dict] | None,
     fires: list[dict],
 ) -> dict[str, dict]:
-    """Plan which fire gets which news event's rescue — BATCH-scoped, so the
-    ambiguity discipline matches A1's enrich matcher exactly (codex P1, A2 r1).
-
-    ``fires``: one dict per detected fire in this runner pass —
-    ``{"id", "country", "when", "lat"?, "lon"?, "us_state"?, "incident_name"?}``.
-
-    Rules:
-    - a NAMELESS fire event matching more than one fire in the batch plans
-      NONE (two same-state fires cannot be told apart; rescuing both would
-      let one news report promote N different fires);
-    - a NAMED event only ever matches same-named fires (identity check);
-      several same-named hits are the same incident reported twice — the
-      first takes the plan;
-    - one fire takes at most ONE event (no boost stacking: +8 is the cap).
-    """
+    """Plan at most one rescue per named incident with explicit geography."""
     plan: dict[str, dict] = {}
     for ev in news_events or []:
         if not isinstance(ev, dict) or not _usable_impact_entries(ev):
             continue
-        hits = [
-            f for f in fires
+        matches = set()
+        for fire in fires:
+            fire_id = fire.get("id")
+            if not isinstance(fire_id, str) or not fire_id or is_source_cell_event_id(fire_id):
+                continue
             if _fire_event_matches_identity(
-                ev,
-                country=str(f.get("country") or ""),
-                when=str(f.get("when") or ""),
-                lat=f.get("lat"),
-                lon=f.get("lon"),
-                us_state=f.get("us_state"),
-                incident_name=f.get("incident_name"),
-            )
-        ]
-        if not hits:
-            continue
-        raw_place = ev.get("place")
-        place: dict[str, Any] = raw_place if isinstance(raw_place, dict) else {}
-        if len(hits) > 1 and not _normalize_incident_name(place.get("name")):
-            # Nameless event, several plausible fires: ambiguous identity —
-            # rescue none rather than guess (A1 parity).
-            continue
-        fire_id = str(hits[0].get("id") or "")
-        if fire_id and fire_id not in plan:
-            plan[fire_id] = ev
+                ev, country=str(fire.get("country") or ""), when=str(fire.get("when") or ""),
+                us_state=fire.get("us_state"), incident_name=fire.get("incident_name"),
+            ):
+                matches.add(fire_id)
+        if len(matches) == 1:
+            plan.setdefault(next(iter(matches)), ev)
     return plan
 
 

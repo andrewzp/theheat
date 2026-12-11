@@ -1,5 +1,6 @@
 """Actual report component/Next HTTP and separate PG consumer, invented only."""
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -12,11 +13,13 @@ import pytest
 from src.commands.postgres_authority import PostgresCommandAuthority
 from src.commands.postgres_report_development import private_configuration
 from src.commands.preview_ingress import Operators
+from src.commands.schema import utc_text
 from src.storage.retained_reports import RetainedReportSession
 from tests.test_postgres_preview_command_ingress import (preview as preview, cluster as cluster,
     database as database, clean_environment, http)
 from tests.test_postgres_report_development import retained
 from tests import test_postgres_physical_events as physical
+from tests.test_retain_fews_seasonal import report as fews_fixture
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,6 +50,25 @@ def request(report):
     return dict(command_id=str(uuid4()), action="open_report_evidence", targets=[], requested_at=utc_text(now),
         expires_at=utc_text(now+timedelta(hours=1)), payload={key:report[key] for key in
         ("lineage_id", "report_sha256", "expected_policy_sha256", "episode_reference")})
+
+
+def test_fews_retention_refuses_unreviewed_edition_even_with_matching_hash(preview, tmp_path):
+    from src.commands import retain_fews_seasonal as fews
+
+    _, authority, initial, _, _, arguments, _ = preview
+    raw = fews_fixture().replace(
+        b"and elsewhere.</p>", b"and elsewhere. Erratum: the rainfall finding has been withdrawn.</p>")
+    assert fews.extract_finding(raw)  # The old statement and link are both still present.
+    original = tmp_path / "fews-edition.html"
+    original.write_bytes(raw)
+    command = [sys.executable, "-m", "src.commands.retain_fews_seasonal", *arguments[:-2],
+               "--input", str(original.resolve()), "--sha256", sha256(raw).hexdigest(),
+               "--retrieved-at", "2026-12-05T19:51:50Z", "--operation-id", str(uuid4())]
+    result = subprocess.run(command, cwd=ROOT, env=clean_environment(), capture_output=True, text=True, timeout=20)
+    assert result.returncode == 1 and not result.stdout
+    with pytest.raises(ValueError, match="report_not_found"):
+        RetainedReportSession(authority.projections).read_current(fews.LINEAGE)
+    assert authority.read()[1] == initial
 
 
 @pytest.mark.parametrize("linked", [False, True])
@@ -87,10 +109,15 @@ def test_actual_component_http_report_to_separate_consumer(report_preview, tmp_p
     assert len(case["authority"].journal()) == 4
 
 
-@pytest.mark.parametrize("mode", ["role", "policy", "head", "configuration"])
+@pytest.mark.parametrize("mode", ["role", "policy", "head", "configuration", "review_expired"])
 def test_accepted_report_rechecks_current_authority(report_preview, mode):
     case = report_preview
+    if mode == "review_expired":
+        case["config"]["current_reports"][0]["review_until"] = utc_text(datetime.now(UTC) - timedelta(seconds=1))
+        case["path"].write_text(json.dumps(case["config"]))
     current = http(case["port"], "/reports")[1]["reports"][0]
+    if mode == "review_expired":
+        assert current["development_status"] == "evidence_review_expired" and current["claims"]
     command = request(current)
     if mode == "policy":
         command["payload"]["expected_policy_sha256"] = "e"*64
@@ -107,9 +134,41 @@ def test_accepted_report_rechecks_current_authority(report_preview, mode):
         case["session"].retain_revision(changed, expected_head=case["head"], operation_id=str(uuid4()))
     result = case["consume"](command["command_id"])
     assert result["status"] == "rejected"
+    if mode == "review_expired":
+        assert result["code"] == "report_review_expired"
     assert case["authority"].read() == (0, case["initial"])
     with case["authority"].projections._connection() as c:
         assert c.execute("SELECT count(*) FROM theheat_projection.versions WHERE namespace='report-development-v1'").fetchone()[0] == 0
+
+
+def test_http_report_readback_does_not_confirm_a_review_after_its_deadline(report_preview, monkeypatch):
+    from src.commands import postgres_authority
+
+    case = report_preview
+    deadline = datetime.now(UTC) + timedelta(minutes=5)
+    case["config"]["current_reports"][0]["review_until"] = utc_text(deadline)
+    case["path"].write_text(json.dumps(case["config"]))
+    current = http(case["port"], "/reports")[1]["reports"][0]
+    command = request(current)
+    assert http(case["port"], "/commands", method="POST", value=command)[0] == 202
+    opened = case["consume"](command["command_id"])
+    assert opened["status"] == "applied"
+    clock_values = iter([deadline - timedelta(microseconds=1), deadline])
+
+    def sampled_clock(now):
+        assert now is None  # The authenticated HTTP path must take live samples.
+        return next(clock_values)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(postgres_authority, "_clock", sampled_clock)
+        status, payload, _ = http(case["port"], "/reports")
+    assert status == 200 and payload["reviewed_at"] == utc_text(deadline)
+    row = payload["reports"][0]
+    assert row["development_status"] == "evidence_review_expired"
+    assert row["development"] == dict(item_id=opened["report_development"]["item_id"],
+        item_sha256=opened["report_development"]["item_sha256"], opened_at=row["development"]["opened_at"], current=False)
+    assert row["related_story"] is None and row["claims"] == current["claims"]
+    assert case["authority"].read() == (0, case["initial"])
 
 
 def test_report_pending_completed_and_artifacts_survive_fresh_cluster_restore(report_preview, cluster):

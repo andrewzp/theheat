@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import React from "react"
 import { renderToStaticMarkup } from "react-dom/server"
-import { EditorMedia, EditorMediaPanel } from "../app/components/EditorMedia.js"
+import { EditorMedia, EditorMediaPanel, hasLocalMediaPanel } from "../app/components/EditorMedia.js"
 import { jointConfirmations, confirmationsFor, mediaCommand, sameMediaTarget, retainedMediaBlob } from "../lib/editor-media.js"
 import { GET } from "../app/api/editor-media/route.js"
 import { recoveryKey, saveCommandReference, readCommandReference, clearCommandReference, withCommandReference, commandRequestSHA, abandonmentBody } from "../lib/local-command-recovery.js"
@@ -127,6 +127,41 @@ test("local delivery readback distinguishes partial and unknown outcomes without
   assert.doesNotMatch(html, />Send|>Publish|>Retry delivery|>Reconcile/)
 })
 
+test("a retained NWS gauge draft opens the local media panel", () => {
+  const { draft_id, ...revision_identity } = view().target
+  const draft = { id: draft_id, revision_identity, type: "nws_lox_gauge_rainfall", local_preview: true }
+  const render = props => renderToStaticMarkup(React.createElement(EditorMedia, props))
+  assert.match(render({ draft }), /Local text and graphic review/)
+  assert.match(render({ draft }), /Loading current graphic status/)
+  assert.equal(render({ draft: { ...draft, local_preview: false } }), "")
+  assert.equal(render({ draft: { ...draft, type: "unknown" } }), "")
+  assert.doesNotMatch(render({ draft, editing: true }), /Prepare graphic|Attach reviewed graphic|Park approval/)
+})
+
+test("the NWS chart identifies its source and a changed report holds review", () => {
+  const current = view()
+  current.source_label = "NWS Los Angeles/Oxnard"
+  current.packet.graphic_binding = { template: "nws_rainfall_gauges" }
+  current.packet.synthetic = false
+  const render = shown => renderToStaticMarkup(React.createElement(EditorMediaPanel, {
+    view: shown, role: "editor", imageUrl: "blob:invented", confirmations: {}, reason: "",
+  }))
+  const html = render(current)
+  assert.match(html, /NWS Los Angeles\/Oxnard/)
+  assert.match(html, /Preliminary NWS rainfall at selected gauges/)
+  assert.match(html, /Read the full image description/)
+  assert.doesNotMatch(html, /Invented local graphic|>Send|>Publish/)
+  const regional = { ...current, packet: { ...current.packet, graphic_binding: { template: "nws_rainfall_region" } } }
+  assert.match(render(regional), /Preliminary NWS rainfall across two counties/)
+  assert.match(render({ ...regional, packet: { ...regional.packet, synthetic: true } }), /Invented rainfall test graphic/)
+  const synthetic = { ...current, packet: { ...current.packet, synthetic: true } }
+  assert.match(render(synthetic), /Invented rainfall test graphic/)
+  const superseded = render({ ...current, packet: null, status: "unavailable", code: "nws_generation_source_changed" })
+  assert.match(superseded, /Refresh the retained NWS rainfall report/)
+  assert.match(superseded, /Remove graphic/)
+  assert.doesNotMatch(superseded, /Prepare graphic|Attach reviewed graphic|Run fresh checks|Park approval/)
+})
+
 test("media proxy authenticates and confines PNG access to a draft-scoped reference", async () => {
   const saved = { ...process.env }, original = globalThis.fetch, calls = []
   process.env.NODE_ENV = "test"
@@ -218,4 +253,19 @@ test("source MODIS wire is distinct from full retained detail and requires faith
   assert.equal((html.match(/type="checkbox"/g)||[]).length,6)
   assert.match(html,/disabled=""[^>]*>Attach reviewed graphic/)
   assert.match(html,/faithfully describes this graphic and preserves its required qualifications/)
+})
+
+test("review-only chart keeps the joint review visible without controls for checks or approval", () => {
+  const draft = { type:"hko_daily_warm_low", local_preview:true }
+  assert.equal(hasLocalMediaPanel(draft), true)
+  assert.equal(hasLocalMediaPanel({ ...draft, local_preview:false }), false)
+  const current = { ...view(), status:"attached", review_only:true, review_current:true, checks_status:"not_requested" }
+  current.packet.graphic_binding = { template:"hko_daily_comparison" }
+  const html = renderToStaticMarkup(React.createElement(EditorMediaPanel, {
+    view:current, role:"publisher", imageUrl:"blob:invented", confirmations:{}, reason:"",
+  }))
+  assert.match(html,/Joint human review recorded for this graphic and saved text/)
+  assert.match(html,/Hong Kong Observatory daily temperature comparison/)
+  assert.match(html,/Full-size image: Hong Kong Observatory daily temperature comparison/)
+  assert.doesNotMatch(html,/Run fresh checks|Park approval locally/)
 })

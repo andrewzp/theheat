@@ -22,7 +22,8 @@
           {
             "ts": "2026-11-16T17:00:00Z",
             "status": "success",
-            "error_class": "none"
+            "error_class": "none",
+            "observed": 0
           }
         ]
       }

@@ -5,11 +5,34 @@ import { confirmationsFor, mediaCommand, mediaStatus, sameMediaTarget, boundReta
 import { revisionKey } from "../../lib/draft-review-ui.js"
 import { DeliveryHistory } from "./DeliveryHistory.js"
 import { deliveryHistoryKey } from "../../lib/delivery-history.js"
+import { FullSizeImage } from "./GraphicPreview.js"
 
 const h = React.createElement
 
+export function hasLocalMediaPanel(draft) {
+  return draft?.local_preview === true
+    && ["fire", "air_quality_hazard", "severe_weather", "nws_lox_gauge_rainfall", "hko_daily_warm_low"].includes(draft.type)
+}
+
+function graphicCaption(packet) {
+  if (packet.schema_version === 2) {
+    return packet.synthetic ? "Invented radar test image" : "Published NWS radar · human label review required"
+  }
+  if (packet.graphic_binding?.template === "nws_rainfall_gauges") {
+    return packet.synthetic ? "Invented rainfall test graphic" : "Preliminary NWS rainfall at selected gauges"
+  }
+  if (packet.graphic_binding?.template === "nws_rainfall_region") {
+    return packet.synthetic ? "Invented rainfall test graphic" : "Preliminary NWS rainfall across two counties"
+  }
+  if (packet.graphic_binding?.template === "hko_daily_comparison") {
+    return packet.synthetic ? "Invented temperature comparison" : "Hong Kong Observatory daily temperature comparison"
+  }
+  return "Invented local graphic"
+}
+
 export function EditorMediaPanel({ view, role, busy, imageUrl, imageError, confirmations, setConfirmations, reason, setReason, submit, refresh, historyDraft }) {
   const packet = view.packet, media = packet?.media
+  const caption = packet ? graphicCaption(packet) : null
   const checks = confirmationsFor(packet, view.platform_description)
   const accepted = !!imageUrl && Object.keys(checks).every(k => confirmations[k] === true) && !!reason.trim()
   const button = (label, action, disabled = false) => h("button", { type: "button", className: "btn sm",
@@ -20,7 +43,9 @@ export function EditorMediaPanel({ view, role, busy, imageUrl, imageError, confi
     packet && h("figure", { className:"graphic-preview-figure" },
       imageUrl ? h("img", { src:imageUrl, alt:media.alt_text, width:media.width, height:media.height })
         : h("p", {role:"status"}, imageError || "Loading the retained graphic…"),
-      h("figcaption", null, h("strong", null, packet.schema_version === 2 ? (packet.synthetic ? "Invented radar test image" : "Published NWS radar · human label review required") : "Invented local graphic"), h("p", null, view.text),
+      imageUrl && h(FullSizeImage, { key: mediaImageIdentity(view), url: imageUrl, alt: media.alt_text,
+        title: caption, width: media.width, height: media.height }),
+      h("figcaption", null, h("strong", null, caption), h("p", null, view.text),
         packet.schema_version === 2 && h(React.Fragment, null,
           h("p", null, `KTLX · ${packet.published.frame_minute_utc} · dBZ · NATIONAL WEATHER SERVICE`),
           h("p", null, packet.published.context),
@@ -46,9 +71,10 @@ export function EditorMediaPanel({ view, role, busy, imageUrl, imageError, confi
         view.status === "prepared" ? "attach_media_revision" : "review_media_revision", !accepted)),
     h("div", { className:"draft-actions" },
       view.status === "ready" && button("Prepare graphic", "prepare_media_revision"),
-      view.review_current && !view.parked && view.checks_status !== "passed" && view.checks_status !== "pending" &&
+      !view.review_only && view.review_current && !view.parked && view.checks_status !== "passed" && view.checks_status !== "pending" &&
         button("Run fresh checks", "request_revision_checks"),
-      view.checks_status === "passed" && !view.parked && button("Park approval locally", "approve_media_revision", role !== "publisher" || !imageUrl),
+      !view.review_only && view.checks_status === "passed" && !view.parked &&
+        button("Park approval locally", "approve_media_revision", role !== "publisher" || !imageUrl),
       view.parked && button("Cancel parked approval", "cancel_approval"),
       view.removal && button("Remove graphic", "remove_media_revision"),
       h("button", { type:"button", className:"btn sm", disabled:busy, style:{ minHeight:44 }, onClick:refresh }, "Refresh graphic status")),
@@ -101,7 +127,7 @@ export function EditorMedia({ draft, editing, updating, submitCommand }) {
     }
     return () => { control.abort(); if(url) URL.revokeObjectURL(url) }
   }, [imageIdentity, draft.operator_role, editing, updating])
-  if (!draft.local_preview || !["fire", "air_quality_hazard", "severe_weather"].includes(draft.type)) return null
+  if (!hasLocalMediaPanel(draft)) return null
   return h("section", { className:"graphic-preview", "aria-label":"Local text and graphic review", style:{ overflowWrap:"anywhere" } },
     h("h3", null, "Text and graphic"),
     editing || updating ? h("p", { role:"status" }, editing ? "Save or cancel the text edit before reviewing a graphic." : "Waiting for the local action to finish. Previous review controls are paused.")

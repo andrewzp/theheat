@@ -4,8 +4,11 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { configuredAutomaticPolicy, dashboardAutomaticPolicy, mergePublicationControl } from "../lib/publication-control.js"
 import { draftReviewControls } from "../lib/draft-review-ui.js"
+import { c3sDailySourceTiming } from "../lib/c3s-daily-source-timing.js"
+import { confirmDraftDecision } from "../lib/draft-decision-confirm.js"
 import { draftIdentity, fingerprint, initializeRevision, textHash } from "./helpers/review-policy.js"
 import { importFresh } from "./helpers/import-fresh.js"
+import { pythonJSON } from "./helpers/gist-hazard-harness.js"
 
 const epoch = "offline-release-one"
 function state() {
@@ -87,6 +90,77 @@ test("paused scheduling API rejects a current reviewed draft before writing or d
     assert.equal(response.status, 409)
     assert.equal((await response.json()).code, "automatic_publication_paused")
     assert.equal(writes, 0)
+  } finally { globalThis.fetch = previous }
+})
+
+test("the nominated daily C3S draft cannot schedule while the rest of the release can", async () => {
+  const headers = auth()
+  Object.assign(process.env, env)
+  const issue = Math.floor((Date.now() - 3600_000) / 60_000) * 60_000
+  const instant = ms => new Date(ms).toISOString().replace(".000Z", "+00:00")
+  const { bundle, text } = pythonJSON(`
+import json, sys
+from datetime import datetime, timedelta
+from src.data import c3s_daily_record as daily
+issued_at, retrieved_at = json.load(sys.stdin)
+day = datetime.fromisoformat(issued_at).date()
+finding = dict(issued_at=issued_at, retrieved_at=retrieved_at, response_sha256="a" * 64)
+for key, days in {"first_day": 12, "last_day": 1, "previous_first_day": 367, "previous_last_day": 365}.items():
+    finding[key] = (day - timedelta(days=days)).isoformat()
+print(json.dumps(dict(bundle=daily.build_bundle(finding).to_dict(), text=daily.copy_options(finding)[0] + "\\n" + daily.LINK)))
+`, [instant(issue), instant(issue + 60_000)])
+  const { signal_kind: type, event_id } = bundle
+  const d = { id: "draft", event_id, type, status: "pending",
+    text, approval_policy: { can_auto_approve: false, mode: "manual_only" },
+    review_context: { two_bot: { bundle, fact_check: { passed: true }, critic: { passed: true },
+      reviewed_text_sha256: textHash(text), reviewed_bundle_sha256: fingerprint(bundle),
+      reviewed_policy_sha256: fingerprint(policy) } } }
+  initializeRevision(d)
+  const snapshot = state()
+  snapshot.run_history[0].runtime_inventory.editorial_policy = structuredClone(policy)
+  snapshot.drafts = [d]
+  assert.equal(dashboardAutomaticPolicy(snapshot, { env }).enabled, true)
+  const review = draftReviewControls({ ...d, review_status: "passed", review_kind: "model",
+    automatic_publication: { enabled: true } })
+  assert.equal(review.canApprove, true)
+  assert.equal(review.canSchedule, false)
+  const previous = globalThis.fetch
+  let writes = 0
+  globalThis.fetch = async (_url, options = {}) => {
+    if (options.method) { writes++; throw new Error("unexpected mutation") }
+    return { ok: true, json: async () => ({ files: { "state.json": { content: JSON.stringify(snapshot) } } }) }
+  }
+  try {
+    const { POST } = await importFresh("app/api/drafts/route.js")
+    for (const declared of [d.approval_policy, { can_auto_approve: true, mode: "armed_auto" }, undefined]) {
+      d.approval_policy = declared
+      assert.equal(draftReviewControls({ ...d, review_status: "passed", review_kind: "model",
+        automatic_publication: { enabled: true } }).canSchedule, false)
+      const response = await POST(new Request("http://localhost/api/drafts", { method: "POST", headers,
+        body: JSON.stringify({ action: "auto_approve", draftId: d.id,
+          expectedRevision: { ...draftIdentity(d), decision_revision: d.decision_revision } }) }))
+      assert.equal(response.status, 400)
+      assert.equal((await response.json()).code, "manual_only")
+      assert.throws(() => confirmDraftDecision(snapshot, {}, { action: "auto_approve", draftId: d.id }), { code: "manual_only" })
+    }
+    assert.equal(writes, 0)
+
+    // Exactly 36 hours is outside the window. A stale draft remains editable
+    // while the UI, initial approval and final confirmation all hold delivery.
+    assert.equal(c3sDailySourceTiming(d, issue + 36 * 3600_000 - 1).blocked, false)
+    assert.equal(c3sDailySourceTiming(d, issue + 36 * 3600_000).blocked, true)
+    bundle.raw_signal_dump.finding.issued_at = instant(issue - 36 * 3600_000)
+    const stale = draftReviewControls({ ...d, review_status: "passed", review_kind: "model" })
+    assert.equal(stale.canApprove, false)
+    assert.equal(stale.canEdit, true)
+    const blocked = await POST(new Request("http://localhost/api/drafts", { method: "POST", headers,
+      body: JSON.stringify({ action: "approve", draftId: d.id,
+        expectedRevision: { ...draftIdentity(d), decision_revision: d.decision_revision } }) }))
+    assert.equal(blocked.status, 409)
+    assert.equal((await blocked.json()).code, "c3s_daily_source_review_required")
+    assert.equal(writes, 0)
+    assert.throws(() => confirmDraftDecision(snapshot, {}, { action: "approve", draftId: d.id }),
+      { code: "c3s_daily_source_review_required" })
   } finally { globalThis.fetch = previous }
 })
 

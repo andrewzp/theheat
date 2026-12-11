@@ -137,6 +137,18 @@ class _GridFetchUnavailable(Exception):
     legacy OPeNDAP per-city path so gpm is never worse than before."""
 
 
+class _GridFrameHeld(_GridFetchUnavailable):
+    """A downloaded frame supplied an explicit local qualification hold."""
+
+    def __init__(self, message: str, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+class GridRecheckAccessRefused(SourceFetchError):
+    """Every configured grid leg attempted by this reread refused access."""
+
+
 @dataclass(frozen=True)
 class CityPrecipReading:
     city: str
@@ -596,14 +608,19 @@ def _fetch_daily_precip_primary(
     network_selection: list[Mapping[str, Any]] | None = None,
     access_backoff: Mapping[str, Any] | None = None,
     discovery_out: dict | None = None,
+    grid_only: bool = False,
 ) -> list[CityPrecipReading]:
     """Primary GESDISC-family daily precip fetch (grid chain then OPeNDAP).
 
     Grid results retain input order; bounded remote results retain the canonical
     daily selection order regardless of worker completion order. Missing credentials
     skip in non-strict mode; strict mode raises so smoke tests can fail loud.
+    An exact completed-day grid reread requires a grid frame. Point readings
+    cannot verify its retained cell evidence.
     """
 
+    if grid_only and (cities != [] or target_date is None or discovery_out is None or not strict):
+        raise ValueError("grid reread requires a strict exact-date frame request")
     observe: dict[str, Any] = {} if trace is None else {"trace": trace}
     if discovery_out is not None:
         discovery_out.clear()
@@ -644,6 +661,8 @@ def _fetch_daily_precip_primary(
     lookup_start = _default_start_date() if target_date is None and product.lower() == "late" else None
     source = _gpm_source()
     grid_chain = _gpm_grid_source_chain(source)
+    all_grid_legs_refused = bool(grid_chain)
+    frame_holds: set[str] = set()
     for chain_index, grid_source in enumerate(grid_chain, start=1):
         try:
             readings = _fetch_daily_precip_grid(
@@ -664,12 +683,30 @@ def _fetch_daily_precip_primary(
             )
             return readings
         except _GridFetchUnavailable as exc:
+            if grid_only:
+                failure = exc.__cause__
+                all_grid_legs_refused &= isinstance(failure, _GridTransient) and failure.diagnostic == "http_access_refused"
+                if isinstance(exc, _GridFrameHeld):
+                    frame_holds.add(exc.code)
+                elif isinstance(failure, _GridParseError):
+                    frame_holds.add("rainfall_grid_frame_unqualified")
+                continue
             next_path = grid_chain[chain_index] if chain_index < len(grid_chain) else "opendap"
             print(
                 f"[gpm_imerg] {grid_source} grid path unavailable ({exc}); "
                 f"falling back to {next_path}",
                 flush=True,
             )
+
+    if grid_only:
+        if frame_holds:
+            from src.data.rainfall_grid import GridHeld
+
+            code = next(iter(frame_holds)) if len(frame_holds) == 1 else "rainfall_grid_frame_unqualified"
+            raise GridHeld(code)
+        if all_grid_legs_refused:
+            raise GridRecheckAccessRefused("NASA grid reread access refused")
+        raise SourceFetchError("NASA grid reread unavailable")
 
     headers = {"Authorization": f"Bearer {token}"}
     # A point-only fallback cannot qualify a retained full-grid cell proof.
@@ -1419,9 +1456,10 @@ def _fetch_daily_precip_grid(
     if not readings and discovered.get("status") != "qualified":
         if trace is not None:
             trace.leg_result(leg, "unavailable", "zero_readings")
-        raise _GridFetchUnavailable(
-            f"0 city readings parsed from {source} grid for {resolved_date.isoformat()}"
-        )
+        message = f"0 city readings parsed from {source} grid for {resolved_date.isoformat()}"
+        if discovered.get("status") == "held":
+            raise _GridFrameHeld(message, discovered.get("hold_code", "rainfall_grid_frame_unqualified"))
+        raise _GridFetchUnavailable(message)
     try:
         assert_freshness(resolved_date, "gpm_imerg", max_age_days=6, today=today)
     except SourceFetchError:
@@ -1786,6 +1824,26 @@ def _lat_index(lat: float) -> int:
     return min(max(index, 0), LAT_CELLS - 1)
 
 
+def _accumulation_day(value: object) -> date | None:
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return day if day.isoformat() == value else None
+
+
+def _accumulation_amount(value: object) -> int | float | None:
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return None
+    try:
+        finite = math.isfinite(value)
+    except OverflowError:
+        return None
+    return value if finite and value >= 0 else None
+
+
 def _detect_rolling_accumulations(
     readings: list[CityPrecipReading],
     state: Mapping[str, Any],
@@ -1794,36 +1852,59 @@ def _detect_rolling_accumulations(
     if not isinstance(recent_by_city, Mapping):
         recent_by_city = {}
 
+    endpoints: dict[tuple[str, date], tuple[CityPrecipReading, int | float | None]] = {}
+    for reading in readings:
+        end = _accumulation_day(reading.date)
+        if end is None:
+            continue
+        endpoint_key = (_city_key(reading), end)
+        current = _accumulation_amount(reading.mm_total)
+        if prior := endpoints.get(endpoint_key):
+            first_reading, prior_amount = prior
+            if reading != first_reading or current != prior_amount:
+                endpoints[endpoint_key] = first_reading, None
+        else:
+            endpoints[endpoint_key] = reading, current
+
     events: list[PrecipExtremeEvent] = []
     thresholds = {3: 150.0, 7: 300.0}
-    for reading in readings:
-        prior_rows = recent_by_city.get(_city_key(reading), [])
-        rows: list[dict[str, Any]] = [
-            {"date": str(row.get("date")), "mm": float(row.get("mm", 0.0))}
-            for row in prior_rows
-            # A fallback may serve an older day than a previous run. The
-            # accumulation must end on the current reading's date.
-            if isinstance(row, Mapping) and row.get("date") and str(row["date"]) < reading.date
-        ]
-        rows.append({"date": reading.date, "mm": reading.mm_total})
-        rows.sort(key=lambda row: row["date"])
+    for (city_key, end), (reading, current) in endpoints.items():
+        if current is None:
+            continue
+        prior_rows = recent_by_city.get(city_key, [])
+        if not isinstance(prior_rows, (list, tuple)):
+            continue
+        days: dict[date, int | float | None] = {end: current}
+        for row in prior_rows:
+            if not isinstance(row, Mapping):
+                continue
+            day = _accumulation_day(row.get("date"))
+            # A fallback may serve an older day than a previous run. A
+            # retained reading for its same endpoint must agree.
+            if day is None or day > end:
+                continue
+            amount = _accumulation_amount(row.get("mm"))
+            # A day with unusable or conflicting amounts stays unknown even
+            # if subsequent rows repeat one of the original amounts.
+            days[day] = amount if day not in days or days[day] == amount else None
         for period_days, threshold_mm in thresholds.items():
-            window = rows[-period_days:]
-            if len(window) != period_days or not _dates_are_consecutive([row["date"] for row in window]):
+            first = end.toordinal() - period_days + 1
+            if first < 1:
+                continue
+            window = [amount for ordinal in range(first, end.toordinal() + 1)
+                      if (amount := days.get(date.fromordinal(ordinal))) is not None]
+            if len(window) != period_days:
+                continue
+            total = sum(float(amount) for amount in window)
+            if not math.isfinite(total) or total < threshold_mm:
                 continue
             # Repeated-value guard (#372): withhold identical rounded daily
-            # totals pending source verification. Repetition alone establishes
-            # neither a stuck retrieval nor the true rainfall; the historical
-            # Barrow source window and QC could not be reconstructed reliably.
-            if len({round(float(row["mm"]), 2) for row in window}) == 1:
+            # totals in a potentially extreme window pending source verification.
+            if len({round(amount, 2) for amount in window}) == 1:
                 print(
-                    f"[gpm] stuck-sensor guard: {reading.country}:{reading.city} "
-                    f"logged an identical {window[0]['mm']} mm for {period_days} "
-                    "consecutive days — skipping accumulation event"
+                    f"[gpm] accumulation withheld: {reading.country}:{reading.city} "
+                    f"has repeated rounded estimates over {period_days} days; source verification required"
                 )
-                continue
-            total = sum(float(row["mm"]) for row in window)
-            if total < threshold_mm:
                 continue
             events.append(PrecipExtremeEvent(
                 kind="multi_day_accumulation",
@@ -1896,14 +1977,6 @@ def _detect_country_events(
             product_code=leader.product_code,
         ))
     return country_events
-
-
-def _dates_are_consecutive(raw_dates: list[str]) -> bool:
-    try:
-        parsed = [date.fromisoformat(raw) for raw in raw_dates]
-    except ValueError:
-        return False
-    return all((b - a).days == 1 for a, b in zip(parsed, parsed[1:]))
 
 
 def _record_mm(record: object) -> float | None:

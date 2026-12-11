@@ -150,6 +150,255 @@ def test_pair_alone_remains_eligible_through_all_actual_checks(monkeypatch, fres
 
 
 @pytest.mark.parametrize("mode", ["triage", "legacy", "refill"])
+@pytest.mark.parametrize("cap_state", ["reached", "unavailable", "invalid_result"])
+def test_annual_limit_after_collection_preserves_the_slot_for_a_verified_observation(
+    monkeypatch, fresh_state, mode, cap_state,
+):
+    from src.data.co2 import CO2Milestone
+    from src.orchestrator import caps, triage_queue
+    from src.orchestrator.common import _review_context
+    from src.two_bot.evidence_contract import audit_story_bundle
+    from src.two_bot.intern import build_co2_milestone_bundle
+
+    transport, models, run, ready = stage(monkeypatch, fresh_state, mode=mode, pair=False)
+    coast = ready[coastal.KIND]
+    context = build_co2_milestone_bundle(CO2Milestone(450, 450.4, NOW.date().isoformat(), "invented-annual-context"))
+    context.current_facts.append({"label": "source_url", "value": "https://example.test/invented-co2"})
+    assert audit_story_bundle(context).prompt_ready
+
+    def check_cap():
+        return None if cap_state == "invalid_result" else caps._co2_annual_cap_reached(fresh_state)
+
+    with freeze_time(NOW):
+        assert triage_queue._enqueue_story_candidate(fresh_state, bundle=context,
+            score=replace(coast.score, category="co2_milestone", total=98), source="co2",
+            legacy_type="co2_milestone", event_id=context.event_id,
+            review_context=_review_context(source="Invented CO2 source", source_key="co2", headline="Invented threshold", facts=[]),
+            annual_cap_check=check_cap)
+    fresh_state["_triage_queue"].reverse()  # CO2 also comes first in the unranked path.
+    fresh_state["co2_annual_count"] = {str(NOW.year): "unavailable" if cap_state == "unavailable" else caps.CO2_ANNUAL_CAP}
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    run["mode"] = "alerts"
+    run["sources"].append({"source": "co2", "triaged_in": 0, "triaged_out": 0, "writer_attempted": 0, "drafted": 0})
+
+    count, budget = drain(fresh_state, run)
+
+    assert count == 1, fresh_state.get("suppressions")
+    assert_private_pending(transport, models, fresh_state, budget, coastal.KIND)
+    assert not budget.seen("event:" + context.event_id)
+    [held] = [row for row in fresh_state["suppressions"] if row["event_id"] == context.event_id]
+    assert held["stage"] == "annual_cap"
+    if cap_state != "reached":
+        assert "annual_cap_unavailable" in " ".join(held["reasons"])
+    accounting = next(row for row in run["sources"] if row["source"] == "co2")
+    assert (accounting["triaged_in"], accounting["triaged_out"], accounting["writer_attempted"]) == (1, 1, 0)
+
+
+def stage_delivery_competition(monkeypatch, fresh_state, mode, *, event="schedule"):
+    from src.data.co2 import CO2Milestone
+    from src.orchestrator import triage_queue
+    from src.orchestrator.common import _review_context
+    from src.two_bot.intern import build_co2_milestone_bundle
+
+    transport, models, run, ready = stage(monkeypatch, fresh_state, mode=mode, pair=False)
+    coast = ready[coastal.KIND]
+    observation = build_co2_milestone_bundle(
+        CO2Milestone(450, 450.4, NOW.date().isoformat(), "invented-delivery-example"),
+    )
+    observation.current_facts.append({"label": "source_url", "value": "https://example.test/invented-co2"})
+    with freeze_time(NOW):
+        assert triage_queue._enqueue_story_candidate(
+            fresh_state, bundle=observation, score=replace(coast.score, category="co2_milestone", total=98),
+            source="co2", legacy_type="co2_milestone", event_id=observation.event_id,
+            review_context=_review_context(source="Invented CO2 source", source_key="co2",
+                                           headline="Invented threshold", facts=[]),
+        )
+    fresh_state["_triage_queue"].reverse()
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", event)
+    run["mode"] = "alerts"
+    run["sources"].append({"source": "co2", "triaged_in": 0, "triaged_out": 0, "writer_attempted": 0, "drafted": 0})
+    return transport, models, run, observation.event_id
+
+
+@pytest.mark.parametrize("mode", ["triage", "legacy", "refill"])
+@pytest.mark.parametrize("prior", ["submitted", "unknown", "confirmed", "legacy_alias", "not_sent", "unrelated", "manual"])
+def test_retained_delivery_leaves_the_only_automatic_writer_slot_for_a_new_story(
+    monkeypatch, fresh_state, mode, prior,
+):
+    from copy import deepcopy
+
+    trigger = "workflow_dispatch" if prior == "manual" else "schedule"
+    transport, models, run, event_id = stage_delivery_competition(monkeypatch, fresh_state, mode, event=trigger)
+    key = f" {event_id} " if prior == "legacy_alias" else event_id
+    if prior == "unrelated":
+        key = "invented-other-event"
+    retained = {"phase": prior if prior in {"confirmed", "submitted", "not_sent"} else "unknown"}
+    if prior == "confirmed":
+        retained["tweet_id"] = "12345678"
+    fresh_state["publish_ledger"][key] = retained
+    ledger_before = deepcopy(fresh_state["publish_ledger"])
+
+    count, budget = drain(fresh_state, run)
+
+    assert transport.x_posts == [] and transport.gist_patches == 0
+    assert fresh_state["publish_ledger"] == ledger_before
+    if prior in {"not_sent", "unrelated", "manual"}:
+        assert models.stages() == ["writer"]
+        assert budget.attempts == 1 and budget.seen("event:" + event_id)
+        assert count == 0 and fresh_state["drafts"] == []
+        return
+    assert count == 1, (models.stages(), fresh_state.get("suppressions"))
+    assert models.stages() == REQUIRED
+    assert budget.attempts == 1 and not budget.seen("event:" + event_id)
+    saved, = fresh_state["drafts"]
+    assert saved["type"] == coastal.KIND and saved["status"] == "pending"
+    assert saved["review_binding"]["kind"] == "model"
+    held, = [row for row in fresh_state["suppressions"] if row["event_id"] == event_id]
+    assert held["stage"] == "publication_history"
+    assert held["reasons"] == ["pre-writer: event_has_retained_delivery_history"]
+    stats = next(row for row in run["sources"] if row["source"] == "co2")
+    assert (stats["triaged_in"], stats["triaged_out"], stats["writer_attempted"], stats["drafted"]) == (1, 1, 0, 0)
+    preflight = next(row for row in run["sources"] if row["source"] == "automatic_selection")
+    assert preflight["details"]["held_delivery_history_candidates"] == 1
+
+
+@pytest.mark.parametrize("workflow,expected_drafts", [
+    ("ordinary", 1), ("rerun", 0), ("unverified", 0), ("verified_catchup", 0),
+])
+@pytest.mark.parametrize("cap_value", ["reached", "unavailable"])
+def test_annual_cap_discovered_after_ranking_only_reuses_the_ordinary_writer_slot(
+    monkeypatch, fresh_state, workflow, expected_drafts, cap_value,
+):
+    from src.orchestrator import caps, funnel, triage
+
+    transport, models, run, event_id = stage_delivery_competition(monkeypatch, fresh_state, "triage")
+    first, peer = fresh_state["_triage_queue"]
+    assert first.event_id == event_id and peer.legacy_type == coastal.KIND
+    first = replace(first, annual_cap_check=lambda: caps._co2_annual_cap_reached(fresh_state))
+    fresh_state["_triage_queue"][0] = first
+    if workflow != "unverified":
+        for name, value in {
+            "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_REPOSITORY": "andrewzp/theheat",
+            "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
+            "GITHUB_RUN_ATTEMPT": "2" if workflow == "rerun" else "1", "GITHUB_RUN_ID": "123",
+            "THEHEAT_MAX_DRAFTS_PER_CYCLE": "1",
+        }.items():
+            monkeypatch.setenv(name, value)
+    if workflow == "verified_catchup":
+        from scripts.post_collection_sender import eligible
+        from src.orchestrator.triage_queue import _automatic_selection_intent_hold
+        import os
+
+        for name, value in {
+            "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_ACTOR": "github-actions[bot]",
+            "GITHUB_TRIGGERING_ACTOR": "github-actions[bot]", "THEHEAT_AUTOMATIC_SELECTION_ONLY": "1",
+            "THEHEAT_VERIFIED_AUTOMATIC_CATCHUP": "true",
+        }.items():
+            monkeypatch.setenv(name, value)
+        assert eligible(os.environ, run["mode"])
+        assert _automatic_selection_intent_hold(fresh_state, run) is None
+    select = triage.select_survivors
+    settled_cap = caps.CO2_ANNUAL_CAP if cap_value == "reached" else cap_value
+    rankings = []
+
+    def rank_then_read_cap(state, candidates, **options):
+        selected = select(state, candidates, **options)
+        rankings.append([row.event_id for row in selected])
+        if len(rankings) == 1:
+            assert selected == [first]
+            state["co2_annual_count"] = {str(NOW.year): settled_cap}
+        return selected
+
+    monkeypatch.setattr(triage, "select_survivors", rank_then_read_cap)
+    budget, sink = CandidateBudget(operation="alerts", limit=1), funnel.new_funnel()
+    with freeze_time(NOW + timedelta(minutes=1), tick=True), _suppression_context(
+            fresh_state, source="alerts", run_id=run["id"]):
+        count = _drain_and_write_triage_queue(fresh_state, run, candidate_budget=budget, funnel_sink=sink)
+
+    assert rankings == ([[event_id], [peer.event_id]] if expected_drafts else [[event_id]])
+    assert count == budget.attempts == expected_drafts
+    assert not budget.seen("event:" + event_id)
+    assert models.stages() == (REQUIRED if expected_drafts else [])
+    assert [draft["type"] for draft in fresh_state["drafts"]] == [coastal.KIND] * expected_drafts
+    assert sink["_slate_terminal"][peer.event_id] == ("drafted" if expected_drafts else "triage_cap")
+    held, = [row for row in fresh_state["suppressions"] if row["event_id"] == event_id]
+    assert held["stage"] == "annual_cap"
+    reason = "annual_cap_reached" if cap_value == "reached" else "annual_cap_unavailable"
+    assert held["reasons"] == [f"pre-writer: {reason}"]
+    stats = next(row for row in run["sources"] if row["source"] == "co2")
+    assert (stats["triaged_in"], stats["triaged_out"], stats["writer_attempted"], stats["drafted"]) == (1, 1, 0, 0)
+    assert fresh_state["co2_annual_count"] == {str(NOW.year): settled_cap}
+    assert transport.x_posts == [] and transport.gist_patches == 0
+
+
+@pytest.mark.parametrize("mode,workflow,expected_drafts", [
+    ("triage", "unverified", 0),
+    ("triage", "ordinary", 1),
+    ("triage", "rerun", 0),
+    ("triage", "peer_has_receipt", 0),
+    ("refill", "unverified", 1),
+])
+def test_delivery_evidence_discovered_after_ranking_prevents_the_writer_reservation(
+    monkeypatch, fresh_state, mode, workflow, expected_drafts,
+):
+    from src.orchestrator import funnel, triage
+
+    transport, models, run, event_id = stage_delivery_competition(monkeypatch, fresh_state, mode)
+    if workflow != "unverified":
+        for name, value in {
+            "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_REPOSITORY": "andrewzp/theheat",
+            "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
+            "GITHUB_RUN_ATTEMPT": "2" if workflow == "rerun" else "1", "GITHUB_RUN_ID": "123",
+            "THEHEAT_MAX_DRAFTS_PER_CYCLE": "1",
+        }.items():
+            monkeypatch.setenv(name, value)
+    peer_event, = [candidate.event_id for candidate in fresh_state["_triage_queue"] if candidate.event_id != event_id]
+    select = triage.select_survivors
+    receipt = {"phase": "submitted"}
+    expected_receipts = {event_id: receipt}
+    if workflow == "peer_has_receipt":
+        expected_receipts[peer_event] = {"phase": "unknown"}
+    rankings = []
+
+    def rank_then_read_delivery(state, candidates, **options):
+        selected = select(state, candidates, **options)
+        rankings.append([row.event_id for row in selected])
+        if len(rankings) == 1:
+            assert selected[0].event_id == event_id
+            state["publish_ledger"].update(expected_receipts)
+        return selected
+
+    monkeypatch.setattr(triage, "select_survivors", rank_then_read_delivery)
+    budget, sink = CandidateBudget(operation="alerts", limit=1), funnel.new_funnel()
+    with freeze_time(NOW + timedelta(minutes=1), tick=True), _suppression_context(
+            fresh_state, source="alerts", run_id=run["id"]):
+        count = _drain_and_write_triage_queue(fresh_state, run, candidate_budget=budget, funnel_sink=sink)
+
+    assert count == budget.attempts == expected_drafts
+    if workflow == "ordinary":
+        assert rankings == [[event_id], [peer_event]]
+        assert sink["_slate_terminal"][peer_event] == "drafted"
+    if workflow == "rerun":
+        assert rankings == [[event_id]]
+        assert sink["_slate_terminal"][peer_event] == "triage_cap"
+    if workflow == "peer_has_receipt":
+        assert rankings == [[event_id], []]
+        assert sink["_slate_terminal"][peer_event] == "publication_history"
+    assert not budget.seen("event:" + event_id)
+    assert models.stages() == (REQUIRED if expected_drafts else [])
+    assert [draft["type"] for draft in fresh_state["drafts"]] == [coastal.KIND] * expected_drafts
+    assert fresh_state["publish_ledger"] == expected_receipts
+    assert transport.x_posts == [] and transport.gist_patches == 0
+    held, = [row for row in fresh_state["suppressions"] if row["event_id"] == event_id]
+    assert held["stage"] == "publication_history"
+    assert held["reasons"] == ["pre-writer: event_has_retained_delivery_history"]
+    stats = next(row for row in run["sources"] if row["source"] == "co2")
+    assert (stats["triaged_in"], stats["triaged_out"], stats["writer_attempted"], stats["drafted"]) == (1, 1, 0, 0)
+
+
+@pytest.mark.parametrize("mode", ["triage", "legacy", "refill"])
 def test_chosen_weak_story_does_not_purchase_a_comparison_refill(monkeypatch, fresh_state, mode):
     transport, models, run, candidates = stage(monkeypatch, fresh_state, mode=mode)
     models.critic = {"verdict": "KILL", "kill_reason": "weak_signal", "revise_instruction": None,
@@ -328,9 +577,9 @@ def test_enabled_portfolio_receives_the_original_pool_and_keeps_its_actual_choic
     original_select = portfolio.select
     observed = []
 
-    def observe_real_selection(state, pool, *, cap, full=False):
+    def observe_real_selection(state, pool, *, cap, full=False, funnel_sink=None):
         observed.append(list(pool))
-        return original_select(state, pool, cap=cap, full=full)
+        return original_select(state, pool, cap=cap, full=full, funnel_sink=funnel_sink)
 
     monkeypatch.setenv(portfolio.FLAG, "1")
     monkeypatch.setattr(portfolio, "select", observe_real_selection)

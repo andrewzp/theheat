@@ -59,6 +59,7 @@ def _try_two_bot_draft(
     legacy_type: str,
     event_id: str,
     review_context: dict,
+    candidate_source: str | None = None,
     city: str = "",
     tweet_date: str = "",
     cooldown_exempt: bool = False,
@@ -84,6 +85,8 @@ def _try_two_bot_draft(
     or pipeline exception), records a downstream suppression so the
     dashboard surfaces it. These are *post-score* kills, distinct from
     the editorial-gate near-misses captured by ``_should_draft``.
+    The queue supplies the originating collector for these records. Direct
+    callers keep their existing operation-context attribution.
     """
     if result_out is not None:
         # The pipeline flips this immediately before a writer call. A refusal
@@ -97,11 +100,23 @@ def _try_two_bot_draft(
         if result_out is not None:
             result_out.update(kill_stage="bundle_retention", kill_reason=str(exc))
         retention_ctx = _current_suppression_ctx() or {}
-        _record_downstream_suppression(bot_state=bot_state, source=retention_ctx.get("source") or "writer",
+        _record_downstream_suppression(bot_state=bot_state, source=candidate_source or retention_ctx.get("source") or "writer",
             run_id=retention_ctx.get("run_id"), event_id=event_id, score=score,
             kill_stage="bundle_retention", kill_reason=str(exc),
             summary=getattr(bundle, "where", None) or city or None)
         return False
+    from src.data import nwps_observed_stage
+    if legacy_type == nwps_observed_stage.KIND or nwps_observed_stage.is_stage_bundle(bundle):
+        hold = None
+        if (getattr(bundle, "signal_kind", None) != nwps_observed_stage.KIND
+                or legacy_type != nwps_observed_stage.KIND or event_id != bundle.event_id):
+            hold = "nwps_observed_stage_identity_changed"
+        elif generation_client is not None:
+            hold = "nwps_observed_stage_command_unsupported"
+        if hold:
+            if result_out is not None:
+                result_out.update(kill_stage="river_stage_source", kill_reason=hold)
+            return False
     if (getattr(bundle, "signal_kind", None) in ("official_warning", "nhc_advisory")
         or str(getattr(bundle, "event_id", "")).startswith(("official_warning:", "nhc_advisory:"))):
         from src.editorial.official_warning import WarningHold
@@ -116,7 +131,7 @@ def _try_two_bot_draft(
             # Visible like the cache refusal below: a source hold before any paid
             # attempt leaves a row, not only an optional funnel terminal.
             hold_ctx = _current_suppression_ctx() or {}
-            _record_downstream_suppression(bot_state=bot_state, source=hold_ctx.get("source") or "writer",
+            _record_downstream_suppression(bot_state=bot_state, source=candidate_source or hold_ctx.get("source") or "writer",
                 run_id=hold_ctx.get("run_id"), event_id=event_id, score=score,
                 kill_stage="warning_source", kill_reason=exc.code,
                 summary=getattr(bundle, "where", None) or city or None)
@@ -156,7 +171,7 @@ def _try_two_bot_draft(
             pipeline_result.pop(field, None)
         pipeline_result.update(kill_stage="negative_cache", kill_reason=skip_reason, stage_outcomes={})
         cache_ctx = _current_suppression_ctx() or {}
-        _record_downstream_suppression(bot_state=bot_state, source=cache_ctx.get("source") or "writer",
+        _record_downstream_suppression(bot_state=bot_state, source=candidate_source or cache_ctx.get("source") or "writer",
             run_id=cache_ctx.get("run_id"), event_id=event_id, score=score,
             kill_stage="negative_cache", kill_reason=skip_reason,
             summary=getattr(bundle, "where", None) or city or None)
@@ -173,7 +188,7 @@ def _try_two_bot_draft(
         if ctx is not None:
             _record_downstream_suppression(
                 bot_state=ctx["bot_state"],
-                source=ctx.get("source"),
+                source=candidate_source or ctx.get("source"),
                 run_id=ctx.get("run_id"),
                 event_id=event_id,
                 score=score,
@@ -196,7 +211,7 @@ def _try_two_bot_draft(
         pipeline_result.setdefault("stage_outcomes", {})["final_format"] = "kill"
         ctx = _current_suppression_ctx() or {}
         _record_downstream_suppression(
-            bot_state=bot_state, source=ctx.get("source") or "writer",
+            bot_state=bot_state, source=candidate_source or ctx.get("source") or "writer",
             run_id=ctx.get("run_id"), event_id=event_id, score=score,
             kill_stage="final_format", kill_reason=reason,
             summary=getattr(bundle, "where", None) or city or None,

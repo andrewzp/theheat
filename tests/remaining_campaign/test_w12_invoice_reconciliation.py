@@ -106,6 +106,22 @@ def test_operation_observations_aggregate_without_trusting_free_rows():
     assert observed["by_spend_class"] == {"selection": 3}
 
 
+def test_operation_observations_preserve_missing_and_conflicting_stage_counts():
+    state = _state_with_interrupted_request()
+    rows = state["run_history"][0]["operation_costs"]
+    original = rows[0]
+    rows.extend([
+        {**original, "requests": {**original["requests"], "total": "0"}},
+        {**original, "requests": {**original["requests"], "total": 2, "by_stage": {"writer": {"requests": 3}}}},
+        {**original, "requests": {**original["requests"], "total": 3, "by_stage": {"writer": {"requests": 1}}}},
+    ])
+    observed = operation_observations(state)
+    assert observed["invalid_rows"] == 2 and observed["operations"] == 3
+    assert observed["requests"] == 8 and observed["by_stage"] == {"writer": 1}
+    assert observed["unattributed_requests"] == 7
+    assert observed["conflicting_stage_rows"] == 1
+
+
 def test_cli_import_then_reconcile_lists_discrepancies_before_any_total(journey_env, tmp_path):
     archive = run_journey(accepted_script(), root=private_root(tmp_path, "accepted")).archive
     inputs, out = private_root(tmp_path, "inputs"), private_root(tmp_path, "out")
@@ -123,11 +139,13 @@ def test_cli_import_then_reconcile_lists_discrepancies_before_any_total(journey_
     code, summary, raw = cli("reconcile", "--archive", str(archive), "--billing-with-document", str(evidence), str(export),
                              "--account-binding", "anthropic:acct-invented-0001:proj-invented-0001",
                              "--state", str(state), "--as-of", "2026-10-23T12:00:00+00:00", "--output-dir", str(out))
-    assert code in (0, 1), raw
+    assert code == 1 and summary["status"] == "completed_with_gaps", raw
     report = json.loads((out / "reconciliation.json").read_text())
     codes = {gap["code"]: gap["count"] for gap in report["discrepancies"]}
     assert codes["billing_item_unmatched"] == 1 and codes["production_interrupted_requests"] == 1
     assert codes["production_unknown_or_malformed_requests"] == 1 and report["totals_reliable"] is False
+    assert codes["production_invalid_operation_rows"] == 1
+    assert codes["production_requests_without_stage_attribution"] == 3
     assert report["coverage"]["actual_cost_known"] is False
     markdown = (out / "reconciliation.md").read_text()
     assert markdown.index("Coverage and discrepancies") < markdown.index("## Inputs") < markdown.index("## Reconciliation")

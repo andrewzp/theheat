@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from datetime import date
 from typing import TYPE_CHECKING, cast
 
@@ -29,12 +30,14 @@ GHCN_INDIVIDUALS_PER_COUNTRY = 2
 
 def select_individual_station_bundles(
     bundles: list["ExtremeSignalBundle"], *, max_per_country: int | None = None,
+    rank_key: Callable[["ExtremeSignalBundle"], int] | None = None,
 ) -> list["ExtremeSignalBundle"]:
     """Apply the existing GHCN individual cap AFTER scientific clustering.
 
     Moved from ghcn._dedup_by_metro without changing its ranking weights.
     Forecast city bundles pass through; final triage and spending caps still
     apply to the resulting complete event candidates.
+    Live automatic selection can rank by the already-qualified story score.
     """
     limit = GHCN_INDIVIDUALS_PER_COUNTRY if max_per_country is None else max_per_country
 
@@ -51,9 +54,10 @@ def select_individual_station_bundles(
     for bundle in bundles:
         if bundle.station_id:
             by_country.setdefault(bundle.country or "UNKNOWN", []).append(bundle)
+    key = rank_key if rank_key is not None else rank
     selected = [
         bundle for group in by_country.values()
-        for bundle in sorted(group, key=rank, reverse=True)[:max(0, limit)]
+        for bundle in sorted(group, key=key, reverse=True)[:max(0, limit)]
     ]
     return selected + [bundle for bundle in bundles if not bundle.station_id]
 

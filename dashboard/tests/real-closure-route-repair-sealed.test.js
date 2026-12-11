@@ -1,3 +1,4 @@
+import { withIMERGTiming } from "./fixtures/imerg-timing.js"
 // ROUTE repair B.1 + B.5 (ROUTE-CONTRACT-v2 §1–§2): server-issued sealed commands and
 // consumption-time domain authorization, through the REAL drafts / commands / feedback handlers,
 // the REAL Python admission CLI and the REAL Node consumer. OFFLINE FIXTURE: in-process Gist,
@@ -259,5 +260,23 @@ test("B1 an authentic envelope cannot carry a generic patch, foreign request fie
     assert.deepEqual(report.refused.map(row => row.code), ["invalid_payload", "invalid_payload", "invalid_payload", "invalid_payload"])
     assert.deepEqual(report.applied, [])
     assert.equal(byId(gist, draft.id).status, "pending")
+  })
+})
+
+test("a queued IMERG attachment checks the current time after loading saved state", async () => {
+  const day = 24 * 3600000
+  const current = Date.now(), endAt = Math.floor(current / day) * day
+  const initial = seed(1, state => {
+    state.drafts[0] = rp.initializeRevision(withIMERGTiming(state.drafts[0], endAt))
+  })
+  await withRoute(initial, async gist => {
+    const before = byId(gist, "draft_route_1")
+    const raw = await serverSealed(before.id, "attach_graphic", { params: { expectedMediaSha256: "a".repeat(64) } })
+    const reads = gist.gets.length
+    const now = () => new Date(gist.gets.length === reads ? current : endAt + 36 * 3600000 + 1)
+    const result = await consume([entry(raw)], {}, { now })
+    assert.deepEqual(result.applied, [])
+    assert.equal(result.refused[0]?.code, "rainfall_source_review_required")
+    assert.deepEqual(byId(gist, before.id), before)
   })
 })

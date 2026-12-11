@@ -7,11 +7,12 @@ from __future__ import annotations
 import io
 import json
 from contextlib import redirect_stderr, redirect_stdout
+from hashlib import sha256
 
 import pytest
 
 from src.commands import import_plan, local_cli
-from src.commands.schema import CommandError
+from src.commands.schema import CommandError, canonical_json
 from src.commands.sqlite_authority import SQLiteAuthority
 
 # Exact spellings a canonical writer would change; kept byte-for-byte.
@@ -98,6 +99,40 @@ def cli(*argv):
     with redirect_stdout(out), redirect_stderr(err):
         code = local_cli.main(list(argv))
     return code, json.loads(out.getvalue() or err.getvalue())
+
+
+@pytest.mark.parametrize("extra", [FIRST, SECOND], ids=["identical", "conflicting"])
+def test_import_run_refuses_repeated_identity_before_writing(target, tmp_path, extra):
+    before = target.domain_status(verify=True)
+    original = tmp_path / "original.json"
+    duplicate = tmp_path / "duplicate.json"
+    original.write_bytes(FIRST)
+    duplicate.write_bytes(extra)
+    value = import_plan.plan([("hist-1", FIRST)], authority=target)
+    plan_file = tmp_path / "plan.json"
+    plan_file.write_text(json.dumps(value))
+
+    code, result = cli("--database", target.path, "import-run", "--plan", str(plan_file),
+                       "--item", f"hist-1={duplicate}", "--item", f"hist-1={original}")
+
+    assert code == 2 and result["error"] == "import_items_changed"
+    assert target.domain_status(verify=True) == before
+
+
+@pytest.mark.parametrize("row_count", [0, 2], ids=["empty", "repeated"])
+def test_execution_refuses_inconsistent_reviewed_rows_even_with_matching_digest(target, row_count):
+    before = target.domain_status(verify=True)
+    items = [("hist-1", FIRST)]
+    value = import_plan.plan(items, authority=target)
+    value["items"] = value["items"] * row_count
+    value.pop("plan_sha256")
+    value["plan_sha256"] = sha256(canonical_json(value).encode()).hexdigest()
+
+    with pytest.raises(CommandError) as refused:
+        import_plan.execute(target, value, items if row_count else [])
+
+    assert refused.value.code == "import_plan_changed"
+    assert target.domain_status(verify=True) == before
 
 
 def test_local_cli_plans_then_runs_the_reviewed_plan(target, tmp_path):

@@ -127,6 +127,87 @@ test("different validated platform creation times hold both ages", () => {
   })
 })
 
+function matchedAgeState() {
+  const saved = { drafts: [], publish_ledger: {}, tweet_metrics: {} }
+  for (const [id, type] of [["101", "coastal_observed_report"], ["102", "coastal_observed_report"],
+    ["103", "observed_metar_gust"], ["104", "observed_metar_gust"]]) {
+    const draft = { ...state().drafts[0], id: "draft-" + id, event_id: "event-" + id, type,
+      tweet_id: id, posted_at: "2026-10-26T12:00:00.000Z" }
+    saved.drafts.push(draft)
+    saved.publish_ledger[draft.event_id] = { ...draftIdentity(draft), text: draft.text, tweet_id: id,
+      phase: "confirmed", intent_id: "10a97d68-2e51-4998-92ed-f830863f7" + id }
+    saved.tweet_metrics[id] = { samples: {} }
+  }
+  return saved
+}
+
+const pairs = saved => buildWeeklyReview({ state: saved, asOf }).evidence.post_age_outcomes.same_type_impressions
+const setSamples = (state, id, values) => {
+  const draft = state.drafts.find(row => row.tweet_id === id)
+  state.tweet_metrics[id].samples = Object.fromEntries(values.map(([age, impressions, change], index) =>
+    ["sample-" + index, sample(draft, age, { impressions }, change)]))
+}
+
+test("weekly review prints one nearest-age impression pair per story type and age band", () => {
+  const saved = matchedAgeState()
+  setSamples(saved, "101", [[10, 0], [20, 1000], [48, 2]])
+  setSamples(saved, "102", [[10.5, 4], [21.25, 9000], [48.75, 8]])
+  setSamples(saved, "103", [[10.1, 99]])
+  setSamples(saved, "104", [[13, 99]])
+  const result = pairs(saved)
+  const [firstDay, throughThirdDay] = result.windows
+  const [coast, gust] = firstDay.rows
+  assert.equal(result.known_story_type_posts, 4)
+  assert.equal(coast.receipt_posts, 2)
+  assert.equal(coast.posts_with_samples, 2)
+  assert.deepEqual(coast.closest_pair, {
+    age_gap_seconds: 1800,
+    samples: [{ tweet_id: "101", post_age_seconds: 36000, impressions: 0 },
+      { tweet_id: "102", post_age_seconds: 37800, impressions: 4 }],
+  })
+  assert.equal(gust.posts_with_samples, 2)
+  assert.equal(gust.closest_pair, null)
+  assert.deepEqual(throughThirdDay.rows[0].closest_pair, {
+    age_gap_seconds: 2700,
+    samples: [{ tweet_id: "101", post_age_seconds: 172800, impressions: 2 },
+      { tweet_id: "102", post_age_seconds: 175500, impressions: 8 }],
+  })
+  assert.match(weeklyReviewMarkdown(buildWeeklyReview({ state: saved, asOf })),
+    /\| coastal observed report \| 1–24 h \| 2\/2 \| 0 at 10\.00 h · 4 at 10\.50 h \|/)
+  assert.equal(buildWeeklyReview({ state: saved, asOf }).decision.promotion, "HOLD")
+  saved.drafts.reverse()
+  for (const entry of Object.values(saved.tweet_metrics)) entry.samples = Object.fromEntries(Object.entries(entry.samples).reverse())
+  assert.deepEqual(pairs(saved), result)
+})
+
+test("matched ages refuse guessed story types, unbound receipts, absent counts and conflicting sample clocks", () => {
+  const saved = matchedAgeState()
+  setSamples(saved, "101", [[10, 2]])
+  setSamples(saved, "102", [[10.5, 5], [11, 6, {
+    posted_at: "2026-10-26T12:30:00.000Z", post_age_seconds: 10.5 * 3600,
+  }]])
+  setSamples(saved, "103", [[10, null]])
+  setSamples(saved, "104", [[10.5, 10]])
+  saved.drafts.find(draft => draft.tweet_id === "104").type = "coastal_observed_report"
+  const result = pairs(saved), [coast, gust] = result.windows[0].rows
+  assert.equal(result.known_story_type_posts, 3) // Changed draft is outside exact delivery inventory.
+  assert.equal(coast.posts_with_samples, 1)
+  assert.equal(coast.closest_pair, null)
+  assert.equal(gust.posts_with_samples, 0)
+  assert.equal(gust.closest_pair, null)
+})
+
+test("matched ages use disjoint age bands and a strict cutoff", () => {
+  const saved = matchedAgeState()
+  setSamples(saved, "101", [[1, 1], [24, 2], [72, 3]])
+  setSamples(saved, "102", [[1.05, 4], [23, 5], [71, 6], [96, 9, { published_text_sha256: "a".repeat(64) }]])
+  const [earlier, later] = pairs(saved).windows
+  assert.equal(earlier.rows[0].closest_pair.age_gap_seconds, 3600)
+  assert.deepEqual(earlier.rows[0].closest_pair.samples.map(row => row.impressions), [5, 2])
+  assert.equal(later.rows[0].closest_pair.age_gap_seconds, 3600)
+  assert.deepEqual(later.rows[0].closest_pair.samples.map(row => row.impressions), [6, 3])
+})
+
 test("selection order: owner access, then missing inputs, then a repeated local rejection", () => {
   const withoutOwner = { ...RUN, sources: RUN.sources.slice(1) }
   const input = buildWeeklyReview({ state: state({ run_history: [withoutOwner] }), asOf })

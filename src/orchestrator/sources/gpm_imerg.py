@@ -39,6 +39,9 @@ def _enqueue_observed_reports(bot_state, readings, current_run, details, *, disc
     bundles = rainfall_observed.nominate(readings, bot_state, diagnostics_out=nomination,
                                          grid_evidence=(discovery or {}).get("rows", []))
     details["nomination"] = nomination
+    # Triage breaks equal scores by recency. All rows share the source
+    # nomination clock so its completed-day and amount order survives.
+    nominated_at = _utc_now_iso()
     queued = 0
     for bundle in bundles:
         score = _build_score(rainfall_observed.KIND, severity=80, novelty=75, timeliness=90,
@@ -50,6 +53,7 @@ def _enqueue_observed_reports(bot_state, readings, current_run, details, *, disc
             review_context={"source": "NASA GPM IMERG Late", "source_key": "gpm_imerg",
                             "headline": "Completed-day satellite rainfall estimate", "facts": bundle.current_facts},
             tweet_date=bundle.when,
+            nominated_at=nominated_at,
         ))
     details.update(status="nominated" if bundles else "no_qualified_report",
                    nominated=len(bundles), queued=queued)
@@ -192,7 +196,6 @@ def run_gpm_imerg(
             )
             if not _should_draft(score, event.event_id, summary=event.location):
                 continue
-            source_promoted += 1
             review_context = _review_context(
                 source="Open-Meteo" if event.source_leg == "open_meteo" else "NASA GPM IMERG",
                 source_key="gpm_imerg",
@@ -221,7 +224,7 @@ def run_gpm_imerg(
                 print(f"[gpm_imerg] rainfall packet incomplete, not enqueued: {','.join(incomplete)}")
                 packet_holds.append({"event_id": event.event_id, "location": event.location, "holds": incomplete})
                 continue
-            _enqueue_story_candidate(
+            source_promoted += int(_enqueue_story_candidate(
                 bot_state,
                 bundle=bundle,
                 score=score,
@@ -232,7 +235,7 @@ def run_gpm_imerg(
                 city=event.location if event.kind != "country_precip_event" else "",
                 tweet_date=event.date,
                 cooldown_exempt=event.kind == "country_precip_event",
-            )
+            ))
 
         # R-01/R-03: if the Open-Meteo model witness served (GPM down), record
         # degraded + "served via open_meteo" so the sentinel + dashboard surface it.

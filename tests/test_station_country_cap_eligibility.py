@@ -35,6 +35,7 @@ def supply_inputs(tmp_path, request):
     countries = options if isinstance(options, list) else options.get("countries", ["US"]*9)
     days = options.get("days", [DAY]*9) if isinstance(options, dict) else [DAY]*9
     values = options.get("values", [39.9]*9) if isinstance(options, dict) else [39.9]*9
+    calendar_priors = options.get("calendar_priors", {}) if isinstance(options, dict) else {}
     sparse = options.get("sparse", True) if isinstance(options, dict) else True
     if sparse:
         # Explicit source missing cells, not omitted days. Accepted samples cover
@@ -57,6 +58,10 @@ def supply_inputs(tmp_path, request):
             observations[(sid, valid)] = [DailyObs(sid, valid, "TMAX", float("nan") if index == 8 else values[index])]
             rows = history if index != 7 else [history[0], history[-1]]
             rows = [row for row in rows if row[0] != valid]
+            if index in calendar_priors:
+                records = {date(2000, 11, 16): calendar_priors[index], date(2010, 11, 15): 380}
+                rows = [(day, kind, records.get(day, value), qflag, sflag)
+                        for day, kind, value, qflag, sflag in rows]
             payloads[sid] = dly(rows+[(valid, "TMAX", round(values[index]*10), "S" if index == 6 else "", "T")], sid)
     return dict(stations=stations, db_path=path, _fetch_obs_fn=lambda _: observations,
                 _fetch_archive_fn=payloads.__getitem__, _now_fn=lambda: NOW)
@@ -416,6 +421,118 @@ def test_changed_kind_cannot_hide_an_inconsistent_retained_ghcn_record(point_sto
     audit = audit_story_bundle(story)
     assert not audit.prompt_ready
     assert "ghcn_record_point_unqualified" in {issue.code for issue in audit.issues}
+
+
+@pytest.mark.parametrize("supply_inputs", [{
+    "values": [35.0] * 9, "calendar_priors": {0: 335, 1: 300},
+}], indirect=True)
+@pytest.mark.parametrize("prior_kind", ["none", "cooldown", "expired_collision", "fresh_collision",
+                                       "unknown_delivery", "multiple_pending"])
+def test_scheduled_station_slot_reaches_an_eligible_observed_record(monkeypatch, supply_inputs, world, prior_kind):
+    from datetime import datetime
+
+    from src.data import _http
+    from src.editorial.scoring import score_record_event
+    from src.orchestrator.candidate_budget import CandidateBudget
+    from src.orchestrator.draft_save import can_draft_candidate
+    from src.orchestrator.triage_queue import _drain_and_write_triage_queue
+    from src.two_bot import pipeline
+    from src.voice import safety
+    from tests.nhc_advisory_pipeline_helpers import stage_fakes
+    from tests.test_awc_observed_automatic import sender
+    from tests.test_ghcn_publication_currentness import ArchiveResponse
+
+    transport, state, _, calls, _ = world
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
+    monkeypatch.setenv("THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "1")
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "1")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_PENDING_TTL_DAYS", "7")
+    monkeypatch.setattr(caps, "GHCN_INDIVIDUALS_PER_COUNTRY", 1)
+
+    def first_two(rows):
+        del rows[2:]
+
+    bundles, _ = ghcn.check_extreme_signals_for_stations(**supply_inputs)
+    weaker, stronger = bundles[:2]
+    assert caps.select_individual_station_bundles([weaker, stronger]) == [weaker]
+    low, high = weaker.calendar_date_high, stronger.calendar_date_high
+    assert low is not None and high is not None
+    with freeze_time(NOW):
+        low_score = score_record_event(low.new_temp_c, low.old_record_c, low.old_record_year)
+        high_score = score_record_event(high.new_temp_c, high.old_record_c, high.old_record_year)
+    assert low_score.passes and high_score.passes and high_score.total > low_score.total
+
+    cooldown = prior_kind == "cooldown"
+    prior = []
+    if cooldown:
+        prior = [{"id": "earlier-station-report", "event_id": "earlier-station-record",
+                  "status": "posted", "city": stronger.city, "tweet_date": "2026-11-15",
+                  "posted_at": "2026-11-16T08:00:00Z", "tweet_id": "899"}]
+    elif prior_kind in {"expired_collision", "fresh_collision", "unknown_delivery", "multiple_pending"}:
+        prior = [{"id": "earlier-station-draft", "event_id": "different-station-comparison",
+                  "status": "pending", "city": stronger.city, "tweet_date": DAY.isoformat(),
+                  "created_at": "2026-11-07T08:00:00Z" if prior_kind == "expired_collision" else "2026-11-17T09:00:00Z",
+                  "score": {"total": 99}}]
+        if prior_kind == "unknown_delivery":
+            prior[0].update(score={"total": 0}, publish_outcome="unknown",
+                            publish_intent_id="invented-uncertain-intent")
+        if prior_kind == "multiple_pending":
+            prior[0]["score"] = {"total": 0}
+            prior.append({**prior[0], "id": "another-station-draft", "event_id": "another-station-comparison",
+                          "publish_outcome": "unknown"})
+    state["drafts"] = deepcopy(prior)
+    reason = {"cooldown": "city_cooldown", "fresh_collision": "same_day_dedup",
+              "unknown_delivery": "pending_delivery_unresolved",
+              "multiple_pending": "pending_delivery_unresolved"}.get(prior_kind)
+    expected_station, expected_record, expected_score = (weaker, low, low_score) if reason else (stronger, high, high_score)
+    copy = (f"Invented Station {0 if reason else 1} in Utah reached 35.0°C on 16 November, "
+            "a record for 16 November in the available GHCN archive through 2026-11-15.")
+    stages = stage_fakes(calls, copy=copy)
+    monkeypatch.setattr(pipeline.writer, "write_tweet", stages[0])
+    monkeypatch.setattr(safety, "check_llm", stages[1])
+    monkeypatch.setattr(pipeline.fact_check, "fact_check", stages[2])
+    monkeypatch.setattr(pipeline.critic, "critic_review", stages[3])
+    run = run_source(monkeypatch, supply_inputs, state, transform=first_two)
+    [winner] = state["_triage_queue"]
+    assert winner.event_id == expected_record.event_id and winner.score.total == expected_score.total
+    metrics = run["sources"][0]["details"]["pipeline_metrics"]
+    assert metrics["individual_station_cap_excluded"] == (0 if reason else 1)
+    assert metrics["individual_station_preflight_holds"] == ({reason: 1} if reason else {})
+    assert state["drafts"] == prior
+    budget = CandidateBudget("alerts", 1)
+    with freeze_time(NOW, tick=True):
+        if prior_kind == "expired_collision":
+            assert can_draft_candidate(state, winner) == (False, "same_day_dedup")
+        assert _drain_and_write_triage_queue(state, run, candidate_budget=budget) == 1
+    assert budget.attempts == 1 and calls == ["writer", "safety", "fact_check", "critic"]
+    [draft] = [row for row in state["drafts"] if row["event_id"] == expected_record.event_id]
+    assert draft["text"] == copy and draft["status"] == "pending"
+
+    archive_reads = []
+    url = f"https://www.ncei.noaa.gov/pub/data/ghcn/daily/all/{expected_station.station_id}.dly"
+
+    def read_archive(request_url, **options):
+        assert request_url == url and options["attempts"] == 1
+        archive_reads.append(url)
+        return ArchiveResponse(supply_inputs["_fetch_archive_fn"](expected_station.station_id), url)
+
+    monkeypatch.setattr(_http, "fetch_with_retry", read_archive)
+    monkeypatch.setattr(safety, "_SAFETY_CACHE", type(safety._SAFETY_CACHE)())
+    due = datetime.fromisoformat(draft["auto_approve_at"])
+    sender(monkeypatch, (transport, state, run, [], ()), at=due + timedelta(seconds=5))
+    assert transport.x_posts == [copy], draft.get("post_error")
+    assert archive_reads == [url, url]
+    assert state["publish_ledger"][expected_record.event_id]["phase"] == "confirmed"
+    if cooldown:
+        assert next(row for row in state["drafts"] if row.get("tweet_id") == "899") == prior[0]
+    elif prior_kind == "expired_collision":
+        retired = next(row for row in state["drafts"] if row["id"] == prior[0]["id"])
+        assert retired["rejected_reason"] == "staleness_ttl_7d"
+    elif prior:
+        for saved in prior:
+            assert next(row for row in state["drafts"] if row["id"] == saved["id"]) == saved
 
 
 @pytest.mark.parametrize("scheduled", [False, True], ids=["manual-unapproved", "ordinary-auto-delay"])

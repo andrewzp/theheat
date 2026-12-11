@@ -179,13 +179,17 @@ def validate_evidence(evidence, *, now=None):
     return deepcopy(evidence)
 
 
+def cell_event_id(day: str, column: int, row: int) -> str:
+    return f"{EVENT_PREFIX}{column}_{row}_{day}"
+
+
 def _bundle(evidence):
     code, name = region(evidence["column"], evidence["row"])
     latitude, longitude = coordinates(evidence["column"], evidence["row"])
     day = date.fromisoformat(evidence["source_date"])
     start, end = _accumulation_bounds(day, 1)
     value = round(evidence["mm_per_day"], 1)
-    event = f"{EVENT_PREFIX}{evidence['column']}_{evidence['row']}_{day.isoformat()}"
+    event = cell_event_id(day.isoformat(), evidence["column"], evidence["row"])
     window = {"schema": "theheat.rainfall-window/v1", "domain": "precipitation",
               "evidence_type": "satellite_derived", "source_product": "IMERG Late daily (3IMERGDL)",
               "product_version": "V07", "accumulation_start": start, "accumulation_end": end,

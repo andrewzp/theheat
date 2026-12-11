@@ -45,7 +45,7 @@ class FakeActions:
     def add_run(self, created: datetime, *, status: str = "completed", **fields) -> int:
         runs = self.runs()
         run_id = 10_000 + len(runs)
-        runs.append({"id": run_id, "status": status, "created_at": stamp(created), **GENUINE, **fields})
+        runs.append({"id": run_id, "status": status, "created_at": stamp(created), "run_attempt": 1, **GENUINE, **fields})
         (self.root / "runs.json").write_text(json.dumps(runs))
         return run_id
 

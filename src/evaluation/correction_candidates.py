@@ -129,8 +129,10 @@ def _uncertainty(finding: dict) -> str:
 
 def source_findings(state: dict) -> dict:
     """Discrepancy inputs from retained contradicting findings on confirmed posts."""
+    from src.data.temperature_history_store import expand_temperature_history
+
     raw_history = state.get("temperature_history")
-    history: dict[str, Any] = raw_history if isinstance(raw_history, dict) else {}
+    history: dict[str, Any] = expand_temperature_history(raw_history) if isinstance(raw_history, dict) else {}
     posts = _confirmed(state)
     discrepancies: list[dict] = []
     review_only: list[dict] = []

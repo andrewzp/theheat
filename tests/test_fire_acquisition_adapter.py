@@ -189,7 +189,7 @@ def test_runner_missing_configuration_is_skipped_without_backup(monkeypatch):
     assert record.call_args.kwargs['status'] == 'skipped'
 
 
-def test_runner_review_and_news_use_source_time_and_typed_confidence(monkeypatch):
+def test_runner_review_uses_source_time_and_typed_confidence_without_news_boost(monkeypatch):
     from unittest.mock import Mock
     from src.orchestrator.sources import firms as runner
     from src.editorial import newsworthiness
@@ -206,7 +206,7 @@ def test_runner_review_and_news_use_source_time_and_typed_confidence(monkeypatch
     monkeypatch.setattr(runner, '_enqueue_story_candidate', enqueue)
     monkeypatch.setattr(runner, '_record_source_run', record)
     runner.run_firms({}, None)
-    assert news.call_args.args[1][0]['when'] == '2032-02-29'
+    news.assert_not_called()
     facts = review.call_args.kwargs['facts']
     assert any(f['value'] == 'high' for f in facts)
     assert not any(f['value'] == '95%' for f in facts)
@@ -215,7 +215,7 @@ def test_runner_review_and_news_use_source_time_and_typed_confidence(monkeypatch
     assert record.call_args.kwargs['status'] == 'success'
 
 
-def test_runner_legacy_hold_is_visible_and_remains_in_news_identity_batch(monkeypatch, capsys):
+def test_runner_legacy_hold_is_visible_without_news_identity_assignment(monkeypatch, capsys):
     from unittest.mock import Mock
     from src.orchestrator.sources import firms as runner
     from src.editorial import newsworthiness
@@ -228,7 +228,7 @@ def test_runner_legacy_hold_is_visible_and_remains_in_news_identity_batch(monkey
     monkeypatch.setattr(runner, '_enqueue_story_candidate', enqueue)
     monkeypatch.setattr(runner, '_record_source_run', record)
     runner.run_firms({'posted_events': [event.event_id.removesuffix('_utc1')]}, None)
-    assert news.call_args.args[1][0]['id'] == event.event_id
+    news.assert_not_called()
     enqueue.assert_not_called()
     assert 'legacy_fire_already_posted=1' in capsys.readouterr().out
     assert record.call_args.kwargs['observed'] == 1 and record.call_args.kwargs['promoted'] == 0

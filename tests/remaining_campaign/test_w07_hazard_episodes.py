@@ -125,6 +125,32 @@ def test_report_joins_feed_only_matched_statements_and_are_removable():
     assert he.writer_statements(ledger, ep) == [] and ledger["report_joins"][0]["report_sha256"] == "a" * 64
 
 
+def test_gauge_report_cannot_join_a_different_episode_site():
+    ledger = he.empty_ledger()
+    original = {"hazard": "flood", "issuer": "nws", "source_event_id": "FL-7"}
+    target = he.assign(ledger, original)["episode_id"]
+    claim = {"claim_kind": "flood_occurring", "place_id": "TSTA1", "window": WINDOW,
+             "text": "Major flooding is occurring", "attribution": "Invented weather office"}
+    observation = {"evidence_type": "gauge_observed", "place_id": "TSTA1", "window": WINDOW}
+    join = dict(report_sha256="a" * 64, claim=claim, observation=observation, episode_id=target, actor="op")
+    row = he.join_report(ledger, **join)
+    assert row["status"] == "matched" and len(he.writer_statements(ledger, target)) == 1
+
+    # A previously unscoped episode gained exact station identity. Its original
+    # join stays in the audit, while both the editor and writer now withhold it.
+    he.assign(ledger, {**original, "place_id": "TSTB1"})
+    saved = deepcopy(ledger)
+    with pytest.raises(ValueError, match="report_episode_place_mismatch"):
+        he.join_report(ledger, **join)
+    [view] = he.project_binding(ledger, target)["report_joins"]
+    assert (view["status"], view["reason"]) == ("report_claim_only", "report_episode_place_mismatch")
+    assert he.writer_statements(ledger, target) == [] and ledger == saved
+
+    matching = he.assign(ledger, {**original, "source_event_id": "FL-8", "place_id": "TSTA1"})["episode_id"]
+    assert he.join_report(ledger, **{**join, "episode_id": matching})["status"] == "matched"
+    assert len(he.writer_statements(ledger, matching)) == 1
+
+
 # --- consumer journey: real drafts, CLI split, real approval revocation ---------------------
 def test_split_through_the_cli_revokes_pending_dependents_but_keeps_delivered(offline, tmp_path):  # noqa: F811
     state, _run, _details, _sent = _produce(offline, [aemet_packet()])

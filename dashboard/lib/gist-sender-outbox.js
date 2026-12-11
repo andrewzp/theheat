@@ -5,8 +5,11 @@
 // blindly resend) uncertain dispatches. Dispatching a workflow is never evidence that a post is
 // safe: the sender's own checks and its write-first publish-intent ledger row remain the gate.
 // Entries hold ids, states and codes only — never draft text.
-import { approvalIsCurrent, hasUnresolvedPublish } from "./draft-revisions.js"
+import { approvalIsCurrent, bindingMatches, hasUnresolvedPublish, publicationIdentity, recordedNoSend, textHash } from "./draft-revisions.js"
 import { dashboardEditorialPolicy } from "./editorial-policy.js"
+import { noaaReportTiming } from "./gist-media.js"
+import { publicationWindowHold } from "./observation-window-hold.js"
+import { c3sDailyReview } from "./c3s-daily-source-timing.js"
 
 export const OUTBOX_MAX_ACTIVE = 50
 export const OUTBOX_MAX_ATTEMPTS = 5
@@ -20,7 +23,15 @@ export const OUTBOX_MAX_LOOKUPS = OUTBOX_MAX_ACTIVE
 export const RUN_LISTING_PAGES = 5
 export const RUN_TITLE_PREFIX = "theheat-bot manual_tweet "
 export const TERMINAL_STATES = new Set(["completed", "superseded", "sender_refused", "sender_finished_without_claim", "exhausted", "route_generation_changed"])
+const OBSERVED_DISPATCH_STATES = new Set(["dispatching", "dispatched", "uncertain"])
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const X_ID = /^[1-9][0-9]{0,29}$/
+const DIGEST = /^[a-f0-9]{64}$/
+const RECEIPT_BINDING_FIELDS = ["content_revision", "text_sha256", "evidence_sha256"]
+const MAX_ATTEMPT_ROWS = 10000
+const object = value => value !== null && typeof value === "object" && !Array.isArray(value)
+const recordedIntent = value => typeof value === "string" && value.length > 0 && value.trim() === value
+const hasReceiptId = row => row?.tweet_id != null && row.tweet_id !== ""
 
 export function outboxEntry({ commandId, draft, publishIntentId, activation, at }) {
   return { kind: "bot_manual_tweet", command_id: commandId, draft_id: draft.id, event_id: draft.event_id || draft.id,
@@ -42,14 +53,109 @@ export function pruneOutbox(outbox, at) {
   return kept
 }
 
-// The sender's existing write-first claim: publish_ledger[event].intent_id is written durably
-// before any egress. A row for this intent is final evidence; no row means nothing was sent.
+function onlyOtherRefusals(row, intent) {
+  const pending = [row]
+  let visited = 0
+  while (pending.length) {
+    const attempt = pending.pop()
+    const conflicts = Object.hasOwn(attempt, "attempt_conflicts") ? attempt.attempt_conflicts : []
+    if (++visited > MAX_ATTEMPT_ROWS || !Array.isArray(conflicts)
+        || conflicts.length + pending.length + visited > MAX_ATTEMPT_ROWS) return false
+    for (const child of conflicts) {
+      if (!object(child) || !recordedIntent(child.intent_id) || child.intent_id === intent || !recordedNoSend(child)) return false
+      pending.push(child)
+    }
+  }
+  return true
+}
+
+function matchingReceipt(row, draft, entry) {
+  if (typeof row.tweet_id !== "string" || !X_ID.test(row.tweet_id)
+      || (Object.hasOwn(row, "phase") && row.phase !== "confirmed")) return false
+  const bound = RECEIPT_BINDING_FIELDS.some(key => Object.hasOwn(row, key))
+  if (bound) {
+    try {
+      if (!Number.isSafeInteger(row.content_revision) || row.content_revision < 0
+          || typeof row.evidence_sha256 !== "string" || !DIGEST.test(row.evidence_sha256)
+          || textHash(row.text) !== row.text_sha256) return false
+    } catch { return false }
+  }
+  if (!draft) return true
+  if ((draft.event_id || draft.id) !== entry.event_id) return false
+  return bound ? bindingMatches(draft, row) : !Object.hasOwn(row, "text") || row.text === draft.text
+}
+
+function aliasesAgree(ledger, isAlias, primary, active, archived, entry) {
+  const intent = entry.publish_intent_id
+  const fields = [...RECEIPT_BINDING_FIELDS, "text"]
+  const assertions = new Map()
+  for (const row of [primary, archived]) {
+    if (!object(row)) continue
+    for (const key of fields) if (Object.hasOwn(row, key)) assertions.set(key, row[key])
+  }
+  for (const [key, row] of Object.entries(ledger)) {
+    if (!isAlias(key)) continue
+    if (!object(row) || !onlyOtherRefusals(row, intent)) return false
+    if (recordedNoSend(row)) {
+      if (!recordedIntent(row.intent_id)
+          || (row.intent_id === intent && !(primary?.intent_id === intent && recordedNoSend(primary)))) return false
+      continue
+    }
+    if (primary?.intent_id !== intent || row.tweet_id !== primary.tweet_id
+        || (Object.hasOwn(row, "intent_id") && row.intent_id !== intent)
+        || !matchingReceipt(row, active, entry)) return false
+    // The primary may omit a legacy field. Two aliases must still agree on it.
+    for (const field of fields) {
+      if (!Object.hasOwn(row, field)) continue
+      if (assertions.has(field) && assertions.get(field) !== row[field]) return false
+      assertions.set(field, row[field])
+    }
+  }
+  return true
+}
+
+// A durable write-first claim fences retries even when its saved evidence
+// conflicts. Only a settled primary attempt can close the exact outbox intent.
 export function ledgerEvidence(state, entry) {
-  const row = state.publish_ledger?.[entry.event_id]
-  if (!row || typeof row !== "object" || row.intent_id !== entry.publish_intent_id) return null
-  if (row.tweet_id || row.phase === "confirmed") return "completed"
-  if (row.phase === "not_sent") return "sender_refused"
-  return "claimed"
+  const held = { state: "claimed", code: "delivery_evidence_unresolved" }
+  const ledger = state.publish_ledger, intent = entry.publish_intent_id
+  if (Object.hasOwn(state, "publish_ledger") && !object(ledger)) return held
+  if (!recordedIntent(intent)) return held
+  const { eventId, isAlias } = publicationIdentity({ event_id: entry.event_id, id: entry.draft_id })
+  if (!recordedIntent(eventId) || eventId !== entry.event_id) return held
+  const hasPrimary = !!ledger && Object.hasOwn(ledger, eventId)
+  const row = hasPrimary ? ledger[eventId] : null
+  // Recovery drops the current intent but keeps the current X ID and any older
+  // archive. The exact primary intent and ID distinguish the two receipts.
+  const isRecoveredCurrent = draft => draft.publish_intent_id == null && hasReceiptId(draft)
+    && (draft.published_revision?.intent_id == null || (draft.published_revision.intent_id !== intent
+      && row?.intent_id === intent && row.tweet_id === draft.tweet_id))
+  const drafts = Array.isArray(state.drafts) ? state.drafts.filter(draft =>
+    draft?.id === entry.draft_id && (draft.publish_intent_id === intent || draft.published_revision?.intent_id === intent
+      || isRecoveredCurrent(draft))) : []
+  if (drafts.length > 1) return held
+  const [draft] = drafts
+  if (draft && (draft.event_id || draft.id) !== entry.event_id) return held
+  const archived = draft?.published_revision?.intent_id === intent ? draft.published_revision : null
+  if (archived && !onlyOtherRefusals(archived, intent)) return held
+  const draftId = draft?.publish_intent_id == null || draft.publish_intent_id === intent ? draft?.tweet_id : null
+  const draftHasReceipt = draftId != null && draftId !== ""
+  const draftHasSendEvidence = draftHasReceipt || (archived !== null && !recordedNoSend(archived))
+  const active = draft && (draft.publish_intent_id === intent || isRecoveredCurrent(draft)) ? draft : null
+  if (ledger && !aliasesAgree(ledger, isAlias, row, active, archived, entry)) return held
+  if (!hasPrimary) return draftHasSendEvidence ? held : null
+  if (!object(row) || !recordedIntent(row.intent_id)
+      || !onlyOtherRefusals(row, intent)) return held
+  if (row.intent_id !== intent) return recordedNoSend(row) && !draftHasSendEvidence ? null : held
+  if (recordedNoSend(row)) return draftHasSendEvidence ? held : { state: "sender_refused", code: null }
+  if (row.phase === "submitted" && !hasReceiptId(row) && !draftHasSendEvidence) {
+    return { state: "claimed", code: null }
+  }
+  if (draftHasReceipt && draftId !== row.tweet_id) return held
+  if (archived && (archived.tweet_id !== row.tweet_id || !matchingReceipt(archived, null, entry)
+      || [...RECEIPT_BINDING_FIELDS, "text"].some(key => Object.hasOwn(row, key)
+        && Object.hasOwn(archived, key) && row[key] !== archived[key]))) return held
+  return matchingReceipt(row, active, entry) ? { state: "completed", code: null } : held
 }
 
 // The exact legacy pre-dispatch check (app/api/drafts/route.js before its bot.yml dispatch).
@@ -65,6 +171,13 @@ function transition(entry, state, code, at, extra = {}) {
   return { ...entry, ...extra, state, code, updated_at: at }
 }
 
+export function manualDispatchSourceHold(draft, now = Date.now()) {
+  const hold = publicationWindowHold(draft, now) ?? noaaReportTiming(draft, now)
+  if (hold) return hold
+  const climate = c3sDailyReview(draft, now)
+  return climate.blocked ? { ...climate, code: climate.code ?? "c3s_daily_source_review_required" } : null
+}
+
 // Pure reconciliation on one fresh state read plus observed runs. Returns the next outbox and the
 // entries due for a dispatch now. Due entries keep their state (queued/failed): the caller journals
 // ONE entry as `dispatching` immediately before its own POST (review R4), never a batch.
@@ -76,11 +189,16 @@ export function planOutbox({ outbox, state, runtimeReport, activation, runs, at 
       if (row.route_activation !== activation) row = transition(row, "route_generation_changed", "route_generation_not_current", now)
       else {
         const evidence = ledgerEvidence(state, row)
+        const draft = evidence || row.state === "claimed" ? null : dispatchEligible(state, runtimeReport, row)
         if (evidence) {
-          if (evidence !== row.state) row = transition(row, evidence, null, now)
-        } else if (!dispatchEligible(state, runtimeReport, row)) {
+          if (evidence.state !== row.state || evidence.code !== row.code) {
+            row = transition(row, evidence.state, evidence.code, now)
+          }
+        } else if (!draft && row.state !== "claimed" && !OBSERVED_DISPATCH_STATES.has(row.state)) {
           row = transition(row, "superseded", "approval_not_current", now)
         } else {
+          // A changed approval can stop a new attempt. An earlier request may still
+          // return a run or a ledger receipt and remains eligible for reconciliation.
           if (row.state === "dispatching") row = transition(row, "uncertain", "dispatch_outcome_unknown", now)
           const run = runs?.[id]
           if (["dispatched", "uncertain"].includes(row.state) && run) {
@@ -94,7 +212,12 @@ export function planOutbox({ outbox, state, runtimeReport, activation, runs, at 
             row = transition(row, "uncertain", "run_not_visible", now)
           }
           if (["queued", "failed"].includes(row.state)) {
-            if ((row.attempts ?? 0) >= OUTBOX_MAX_ATTEMPTS) row = transition(row, "exhausted", row.code, now)
+            const sourceHold = draft ? manualDispatchSourceHold(draft, at.getTime()) : null
+            if (!draft)
+              row = transition(row, "superseded", "approval_not_current", now)
+            else if (sourceHold)
+              row = transition(row, "superseded", sourceHold.code, now)
+            else if ((row.attempts ?? 0) >= OUTBOX_MAX_ATTEMPTS) row = transition(row, "exhausted", row.code, now)
             else {
               dispatch.push(id)
             }
@@ -117,7 +240,7 @@ export function startAttempt(entry, at) {
 export const MAX_DISPATCHES_PER_DRAIN = 10
 
 export function lookupTargets(outbox) {
-  return Object.entries(outbox || {}).filter(([, entry]) => ["dispatched", "uncertain", "dispatching"].includes(entry?.state))
+  return Object.entries(outbox || {}).filter(([, entry]) => OBSERVED_DISPATCH_STATES.has(entry?.state))
     .slice(0, OUTBOX_MAX_LOOKUPS).map(([id, entry]) => ({ id, entry }))
 }
 
@@ -178,7 +301,9 @@ export function senderDispatchInputs(draft, entry) {
   return { mode: "manual_tweet", draft_id: draft.id, publish_intent_id: entry.publish_intent_id, text_source: "state" }
 }
 
-export async function dispatchSender(draft, entry, { fetchImpl = globalThis.fetch, token, repo }) {
+export async function dispatchSender(draft, entry, { fetchImpl = globalThis.fetch, token, repo, now = () => new Date() }) {
+  const sourceHold = manualDispatchSourceHold(draft, now().getTime())
+  if (sourceHold) return { state: "superseded", code: sourceHold.code }
   let response
   try {
     response = await fetchImpl(`https://api.github.com/repos/${repo}/actions/workflows/bot.yml/dispatches`, {

@@ -1,13 +1,16 @@
 import { nwsSourceTiming } from "./nws-source-timing.js"
 import { officialWarningTiming } from "./official-warning-evidence.js"
 import { nhcAdvisoryTiming } from "./nhc-advisory-evidence.js"
+import { c3sDailyReview } from "./c3s-daily-source-timing.js"
+import { observationWindowHold } from "./observation-window-hold.js"
+import { temperatureMediaTiming } from "./temperature-media-timing.js"
 
 function savedSourceTiming(draft, now) {
   for (const timing of [nwsSourceTiming, officialWarningTiming, nhcAdvisoryTiming]) {
     const value = timing(draft, now)
     if (value.blocked) return value
   }
-  return { blocked: false }
+  return observationWindowHold(draft, now) ?? c3sDailyReview(draft, now)
 }
 
 // Browser-safe view decisions. Identities are computed by the server; the
@@ -36,12 +39,15 @@ export function draftReviewControls(draft, now = Date.now()) {
   // The local command authority owns its separate source/currentness contract.
   // This preflight is for the existing Gist publication workflow.
   const source = draft?.local_preview ? { blocked: false } : savedSourceTiming(draft, now)
+  const imageHold = draft?.local_preview ? null : temperatureMediaTiming(draft, now)
   return {
     canEdit: mutable,
     canReview: mutable && pending && !source.blocked && !conflict && !reviewed && !["policy_unverified", "media_review_required"].includes(draft?.review_status),
-    canApprove: mayApprove && mutable && pending && reviewed && !source.blocked,
-    canSchedule: draft?.automatic_publication?.enabled === true && mutable && pending && reviewed && !source.blocked && draft.review_kind === "model" && draft.approval_policy?.can_auto_approve !== false,
-    sourceHold: source.blocked ? source.message : null,
+    canApprove: mayApprove && mutable && pending && reviewed && !source.blocked && !imageHold,
+    canSchedule: draft?.automatic_publication?.enabled === true && mutable && pending && reviewed && !source.blocked && !source.manualOnly && !imageHold && draft.review_kind === "model" && draft.approval_policy?.can_auto_approve !== false,
+    sourceHold: source.blocked ? source.message : imageHold?.message ?? null,
+    holdLabel: source.blocked ? source.label ?? "source update needed" : imageHold ? "source update needed" : null,
+    copyOptions: source.options ?? [],
     needsReview: !reviewed,
     conflict,
   }

@@ -4,7 +4,7 @@
 // local command authority); nothing is inferred from bytes. An imported or restored
 // review is never current here, a superseded revision is read-only, an unknown
 // attempt is never retried and delivered content is never cancelled or rewritten.
-import { reviewIsCurrent } from "./draft-revisions.js"
+import { hasUnresolvedPublish, reviewIsCurrent } from "./draft-revisions.js"
 import { inspectReconciliation } from "./delivery-reconciliation.js"
 
 const SURFACE_ACTIONS = {
@@ -35,7 +35,9 @@ export function projectRecoveredRecord(draft, state, { surface, provenance = {},
   const row = object(state.publish_ledger) ? state.publish_ledger[eventId] : undefined
   const origin = recoveryProvenance(draft, provenance)
   const attempt = inspectReconciliation({ drafts: [draft], publish_ledger: row === undefined ? {} : { [eventId]: row } }).rows[0] || null
-  const delivered = object(row) && row.tweet_id ? { tweet_id: String(row.tweet_id), text: typeof row.text === "string" ? row.text : null,
+  const unresolved = hasUnresolvedPublish(draft, state)
+  if (attempt && unresolved) attempt.retry_permitted = false
+  const delivered = attempt?.phase === "confirmed" && row.tweet_id ? { tweet_id: String(row.tweet_id), text: typeof row.text === "string" ? row.text : null,
     confirmed_at: row.confirmed_at ?? row.at ?? null } : null
   let reviewCurrent = false
   try { reviewCurrent = origin.kind === "current" && reviewIsCurrent(draft, policy) } catch { reviewCurrent = false }
@@ -47,7 +49,9 @@ export function projectRecoveredRecord(draft, state, { surface, provenance = {},
   }
   if (origin.kind === "superseded") for (const action of ["edit", "review", "approve", "retry"]) hold(action, "superseded_by_newer_revision")
   if (delivered) { hold("cancel", "delivered_content_retained"); hold("retry", "already_delivered"); hold("edit", "delivered_original_preserved") }
-  if (attempt && !delivered && attempt.phase !== "not_sent") hold("retry", "unknown_delivery_never_retried")
+  if (!delivered && ((attempt && attempt.phase !== "not_sent") || unresolved)) {
+    hold("retry", "unknown_delivery_never_retried")
+  }
   if (attempt?.cancelled) hold("retry", "intent_cancelled")
   if (!reviewCurrent && origin.kind === "current") hold("approve", "review_required")
   const unique = holds.filter((h, i) => holds.findIndex(o => o.action === h.action && o.code === h.code) === i)

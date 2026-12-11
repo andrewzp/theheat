@@ -19,7 +19,7 @@ from typing import Any
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.automatic_catchup_provenance import _constant, _float, _pairs  # noqa: E402
+from scripts.automatic_catchup_provenance import _constant, _float, _pairs, _time  # noqa: E402
 
 DEFAULT_MAX_AGE_MINUTES = 285
 ALERT_MODES = ("alerts", "both")
@@ -35,6 +35,8 @@ def decode_history(content: str) -> dict[str, Any]:
 
 def collection_was_skipped(run: Mapping[str, Any]) -> bool:
     """A saved noncollection marker must agree with the retained evidence."""
+    if run.get("retention_conflict", False) is not False:
+        raise ValueError("conflicting saved collector run")
     flags = (run.get("configuration_only", False), run.get("collection_paused", False))
     if any(type(flag) is not bool for flag in flags):
         raise ValueError("ambiguous collection flags")
@@ -48,25 +50,32 @@ def collection_was_skipped(run: Mapping[str, Any]) -> bool:
     return True
 
 
+def collection_clock(run: Mapping[str, Any]) -> tuple[datetime, bool] | None:
+    if not isinstance(run, Mapping) or run.get("mode") not in RUN_MODES:
+        raise ValueError("unknown run mode")
+    if run.get("mode") not in ALERT_MODES:
+        return None
+    return _time(run.get("started_at")), collection_was_skipped(run)
+
+
+def collection_start(run: Mapping[str, Any], *, now: datetime) -> datetime | None:
+    clock = collection_clock(run)
+    if clock is None:
+        return None
+    started, skipped = clock
+    if started > now:
+        raise ValueError("invalid alerts start")
+    return None if skipped else started
+
+
 def catchup_due(state: dict[str, Any], *, now: datetime, max_age: timedelta) -> bool:
     history = state.get("run_history")
     if not isinstance(history, list):
         raise ValueError("state has no run_history list")
     newest: datetime | None = None
     for run in history:
-        if not isinstance(run, dict) or run.get("mode") not in RUN_MODES:
-            raise ValueError("unknown run mode")
-        if run["mode"] not in ALERT_MODES:
-            continue
-        value = run.get("started_at")
-        if not isinstance(value, str):
-            raise ValueError("missing alerts start")
-        started = datetime.fromisoformat(value)
-        if started.tzinfo is None or started > now:
-            raise ValueError("invalid alerts start")
-        if collection_was_skipped(run):
-            continue
-        if newest is None or started > newest:
+        started = collection_start(run, now=now)
+        if started is not None and (newest is None or started > newest):
             newest = started
     if newest is None:
         raise ValueError("no retained alerts start")

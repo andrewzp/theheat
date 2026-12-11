@@ -23,6 +23,7 @@ from src.data import places
 from src.data import rainfall_grid
 from src.data.rainfall_supply import _accumulation_bounds, window_evidence
 from src.editorial.observed_scope import enabled as observed_only
+from src.editorial.sample_date import MONTH_ABBREVIATIONS, matches_source_day
 from src.two_bot.types import StoryBundle
 
 KIND = "satellite_precipitation_report"
@@ -34,6 +35,13 @@ MAX_AGE = timedelta(hours=36)
 MIN_MM = 150.0
 MAX_MM = 1000.0
 MAX_NOMINATIONS = 3
+CURRENT_SOURCE_UNAVAILABLE = "rainfall_current_source_unavailable"
+CURRENT_SOURCE_ACCESS_REFUSED = "rainfall_current_source_access_refused"
+CURRENT_SOURCE_FAILURES = (CURRENT_SOURCE_UNAVAILABLE, CURRENT_SOURCE_ACCESS_REFUSED)
+SOURCE_WINDOW_SHORT = "rainfall_source_insufficient_window"
+SPACING_WINDOW_SHORT = "rainfall_spacing_exceeds_source_window"
+DAILY_CAP_WINDOW_SHORT = "rainfall_daily_cap_exceeds_source_window"
+SOURCE_WINDOW_EXPIRED = "rainfall_completed_window_expired"
 NOMINATION_SCHEMA = "rainfall-nomination-counts-v1"
 GRID_NOMINATION_SCHEMA = "rainfall-nomination-counts-v2"
 GRID_NOMINATION_SCOPE = "City row and discovered cell dispositions; joint unique cell nominations, not coverage or source truth."
@@ -41,11 +49,29 @@ _NOMINATION_HOLDS = frozenset({
     "rainfall_time_invalid", "rainfall_reading_invalid", "rainfall_satellite_product_required",
     "rainfall_number_invalid", "rainfall_point_invalid", "rainfall_outside_automatic_range",
     "rainfall_reading_identity_changed", "rainfall_evidence_invalid", "rainfall_source_identity_changed",
-    "rainfall_completed_window_expired",
+    SOURCE_WINDOW_EXPIRED,
 })
-_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _READING_FIELDS = frozenset({"city", "country", "lat", "lon", "date", "mm_total",
                              "source_product", "event_id", "source_leg"})
+_DEPTH_UNIT_TOKEN = r"(?:mm\b|inch(?:es)?\b|in\.(?!\w))"
+_DEPTH_UNIT = re.compile(rf"(?<![^\W\d]){_DEPTH_UNIT_TOKEN}", re.I)
+_DEPTH = re.compile(
+    r"(?<![\w.,\u066b\u066c])(?<!\d['’ʼ])"
+    r"(?P<number>\d+(?:(?:[.,'’ʼ\u066b\u066c]|\s+)\d+)*)\s*"
+    rf"(?P<unit>{_DEPTH_UNIT_TOKEN})", re.I,
+)
+_DEPTH_SCALAR = re.compile(
+    r"(?:[0-9]+|[0-9]{1,3}(?P<separator>[, '’ʼ\u00a0\u2009\u202f])[0-9]{3}"
+    r"(?:(?P=separator)[0-9]{3})*)(?:\.[0-9])?"
+)
+_DEPTH_GROUPING = str.maketrans("", "", ", '’ʼ\u00a0\u2009\u202f")
+_NEGATIVE_DEPTH = re.compile(r"(?:[-−]|\b(?:minus|negative))\s*$", re.I)
+_DEPTH_BOUND_BEFORE = re.compile(
+    r"(?:[<>=≤≥≠±]|[0-9]\s*(?:[‐‑‒–—+/⁄×*^÷]|to\b|and\b|or\b)|"
+    r"\b(?:at (?:least|most)|more than|less than|up to|over|under|above|below))"
+    r"\s*(?:(?:about|around|roughly|approximately)\s+)?$", re.I,
+)
+_DEPTH_BOUND_AFTER = re.compile(r"^\s*(?:[\-‐‑‒–—]|\b(?:to|or)\b)\s*[0-9]", re.I)
 
 
 class ReportHeld(ValueError):
@@ -147,7 +173,7 @@ def _declared(evidence, *, now):
     start, end = _accumulation_bounds(day, 1)
     target = _time(end)
     if target > now or now - target > MAX_AGE:
-        raise ReportHeld("rainfall_completed_window_expired")
+        raise ReportHeld(SOURCE_WINDOW_EXPIRED)
     return reading, point, day, start, end
 
 
@@ -178,7 +204,7 @@ def _bundle(evidence):
         [{"label": key, "value": value} for key, value in {
             "location": point["city"], "country": point["country"],
             "precipitation_mm": round(reading.mm_total, 1),
-            "source_date_utc": f"{day.day} {_MONTHS[day.month - 1]}",
+            "source_date_utc": f"{day.day} {MONTH_ABBREVIATIONS[day.month - 1]}",
             "accumulation_start": start, "accumulation_end": end, "period_hours": 24,
             "evidence_type": "satellite_derived", "source_product": "IMERG Late daily V07",
             "quantity_basis": "Liquid-water-equivalent precipitation depth",
@@ -374,26 +400,31 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
             end = datetime.combine(date.fromisoformat(evidence["source_date"]) + timedelta(days=1),
                                    datetime.min.time(), UTC)
             if clock + minimum_delay - end > MAX_AGE:
-                return "rainfall_source_insufficient_window"
+                return SOURCE_WINDOW_SHORT
             if live:
                 from src.data import gpm_imerg
                 discovered: dict = {}
-                gpm_imerg._fetch_daily_precip_primary(
-                    [],
-                    target_date=date.fromisoformat(evidence["source_date"]), product="late",
-                    max_cities=1, max_workers=1, strict=True, today=clock.date(), discovery_out=discovered,
-                )
+                try:
+                    gpm_imerg._fetch_daily_precip_primary(
+                        [],
+                        target_date=date.fromisoformat(evidence["source_date"]), product="late",
+                        max_cities=1, max_workers=1, strict=True, today=clock.date(), discovery_out=discovered,
+                        grid_only=True,
+                    )
+                except gpm_imerg.GridRecheckAccessRefused:
+                    return CURRENT_SOURCE_ACCESS_REFUSED
                 matches = [row for row in discovered.get("rows", [])
                            if row.get("column") == evidence["column"] and row.get("row") == evidence["row"]]
                 if matches != [evidence]:
                     return "rainfall_current_source_changed"
             after = _clock(now)
             if after < clock or after - end > MAX_AGE:
-                return "rainfall_completed_window_expired"
-            return None
-        reading, _point, day, _start, end = _declared(evidence, now=clock)
-        if clock + minimum_delay - _time(end) > MAX_AGE:
-            return "rainfall_source_insufficient_window"
+                return SOURCE_WINDOW_EXPIRED
+            return SOURCE_WINDOW_SHORT if after + minimum_delay - end > MAX_AGE else None
+        reading, _point, day, _start, end_text = _declared(evidence, now=clock)
+        end = _time(end_text)
+        if clock + minimum_delay - end > MAX_AGE:
+            return SOURCE_WINDOW_SHORT
         if live:
             from src.data import gpm_imerg
             rows = gpm_imerg._fetch_daily_precip_primary(
@@ -403,13 +434,32 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
             if len(rows) != 1 or asdict(rows[0]) != evidence["reading"]:
                 return "rainfall_current_source_changed"
         after = _clock(now)
-        if after < clock or after - _time(end) > MAX_AGE:
-            return "rainfall_completed_window_expired"
-        return None
+        if after < clock or after - end > MAX_AGE:
+            return SOURCE_WINDOW_EXPIRED
+        return SOURCE_WINDOW_SHORT if after + minimum_delay - end > MAX_AGE else None
     except (ReportHeld, rainfall_grid.GridHeld) as exc:
         return str(exc)
     except Exception:  # noqa: BLE001 — unavailable source never grants authority
-        return "rainfall_current_source_unavailable"
+        return CURRENT_SOURCE_UNAVAILABLE
+
+
+def automatic_write_window_hold(bundle, *, now=None, bot_state=None):
+    """Hold if automatic review or delivery would miss source expiry."""
+    from src.editorial.scheduling import automatic_review_time
+    from src.orchestrator.posting import _automatic_confirmed_cap_outlasts, _automatic_spacing_hold, _min_tweet_spacing
+
+    clock = _clock(now)
+    due = automatic_review_time(clock + timedelta(minutes=AUTO_DELAY_MINUTES))
+    if hold := current_bundle_hold(bundle, now=clock, minimum_delay=due - clock):
+        return hold
+    if bot_state is not None:
+        # Validated `when` is the end of the observed day.
+        deadline = _time(bundle.when) + MAX_AGE
+        if _automatic_spacing_hold(bot_state, deadline, _min_tweet_spacing()):
+            return SPACING_WINDOW_SHORT
+        if _automatic_confirmed_cap_outlasts(bot_state, clock, deadline):
+            return DAILY_CAP_WINDOW_SHORT
+    return None
 
 
 def bundle_failures(bundle):
@@ -471,6 +521,35 @@ def _single_grid_cell_scope(prose):
     return bool(matches)
 
 
+def _depth_hold(prose: str, mm_total: float) -> str | None:
+    amounts = list(_DEPTH.finditer(prose))
+    parsed_unit_ends = {amount.end() for amount in amounts}
+    # A conversion with an unsupported number must not disappear because the
+    # scalar matcher cannot start inside it (for example, "1e3 inches").
+    for unit in _DEPTH_UNIT.finditer(prose):
+        if unit.end() not in parsed_unit_ends:
+            return "rainfall_amount_changed" if unit[0].lower() == "mm" else "rainfall_conversion_changed"
+    if sum(amount["unit"].lower() == "mm" for amount in amounts) != 1:
+        return "rainfall_amount_changed"
+    for amount in amounts:
+        prefix, suffix = prose[:amount.start()], prose[amount.end():]
+        if _NEGATIVE_DEPTH.search(prefix):
+            return "rainfall_amount_changed"
+        metric = amount["unit"].lower() == "mm"
+        conflict = "rainfall_amount_changed" if metric else "rainfall_conversion_changed"
+        number = amount["number"]
+        # Compare the entire stated amount, including its leading groups.
+        # A range endpoint or inequality is a different claim from this estimate.
+        if (not _DEPTH_SCALAR.fullmatch(number) or _DEPTH_BOUND_BEFORE.search(prefix)
+                or _DEPTH_BOUND_AFTER.match(suffix)):
+            return conflict
+        expected = mm_total if metric else mm_total / 25.4
+        tolerance = 0.051 if "." in number else 0.501
+        if abs(float(number.translate(_DEPTH_GROUPING)) - expected) > tolerance:
+            return conflict
+    return None
+
+
 def claim_failures(text, bundle, *, now=None):
     if not is_family(bundle):
         return []
@@ -505,21 +584,10 @@ def claim_failures(text, bundle, *, now=None):
             return ["rainfall_country_required"]
         if not re.search(r"\b(?:24[\s‐‑–-]*(?:hours?|h)|(?:one|a)\s+day|daily)\b", prose, re.I):
             return ["rainfall_daily_window_required"]
-        month = _MONTHS[day.month - 1]
-        if not (re.search(rf"\b{day.day}\s+{month}\b|\b{month}\s+{day.day}\b", prose, re.I)
-                or day.isoformat() in prose):
+        if not matches_source_day(prose, day):
             return ["rainfall_date_required"]
-        amounts = re.findall(r"(?<![\d.−-])(\d+(?:\.\d+)?)\s*mm\b", prose, re.I)
-        if (len(amounts) != 1 or len(amounts[0].partition(".")[2]) > 1
-                or abs(float(amounts[0]) - reading.mm_total)
-                > (0.051 if "." in amounts[0] else 0.501)):
-            return ["rainfall_amount_changed"]
-        if re.search(r"[−-]\d+(?:\.\d+)?\s*(?:mm|inches|inch|in\.)", prose, re.I):
-            return ["rainfall_amount_changed"]
-        inches = re.findall(r"(?<![\d.−-])(\d+(?:\.\d+)?)\s*(?:inches|inch|in\.)", prose, re.I)
-        if any(len(x.partition(".")[2]) > 1 or abs(float(x) - reading.mm_total / 25.4)
-               > (0.051 if "." in x else 0.501) for x in inches):
-            return ["rainfall_conversion_changed"]
+        if depth_hold := _depth_hold(prose, reading.mm_total):
+            return [depth_hold]
         limited = re.sub(r"\bnot a gauge (?:reading|measurement)\b", "", prose, flags=re.I)
         if re.search(r"\b(?:records?|recorded|measured|wettest|heaviest|highest|ever|flood(?:s|ing|ed)?|"
                      r"deaths?|killed|destroyed|evacuat\w*|injur\w*|homes?|damage|forecast|will|nationwide|national|"
@@ -531,7 +599,7 @@ def claim_failures(text, bundle, *, now=None):
         return ["rainfall_text_source_invalid"]
 
 
-def current_draft_hold(draft, *, live=False, now=None):
+def current_draft_hold(draft, *, live=False, now=None, minimum_delay=timedelta(0)):
     if not isinstance(draft, dict):
         return "rainfall_draft_invalid"
     context = draft.get("review_context")
@@ -542,9 +610,12 @@ def current_draft_hold(draft, *, live=False, now=None):
     if (draft.get("type") != KIND or not isinstance(bundle, dict) or bundle.get("signal_kind") != KIND
             or draft.get("event_id") != bundle.get("event_id")):
         return "rainfall_draft_identity_changed"
-    hold = current_bundle_hold(bundle, now=now)
+    if hold := current_bundle_hold(bundle, now=now, minimum_delay=minimum_delay):
+        return hold
     failures = claim_failures(draft.get("text"), bundle, now=now)
-    return hold or (failures[0] if failures else current_bundle_hold(bundle, live=live, now=now))
+    return failures[0] if failures else current_bundle_hold(
+        bundle, live=live, now=now, minimum_delay=minimum_delay,
+    )
 
 
 def legacy_point_day_hold(value, bot_state):
@@ -576,10 +647,17 @@ def legacy_point_day_hold(value, bot_state):
         reading = payload["raw_signal_dump"]["evidence"]["reading"]
         old = reading["event_id"]
         aliases = {old, old.replace("gpm_imerg_", "gpm_precip_record_", 1)}
-        if (any(key in bot_state.get("posted_events", []) for key in aliases)
-                or any(key in bot_state.get("publish_ledger", {}) for key in aliases)
-                or any(row.get("event_id") in aliases for row in bot_state.get("drafts", []))):
+        saved_ids = (
+            bot_state.get("posted_events", []), bot_state.get("publish_ledger", {}),
+            (row.get("event_id") or row.get("id") for row in bot_state.get("drafts", [])),
+        )
+        retained = {key.strip() for keys in saved_ids for key in keys if isinstance(key, str)}
+        if retained.intersection(aliases):
             return "rainfall_legacy_point_day_held"
+        # The grid event ID stores the cell and source day directly, so it
+        # still identifies this estimate after the original draft is pruned.
+        if rainfall_grid.cell_event_id(*identity) in retained:
+            return "rainfall_same_cell_day_held"
         return None
     except Exception:  # noqa: BLE001
         return "rainfall_point_day_unverified"

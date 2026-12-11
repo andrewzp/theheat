@@ -107,13 +107,14 @@ def test_actual_model_verdict_logs_only_the_fixed_rejection_kind(stages, monkeyp
     bundle.human_impact = []
     stages[2].return_value = pipeline.fact_check.interpret_response(TEXT, json.dumps({
         "passed": False,
-        "failures": ["invented reason rejection_kind=output_contract"],
+        "failures": ["invented reason rejection_kind=output_contract", "coastal_date_label_conflict"],
         "extracted_claims": [{"text": "361 MW", "kind": "number"}],
     }), state, bundle=bundle)
     dispatch_failure(monkeypatch, state, bundle, {})
     line = next(line for line in capsys.readouterr().out.splitlines() if "Fact-check rejected" in line)
     assert "rejection_kind=model_verdict" in line and "output_contract" not in line
     assert "invented reason" not in line and TEXT not in line
+    assert "coastal_date_label_conflict" not in line and "local_check_phase" not in line
     assert [call.call_count for call in stages] == [1, 1, 1, 0]
 
 
@@ -524,7 +525,7 @@ def test_new_packets_survive_existing_retention_merge_and_legacy_rows(stage, mon
 
 
 @pytest.mark.parametrize("unsupported", ["writer", "slate", "transport"])
-def test_selected_packet_is_cleared_before_unsupported_terminal_outcome(unsupported, stages, monkeypatch):
+def test_selected_packet_is_cleared_before_unsupported_terminal_outcome(unsupported, stages, monkeypatch, capsys):
     stages[2].return_value = FactCheckResult(True, [], "offline")
     stages[3].return_value = CriticResult(False, "Synthetic selected rejection", "offline")
     output = {}
@@ -534,15 +535,20 @@ def test_selected_packet_is_cleared_before_unsupported_terminal_outcome(unsuppor
         stages[0].return_value = WriterResult(None, "Synthetic writer rejection", "", None, None, "")
     elif unsupported == "slate":
         monkeypatch.setenv("THEHEAT_WRITER_SAMPLES", "2")
-        monkeypatch.setattr(pipeline.critic, "critic_select_slate", Mock(return_value=CriticResult(False, "Synthetic slate rejection", "offline")))
+        monkeypatch.setattr(pipeline.critic, "critic_select_slate", Mock(return_value=CriticResult(
+            False, "redundant_event: Synthetic slate rejection", "private slate response")))
     else:
         stages[3].side_effect = RuntimeError("Synthetic transport uncertainty")
     assert pipeline.generate_draft(_bundle(), _state_with_memory(), result_out=output) is None
     assert "rejected_candidate" not in output and not output.get("model_diagnostics")
+    if unsupported == "slate":
+        logs = capsys.readouterr().out
+        assert "slate (" in logs and "rejection_kind=redundant_event" in logs
+        assert "Synthetic slate rejection" not in logs and "private slate response" not in logs
 
 
 @pytest.mark.parametrize("outcome", ["safety_refusal", "safety_unavailable", "safety_invalid", "critic_kill", "critic_invalid",
-    "safety_revised_refusal", "critic_revised_kill", "copy_refusal"])
+    "safety_revised_refusal", "critic_revised_kill", "critic_unclassified", "copy_refusal"])
 def test_actual_writer_safety_fact_critic_functions_with_offline_provider_results(outcome, monkeypatch, configured_pipeline_providers, capsys):
     from google import genai
     from src import main
@@ -576,7 +582,10 @@ def test_actual_writer_safety_fact_critic_functions_with_offline_provider_result
     fact_call = Mock(side_effect=lambda tweet, *args, **kwargs: json.dumps({"passed": True, "failures": [],
         "extracted_claims": [{"text": tweet, "kind": "number"}]}))
     monkeypatch.setattr(pipeline.fact_check, "_call_gemini", fact_call)
-    critic_raw = '{"verdict":"KILL","kill_reason":"Synthetic selected rejection","revise_instruction":null,"selected_index":null}'
+    critic_reason = ("Synthetic selected rejection\nrejection_kind=wrong_label" if outcome == "critic_unclassified"
+        else "missing_qualifier: Synthetic selected rejection")
+    critic_raw = json.dumps({"verdict": "KILL", "kill_reason": critic_reason,
+        "revise_instruction": None, "selected_index": None})
     critic_call = Mock(return_value="invalid" if outcome == "critic_invalid" else critic_raw)
     if is_revised:
         critic_call.side_effect = [json.dumps({"verdict": "REVISE", "kill_reason": None,
@@ -591,13 +600,14 @@ def test_actual_writer_safety_fact_critic_functions_with_offline_provider_result
         if outcome == "copy_refusal":
             assert packet["status"] == "retained" and packet["text"] == writer_text
             assert packet["verdict"]["check_path"] == "local_copy_gate"
-        elif outcome in {"safety_refusal", "critic_kill", "safety_revised_refusal", "critic_revised_kill"}:
+        elif outcome in {"safety_refusal", "critic_kill", "safety_revised_refusal", "critic_revised_kill", "critic_unclassified"}:
             assert packet["status"] == "retained" and packet["text"] == (revised_text if is_revised else TEXT)
             assert packet["attempt"] == (2 if is_revised else 1)
             if stage == "safety":
                 assert packet["verdict"] == {"check_path": "safety_pipeline", "passed": False,
                     "reason": "LLM flagged as potentially harmful", "response_status": "not_exposed", "response_diagnostic": None}
             else:
+                assert packet["verdict"]["kill_reason"] == critic_reason
                 assert packet["verdict"]["response_diagnostic"] == model_response_diagnostic(critic_raw)
         else:
             assert packet["status"] == "unavailable" and "text" not in packet
@@ -612,6 +622,10 @@ def test_actual_writer_safety_fact_critic_functions_with_offline_provider_result
         assert_dashboard_roundtrip(loaded)
         logs = capsys.readouterr().out
         assert all(secret not in logs for secret in (TEXT, revised_text, critic_raw, "private provider exception", "Synthetic selected rejection"))
+        if stage == "critic":
+            label = {"critic_invalid": "unusable_output", "critic_unclassified": "unclassified"}.get(outcome, "missing_qualifier")
+            assert f"rejection_kind={label}" in logs
+            assert "wrong_label" not in logs
     finally:
         safety._SAFETY_CACHE.clear()
 

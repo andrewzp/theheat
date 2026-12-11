@@ -1,34 +1,14 @@
-"""NOAA GHCN-Daily extreme-signal detection.
+"""Detect observed extremes from NOAA GHCN-Daily.
 
-Public surface mirrors check_extreme_signals_for_cities() from open_meteo.py.
-Reuses the same dataclasses; GHCN-path bundles populate signal_date,
-station_id, and station_name.
+Read TMAX and TMIN for active stations from NOAA diffs. Cached SQLite
+thresholds nominate candidates. Rebuild historical comparisons strictly
+before the observation day from a bounded set of verified archives.
+Unverified history cannot authorize a record or anomaly.
 
-Data flow per cycle:
-  1. Fetch the latest superghcnd_diff file(s) from NOAA.
-  2. Parse TMAX / TMIN observations for active stations.
-  3. Use cached SQLite thresholds to discover potential record candidates.
-  4. Verify at most 20 candidate/tracked station archives, recomputing accepted
-     samples strictly before the actual observation day. Unverified history
-     cannot authorize record, anomaly or country comparison claims.
-  5. Emit ExtremeSignalBundle for every station that tripped at least one
-     signal.
-  6. Run country-level aggregation across ALL station readings (same logic as
-     detect_country_records() in open_meteo.py).
-
-The SQLite file is downloaded from a GitHub Release asset at CI job start
-(see .github/workflows/bot.yml); its path defaults to
-data/station_thresholds.sqlite and can be overridden via
-THEHEAT_GHCN_DB_PATH.
-
-Coverage notes:
-  - GHCN-Daily does NOT include Tokashiki/Okinawa (Japan) or Troodos/Cyprus;
-    those require hybrid national feeds (P5).
-  - Country aggregation here uses the raw station population, not the curated
-    638-city set.  This may over-weight dense-coverage countries (e.g. USA has
-    ~3,500 active TMAX stations).  A cities.csv station_id mapping (P5) will
-    gate country records through the curated set; until then, the per-station
-    country records are an approximation.
+Station bundles carry the observation date and source station identity.
+Country comparisons cover the monitored station sample, with uneven
+geographic coverage. CI installs the versioned baseline at
+data/station_thresholds.sqlite; THEHEAT_GHCN_DB_PATH overrides its path.
 """
 
 from __future__ import annotations
@@ -958,7 +938,7 @@ def check_extreme_signals_for_stations(
                     sampling_pool.add(sid)
             candidates.update(sampling_pool)
     selected, selection = _select_archive_stations(
-        tracked_stations, candidates, now=now, limit=archive_verification_limit,
+        tracked_stations, candidates, now=now, limit=archive_verification_limit, station_by_id=station_by_id,
     )
     metrics["archive_selection"] = selection
     metrics["archive_verification_attempted"] = len(selected)
@@ -1149,13 +1129,25 @@ def _verified_archive_observations(snapshots, active_ids, *, now, max_age_days):
     }
 
 
+def _archive_location_groups(station_ids: list[str], station_by_id: dict[str, dict]) -> list[list[str]]:
+    from src.data.ghcn_archive_order import _archive_location_groups as group
+    return group(station_ids, station_by_id)
+
+
+def _archive_candidate_order(candidate_ids: set[str], station_by_id: dict[str, dict]) -> list[str]:
+    # The packaged graphic reader does not select archives.
+    from src.data.ghcn_archive_order import _archive_candidate_order as order
+    return order(candidate_ids, station_by_id)
+
+
 def _select_archive_stations(
     tracked_ids: set[str], candidate_ids: set[str], *, now: str, limit: int,
+    station_by_id: dict[str, dict] | None = None,
 ) -> tuple[list[str], dict]:
     """Allocate consecutive circular lane windows for each UTC four-hour bucket.
 
-    With unchanged lane membership/limit and a run in every consecutive bucket,
-    each lane advances by exactly its reserved slots. Two-bucket cumulative
+    With unchanged lane membership, limit and order and a run in every
+    consecutive bucket, each lane advances by exactly its reserved slots. Two-bucket cumulative
     offsets also handle an odd limit (including one) without starving a lane.
     Deduplicating overlapping windows and filling spare slots never drops a
     reserved station. Missing buckets, pool churn, or failed requests do not
@@ -1171,7 +1163,7 @@ def _select_archive_stations(
     bucket_hour = instant.hour // ARCHIVE_SELECTION_BUCKET_HOURS * ARCHIVE_SELECTION_BUCKET_HOURS
     bucket = instant.date().toordinal() * 6 + bucket_hour // ARCHIVE_SELECTION_BUCKET_HOURS
     cycles, phase = divmod(bucket, 2)
-    lanes = (sorted(tracked_ids), sorted(candidate_ids))
+    lanes = (sorted(tracked_ids), _archive_candidate_order(candidate_ids, station_by_id or {}))
     union_size = len(tracked_ids | candidate_ids)
     budget = min(limit, union_size)
 
@@ -1233,7 +1225,7 @@ def _select_archive_stations(
         "selected_unique_stations": len(selected),
         "unselected_unique_stations": union_size - len(selected),
         "tracked": lane_metrics[0], "candidates": lane_metrics[1],
-        "coverage_bound_scope": "Selection only; stable lane membership and limit, with a run in every consecutive four-hour bucket. Source failures and news freshness are not covered.",
+        "coverage_bound_scope": "Selection only; stable lane membership and limit, unchanged rotation order, and a run in every consecutive four-hour bucket. Source failures and news freshness are not covered.",
         "verification_scope": "Current archive fetched and parsed; candidate QC and comparator coverage remain separate qualification gates.",
         "same_bucket_retries_reuse_selection": True,
         "timely_verification_guaranteed": False,

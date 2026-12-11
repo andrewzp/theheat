@@ -17,20 +17,22 @@ from src.two_bot import memory, pipeline, writer
 from src.two_bot.bundle_capture import BundleCaptureError, MAX_BUNDLE_BYTES, MAX_SAFE_INTEGER, capture_bundle
 from src.two_bot.types import CriticResult, FactCheckResult, RelatedSignal, WriterResult
 from tests.test_draft_save_retention import round_trip
+from tests.test_copernicus_ems import _activation
 from tests.two_bot.conftest import _bundle, _state_with_memory
 
-TEXT = "Mali thermal power is 361 MW."
+TEXT = "A flood affected 120,000 people in Colombia, according to Copernicus."
 
 
 def complete_bundle():
-    bundle = _bundle()
-    bundle.country = "ML"
-    bundle.historical_context = {"scope": "synthetic sample", "samples": [100, 200]}
     from tests.fire_source_fixtures import fire_event
+    from src.two_bot.intern.disasters import build_global_flood_bundle
     from src.two_bot.intern.fire import build_fire_bundle
-    related = build_fire_bundle(fire_event(lat=14.0, frp=120, country="NE", region="Synthetic place"))
+    bundle = build_global_flood_bundle(_activation())
+    bundle.country = "CO"
+    bundle.historical_context["samples"] = [100, 200]
+    related = build_fire_bundle(fire_event(lat=4.7, lon=-74.1, frp=120, country="CO", region="Synthetic place"))
     bundle.related_signals = [RelatedSignal(related.event_id, "fire", related.where, related.when,
-        related.headline_metric, "NE", deepcopy(related.raw_signal_dump["acquisition_provenance"]))]
+        related.headline_metric, "CO", deepcopy(related.raw_signal_dump["acquisition_provenance"]))]
     bundle.human_impact = [{"claim": "evacuated", "value": 12, "source_name": "Synthetic bulletin",
                            "url": "https://example.org/synthetic-bulletin", "as_of": bundle.when}]
     return bundle
@@ -53,8 +55,9 @@ def calls(monkeypatch, configured_pipeline_providers):
 
 def generated_and_saved(bundle, calls):
     state = _state_with_memory()
-    result = pipeline.generate_draft(bundle, state)
-    assert result and [call.call_count for call in calls] == [1, 1, 1, 1]
+    disposition = {}
+    result = pipeline.generate_draft(bundle, state, result_out=disposition)
+    assert result and [call.call_count for call in calls] == [1, 1, 1, 1], disposition
     assert save_draft(result["text"], state, result["type"], result["event_id"],
                       review_context={"two_bot": result["two_bot_metadata"]})
     return state, state["drafts"][-1]
@@ -66,7 +69,7 @@ def test_complete_capture_matches_writer_json_and_is_detached():
     assert capture.serialized == writer._bundle_json(bundle)
     assert capture.payload() == json.loads(writer._bundle_json(bundle))
     before = capture.payload()
-    bundle.raw_signal_dump["frp"] = 999
+    bundle.raw_signal_dump["affected_area_km2"] = 999
     capture.payload()["headline_metric"]["value"] = 0
     assert capture.payload() == before
 
@@ -131,6 +134,17 @@ def test_unretained_input_cannot_purchase_generation_or_checks(value, stage, cal
     assert all(not call.mock_calls for call in calls)
 
 
+def test_thermal_detection_with_unbound_impact_cannot_reach_writer(calls):
+    thermal = _bundle()
+    thermal.human_impact = complete_bundle().human_impact
+    thermal.human_impact[0]["as_of"] = thermal.when
+    outcome = {}
+    assert pipeline.generate_draft(thermal, _state_with_memory(), result_out=outcome) is None
+    assert outcome["kill_stage"] == "evidence_contract"
+    assert "thermal detection has no incident-bound impact warrant" in outcome["kill_reason"]
+    assert all(not call.mock_calls for call in calls)
+
+
 def test_complete_fields_survive_real_generation_save_and_state_retention(calls, monkeypatch):
     bundle = complete_bundle()
     bundle.raw_signal_dump["native_values"] = [Decimal("1.25"), date(2026, 4, 30),
@@ -143,7 +157,7 @@ def test_complete_fields_survive_real_generation_save_and_state_retention(calls,
     assert proof["reviewed_bundle_sha256"] == fingerprint(expected)
     assert proof["bundle_capture"] == {"schema_version": 1, "scope": "complete_story_bundle"}
     before = deepcopy(draft)
-    bundle.raw_signal_dump["frp"] = 999
+    bundle.raw_signal_dump["affected_area_km2"] = 999
     bundle.related_signals[0].headline_metric["value"] = 999
     bundle.human_impact[0]["value"] = 999
     assert draft == before
@@ -232,7 +246,7 @@ for (const key of ["raw_signal_dump", "historical_context", "headline_metric", "
   assert.equal(reviewIsCurrent(changed, policy), false);
 }
 await updateDraftStore(original.id, current => {
-  invalidateText(current, "A synthetic satellite thermal detection.");
+  invalidateText(current, "Copernicus is mapping flooding in Colombia.");
   return current;
 }, {expectedRevision: {...identity, decision_revision: original.decision_revision ?? 0}});
 const after = await readStateStore();

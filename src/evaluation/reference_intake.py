@@ -77,6 +77,32 @@ def _labels(rows: Any) -> tuple[list[dict], list[dict]]:
     return labels, support
 
 
+def _production_alias_list(aliases: Any) -> list[str]:
+    _require(type(aliases) is list and len(aliases) <= 8
+             and all(isinstance(alias, str) and 0 < len(alias) <= 160
+                     and alias == alias.strip() for alias in aliases), "aliases_shape")
+    _require(len(set(aliases)) == len(aliases), "aliases_duplicate")
+    return list(aliases)
+
+
+def _alias_ref(unit_id: str, aliases: list[str]) -> dict:
+    return _artifact(cov.digest({"schema": "theheat.reference-production-aliases/v1",
+                                 "unit_id": unit_id, "production_aliases": aliases}))
+
+
+def bound_production_aliases(unit: dict, sidecar: Any) -> list[str]:
+    """Only aliases bound by this retained unit can participate in matching."""
+    refs = unit["source_alias_refs"]
+    # Old local intake records carried mutable aliases outside the set hash.
+    # They remain readable; their aliases cannot supply a match.
+    if not refs:
+        return []
+    _require(isinstance(sidecar, dict), "record_aliases_changed")
+    aliases = _production_alias_list(sidecar.get("production_aliases"))
+    _require(bool(aliases) and refs == [_alias_ref(unit["unit_id"], aliases)], "record_aliases_changed")
+    return aliases
+
+
 def _unit(event: dict) -> tuple[dict, dict]:
     hazards, hazard_support = _labels(event["hazards"])
     regions, region_support = _labels(event["regions"])
@@ -94,15 +120,15 @@ def _unit(event: dict) -> tuple[dict, dict]:
     holds = ["reference_pending"]
     if event.get("translation_pending") is True:
         holds.append("translation_pending")
+    supplied = event.get("production_aliases")
+    aliases = _production_alias_list([] if supplied is None else supplied)
+    alias_refs = [_alias_ref(event["event_id"], aliases)] if aliases else []
     unit = {"unit_id": event["event_id"], "predecessor_unit_refs": [], "unit_kind": event["kind"],
-            "report_refs": report_refs, "source_alias_refs": [], "grouping_decision_refs": [],
+            "report_refs": report_refs, "source_alias_refs": alias_refs, "grouping_decision_refs": [],
             "hazard_labels": hazards, "region_memberships": regions, "source_class": event["source_class"],
             "time_fields": times, "availability_evidence_refs": [], "deadline": deadline,
             "relevance_decision_ref": None, "qualification_decision_refs": [], "state": "pending", "hold_codes": holds}
     cov.unit(unit)
-    aliases = event.get("production_aliases") or []
-    _require(isinstance(aliases, list) and len(aliases) <= 8
-             and all(isinstance(a, str) and 0 < len(a) <= 160 for a in aliases), "aliases_shape")
     sidecar = {"label_source": event["label_source"][:300], "uncertainty": (event.get("uncertainty") or None),
                "hazard_support": hazard_support, "region_support": region_support, "production_aliases": list(aliases)}
     return unit, sidecar
@@ -205,9 +231,13 @@ def denominator_readiness(reference_set: dict, selection: dict) -> dict:
 def retained_input(record: dict) -> cov.RetainedInput:
     """Rebuild the exact retained input from a saved intake record (verifies identity)."""
     _require(isinstance(record, dict) and record.get("schema") == RECORD_SCHEMA, "record_schema")
-    retained = record["retained"]
+    retained = record.get("retained")
+    if not isinstance(retained, dict) or set(retained) != {"reference", "wrapper", "retained_at"}:
+        raise IntakeError("record_schema")
+    _require(record.get("reference") == retained["reference"], "record_reference_changed")
     return cov.RetainedInput.create(reference=retained["reference"], wrapper=retained["wrapper"],
                                     retained_at=retained["retained_at"])
 
 
-__all__ = ["IntakeError", "RECORD_SCHEMA", "SCHEMA", "denominator_readiness", "intake", "retained_input"]
+__all__ = ["IntakeError", "RECORD_SCHEMA", "SCHEMA", "denominator_readiness", "intake", "retained_input",
+           "bound_production_aliases"]

@@ -64,12 +64,25 @@ def transport(case, *, raw=None, after=None, output=None):
     return sent, lambda:dict(api_key="invented-offline-key", http_transport=http.MockTransport(handle))
 
 
-def checked(case, monkeypatch):
-    captured = sourced.run(case, "capture")
+def checked(case, monkeypatch, *, capture_at=sourced.NOW, explicit_transport=False, admit=True):
+    captured = sourced.run(case, "capture", at=capture_at)
     assert captured["outcome"] == "candidate_ready", captured
     test_case = dict(store=case["store"], refs=captured["candidate"])
     candidate.request(test_case)
-    sent, _ = executor.provider(monkeypatch, [executor.envelope("NO"), executor.envelope(editor.fact_pass(case["text"])), executor.envelope(executor.CRITIC_PASS)])
+    replies = [executor.envelope("NO"), executor.envelope(editor.fact_pass(case["text"])), executor.envelope(executor.CRITIC_PASS)]
+    options = None
+    if explicit_transport:
+        import httpx
+
+        sent = []
+
+        def handle(request):
+            sent.append(request)
+            return httpx.Response(200, stream=httpx.ByteStream(replies[len(sent) - 1]), request=request)
+
+        options = dict(api_key="invented-explicit-key", http_transport=httpx.MockTransport(handle))
+    else:
+        sent, _ = executor.provider(monkeypatch, replies)
     for stage in ("deterministic", "safety", "fact_check", "critic"):
         packet = case["store"].check_execution("read", {"check_set_id":test_case["check_set_id"]}, now=utc_text(candidate.AT))["packet"]
         request = canonical_json(check_requests.prepare_request(packet, stage)).encode()
@@ -77,9 +90,11 @@ def checked(case, monkeypatch):
             request_sha256=hashlib.sha256(request).hexdigest(), provider="google", role=stage,
             model=packet["policy"]["models"][stage], estimate_sha256="e"*64, reserve_micro_usd=5)
         result = case["store"].execute_candidate_check_once(test_case["request"].command_id, candidate.resolve,
-            clock=lambda:utc_text(candidate.AT), reservation=reserve, enabled=True)
+            clock=lambda:utc_text(candidate.AT), reservation=reserve, enabled=True, transport_options=options)
         assert result["outcome"] == "completed" and result["checks"]["stages"][stage] == "passed", result
     assert len(sent) == 3
+    if not admit:
+        return test_case
     view = case["store"].candidate_projection((captured["candidate"]["admission_input_id"],), now=candidate.AT, resolve_principal=candidate.resolve)[0]
     result = candidate.consume(test_case, candidate.command(test_case, "admit_checked_candidate", changes={k:view[k] for k in ("check_set_id", "expected_completion_sha256")}))
     assert result["status"] == "applied", result

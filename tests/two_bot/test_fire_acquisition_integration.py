@@ -45,6 +45,23 @@ def test_complete_bundle_qualifies_with_typed_confidence(product):
     assert bundle.when == row.acquired_at
 
 
+def test_preloaded_impact_cannot_reach_a_thermal_writer_or_fact_checker(monkeypatch):
+    bundle = thermal()
+    bundle.human_impact = [{"claim": "Invented evacuations", "value": 331,
+                            "source_name": "Invented Incident Desk", "url": "https://example.test/report",
+                            "as_of": bundle.when}]
+    writer_call, checker_call = Mock(), Mock()
+    monkeypatch.setattr(writer, "_call_writer_provider", writer_call)
+    monkeypatch.setattr(fact_check, "_call_gemini", checker_call)
+    audit = audit_story_bundle(bundle)
+    assert not audit.prompt_ready
+    assert any("incident-bound impact warrant" in issue.message for issue in audit.issues)
+    assert writer.write_tweet(bundle, MemorySlice()).tweet is None
+    assert not fact_check.fact_check("A thermal detection measured 361 MW.", [], bundle, {}).passed
+    writer_call.assert_not_called()
+    checker_call.assert_not_called()
+
+
 @pytest.mark.parametrize('field,value', [('when', '2032-03-01'), ('event_id', 'legacy_fire'),
     ('signal_kind', 'drought'), ('headline_metric', {'label': 'FRP', 'value': 999, 'unit': 'MW'}),
     ('current_facts', []), ('raw_signal_dump', {})])

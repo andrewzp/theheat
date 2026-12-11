@@ -13,6 +13,7 @@ import { graphicRequest, mediaPNGRequest, validateGraphicResponse } from "../lib
 import { validGistMedia } from "../lib/gist-media.js"
 import { episodeView } from "../lib/hazard-episodes.js"
 import { boundRetainedMediaBlob, jointConfirmations } from "../lib/editor-media.js"
+import { commandRequestSHA } from "../lib/local-command-recovery.js"
 import { fingerprint, initializeRevision, policy, projectDraft } from "./helpers/review-policy.js"
 import { readableDraft as readableDisplayDraft } from "./helpers/ghcn-readable.js"
 import { JOURNEY_TIMEOUT_MS, READY_PATH, options as launcherOptions, startOwned, superviseJourney, waitOwnedReady }
@@ -33,11 +34,12 @@ const LONG = "Invented-unbroken-place-name-" + "w".repeat(120)
 const unavailable = "The preview is unavailable. Your draft has not changed; try again later."
 
 // Invented drafts: display fixtures only, never qualified source evidence.
-function sourceDraft(id, { product = "MODIS_NRT", related = [], raw, local = false, role = "publisher", text } = {}) {
-  const bundle = { event_id: `invented:${id}`, signal_kind: "fire", where: `${LONG} ${id}`, when: "2032-01-02",
+function sourceDraft(id, { product = "MODIS_NRT", related = [], raw, local = false, role = "publisher", text,
+  type = "fire" } = {}) {
+  const bundle = { event_id: `invented:${id}`, signal_kind: type, where: `${LONG} ${id}`, when: "2032-01-02",
     raw_signal_dump: raw ?? { source_product: product, acquisition_provenance: { source_product: product,
       acquired_at: TEMPLATES[product]?.context.acquired_at } }, related_signals: related }
-  const draft = { id, type: "fire", event_id: bundle.event_id, status: "pending", created_at: "2032-01-01T00:00:00Z",
+  const draft = { id, type, event_id: bundle.event_id, status: "pending", created_at: "2032-01-01T00:00:00Z",
     // Long but breakable tweet text: unbroken tokens stay in place/source/description fields.
     text: text ?? `Invented ${id}: saved thermal detections near an invented place. ${"This invented sentence is long, ordinary and breakable. ".repeat(4)}No physical incident claim.`,
     review_context: { source: "Invented source only", two_bot: { bundle } } }
@@ -413,7 +415,7 @@ test("mounted operator media journey with invented API replies", {
   async function scenario(name, setup, run, { width = 1280, transport = null } = {}) {
     assert.ok(Date.now() < deadline, "journey time budget exhausted")
     const api = { name, drafts: setup.drafts, selected: setup.selected, previews: new Map(), views: new Map(), images: new Map(),
-      previewRequests: [], viewReads: new Map(), imageReads: 0, injected: [] }
+      previewRequests: [], viewReads: new Map(), imageReads: 0, injected: [], reportOpens: [] }
     const context = await browser.newContext({ viewport: { width, height: 900 }, serviceWorkers: "block", acceptDownloads: false, permissions: [] })
     const page = await context.newPage(); page.setDefaultTimeout(10000)
     const failures = [], consoles = []
@@ -430,6 +432,14 @@ test("mounted operator media journey with invented API replies", {
       if (url.origin !== origin) { evidence.denied.push({ name, url: url.origin }); return route.abort("blockedbyclient") }
       if (!url.pathname.startsWith("/api/")) return route.continue()
       try {
+        if (api.reports && url.pathname === "/api/reports") {
+          if (request.method() === "GET") return await json(route, 200, { reports: api.reports })
+          assert.equal(request.method(), "POST")
+          const command = request.postDataJSON()
+          assert.equal(command.action, "open_report_evidence")
+          api.reportOpens.push(command)
+          return await json(route, 202, { status: "pending", receipt: { command_id: command.command_id } })
+        }
         if (request.method() === "POST" && url.pathname === "/api/graphic_preview") {
           // A preview build, not a state mutation; replies are invented here.
           assert.ok(++evidence.preview_posts <= 80, "bounded preview requests")
@@ -453,6 +463,14 @@ test("mounted operator media journey with invented API replies", {
         }
         if (url.pathname === "/api/drafts" && url.searchParams.toString() === "delivered=1") {
           return await json(route, 200, { delivered: [] })
+        }
+        if (api.reports && url.pathname === "/api/drafts" && url.searchParams.has("commandId")) {
+          const command = api.reportOpens[0]
+          assert.equal(url.searchParams.get("commandId"), command.command_id)
+          const result = api.reportResult ?? null
+          return await json(route, 200, { status: result ? "completed" : "pending", result,
+            receipt: { command_id: command.command_id }, recoverable_command: command,
+            submission_reference: { original_action: command.action, request_sha256: await commandRequestSHA(command) } })
         }
         if (url.pathname === "/api/editor-media") {
           const draftId = url.searchParams.get("draftId"), wanted = url.searchParams.get("proposal")
@@ -505,7 +523,8 @@ test("mounted operator media journey with invented API replies", {
       }
       assert.deepEqual(failures, [])
       evidence.cases.push({ name, width, transport, passed: true, preview_requests: api.previewRequests.length, image_reads: api.imageReads,
-        view_reads: Object.fromEntries(api.viewReads), injected: api.injected, spy_calls: record.calls.map((call) => call.name) })
+        view_reads: Object.fromEntries(api.viewReads), injected: api.injected, report_open_requests: api.reportOpens.length,
+        spy_calls: record.calls.map((call) => call.name) })
     } catch (error) {
       evidence.cases.push({ name, width, transport, passed: false, failure: String(error?.message || error).slice(0, 2000) })
       throw error
@@ -525,6 +544,69 @@ test("mounted operator media journey with invented API replies", {
   const sideEffects = async (journal) => (await journal()).calls.filter((call) => ["draftAct", "submitLocalCommand"].includes(call.name))
 
   try {
+    for (const [width, expired] of [[390, false], [320, false], [390, true]]) {
+      const outcome = expired ? "expired evidence remains readable without reopening" : "same-publisher report survives reload"
+      await t.test(`${outcome} at ${width}px`, () => scenario(expired ? "report-expiry" : "report-recovery", {
+        drafts: [], selected: null,
+        configure: (api) => {
+          api.reports = ["North Point", "Lake Junction", "South Bank", "West Point"].map((place, index) => ({
+            lineage_id: `fixture:report-${index}`, report_sha256: (index + 1).toString(16).repeat(64),
+            source_label: "Invented river office", development_status: "not_opened", episode_reference: null,
+            source_url: "https://example.test/invented-river",
+            ...(expired && index === 3 ? { review_until: "2026-10-11T12:30:00Z" } : {}),
+            expected_policy_sha256: "b".repeat(64), claims: [{ claim_id: "stage", summary: `Gauge at ${place}`,
+              kind: "source_reported_observation", attribution: "Invented river office", original_language: "en",
+              geography: { reported_scope: `Invented River near ${place}` }, holds: ["source_review_pending"] }],
+          }))
+        },
+      }, async ({ page, api }) => {
+        const report = api.reports[3]
+        const picker = page.getByLabel("Retained report")
+        await page.waitForFunction(() => document.getElementById("report-choice")?.options.length === 5)
+        const labels = await picker.locator("option").allTextContents()
+        assert.equal(labels.length, 5)
+        assert.equal(new Set(labels).size, 5)
+        for (let index = 0; index < api.reports.length; index++) {
+          assert.ok(labels[index + 1].startsWith(api.reports[index].claims[0].geography.reported_scope))
+        }
+        await picker.selectOption({ label: labels.at(-1) })
+        assert.equal(await picker.inputValue(), report.lineage_id)
+        await page.getByRole("heading", { name: "Gauge at West Point" }).waitFor()
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+        await page.getByRole("button", { name: "Open evidence" }).press("Enter")
+        await page.getByText("Request accepted. Refresh to see the evidence-review item.").waitFor()
+        await page.reload()
+        await page.getByText("Previous evidence request restored. Refresh to check its result.").waitFor()
+        assert.equal(await page.getByRole("button", { name: "Awaiting report readback" }).isDisabled(), true)
+        const stored = await page.evaluate(() => JSON.parse(sessionStorage.getItem(sessionStorage.key(0))))
+        assert.deepEqual(Object.keys(stored).sort(), ["action", "command_id", "draftId", "original_action", "request_sha256"])
+        await page.getByRole("button", { name: "Refresh" }).press("Enter")
+        await page.getByText("Accepted. Waiting for evidence review to open.").waitFor()
+        assert.equal(api.reportOpens[0].payload.lineage_id, report.lineage_id)
+        assert.equal(api.reportOpens[0].payload.report_sha256, report.report_sha256)
+        const item = { lineage_id: report.lineage_id, report_sha256: report.report_sha256, item_sha256: "c".repeat(64) }
+        api.reportResult = { status: "applied", command_id: api.reportOpens[0].command_id,
+          actor_subject: "invented-report-editor", report_development: item }
+        api.reports[3] = { ...report, development_status: expired ? "evidence_review_expired" : "evidence_review_required",
+          development: { ...item, current: !expired } }
+        await page.getByRole("button", { name: "Refresh" }).press("Enter")
+        if (expired) {
+          const desk = page.getByRole("region", { name: "Reports needing evidence" })
+          await desk.getByRole("status").getByText(/Recheck the source before opening a current review/).waitFor()
+          assert.equal(await desk.getByRole("button", { name: "Open evidence" }).isDisabled(), true)
+          assert.equal(await desk.getByRole("link", { name: /Invented river office/ }).getAttribute("href"),
+            "https://example.test/invented-river")
+          assert.equal(await desk.locator("time").getAttribute("datetime"), report.review_until)
+          assert.equal(await page.getByText("Evidence review is open for this revision.").count(), 0)
+          assert.equal(await picker.inputValue(), report.lineage_id)
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+        } else {
+          await page.getByText("Evidence review is open for this revision.").waitFor()
+        }
+        assert.equal(api.reportOpens.length, 1)
+        assert.equal(await page.evaluate(() => sessionStorage.length), 0)
+      }, { width }))
+    }
     for (const width of [1280, 390, 320]) {
       await t.test(`complete readable archive is collapsed, keyboard usable and contained at ${width}px`, () => scenario(`ghcn-readable-${width}`, {
         drafts: [{ ...sourceDraft("readable"), type: "all_time_high", review_context: readableDisplayDraft().review_context }, previewA], selected: "readable",
@@ -697,6 +779,73 @@ test("mounted operator media journey with invented API replies", {
       const set = document.querySelector(".graphic-preview fieldset")
       return !!set && set.disabled && [...set.querySelectorAll("input, textarea, button")].every((control) => control.matches(":disabled"))
     })
+
+    const rain = { ...sourceDraft("rainfall", { local: true, type: "nws_lox_gauge_rainfall",
+      raw: { source_product: "invented_nws_fixture" },
+      text: "Invented rainfall: an example gauge logged 8.25 inches in 3 days, a simulated preliminary report shows." }),
+      review_status: "media_review_required" }
+    const rainAlt = "Invented notes: 8.25 inches in three days at the example gauge; preliminary total."
+    for (const width of [390, 320]) {
+      await t.test(`rainfall review opens by keyboard and a revised source holds it at ${width}px`, () =>
+        scenario(`rainfall-review-${width}`, {
+          drafts: [mediaA, rain], selected: "media-a",
+          configure: (api) => {
+            api.views.set("media-a", mediaView(mediaA))
+            const rainfall = mediaView(rain, { source_label: "Invented NWS rainfall source" }, IMAGE, 2)
+            rainfall.packet.synthetic = true
+            rainfall.packet.graphic_binding = { template: "nws_rainfall_gauges" }
+            rainfall.packet.media.alt_text = rainAlt
+            api.views.set("rainfall", rainfall)
+            for (const n of [1, 2]) api.images.set(proposal(n), { status: 200, bytes: IMAGE })
+          },
+        }, async (h) => {
+          await imageShown(h.page).waitFor()
+          const queue = h.queueItem("rainfall")
+          await queue.getByText("Text and graphic status").waitFor()
+          await queue.focus()
+          await h.page.keyboard.press("Enter")
+          await figureTitle(h.page).filter({ hasText: "Invented rainfall test graphic" }).waitFor()
+          const graphic = h.page.getByRole("img", { name: rainAlt, exact: true })
+          await graphic.waitFor()
+          const inlineSrc = await graphic.getAttribute("src")
+          const inlineWidth = (await graphic.boundingBox()).width
+          const fullSize = h.page.getByRole("button", { name: "View full size" })
+          await fullSize.focus()
+          await h.page.keyboard.press("Enter")
+          const dialog = h.page.getByRole("dialog", { name: "Full-size image: Invented rainfall test graphic" })
+          await dialog.waitFor()
+          const enlarged = dialog.getByRole("img", { name: rainAlt, exact: true })
+          await enlarged.waitFor()
+          assert.equal(await enlarged.getAttribute("src"), inlineSrc)
+          assert.ok((await enlarged.boundingBox()).width > inlineWidth)
+          await h.page.keyboard.press("Escape")
+          await dialog.waitFor({ state: "hidden" })
+          assert.equal(await fullSize.evaluate(button => button === document.activeElement), true)
+          await h.page.getByText("Read the full image description").focus()
+          await h.page.keyboard.press("Enter")
+          await h.page.getByText(rainAlt, { exact: true }).waitFor()
+          const focus = await reviewWithKeyboard(h)
+          assert.ok(focus.length > 1 && focus.every((row) => row.visible), JSON.stringify(focus))
+          assert.equal(await attach(h.page).isEnabled(), true)
+          const fits = () => h.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+          assert.equal(await fits(), true, "rainfall review overflows the phone viewport")
+          const ready = join(config.screens, `${width}-rainfall-review.png`)
+          await h.page.screenshot({ path: ready, fullPage: true })
+          evidence.screenshots.push(ready)
+
+          h.api.views.set("rainfall", mediaView(rain, {
+            status: "unavailable", code: "nws_generation_source_changed", packet: null, preparation: null,
+          }))
+          await h.page.getByRole("button", { name: "Refresh graphic status" }).focus()
+          await h.page.keyboard.press("Enter")
+          await h.page.getByText("Refresh the retained NWS rainfall report before reviewing this draft and graphic.").waitFor()
+          assert.equal(await graphic.count(), 0)
+          assert.equal(await fullSize.count(), 0)
+          assert.equal(await h.page.getByRole("button", { name: /Prepare graphic|Attach reviewed graphic|Run fresh checks|Park approval|Publish|Send/ }).count(), 0)
+          assert.equal(await fits(), true, "rainfall hold overflows the phone viewport")
+          assert.deepEqual(await sideEffects(h.journal), [])
+        }, { width }))
+    }
 
     for (const [label, image, expected] of [["bound", { status: 200, bytes: IMAGE }, null],
       ["missing", { status: 404 }, "The retained graphic is unavailable"],

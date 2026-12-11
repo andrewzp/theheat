@@ -71,8 +71,92 @@ def test_request_uses_documented_current_clock_field_without_redirects(capture):
     url, options = capture["calls"][0]
     fields = parse_qs(urlsplit(url).query)["outFields"][0].split(",")
     assert "ModifiedOnDateTime_dt" in fields and "ModifiedOnDateTime" not in fields
+    assert "TotalIncidentPersonnel" in fields
     assert options["allow_redirects"] is False
     assert len(capture["calls"]) == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("changed", [{"TotalIncidentPersonnel": 900}, {"ActiveFireCandidate": 0}])
+def test_conflicting_incident_rows_are_held_before_drafting(capture, reverse, changed):
+    rows = [record(TotalIncidentPersonnel=670), record(**changed),
+            record(UniqueFireIdentifier="2026-OR-EXAMPLE-002", TotalIncidentPersonnel=800)]
+    capture["payload"]["features"] = rows[::-1] if reverse else rows
+    metrics = {}
+    with freeze_time(NOW):
+        [other] = source.fetch_active_fire_perimeters(strict=True, metrics_out=metrics)
+    assert other.complex_id == "2026-OR-EXAMPLE-002"
+    assert metrics["held_rows"] == 1
+    assert metrics["row_holds"]["conflicting_incident_rows"] == 1
+
+
+@pytest.mark.parametrize("count", [None, 499, True, "670", 670.5, 2**31])
+def test_unqualified_staffing_leaves_qualified_size_usable(capture, count):
+    capture["payload"]["features"] = [record(TotalIncidentPersonnel=count)]
+    [incident] = acquire(capture)
+    bundle = build_fire_footprint_bundle(incident)
+    assert source.report_personnel_fact(bundle, now=NOW) is None
+    assert audit_story_bundle(bundle).prompt_ready
+
+
+def test_identical_incident_rows_collapse_without_losing_qualified_context(capture):
+    row = record(TotalIncidentPersonnel=670)
+    capture["payload"]["features"] = [row, deepcopy(row)]
+    [incident] = acquire(capture)
+    assert source.report_personnel_fact(build_fire_footprint_bundle(incident), now=NOW)["value"] == 670
+
+
+def test_older_capture_keeps_size_without_granting_staffing(capture):
+    capture["payload"]["features"] = [record(TotalIncidentPersonnel=670)]
+    [incident] = acquire(capture)
+    incident.evidence["source_url"] = source._PREVIOUS_REPORT_URL
+    bundle = build_fire_footprint_bundle(incident)
+    assert audit_story_bundle(bundle).prompt_ready
+    assert source.report_personnel_fact(bundle, now=NOW) is None
+
+
+def test_staffing_must_keep_its_record_binding_and_measurement_clock(capture):
+    capture["payload"]["features"] = [record(TotalIncidentPersonnel=670)]
+    [incident] = acquire(capture)
+    bundle = build_fire_footprint_bundle(incident)
+    fact = source.report_personnel_fact(bundle, now=NOW)
+    assert fact["as_of"] == MODIFIED.isoformat().replace("+00:00", "Z")
+    assert source.report_personnel_fact(bundle, now=NOW + timedelta(days=5)) is None
+    assert source.report_personnel_fact(bundle, now=NOW - timedelta(minutes=1)) is None
+    bundle.human_impact = [json.loads(json.dumps(fact))]
+    assert audit_story_bundle(bundle).prompt_ready
+    bundle.human_impact[0]["value"] = 900
+    assert not audit_story_bundle(bundle).prompt_ready
+
+
+def test_generic_cached_staffing_cannot_bypass_the_report_binding(capture):
+    [incident] = acquire(capture)
+    bundle = build_fire_footprint_bundle(incident)
+    bundle.human_impact = [{
+        "claim": "900 personnel assigned", "value": 900, "source_name": "NIFC",
+        "url": source.NIFC_QUERY_URL, "as_of": MODIFIED.isoformat(),
+    }]
+    assert not audit_story_bundle(bundle).prompt_ready
+
+
+@pytest.mark.parametrize("value", ["670", 670], ids=["invalid", "unattached"])
+def test_raw_staffing_does_not_leak_to_provider_requests_or_license_copy(capture, value):
+    from src.two_bot import critic, fact_check, writer
+    from src.two_bot.types import MemorySlice
+
+    capture["payload"]["features"] = [record(TotalIncidentPersonnel=value)]
+    [incident] = acquire(capture)
+    bundle = build_fire_footprint_bundle(incident)
+    prompts = [
+        writer.build_writer_user_prompt(bundle, MemorySlice()),
+        fact_check.prepare_request(COPY, bundle, verification_date=NOW.date())["contents"],
+        critic.prepare_request(COPY, bundle, [], [])["contents"],
+        critic.prepare_request(COPY, bundle, [], [], candidate_drafts=[COPY])["contents"],
+    ]
+    assert '"TotalIncidentPersonnel":' not in "\n".join(prompts)
+    assert bundle.raw_signal_dump["evidence"]["source_record"]["TotalIncidentPersonnel"] == value
+    rejected = fact_check.local_rejection("Oregon's Juniper Fire had 670 personnel assigned, NIFC reported.", [], bundle, {})
+    assert rejected is not None and any("nifc_staffing" in check for check in rejected.failures)
 
 
 @pytest.mark.parametrize("payload", [{"error": {"code": 400, "message": "Invented invalid field"}}, {}])
@@ -178,6 +262,60 @@ def test_direct_report_policy_stays_manual_even_with_high_copy_scores():
     assert policy.recommended_delay_minutes is None
 
 
+@pytest.mark.parametrize("own_count", [10, 620])
+def test_a_below_floor_same_name_report_cannot_lend_staffing(monkeypatch, fresh_state, capture, own_count):
+    from src.data import newsworthiness
+    from src.editorial.newsworthiness import attach_human_impact
+
+    other = record(UniqueFireIdentifier="2026-OR-EXAMPLE-002", IrwinID="{invented-incident-2}",
+                   IncidentSize=22000, TotalIncidentPersonnel=700)
+    capture["payload"]["features"] = [record(TotalIncidentPersonnel=own_count), other]
+
+    def fetch_news(url, **_kwargs):
+        reply = requests.Response()
+        reply.status_code, reply.url = 200, url
+        reply._content = json.dumps({"features": [other]}).encode()
+        return reply
+
+    monkeypatch.setattr(newsworthiness, "fetch_with_retry", fetch_news)
+    with freeze_time(NOW, tick=True):
+        fresh_state["news_events"] = newsworthiness._fetch_nifc_events(NOW)
+        assert [item["value"] for item in fresh_state["news_events"][0]["impact"]] == [700, 22000]
+        nifc.run_fire_footprint(fresh_state, {"id": "invented-same-name-floor", "sources": []})
+        [candidate] = fresh_state["_triage_queue"]
+        assert attach_human_impact([candidate], fresh_state["news_events"]) == int(own_count == 620)
+    retained = candidate.bundle.raw_signal_dump["evidence"]["source_record"]
+    assert retained["UniqueFireIdentifier"] == "2026-OR-EXAMPLE-001"
+    assert [impact["value"] for impact in candidate.bundle.human_impact] == ([620] if own_count == 620 else [])
+    assert len(capture["calls"]) == 1
+
+
+def test_todays_generic_news_cannot_rescue_an_older_incident_crossing(monkeypatch, fresh_state, capture):
+    from dataclasses import replace
+
+    source_date = NOW - timedelta(days=4)
+    capture["payload"]["features"] = [record(
+        FireDiscoveryDateTime=int((source_date - timedelta(days=1)).timestamp() * 1000),
+        ModifiedOnDateTime_dt=int(source_date.timestamp() * 1000),
+    )]
+    day = NOW.date().isoformat()
+    fresh_state["news_events"] = [{
+        "kind": "fire", "place": {"country": "US", "admin1": "OR", "name": "Juniper Fire"},
+        "window_start": day, "window_end": day, "confidence": "verified",
+        "impact": [{"claim": "700 personnel assigned", "value": 700, "source_name": "Invented",
+                    "url": "https://example.test/news-report", "as_of": day}],
+    }]
+    for flag in ("THEHEAT_NEWSWORTHINESS_ENABLED", "THEHEAT_NEWS_BOOST_ENABLED"):
+        monkeypatch.setenv(flag, "1")
+    score = nifc.score_fire_footprint(hectares=800000 / 2.47105, tier=2, region="OR", has_name=True)
+    monkeypatch.setattr(nifc, "score_fire_footprint", lambda **_kw: replace(score, total=71, threshold=72))
+    with freeze_time(NOW, tick=True):
+        [incident] = acquire(capture)
+        assert build_fire_footprint_bundle(incident).when == source_date.date().isoformat()
+        nifc.run_fire_footprint(fresh_state, {"id": "invented-qualified-older-incident", "sources": []})
+    assert not fresh_state.get("_triage_queue")
+
+
 @pytest.mark.parametrize("change", ["historical_context", "country"])
 def test_changed_source_owned_context_stops_before_queue_and_paid_writer(monkeypatch, world, capture, change):
     transport, state, run, calls, _ = world
@@ -214,12 +352,19 @@ def test_changed_source_owned_context_stops_before_queue_and_paid_writer(monkeyp
 
 
 @pytest.mark.parametrize("scheduled", [False, True], ids=["operator-manual-draft", "ordinary-automatic-hold"])
-def test_real_runner_admission_checks_and_save_keep_manual_only_policy(monkeypatch, world, capture, scheduled):
+@pytest.mark.parametrize("staffing", [False, True], ids=["size-only", "same-row-staffing"])
+def test_real_runner_admission_checks_and_save_keep_manual_only_policy(monkeypatch, world, capture, scheduled, staffing):
     transport, state, run, calls, _ = world
     monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
     monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule" if scheduled else "workflow_dispatch")
     run.update(mode="alerts", id="invented-nifc-report-run")
-    stages = stage_fakes(calls, copy=COPY)
+    copy = COPY
+    if staffing:
+        capture["payload"]["features"] = [record(TotalIncidentPersonnel=670)]
+        monkeypatch.setenv("THEHEAT_NEWSWORTHINESS_ENABLED", "1")
+        monkeypatch.setenv("THEHEAT_NEWS_ENRICH_ENABLED", "1")
+        copy = "NIFC listed 670 personnel assigned to Oregon's Juniper Fire in its November 14 update."
+    stages = stage_fakes(calls, copy=copy)
     monkeypatch.setattr(pipeline.writer, "write_tweet", stages[0])
     monkeypatch.setattr(safety, "check_llm", stages[1])
     monkeypatch.setattr(pipeline.fact_check, "fact_check", stages[2])
@@ -235,11 +380,18 @@ def test_real_runner_admission_checks_and_save_keep_manual_only_policy(monkeypat
     else:
         assert calls == ["writer", "safety", "fact_check", "critic"]
         draft, = state["drafts"]
-        assert draft["text"] == COPY
+        assert draft["text"] == copy
         assert draft["status"] == "pending" and draft["approval_mode"] == "manual"
         assert not draft.get("approval_binding") and not draft.get("auto_publish_at")
         assert draft["review_binding"]["kind"] == "model"
         assert draft["review_context"]["two_bot"]["bundle"]["when"] == MODIFIED.date().isoformat()
+        impact = draft["review_context"]["two_bot"].get("human_impact") or []
+        if staffing:
+            [fact] = impact
+            assert fact["value"] == 670
+            assert fact["as_of"] == MODIFIED.isoformat().replace("+00:00", "Z")
+        else:
+            assert not impact
         saved = deepcopy(state)
         with freeze_time(NOW, tick=True):
             nifc.run_fire_footprint(state, run)

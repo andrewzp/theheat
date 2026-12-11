@@ -101,9 +101,14 @@ def record_from_files(files: Any) -> dict | None:
     if not isinstance(files, dict) or ROUTE_FILENAME not in files:
         return None
     meta = files[ROUTE_FILENAME]
-    if not isinstance(meta, dict) or meta.get("truncated"):
+    if (not isinstance(meta, dict) or meta.get("truncated", False) is not False
+            or meta.get("filename", ROUTE_FILENAME) != ROUTE_FILENAME):
         raise RouteRefused("gist_write_route_unreadable")
-    return decode_record(meta.get("content"))
+    content = meta.get("content")
+    if "size" in meta and (type(meta["size"]) is not int or not isinstance(content, str)
+                           or len(content.encode("utf-8", "surrogatepass")) != meta["size"]):
+        raise RouteRefused("gist_write_route_unreadable")
+    return decode_record(content)
 
 
 def serialized_writer_marker(env: Mapping[str, str] | None = None) -> str | None:

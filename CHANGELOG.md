@@ -1,3 +1,11 @@
+## 0.9.109.202 — 2026-12-10
+
+- Give the rainfall writer a source-checked example that fits the automatic character limit, including its citation.
+- Check source expiry and publication spacing before spending the writer slot. Count verified older X receipts toward the daily cap and keep uncertain attempts in reconciliation.
+- Connect observed data from more regional sources to the existing evidence and review workflow. Preserve partial source coverage and report what still needs verification.
+- Bind temperature graphics and descriptions to current evidence. Keep previously attempted image deliveries available for receipt reconciliation.
+- Verify collector activity before clearing liveness incidents. Keep partial command listings and unsupported model prices visible in the dashboard.
+
 ## 0.9.109.201 — 2026-12-03
 
 - Open a manual draft for a qualifying NOAA monthly ocean-temperature record. Bind the chart, text and required review to the exact source table.

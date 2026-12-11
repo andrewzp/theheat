@@ -91,14 +91,17 @@ class CandidateBudget:
         enabled = triage_enabled(environ)
         env = os.environ if environ is None else environ
         bounded_report = env.get("THEHEAT_GPM_OBSERVED_REPORT") == "1"
+        bounded_nws = env.get("THEHEAT_NWS_COMPLETED_RAINFALL") == "1" and operation == "alerts"
         limit: int | None = None
-        if enabled or bounded_report:
+        if enabled or bounded_report or bounded_nws:
             try:
                 limit = configured_max_candidates(environ)
             except CandidateBudgetConfigError as exc:
                 return cls(operation, 0, refusal=exc.code)
             if bounded_report and limit != 1:
                 return cls(operation, 0, refusal="rainfall_report_one_candidate_required")
+            if bounded_nws and limit != 1:
+                return cls(operation, 0, refusal="nws_completed_rainfall_one_candidate_required")
         if operation == "leaderboard":
             limit = LEADERBOARD_MAX_CANDIDATES if limit is None else min(limit, LEADERBOARD_MAX_CANDIDATES)
         return cls(operation, limit)
@@ -135,10 +138,15 @@ class CandidateBudget:
         self._joins[key] = open_attempt_join(key)
         return True
 
-    def settle(self, key: str, *, writer_started: bool) -> None:
-        """A started (or unproven) attempt keeps its slot; a proven pre-writer refusal returns it."""
+    def settle(self, key: str, *, writer_started: bool) -> bool:
+        """Settle the slot and return whether to count a writer attempt.
+
+        Any provider dispatch keeps the slot. Only a writer dispatch can
+        correct a report that says the writer did not start.
+        """
         if self._keys.get(key) != "reserved":
             raise ValueError("candidate_budget_unreserved")
+        spent = writer_started
         joined = self._joins.pop(key, None)
         if joined is not None:
             from src.two_bot.call_inventory import close_attempt_join
@@ -147,13 +155,15 @@ class CandidateBudget:
             self.joined_requests += dispatched
             # A dispatched request (returned, malformed, timed out or unknown)
             # can never be refunded, whatever the pipeline report says.
-            writer_started = writer_started or dispatched > 0
-        if writer_started:
+            spent = spent or dispatched > 0
+            writer_started = writer_started or joined[0].writer_dispatched
+        if spent:
             self._keys[key] = "attempted"
-            return
-        self._keys[key] = "refused_before_writer"
-        self.attempts -= 1
-        self.refused_before_writer += 1
+        else:
+            self._keys[key] = "refused_before_writer"
+            self.attempts -= 1
+            self.refused_before_writer += 1
+        return writer_started
 
     def hold(self, count: int = 1) -> None:
         self.held += count

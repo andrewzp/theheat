@@ -3,7 +3,7 @@ import { readOperatorClaimReferences } from "./operator-claim-references.js"
 import { validGistMedia } from "./gist-media.js"
 
 // A storage boundary, not a source validator. Never repair or rehash evidence.
-const MAX_BYTES = 8 * 1024 * 1024
+export const GIST_EDIT_MAX_BYTES = 8 * 1024 * 1024
 const MAX_NODES = 1000000
 const MAX_DEPTH = 64
 const own = (value, key) => Object.hasOwn(value, key)
@@ -17,7 +17,7 @@ const fail = (code = "state_evidence_preservation") => {
 
 export function parseGistDocument(raw) {
   if (typeof raw !== "string") fail()
-  if (Buffer.byteLength(raw, "utf8") > MAX_BYTES) fail("state_evidence_limit")
+  assertGistEditByteLimit(Buffer.byteLength(raw, "utf8"))
   let position = 0, count = 0
   const whitespace = () => { while (/[\x20\t\r\n]/.test(raw[position] || "x")) position++ }
   function stringToken() {
@@ -84,6 +84,10 @@ export function parseGistDocument(raw) {
   whitespace()
   if (position !== raw.length || !object(root.value)) fail()
   return root
+}
+
+export function assertGistEditByteLimit(bytes) {
+  if (bytes > GIST_EDIT_MAX_BYTES) fail("state_evidence_limit")
 }
 
 function field(node, key) { return node?.children instanceof Map ? node.children.get(key) : undefined }
@@ -305,6 +309,6 @@ export function stringifyGistDocument(state, document) {
       JSON.stringify(key) + ":" + encode(item, field(node, key), depth + 1, history, key)).join(",") + "}"
   }
   const raw = encode(state, document, 0)
-  if (Buffer.byteLength(raw, "utf8") > MAX_BYTES) fail("state_evidence_limit")
+  assertGistEditByteLimit(Buffer.byteLength(raw, "utf8"))
   return raw
 }

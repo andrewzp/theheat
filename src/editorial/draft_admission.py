@@ -19,9 +19,9 @@ from src.data.places import draft_place_id, event_identity, legacy_publication_s
 from src.editorial.approval import ApprovalPolicy, recommend_approval_policy
 from src.editorial.newsworthiness import detect_impact_citation
 from src.editorial.policy import valid_policy
-from src.editorial.revisions import admit_writer_observation, initialize_revision
+from src.editorial.revisions import admit_writer_observation, has_pending_delivery_evidence, initialize_revision
 from src.orchestrator.caps import CITY_COOLDOWN_DAYS, ELITE_COPY_SCORE
-from src.orchestrator.dedup import _posted_city_within_days, _same_day_already_posted, _same_day_pending_collision
+from src.orchestrator.dedup import _posted_city_within_days, _same_day_already_posted, _same_day_pending_matches
 
 
 @dataclass(frozen=True)
@@ -137,8 +137,13 @@ def plan_draft_admission(state: Mapping[str, Any], *, text: str, tweet_type: str
     if city and tweet_date:
         if _same_day_already_posted(drafts, city, tweet_date, place_id=place_id, resolved_place_ids=place_facts.draft_place_ids):
             return refusal("same_day_posted", f"Already posted for {city} on {tweet_date}", city)
-        collision = _same_day_pending_collision(drafts, city, tweet_date, place_id=place_id, resolved_place_ids=place_facts.draft_place_ids)
-        if collision:
+        collisions = list(_same_day_pending_matches(
+            drafts, city, tweet_date, place_id=place_id, resolved_place_ids=place_facts.draft_place_ids,
+        ))
+        if any(has_pending_delivery_evidence(other, state) for _, other in collisions):
+            return refusal("pending_delivery_unresolved", "Existing draft has possible X delivery", city)
+        if collisions:
+            collision = collisions[0]
             _, other = collision
             old, new = (other.get("score") or {}).get("total", 0), (score or {}).get("total", 0)
             if new <= old:

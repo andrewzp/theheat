@@ -403,7 +403,7 @@ def build_memory_slice(state: BotState, bundle: StoryBundle, *, now: datetime | 
 
     same_country_rows = []
     for row in memory.get("shipped_tweets", []):
-        if not isinstance(row, dict) or country_key(row.get("country", "")) != country:
+        if not country or not isinstance(row, dict) or country_key(row.get("country", "")) != country:
             continue
         if fire_bound and not episode_context.published_reference(row):
             continue

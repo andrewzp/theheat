@@ -21,7 +21,7 @@ def _profiles():
         return json.load(reader)
 
 
-def matches_delivered_descriptor(saved, rebuilt):
+def matches_delivered_descriptor(saved, rebuilt, *, required_profile=None):
     """Compare *all* the rebuilt evidence, pixels and text against the exact recipe.
 
     The caller already selected a receipt-bound revision and rebuilt locally.
@@ -29,7 +29,7 @@ def matches_delivered_descriptor(saved, rebuilt):
     for review, attachment, approval or sending.
     """
     identity = fingerprint(saved)
-    if identity == fingerprint(rebuilt):
+    if required_profile is None and identity == fingerprint(rebuilt):
         return True
     kind = rebuilt["kind"]
     if kind == "gist_temperature_comparator_v1":
@@ -37,8 +37,10 @@ def matches_delivered_descriptor(saved, rebuilt):
     profiles = _profiles()
     current = profiles["current"]
     for profile in profiles["profiles"]:
-        if kind not in profile["kinds"]:
+        if kind not in profile["kinds"] or (required_profile is not None and profile["commit"] != required_profile):
             continue
+        if kind == "gist_c3s_daily_record_v1" and required_profile is None and profile["commit"] == "a383da24":
+            continue  # The first C3S renderer has a different image and description.
         expected = deepcopy(rebuilt)
         allow = profile["files"]
         if kind == "gist_nwps_forecast_v1":

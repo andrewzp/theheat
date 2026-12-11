@@ -125,7 +125,6 @@ def test_sender_and_due_paths_hold_before_state_write_or_platform(monkeypatch, h
         monkeypatch.setattr(posting, name, callbacks[name])
     write = Mock(side_effect=AssertionError('No state write'))
     monkeypatch.setattr(posting.state, 'write_state', write)
-    monkeypatch.setattr(posting.state, 'check_daily_cap', lambda s: True)
     if mode == 'manual_route':
         monkeypatch.setenv('TWEET_TEXT', draft['text'])
         monkeypatch.setenv('DRAFT_ID', draft['id'])

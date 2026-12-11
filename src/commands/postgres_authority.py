@@ -211,6 +211,11 @@ class PostgresCommandAuthority:
                 raise CommandError("forbidden", "Operator authorization is unavailable")
             authorize(current, "stage_media_proposal")
             actor = Principal(principal.subject, current.role, principal.authentication_context)
+            from src.media.evidence_graphic import HKO_COMPARISON_TEMPLATE
+            from src.media.hko_autumn_graphic import TEMPLATE as HKO_CHART
+            spec = request["graphic_spec"]
+            if isinstance(spec, dict) and spec.get("template") in {HKO_CHART, HKO_COMPARISON_TEMPLATE}:
+                raise CommandError("hko_native_media_required", "Prepare this report graphic through the native editor")
             result = postgres_media.stage(c, draft_id, request, assets=assets, principal=actor,
                 state=state, authority_version=version, policy=current_editorial_policy(),
                 now=clock, environment=self.environment)
@@ -437,9 +442,9 @@ class PostgresCommandAuthority:
         self.report_configuration = load_configuration
         reports.configuration(self)
 
-    def report_projection(self, *, now: datetime) -> dict:
+    def report_projection(self, *, now: datetime | None = None) -> dict:
         from src.commands import postgres_report_development as reports
-        return reports.projection(self, now=_clock(now))
+        return reports.projection(self, now=_clock(now), clock_now=lambda: _clock(now))
 
     def initialize_synchronous_checks(self, *, now: datetime) -> None:
         from src.commands import postgres_sync_checks as sync
@@ -473,10 +478,20 @@ class PostgresCommandAuthority:
         return dict(allowance_id=identity, allowance_sha256=identity)
 
     def retain_generation_input(self, value: dict) -> dict:
+        from src.commands.fews_seasonal_generation import SOURCE_KEY as FEWS_SOURCE
+        from src.commands.hko_autumn_generation import SOURCE_KEY as HKO_SOURCE
+        from src.commands.hko_comparison_generation import SOURCE_KEY as HKO_COMPARISON_SOURCE
+        from src.commands.hko_daily_generation import SOURCE_KEY as HKO_DAILY_SOURCE
+        from src.commands.hko_thunder_generation import SOURCE_KEY as HKO_THUNDER_SOURCE
         from src.commands import postgres_sourced_generation as generation
+        from src.commands.nws_rainfall_generation import SOURCE_KEY as NWS_KEY
         value = p._decode(p._canonical(value))
         generation.document(value)
         generation.refuse(value["schema_version"] == 1, "ghcn_server_enrollment_required")
+        generation.refuse(value["source_key"] != NWS_KEY, "nws_server_enrollment_required")
+        generation.refuse(value["source_key"] not in (HKO_SOURCE, HKO_DAILY_SOURCE, HKO_COMPARISON_SOURCE, HKO_THUNDER_SOURCE),
+                          "hko_server_enrollment_required")
+        generation.refuse(value["source_key"] != FEWS_SOURCE, "fews_server_enrollment_required")
         identity = p._sha(p._canonical(value))
         with self.projections._connection(writing=True) as c:
             self._validate(c)
@@ -877,6 +892,7 @@ class PostgresCommandAuthority:
                     report_transition = None
                     coverage_outcome = None
                     source_transition = None
+                    retained_report_review_window = None
                     try:
                         if actor is None:
                             raise CommandError("forbidden", "Operator authorization was revoked before execution")
@@ -907,7 +923,7 @@ class PostgresCommandAuthority:
                             from src.commands.reducer import Reduction
                             with c.transaction(), reports.expected_domain_failures():
                                 report_transition = reports.prepare(self, c, state, command, actor,
-                                    now=clock, editorial_policy=editorial_policy)
+                                    now=clock, editorial_policy=editorial_policy, clock_now=lambda: _clock(now))
                             reduction = Reduction(state, (), ())
                         elif command.action in EDITOR_MEDIA_ACTIONS:
                             from src.commands import postgres_editor_media as editor_domain
@@ -950,6 +966,25 @@ class PostgresCommandAuthority:
                                 clock = candidate_transition.completed_at
                         elif command.action in MEDIA_ACTIONS:
                             from src.commands.postgres_delivery import description_profiles
+                            from src.commands.fews_seasonal_generation import review_target as fews_review_target
+                            from src.commands.hko_autumn_generation import review_target as hko_review_target
+                            from src.commands.hko_comparison_generation import review_target as hko_comparison_review_target
+                            from src.commands.hko_daily_generation import review_target as hko_daily_review_target
+                            from src.commands.hko_thunder_generation import review_target as hko_thunder_review_target
+                            if command.action != "remove_media_revision":
+                                if any(isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
+                                       and (hko_daily_review_target(d) or hko_thunder_review_target(d))
+                                       for d in state["drafts"]):
+                                    raise CommandError("hko_daily_native_media_unavailable", "Only the checked text is available for this record")
+                                hko_media = any(isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
+                                                and (hko_review_target(d) or hko_comparison_review_target(d))
+                                                for d in state["drafts"])
+                                if hko_media and not hasattr(self, "editor_media_configuration"):
+                                    raise CommandError("hko_native_media_required", "The current native report graphic is required")
+                                if not hasattr(self, "editor_media_configuration") and any(
+                                        isinstance(d, dict) and d.get("id") == command.targets[0].draft_id
+                                        and fews_review_target(d) for d in state["drafts"]):
+                                    raise CommandError("fews_native_media_required", "The qualified native rank map is required")
                             if hasattr(self, "editor_media_configuration") and command.action != "remove_media_revision":
                                 from src.commands import postgres_editor_media as editor_domain
                                 draft, current_media = editor_domain.command_inputs(self, c, state, command, actor, editorial_policy, clock,
@@ -962,6 +997,23 @@ class PostgresCommandAuthority:
                             reduction = media_transition.reduction
                         else:
                             reduction = reduce_command(state, command, actor, now=clock, policy=policy, editorial_policy=editorial_policy)
+                            if command.action in {"record_review", "approve_revision", "schedule_revision"}:
+                                from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
+                                draft = next(d for d in state["drafts"]
+                                             if isinstance(d, dict) and d.get("id") == command.targets[0].draft_id)
+                                from src.commands import hko_daily_generation as warm_low
+                                from src.commands import hko_comparison_generation as comparison
+                                from src.commands import hko_thunder_generation as thunder
+                                reviewer = next((module for module in (comparison, warm_low, thunder, fews, hko)
+                                                 if module.review_target(draft)), None)
+                                if reviewer is not None:
+                                    expiry = "hko_report_review_expired" if reviewer is hko else reviewer.EXPIRY
+                                    source_deadline = reviewer.verify_draft_review(self, c, draft, now=clock)
+                                    deadline = min(source_deadline, utc_datetime(command.expires_at))
+                                    finished = _clock(now)
+                                    reviewer.refuse(clock <= finished < deadline, expiry)
+                                    retained_report_review_window = deadline, expiry
+                                    clock = finished
                         # GHCN prepare computed these IDs after exact replay and
                         # locked target ownership checks. Payload/command targets
                         # and reused source outcomes cannot grant this exception.
@@ -1015,7 +1067,12 @@ class PostgresCommandAuthority:
                     media_final_window = None
                     if result["status"] in {"applied", "unchanged"} and command.action in MEDIA_ACTIONS | EDITOR_MEDIA_ACTIONS and command.action != "remove_media_revision":
                         original_draft = next(d for d in state["drafts"] if d.get("id") == command.targets[0].draft_id)
-                        if original_draft.get("type") == "severe_weather":
+                        from src.commands.hko_autumn_generation import review_target as hko_review_target
+                        from src.commands.hko_comparison_generation import review_target as hko_comparison_target
+                        from src.commands.fews_seasonal_generation import review_target as fews_review_target
+                        if (original_draft.get("type") in {"severe_weather", "nws_lox_gauge_rainfall"}
+                                or hko_review_target(original_draft) or hko_comparison_target(original_draft)
+                                or fews_review_target(original_draft)):
                             from src.commands import postgres_editor_media as editor_domain
                             finished = _clock(now)
                             editor_domain.refuse(finished >= clock, "media_completion_clock_regressed")
@@ -1026,8 +1083,9 @@ class PostgresCommandAuthority:
                             _, current_media = editor_domain.command_inputs(self, c, state, command, current_actor, current_editorial_policy(), finished)
                             deadline = min(utc_datetime(command.expires_at),
                                 utc_datetime(current_media["source"]["source_useful_until"]),
-                                utc_datetime(current_media["source"]["provenance_useful_until"]),
-                                utc_datetime(current_media["spec"]["evidence"]["useful_until"]))
+                                utc_datetime(current_media["source"]["provenance_useful_until"]))
+                            if original_draft.get("type") == "severe_weather":
+                                deadline = min(deadline, utc_datetime(current_media["spec"]["evidence"]["useful_until"]))
                             check_date = None
                             if command.action in {"request_revision_checks", "approve_media_revision"}:
                                 refs = result["revision_checks"] if command.action == "request_revision_checks" else result["media_approval"]
@@ -1134,6 +1192,13 @@ class PostgresCommandAuthority:
                         deadline, check_date = candidate_transition.final_window
                         admission.refuse(ended >= clock, "candidate_completion_clock_regressed")
                         admission.refuse(ended < deadline and utc_text(ended)[:10] == check_date, "candidate_completion_expired")
+                    if retained_report_review_window is not None and result["status"] in {"applied", "unchanged"}:
+                        # A late expiry must unwind the result, state and terminal event together.
+                        from src.two_bot.sourced_generation import refuse as generation_refuse
+
+                        ended = _clock(now)
+                        deadline, expiry = retained_report_review_window
+                        generation_refuse(clock <= ended < deadline, expiry)
         return result
 
     def configure_editor_media(self, *, rasterizer, scratch, dependency_manifest):
@@ -1384,6 +1449,12 @@ class PostgresCommandAuthority:
                     at=max(at,utc_datetime(clock()))
                 command, value, identity = admission.runner_context(authority, c, command_id, resolve_principal,
                     version=version, state=state, policy=current_editorial_policy(), now=at, resolved=resolved)
+                from src.commands import postgres_sourced_generation as generation
+                if expiry := generation.retained_report_expiry(kind=value["bundle"].get("signal_kind")):
+                    fresh = utc_datetime(clock())
+                    admission.refuse(at <= fresh < utc_datetime(command.expires_at),
+                        expiry)
+                    at = fresh
                 if operation == "context":
                     return command, value, identity, state, admission.owner_for(command, c=c)
                 if operation == "lease":
@@ -1403,7 +1474,8 @@ class PostgresCommandAuthority:
                     check_reservation(c, value, payload["stage"], p._sha(request), payload.get("reservation"), environment=authority.environment)
                 if operation in {"begin", "complete", "status"}:
                     admission.refuse(payload["owner"] == admission.owner_for(command, c=c), "check_owner_mismatch")
-                    return postgres_checks.apply(c, operation, payload, now=utc_text(at), environment=authority.environment, request=request, receipt=receipt, resolved=resolved)
+                    return postgres_checks.apply(c, operation, payload, now=utc_text(at), environment=authority.environment,
+                        request=request, receipt=receipt, resolved=resolved, scoped_candidate=True)
                 if operation in {"read", "observe"}:
                     return postgres_check_observations.apply(c, operation, payload, now=utc_text(at), environment=authority.environment, raw=raw)
                 reader = postgres_check_observations.read_response if operation == "response" else postgres_check_observations.read_request

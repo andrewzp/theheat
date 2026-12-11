@@ -222,6 +222,47 @@ def test_real_verification_error_is_not_hidden_as_intentional_budget_limit(monke
     assert run["sources"][0].get("error_class") != "verification_budget"
 
 
+@pytest.mark.parametrize(
+    "reply,expected_status,expected_outcome",
+    [
+        ("[null, {}, 17, {\"kind\": []}]", "degraded", "malformed"),
+        ("[]", "success", "returned"),
+        ("[null, {\"kind\": \"sports\"}]", "success", "returned"),
+    ],
+)
+def test_runner_distinguishes_unusable_search_items_from_an_empty_result(
+    monkeypatch, capsys, reply, expected_status, expected_outcome,
+):
+    from src.two_bot.trial_budget import provider_call
+
+    monkeypatch.setenv("THEHEAT_NEWSWORTHINESS_ENABLED", "1")
+    structured = _event(confidence="structured", retrieved_via="feed:nifc")
+    monkeypatch.setattr(news, "_fetch_nifc_events", lambda _: [structured])
+    send = Mock(return_value=reply)
+    monkeypatch.setattr(news, "_call_grounded_search", lambda _: provider_call(
+        "newsworthiness_search", "google", {"model": "invented", "contents": "Private fixture"}, send,
+    ))
+    fetch, verify = fixtures(monkeypatch)
+    state = _fresh_state()
+    run = {"id": "fixture", "sources": []}
+
+    run_newsworthiness(state, run)
+
+    assert run["sources"][0]["status"] == expected_status
+    [cost] = run["operation_costs"]
+    search = cost["allowances"][0]["stages"]["newsworthiness_search"]
+    assert cost["spend_class"] == "discovery" and cost["requests"]["total"] == 1
+    assert search["physical_attempts"] == 1 and search["remaining"] == 0
+    assert search["outcomes"][expected_outcome] == 1
+    assert send.call_count == 1 and fetch.call_count == verify.call_count == 0
+    assert [row["retrieved_via"] for row in state["news_events"]] == ["feed:nifc"]
+    public_log = capsys.readouterr().out
+    assert (f"[newsworthiness] status={expected_status} search_attempts=1 "
+            f"search_malformed={int(expected_outcome == 'malformed')} verify_attempts=0 "
+            "returned_events=1 grounded_events=0") in public_log
+    assert "Private fixture" not in public_log and reply not in public_log
+
+
 def test_budget_only_health_neither_files_repairs_nor_resolves_old_outage():
     health = {
         "runs": [

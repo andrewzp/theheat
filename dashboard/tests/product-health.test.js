@@ -2,6 +2,7 @@ import { policy, runtimeRun } from "./helpers/review-policy.js"
 import test from "node:test"
 import assert from "node:assert/strict"
 import { buildProductHealth } from "../lib/product-health.js"
+import { mergeDrafts } from "../lib/state-store.js"
 import { recordHumanReview } from "./helpers/review-policy.js"
 
 const now = Date.parse("2026-09-08T18:00:00Z")
@@ -11,6 +12,48 @@ const post = (tweet_id, posted_at = "2026-09-07T12:00:00Z") => ({ id: `d-${tweet
 const latestDraft = (extra = {}) => ({ id: "draft_latest", created_at: "2026-09-08T17:00:00Z",
   status: "rejected", text: "x".repeat(201), rejected_reason: "awc_source_window_elapsed",
   automatic_text_hold: "automatic_text_over_200_scalars", ...extra })
+
+test("receipt recovery keeps the sender's spacing clock out of the publication count", () => {
+  const at = "2026-09-08T17:15:00Z"
+  const old = { id: "draft-recovered", event_id: "event", text: "Invented reading.", created_at: "2026-09-08T16:00:00Z" }
+  for (const attemptAt of [at, undefined]) {
+    const recovered = { ...old, status: "posted", publish_outcome: "confirmed", tweet_id: "12345",
+      undated_receipt_spacing_at: at, last_publish_attempt_at: attemptAt, updated_at: at }
+    const stale = { ...old, status: "pending", updated_at: "2026-09-08T17:30:00Z" }
+    const later = { ...recovered, undated_receipt_spacing_at: "2026-09-08T17:15:00.000001Z" }
+    const ledger = { event: { phase: "confirmed", intent_id: "invented-attempt", tweet_id: "12345", at: attemptAt } }
+    for (const [current, incoming] of [[recovered, stale], [stale, recovered]]) {
+      const drafts = mergeDrafts([current], [incoming])
+      assert.equal(drafts[0].status, "posted")
+      assert.equal(drafts[0].undated_receipt_spacing_at, at)
+      assert.equal(drafts[0].posted_at, undefined)
+      const result = build({ drafts, publish_ledger: ledger })
+      assert.equal(result.metrics.receipt_backed_post_count, 1)
+      assert.equal(result.metrics.undated_receipt_count, 1)
+      assert.equal(result.publication_cadence.today.minimum_count, 0)
+      assert.equal(result.milestones.post_confirmed.status, "unknown")
+    }
+    for (const [current, incoming] of [[recovered, later], [later, recovered]]) {
+      const [merged] = mergeDrafts([current], [incoming])
+      assert.equal(merged.undated_receipt_spacing_at, later.undated_receipt_spacing_at)
+    }
+  }
+})
+
+test("product health withholds a legacy repaired timestamp matching an unconfirmed modern attempt", () => {
+  const at = "2026-09-08T17:15:00Z"
+  const draft = post("10001", at)
+  const receipt = { phase: "confirmed", intent_id: "invented-attempt", tweet_id: "10001", at }
+  const result = build({ drafts: [draft], publish_ledger: { event: receipt } })
+  assert.equal(result.publication_cadence.today.minimum_count, 0)
+  assert.equal(result.metrics.undated_receipt_count, 1)
+  assert.equal(result.metrics.eligible_post_count, 1)
+
+  const confirmed = build({ drafts: [draft], publish_ledger: { event: { ...receipt, confirmed_at: at } } })
+  assert.equal(confirmed.publication_cadence.today.minimum_count, 1)
+  assert.equal(confirmed.metrics.undated_receipt_count, 0)
+  assert.equal(confirmed.metrics.eligible_post_count, 1)
+})
 
 test("latest saved disposition survives rejection without exposing private draft fields or changing state", () => {
   const latest = latestDraft({ post_error: "private-secret-error", review_context: { bundle: "private-source" } })

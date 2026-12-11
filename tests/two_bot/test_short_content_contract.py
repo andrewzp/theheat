@@ -65,14 +65,15 @@ def _examples(system: str) -> list[str]:
     return re.findall(r'"([^"]+)"', line)
 
 
-def test_invented_examples_cover_each_family_and_stay_short_and_qualified():
+def test_invented_examples_lead_with_observed_facts_and_show_their_scale():
     examples = _examples(_system())
-    assert len(examples) == 4
-    assert [("sampled cities" in e, "PM2.5" in e, "dust" in e, "not station-measured" in e) for e in examples] == [
-        (True, False, False, False), (False, True, False, False), (False, False, True, False), (False, False, False, True)]
+    assert len(examples) == 3
+    assert "usual March daytime high" in examples[0]
+    assert "every gauge reading" in examples[1] and "says water enters homes" in examples[1]
+    assert "24-hour PM2.5 average" in examples[2] and "WHO daily guideline" in examples[2]
     for example in examples:
-        assert 80 <= scalar_count(example) <= 170 and "forecast" in example
-        assert "Port Example" in example or "Sample City" in example  # Fictional places, never evidence.
+        assert 80 <= scalar_count(example) <= 170 and "forecast" not in example
+        assert any(place in example for place in ("Port Example", "Sample Town", "Sample City"))
 
 
 def _forecast_bundle():
@@ -87,7 +88,7 @@ def _forecast_bundle():
 def test_negated_disclaimer_example_passes_the_actual_observation_scan():
     from src.two_bot.scientific_claims import scientific_claim_failures
 
-    weather = _examples(_system())[3]
+    weather = "Port Example is forecast to reach 47°C Thursday, 8°C above its July normal; model forecast, not station-measured."
     bundle = _forecast_bundle()
     assert scientific_claim_failures(weather, bundle) == []
     affirmative = weather.replace("not station-measured", "station-measured")

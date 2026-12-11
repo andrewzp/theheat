@@ -269,8 +269,8 @@ def reconcile(usage: dict, collected: dict, bindings: list[dict], scenario: dict
         for role, value in _typed_ids(row).items():
             index.setdefault((row["provider"], role, value), []).append(row)
     matches, unmatched, conflicts = [], [], []
-    matched_attempts: set[tuple] = set()
-    for item in collected["items"]:
+    proposed: dict[tuple, list[tuple[int, dict]]] = {}
+    for item_index, item in enumerate(collected["items"]):
         identifiers = {role: item[role] for role in ("provider_request_id", "provider_response_id") if item[role]}
         if not identifiers:
             unmatched.append({**_item_ref(item), "reason": "no_provider_identifier_supplied"})
@@ -298,26 +298,42 @@ def reconcile(usage: dict, collected: dict, bindings: list[dict], scenario: dict
         if not _in_period(row["response_recorded_at"] or row["sent_at"], item["period"]):
             unmatched.append({**_item_ref(item), "reason": "response_outside_billing_period"})
             continue
-        if key in matched_attempts:
-            conflicts.append({**_item_ref(item), "reason": "response_already_matched_by_another_item",
-                              "attempts": [list(key)]})
+        match = {**_item_ref(item), "scope_id": key[0], "call": key[1], "attempt": key[2],
+                 "stage": row["stage"], "matched_on": sorted(
+                     role for role, value in identifiers.items() if actual.get(role) == value),
+                 "usage_status": row["usage_status"], "billed_amount": item["amount"],
+                 "currency": item["currency"]}
+        proposed.setdefault(key, []).append((item_index, match))
+
+    matched_attempts, contested_attempts, contested_items = set(), set(), set()
+    for key, proposals in proposed.items():
+        if len(proposals) == 1:
+            matched_attempts.add(key)
+            matches.append(proposals[0][1])
             continue
-        matched_attempts.add(key)
-        matches.append({**_item_ref(item), "scope_id": key[0], "call": key[1], "attempt": key[2],
-                        "stage": row["stage"], "matched_on": sorted(
-                            name for name, value in (("provider_request_id", item["provider_request_id"]),
-                                                     ("provider_response_id", item["provider_response_id"]))
-                            if value and actual.get(name) == value),
-                        "usage_status": row["usage_status"], "billed_amount": item["amount"],
-                        "currency": item["currency"]})
-    without_item = [{"scope_id": r["scope_id"], "call": r["call"], "attempt": r["attempt"], "stage": r["stage"],
-                     "provider": r["provider"], "send_outcome": r["send_outcome"],
-                     "interpretation": "no_supplied_billing_item_is_not_evidence_of_free_usage"}
-                    for r in usage["attempts"] if (r["scope_id"], r["call"], r["attempt"]) not in matched_attempts]
+        # Item collection already collapsed exact repeats. Distinct lines can
+        # represent overlapping exports or multiple components of one charge.
+        # Keep each assertion and hold the attribution until there is evidence
+        # to tell those possibilities apart.
+        contested_attempts.add(key)
+        for item_index, _ in proposals:
+            contested_items.add(item_index)
+            conflicts.append({**_item_ref(collected["items"][item_index]), "reason": "response_matches_multiple_billing_items",
+                              "attempts": [list(key)]})
+
+    without_item = []
+    for row in usage["attempts"]:
+        key = (row["scope_id"], row["call"], row["attempt"])
+        if key in matched_attempts:
+            continue
+        without_item.append({"scope_id": key[0], "call": key[1], "attempt": key[2], "stage": row["stage"],
+                             "provider": row["provider"], "send_outcome": row["send_outcome"],
+                             "interpretation": ("supplied_billing_items_conflict" if key in contested_attempts
+                                                else "no_supplied_billing_item_is_not_evidence_of_free_usage")})
     return {"matches": matches, "unmatched_billing_items": unmatched, "conflicting_matches": conflicts,
             "attempts_without_billing_item": without_item,
             "aggregate_comparisons": _aggregates(usage, collected, scenario, bound),
-            "billed_totals_by_scope": _billed_totals(collected),
+            "billed_totals_by_scope": _billed_totals(collected, contested_items=contested_items),
             "interpretation": {"unmatched_item": "not_evidence_of_an_unpaid_call",
                                "attempt_without_item": "not_evidence_of_a_free_call",
                                "matching": "stable_provider_identifiers_and_bound_scope_only"}}
@@ -339,8 +355,9 @@ def _typed_ids(row: dict) -> dict:
     return result
 
 
-def _billed_totals(collected: dict) -> list[dict]:
+def _billed_totals(collected: dict, *, contested_items: set[int] | None = None) -> list[dict]:
     itemized: dict[tuple, list[dict]] = {}
+    contested_by_scope: dict[tuple, int] = {}
     aggregates = []
     for document in collected["documents"]:
         key = _scope_key(document)
@@ -352,13 +369,16 @@ def _billed_totals(collected: dict) -> list[dict]:
                                "period": document["period"], "currency": key[5], "statement": "aggregate",
                                "document_id": document["document_id"], "basis": "individual_supplied_statement",
                                **{name: document["totals"].get(name) for name in ("charges", "credits", "net")}})
-    for item in collected["items"]:
+    for index, item in enumerate(collected["items"]):
         key = (item["provider"], item["account"], item["project"], item["period"]["start"],
                item["period"]["end"], item["currency"])
-        itemized[key].append(item)
+        if contested_items and index in contested_items:
+            contested_by_scope[key] = contested_by_scope.get(key, 0) + 1
+        else:
+            itemized[key].append(item)
     rows = []
     for key, items in sorted(itemized.items(), key=lambda pair: tuple("" if v is None else v for v in pair[0])):
-        conflicts = sum(q["reason"] == "conflicting_item_identity" and
+        conflicts = contested_by_scope.get(key, 0) + sum(q["reason"] == "conflicting_item_identity" and
                         (q["provider"], q["account"], q["project"], q["period"]["start"], q["period"]["end"],
                          q["currency"]) == key for q in collected["quarantined"])
         subtotal = _item_totals(items)
@@ -561,7 +581,7 @@ def render_markdown(report: dict) -> str:
               f"- Unmatched billing items: {len(rec['unmatched_billing_items'])} (not evidence of unpaid calls)",
               f"- Conflicting matches: {len(rec['conflicting_matches'])}",
               f"- Quarantined billing evidence: {len(billing['quarantined'])}",
-              f"- Attempts without a billing item: {len(rec['attempts_without_billing_item'])} "
+              f"- Attempts without a verified billing match: {len(rec['attempts_without_billing_item'])} "
               "(not evidence of free calls)", ""]
     if rec["matches"]:
         lines += ["| document | item | call | attempt | stage | billed | usage |", "|---|---|---|---|---|---|---|"]

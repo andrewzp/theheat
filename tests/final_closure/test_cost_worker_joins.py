@@ -92,6 +92,45 @@ def test_writer_samples_join_the_candidate_attempt_and_keep_its_slot(monkeypatch
     assert budget.joined_requests == 2 and budget.refused_before_writer == 0
 
 
+def test_settlement_waits_for_inflight_dispatch_admission(monkeypatch):
+    entering, release = threading.Event(), threading.Event()
+    owner = threading.current_thread()
+    lock = inv._LOCK
+
+    class ReleaseBeforeOwnerAcquires:
+        def __enter__(self):
+            if threading.current_thread() is owner:
+                release.set()
+            return lock.__enter__()
+
+        def __exit__(self, *args):
+            return lock.__exit__(*args)
+
+    class StalledAppend(list):
+        def append(self, row):
+            entering.set()
+            assert release.wait(5), "settlement did not release fixture admission"
+            super().append(row)
+
+    budget = _budget("1")
+    with inv.operation_scope("alerts"), ThreadPoolExecutor(max_workers=1) as executor:
+        assert budget.reserve("event:invented_race")
+        join = inv.current_attempt_join()
+        assert join is not None
+        join.rows = StalledAppend()
+        monkeypatch.setattr(inv, "_LOCK", ReleaseBeforeOwnerAcquires())
+        result = inv.submit_in_context(executor, _writer_call)
+        try:
+            assert entering.wait(5), "dispatch did not enter the attempt"
+            attempted = budget.settle("event:invented_race", writer_started=False)
+        finally:
+            release.set()
+        result.result(timeout=5)
+    assert attempted is True
+    assert budget.joined_requests == 1 and budget.exhausted()
+    assert budget.refused_before_writer == 0 and join.late_after_close == 0
+
+
 def test_a_worker_that_outlives_its_operation_is_counted_late_never_joined():
     release, sent = threading.Event(), threading.Event()
     current_run: dict = {}

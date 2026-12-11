@@ -6,6 +6,8 @@ import { createHash, randomUUID } from "node:crypto"
 import { canonical } from "./local-command-recovery.js"
 import { CLOCK_SKEW_MS, ENVELOPE_SCHEMA, MAX_LIFETIME_MS, parseEnvelope } from "./gist-command-seal.js"
 import { CONTROL_ALG, controlKey, signRouteControl } from "./gist-route-control.js"
+import { completeGistInventory, inlineGistFileText } from "./gist-state-inventory.js"
+import { parseGistDocument } from "./lossless-gist.js"
 
 export const ROUTE_ENV = "THEHEAT_GIST_WRITE_ROUTE"
 export const MARKER_ENV = "THEHEAT_SERIALIZED_WRITER"
@@ -52,7 +54,7 @@ function utc(value) { return typeof value === "string" && UTC.test(value) && Num
 export function decodeRouteRecord(content) {
   if (typeof content !== "string" || Buffer.byteLength(content) > 4096) refuse("gist_write_route_unreadable", 503)
   let value
-  try { value = JSON.parse(content) } catch { refuse("gist_write_route_unreadable", 503) }
+  try { value = parseGistDocument(content).value } catch { refuse("gist_write_route_unreadable", 503) }
   const keys = ["changed_at", "changed_by_run", "command_id", "generation", "mode", "schema_version"]
   if (!value || typeof value !== "object" || Array.isArray(value) || Object.keys(value).sort().join() !== keys.join()
       || value.schema_version !== 1 || !["legacy", "serialized"].includes(value.mode)
@@ -65,9 +67,9 @@ export function decodeRouteRecord(content) {
 // Absent file: null (the legacy state). A present but truncated/malformed file refuses.
 export function routeRecordFromFiles(files) {
   if (!files || typeof files !== "object" || !Object.hasOwn(files, ROUTE_FILE)) return null
-  const meta = files[ROUTE_FILE]
-  if (!meta || typeof meta !== "object" || meta.truncated) refuse("gist_write_route_unreadable", 503)
-  return decodeRouteRecord(meta.content)
+  const content = inlineGistFileText(files[ROUTE_FILE], ROUTE_FILE)
+  if (content === null) refuse("gist_write_route_unreadable", 503)
+  return decodeRouteRecord(content)
 }
 
 const plainObject = value => value && typeof value === "object" && !Array.isArray(value)
@@ -76,12 +78,10 @@ const plainObject = value => value && typeof value === "object" && !Array.isArra
 // Route-control results live in their OWN namespace: a control id can never settle a sealed command.
 export function resultsDocumentFromFiles(files) {
   if (!files || typeof files !== "object" || !Object.hasOwn(files, RESULTS_FILE)) return { results: {}, outbox: {}, rejected: {}, control: {}, settled: {} }
-  const meta = files[RESULTS_FILE]
+  const content = inlineGistFileText(files[RESULTS_FILE], RESULTS_FILE)
+  if (content === null) refuse("command_results_unreadable", 503)
   let value
-  try {
-    if (!meta || meta.truncated || typeof meta.content !== "string") throw new Error()
-    value = JSON.parse(meta.content)
-  } catch { refuse("command_results_unreadable", 503) }
+  try { value = JSON.parse(content) } catch { refuse("command_results_unreadable", 503) }
   if (!value || value.schema_version !== 1 || !plainObject(value.results)
       || (Object.hasOwn(value, "outbox") && !plainObject(value.outbox))
       || (Object.hasOwn(value, "rejected_envelopes") && !plainObject(value.rejected_envelopes))
@@ -93,7 +93,7 @@ export function resultsDocumentFromFiles(files) {
 
 export function resultsFromFiles(files) { return resultsDocumentFromFiles(files).results }
 
-// inbox_settled_runs: the inbox's durable continuation (gist-commands run id -> run created_at).
+// inbox_settled_runs: first-attempt run id or run id:attempt -> run created_at.
 export function resultsFileContent({ results, outbox = {}, rejected = {}, control = {}, settled = {} }) {
   return JSON.stringify({ schema_version: 1, results, ...(Object.keys(outbox).length ? { outbox } : {}),
     ...(Object.keys(rejected).length ? { rejected_envelopes: rejected } : {}),
@@ -244,7 +244,8 @@ async function gistFiles(id, { fetchImpl, token }) {
   const response = await fetchImpl(`https://api.github.com/gists/${id}`, { headers: githubHeaders(token), cache: "no-store" })
   if (!response.ok) refuse("command_status_unavailable", 503)
   const gist = await response.json()
-  return gist?.files ?? {}
+  if (!completeGistInventory(gist, id)) refuse("command_status_unavailable", 503)
+  return gist.files
 }
 
 // The authoritative route record, read fresh from the state Gist (secret-Gist GET needs no write).

@@ -64,6 +64,19 @@ def test_only_a_proven_unstarted_reservation_is_returned():
     assert budget.reserve("event:invented-b")
 
 
+def test_writer_attribution_survives_bounded_call_inventory(monkeypatch):
+    monkeypatch.setattr(inv, "MAX_JOIN_ROWS", 1)
+    budget = _budget()
+    assert budget.reserve("event:invented-a")
+    provider_call("safety", "google", {"model": "invented"}, lambda **_: object())
+    provider_call("writer", "anthropic", {"model": "invented"}, lambda **_: object())
+    join = inv.current_attempt_join()
+    assert join is not None and join.overflow == 1
+    assert [row["stage"] for row in join.rows] == ["safety"]
+    assert budget.settle("event:invented-a", writer_started=False) is True
+    assert budget.joined_requests == 2 and budget.exhausted()
+
+
 def test_an_escaped_attempt_cannot_absorb_the_next_candidates_requests():
     budget = _budget("3")
     budget.reserve("event:invented-a")  # Its draft raised before settle; the slot stays reserved.

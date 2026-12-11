@@ -1,12 +1,17 @@
 """State management via pluggable durable backends."""
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import deepcopy
+from hashlib import sha256
 import json
 import os
 import re
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Callable, cast
 from urllib.parse import unquote
+from uuid import uuid4
 
 import requests
 
@@ -28,7 +33,7 @@ from src.data.metric_history import merge_metric_rows
 from src.two_bot.json_utils import json_default
 from src.two_bot.usage_observations import merge_observations
 from src.editorial.publication import automatic_approval_allowed, merge_publication_control
-from src.data.temperature_history import merge_temperature_history
+from src.data.temperature_history_store import merge_temperature_history
 from src.editorial.revisions import decision_revision, draft_identity, fingerprint, has_unresolved_publish, merge_passive_maps, passive_comparison_value, normalize_passive_snapshots
 
 GIST_ID = os.environ.get("GIST_ID", "")
@@ -45,10 +50,12 @@ SOURCE_HEALTH_MAX_RUNS = 10
 COVERAGE_WINDOW_DAYS = 21
 RECENT_RECORD_TTL_DAYS = 90
 RECORD_STORE_RETENTION_YEARS = 10
+SYNTHESIS_COMPONENT_RETENTION_DAYS = 14
 REJECTED_DRAFT_RETENTION_DAYS = 30
 REJECTED_DRAFT_GUARDRAIL_COUNT = 10
 _DRAFT_CAP_PROTECTED_STATUSES = {"pending", "approved", "posted"}
 _TIER_TOUCH_SEPARATOR = "::"
+_GIST_WRITE_ACK: ContextVar[str | None] = ContextVar("gist_write_ack", default=None)
 _TIER_TTLS_DAYS = {
     "fire_complex_tiers": 90,
     "cyclone_tiers": 30,
@@ -418,6 +425,12 @@ def _merge_draft_pair(current: dict, incoming: dict) -> dict:
         for key in ("tweet_id", "posted_at", "last_publish_attempt_at"):
             if loser.get(key):
                 out[key] = deepcopy(loser[key])
+        if winner.get("tweet_id") not in (None, "", loser["tweet_id"]):
+            out.pop("undated_receipt_spacing_at", None)
+        losing_clock = _retention_timestamp(loser.get("undated_receipt_spacing_at"))
+        winning_clock = _retention_timestamp(out.get("undated_receipt_spacing_at"))
+        if losing_clock is not None and (winning_clock is None or losing_clock > winning_clock):
+            out["undated_receipt_spacing_at"] = loser["undated_receipt_spacing_at"]
         out["status"] = "posted"
         out["publish_outcome"] = "confirmed"
     elif not same_identity and (loser.get("tweet_id") or _draft_attempt_protected(loser)):
@@ -523,7 +536,96 @@ def _merge_drafts(current: list[dict], incoming: list[dict], max_items: int = MA
     return state["drafts"]
 
 
+_COMPLETED_RUN_STATUSES = ("success", "partial_failure", "failed")
+
+
+def _run_excludes_retention(run: dict) -> bool:
+    return any(run.get(key, False) is not False for key in ("configuration_only", "collection_paused"))
+
+
+def _synthesis_run_outcome(run: dict) -> bool | None:
+    sources = run.get("sources")
+    if not isinstance(sources, list):
+        return None
+    stages = [source.get("status") for source in sources if isinstance(source, dict)
+              and source.get("source") == "synthesis_fire_drought_heat"]
+    return (stages == ["success"] and run.get("status") != "failed") if stages else None
+
+
+def _run_retention_conflict(current: dict, incoming: dict) -> bool:
+    if any(run.get("retention_conflict", False) is not False for run in (current, incoming)):
+        return True
+    from scripts.alerts_lane_catchup import ALERT_MODES, collection_clock
+
+    # The recovery reader uses both incomplete and completed collector clocks.
+    current_mode, incoming_mode = current.get("mode"), incoming.get("mode")
+    exclusions_differ = _run_excludes_retention(current) != _run_excludes_retention(incoming)
+    if current_mode in ALERT_MODES or incoming_mode in ALERT_MODES:
+        if current_mode != incoming_mode or exclusions_differ:
+            return True
+        if current.get("started_at") != incoming.get("started_at"):
+            try:
+                if collection_clock(current) != collection_clock(incoming):
+                    return True
+            except (ValueError, OverflowError):
+                return True
+    if any(run.get("status") not in _COMPLETED_RUN_STATUSES for run in (current, incoming)):
+        return False
+    if exclusions_differ:
+        return True
+    earlier, later = _synthesis_run_outcome(current), _synthesis_run_outcome(incoming)
+    return earlier is not None and later is not None and earlier != later
+
+
+def retain_run_history(ordered: list[dict], max_items: int = 20) -> list[dict]:
+    """Keep the latest collection evidence inside the existing run-history limit."""
+    recent = ordered[:max_items]
+    if len(ordered) <= max_items or max_items < 2:
+        return recent
+    from scripts.alerts_lane_catchup import collection_clock
+
+    now = datetime.now(UTC)
+    newest: tuple[datetime, int] | None = None
+    uncertain: int | None = None
+    future_skip: tuple[datetime, int] | None = None
+    for index, run in enumerate(ordered):
+        try:
+            clock = collection_clock(run)
+        except (ValueError, OverflowError):
+            if uncertain is None:
+                uncertain = index
+            continue
+        if clock is None:
+            continue
+        started, skipped = clock
+        if skipped:
+            if started > now and (future_skip is None or started > future_skip[0]):
+                future_skip = (started, index)
+        elif newest is None or started > newest[0]:
+            newest = (started, index)
+
+    # Preserve the actual clock and the presence of ambiguity independently.
+    # Dropping a contradiction on a sender-only save must not arm catch-up.
+    required = set()
+    if uncertain is not None:
+        required.add(uncertain)
+    elif future_skip is not None:
+        required.add(future_skip[1])
+    if newest is not None:
+        required.add(newest[1])
+    if all(index < max_items for index in required):
+        return recent
+    keep = set(required)
+    for index in range(max_items):
+        if len(keep) == max_items:
+            break
+        keep.add(index)
+    return [ordered[index] for index in sorted(keep)]
+
+
 def _merge_run_history(current: list[dict], incoming: list[dict], max_items: int = 20) -> list[dict]:
+    from scripts.alerts_lane_catchup import ALERT_MODES
+
     merged: dict[str, dict] = {}
     anonymous: list[dict] = []
     for run in [*(current or []), *(incoming or [])]:
@@ -544,15 +646,24 @@ def _merge_run_history(current: list[dict], incoming: list[dict], max_items: int
             _parse_state_timestamp(run_copy.get("ended_at") or run_copy.get("started_at")),
             len(run_copy.get("sources", [])),
         )
-        if candidate_key >= existing_key:
-            merged[run_id] = run_copy
+        selected = run_copy if candidate_key >= existing_key else existing
+        # Preserve the chosen run detail and retain conflicting expiry evidence
+        # through later saves, even when they carry just one copy of this run.
+        if _run_retention_conflict(existing, run_copy):
+            existing_collector = existing.get("mode") in ALERT_MODES
+            incoming_collector = run_copy.get("mode") in ALERT_MODES
+            if existing_collector != incoming_collector:
+                # A sender-only row cannot carry visible collector uncertainty.
+                selected = existing if existing_collector else run_copy
+            selected["retention_conflict"] = True
+        merged[run_id] = selected
 
     ordered = list(merged.values()) + anonymous
     ordered.sort(
         key=lambda run: _parse_state_timestamp(run.get("started_at") or run.get("ended_at")),
         reverse=True,
     )
-    return ordered[:max_items]
+    return retain_run_history(ordered, max_items)
 
 
 def _merge_coverage_log(current: list[dict], incoming: list[dict]) -> list[dict]:
@@ -589,6 +700,15 @@ def _merge_news_events(current: list[dict], incoming: list[dict]) -> list[dict]:
     return list(by_key.values())
 
 
+def _retain_latest_state_size(errors: list[dict]) -> list[dict]:
+    """Keep one size measurement so repeated saves cannot crowd out failures."""
+    warnings = [index for index, error in enumerate(errors) if error.get("source") == "state_size"]
+    if len(warnings) < 2:
+        return errors
+    latest = max(warnings, key=lambda index: _parse_state_timestamp(errors[index].get("ts")))
+    return [error for index, error in enumerate(errors) if error.get("source") != "state_size" or index == latest]
+
+
 def _merge_errors(current: list[dict], incoming: list[dict], max_items: int = 50) -> list[dict]:
     merged = []
     seen = set()
@@ -599,7 +719,7 @@ def _merge_errors(current: list[dict], incoming: list[dict], max_items: int = 50
         seen.add(key)
         merged.append(deepcopy(error))
     merged.sort(key=lambda error: _parse_state_timestamp(error.get("ts")))
-    return merged[-max_items:]
+    return _retain_latest_state_size(merged)[-max_items:]
 
 
 def _merge_suppressions(current: list[dict], incoming: list[dict], max_items: int = MAX_SUPPRESSIONS) -> list[dict]:
@@ -837,9 +957,14 @@ def _strat_take_incoming(base: Any, nxt: Any) -> Any:
     return deepcopy(nxt)
 
 
-def _strat_dict_overlay(base: Any, nxt: Any) -> dict:
-    """Per-key last-writer-wins overlay, deepcopied to avoid aliasing the inputs."""
-    return {**deepcopy(base or {}), **deepcopy(nxt or {})}
+def merge_daily_tweet_counts(base: Any, nxt: Any) -> dict[str, int]:
+    """Keep the larger valid count when two saved observations overlap."""
+    merged = {**deepcopy(base or {}), **deepcopy(nxt or {})}
+    for day, previous in (base or {}).items():
+        incoming = merged[day]
+        if type(previous) is int and previous >= 0 and (type(incoming) is not int or incoming < previous):
+            merged[day] = previous
+    return merged
 
 
 def _attempt_rows(row: Any) -> tuple[list[dict], list[dict]]:
@@ -856,7 +981,8 @@ def _attempt_rows(row: Any) -> tuple[list[dict], list[dict]]:
             malformed.append({"phase": "unknown", "attempt_conflicts": [deepcopy(attempt)]})
             continue
         conflicts = attempt.get("attempt_conflicts", [])
-        if not isinstance(conflicts, list) or any(not isinstance(child, dict) for child in conflicts):
+        if (not isinstance(conflicts, list) or any(not isinstance(child, dict) for child in conflicts)
+                or (attempt.get("phase") == "not_sent" and attempt.get("confirmed_at") not in (None, ""))):
             malformed.append(deepcopy(attempt))
             continue
         container_only = (
@@ -1152,7 +1278,10 @@ def _merge_tweet_metrics(base: Any, nxt: Any) -> dict:
     return out
 
 
-def _merge_state(current: BotState | dict | None, incoming: BotState | dict | None) -> BotState:
+def _merge_state(
+    current: BotState | dict | None, incoming: BotState | dict | None, *,
+    preserve_saved_temperature_representation: bool = False,
+) -> BotState:
     """Reconcile two state snapshots key-by-key via MERGE_SPEC.
 
     Every DEFAULT_STATE key has exactly one strategy (enforced by
@@ -1164,7 +1293,12 @@ def _merge_state(current: BotState | dict | None, incoming: BotState | dict | No
     nxt = _normalize_state(incoming)
     merged: dict = cast(dict, _fresh_state())
     for key, strategy in MERGE_SPEC.items():
-        merged[key] = strategy(base.get(key), nxt.get(key))
+        if key == "temperature_history" and preserve_saved_temperature_representation:
+            merged[key] = merge_temperature_history(
+                base.get(key), nxt.get(key), preserve_saved_representation=True,
+            )
+        else:
+            merged[key] = strategy(base.get(key), nxt.get(key))
     return cast(BotState, merged)
 
 
@@ -1327,22 +1461,94 @@ def _prune_rolling_metadata(bot_state: BotState, clock: datetime) -> None:
         cutoff = date.fromordinal(max(1, clock.date().toordinal() - days))
         retained = []
         for row in rows:
-            value = row.get(field) if isinstance(row, dict) else None
-            stamp = None
-            if isinstance(value, str) and len(value) == 10:
-                try:
-                    parsed = date.fromisoformat(value)
-                    if parsed.isoformat() == value:
-                        stamp = parsed
-                except ValueError:
-                    pass
+            stamp = _canonical_day(row.get(field)) if isinstance(row, dict) else None
             if stamp is None or stamp >= cutoff:
                 retained.append(row)
         document[key] = retained
 
 
-def _rolling_metadata_completion_clock(bot_state: BotState) -> datetime | None:
-    """Use recorded completion time, not wall time, for a merged archive.
+def _canonical_day(value: Any) -> date | None:
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return day if day.isoformat() == value else None
+
+
+def _dated_mm_row(value: Any) -> date | None:
+    if not isinstance(value, dict):
+        return None
+    amount = value.get("mm")
+    if not isinstance(amount, (float, int)) or isinstance(amount, bool) or not 0 <= amount < float("inf"):
+        return None
+    return _canonical_day(value.get("date"))
+
+
+def _daily_mm_record_date(record_key: str, value: Any) -> date | None:
+    observed = _dated_mm_row(value)
+    if (observed is None or type(value.get("year")) is not int or value["year"] != observed.year
+            or record_key.rsplit(":", 1)[-1] != observed.isoformat()[5:]):
+        return None
+    return observed
+
+
+def _prune_merged_daily_mm_records(current: BotState | dict, incoming: BotState, merged: BotState, clock: datetime) -> None:
+    """Keep the existing daily mm retention from being undone by a merged save."""
+    day = clock.date()
+    prior_payload, next_payload = cast(dict, current), cast(dict, incoming)
+    cutoff = date.fromordinal(max(1, day.toordinal() - RECENT_RECORD_TTL_DAYS))
+    min_year = day.year - RECORD_STORE_RETENTION_YEARS
+    for records_key, recent_key in (("snow_daily_swe_gain_records", "snow_recent_by_station"),
+                                    ("precip_daily_records", "precip_recent_by_city")):
+        recent: dict = cast(dict, merged).get(recent_key, {})
+        dormant = set()
+        for location in recent:
+            histories = [(value.get(recent_key) or {}).get(location, []) for value in (prior_payload, next_payload)]
+            if any(not isinstance(rows, list) for rows in histories):
+                continue
+            dates = [_dated_mm_row(row) for rows in histories for row in rows]
+            # Absence or an unusable clock is not evidence of dormancy.
+            if dates and all(stamp is not None and stamp < cutoff for stamp in dates):
+                dormant.add(location)
+        previous = prior_payload.get(records_key) or {}
+        proposed = next_payload.get(records_key) or {}
+        # A fresh daily record can be ahead of its recent-history list or
+        # hidden by a higher historical maximum. Both inputs can veto dormancy.
+        for source in (previous, proposed):
+            for key, value in source.items():
+                location = key.rpartition(":")[0]
+                if location in dormant:
+                    observed = _daily_mm_record_date(key, value)
+                    if observed is not None and cutoff <= observed <= day:
+                        dormant.discard(location)
+        for location in dormant:
+            del recent[location]
+        records: dict = cast(dict, merged).get(records_key, {})
+
+        def expired(record_key: str, value: Any) -> bool:
+            location = record_key.rpartition(":")[0]
+            observed = _daily_mm_record_date(record_key, value)
+            return bool(location and observed is not None and observed <= day
+                        and (observed.year < min_year or (location in dormant and observed < cutoff)))
+
+        for key, selected in list(records.items()):
+            if not expired(key, selected):
+                continue
+            # The expired maximum may have hidden a lower, retained concurrent
+            # record. Compare the two original rows using the existing ranking.
+            older, newer = previous.get(key), proposed.get(key)
+            keep = _merge_max_mm_records({key: None if expired(key, older) else older},
+                                         {key: None if expired(key, newer) else newer})
+            if key in keep:
+                records[key] = keep[key]
+            else:
+                del records[key]
+
+
+def _rolling_retention_clocks(bot_state: BotState) -> tuple[datetime | None, datetime | None]:
+    """Use retained run clocks for general and synthesis-specific expiry.
 
     Reapplying this watermark prevents a stale writer from resurrecting rows
     that an ordinary completed cycle expired. With no valid completed run,
@@ -1351,26 +1557,24 @@ def _rolling_metadata_completion_clock(bot_state: BotState) -> datetime | None:
     """
     rows = bot_state.get("run_history")
     if not isinstance(rows, list):
-        return None
-    clocks = []
+        return None, None
+    completion = synthesis_start = None
     wall_clock = datetime.now(UTC)
     for row in rows:
-        if (not isinstance(row, dict) or row.get("configuration_only") is True
-                or row.get("status") not in ("success", "partial_failure", "failed")):
+        if (not isinstance(row, dict) or _run_excludes_retention(row)
+                or row.get("retention_conflict", False) is not False
+                or row.get("status") not in _COMPLETED_RUN_STATUSES):
             continue
-        try:
-            start_text, end_text = row.get("started_at"), row.get("ended_at")
-            if not isinstance(start_text, str) or not isinstance(end_text, str):
-                continue
-            start, end = [datetime.fromisoformat(value.replace("Z", "+00:00")) for value in (start_text, end_text)]
-            if start.utcoffset() is None or end.utcoffset() is None:
-                continue
-            start, end = start.astimezone(UTC), end.astimezone(UTC)
-            if start <= end <= wall_clock:
-                clocks.append(end)
-        except (TypeError, ValueError):
+        start = _retention_timestamp(row.get("started_at"))
+        end = _retention_timestamp(row.get("ended_at"))
+        if start is None or end is None or not start <= end <= wall_clock:
             continue
-    return max(clocks) if clocks else None
+        completion = end if completion is None else max(completion, end)
+        if row.get("mode") in ("alerts", "both") and _synthesis_run_outcome(row) is True:
+            # The synthesis runner expires its components before marking that
+            # stage successful. Its run start is a conservative cutoff anchor.
+            synthesis_start = start if synthesis_start is None else max(synthesis_start, start)
+    return completion, synthesis_start
 
 
 def prune_state(bot_state: BotState, now: datetime | date | str) -> BotState:
@@ -1413,27 +1617,26 @@ def _merge_synthesis_event_list(
 ) -> list[dict]:
     """Union of two synthesis event lists, deduped by event_id.
 
-    When both sides have the same event_id, keep the one with the later
-    ``at`` timestamp so a stale concurrent writer doesn't roll back
-    progress. Entries without an event_id are kept as-is (anonymous
-    components still contribute evidence to the rule).
+    For an event with a usable clock, keep its latest dated row. A row
+    with an unresolved clock is retained separately and exact repeats
+    of it collapse. Unkeyed rows retain the existing append behavior.
     """
-    merged: dict[str, dict] = {}
+    merged: dict[tuple[str, str], tuple[dict, datetime | None]] = {}
     anonymous: list[dict] = []
     for entry in [*(a or []), *(b or [])]:
         eid = entry.get("event_id") if isinstance(entry, dict) else None
-        if not eid:
+        if not isinstance(eid, str) or not eid:
             anonymous.append(deepcopy(entry))
             continue
-        existing = merged.get(eid)
-        if existing is None:
-            merged[eid] = deepcopy(entry)
-            continue
-        existing_at = _parse_state_timestamp(existing.get("at"))
-        new_at = _parse_state_timestamp(entry.get("at"))
-        if new_at >= existing_at:
-            merged[eid] = deepcopy(entry)
-    return list(merged.values()) + anonymous
+        stamp = _retention_timestamp(entry.get("at"))
+        if stamp is None:
+            key = ("unresolved", json.dumps(entry, sort_keys=True, separators=(",", ":"), default=json_default))
+        else:
+            key = ("dated", eid)
+        existing = merged.get(key)
+        if existing is None or (stamp is not None and existing[1] is not None and stamp >= existing[1]):
+            merged[key] = (deepcopy(entry), stamp)
+    return [entry for entry, _ in merged.values()] + anonymous
 
 
 def _merge_synthesis_components(
@@ -1600,8 +1803,10 @@ def reserve_scheduled_alerts_catchup(*, window: timedelta, history: dict[str, An
 
     url = f"https://api.github.com/gists/{GIST_ID}"
     writer = "scheduled_alerts_catchup"
+    verified_raw: tuple[tuple[object, object, object], dict[str, Any]] | None = None
 
-    def read(*, include_history: bool = False) -> tuple[dict, dict[str, Any] | None]:
+    def read(*, expected_receipt: dict | None = None) -> tuple[dict, dict[str, Any]]:
+        nonlocal verified_raw
         _consume_gist_request()
         response = requests.get(url, headers={**_headers(), "Cache-Control": "no-cache"}, timeout=5, allow_redirects=False)
         if response.status_code != 200:
@@ -1628,31 +1833,34 @@ def reserve_scheduled_alerts_catchup(*, window: timedelta, history: dict[str, An
                 or receipt["repository"] != repository
                 or json.dumps(receipt, sort_keys=True, separators=(",", ":")) != content):
             raise ValueError("catch-up receipt invalid")
-        saved_history = None
-        if include_history:
-            saved = files.get(STATE_FILENAME)
-            if (not isinstance(saved, dict) or saved.get("filename") != STATE_FILENAME
-                    or type(saved.get("truncated")) is not bool):
-                raise StateReadError("catch-up state inventory missing or incomplete")
-            saved_content: str | None
-            if saved["truncated"]:
-                saved_content = _read_raw_gist_state(gist, saved)
-            else:
-                saved_content = saved.get("content")
-                if (not isinstance(saved_content, str) or type(saved.get("size")) is not int
-                        or len(saved_content.encode("utf-8")) != saved["size"]):
-                    raise StateReadError("catch-up state does not match the advertised length")
-            saved_history = decode_history(saved_content)
+        if expected_receipt is not None and receipt != expected_receipt:
+            raise ValueError("catch-up receipt was not confirmed")
+        saved = files.get(STATE_FILENAME)
+        if (not isinstance(saved, dict) or saved.get("filename") != STATE_FILENAME
+                or type(saved.get("truncated")) is not bool):
+            raise StateReadError("catch-up state inventory missing or incomplete")
+        if not saved["truncated"]:
+            return receipt, decode_history(_inline_gist_state_text(saved, require_size=True))
+
+        owner = gist.get("owner")
+        login = owner.get("login") if isinstance(owner, dict) else None
+        raw_identity = (login, saved.get("raw_url"), saved.get("size"))
+        # Within this reservation only, reuse bytes we already verified for
+        # the same immutable URL, owner and exact advertised byte count.
+        if verified_raw is not None and type(saved.get("size")) is int and raw_identity == verified_raw[0]:
+            return receipt, verified_raw[1]
+        saved_history = decode_history(_read_raw_gist_state(gist, saved))
+        verified_raw = (raw_identity, saved_history)
         return receipt, saved_history
 
     try:
         if _configured_backend() != "gist":
             return False
-        previous, saved_history = read(include_history=True)
+        previous, saved_history = read()
         now = datetime.now(UTC)
         if expires is not None and now > expires:
             return False
-        if saved_history is None or not catchup_due(saved_history, now=now, max_age=window):
+        if not catchup_due(saved_history, now=now, max_age=window):
             return False
         if previous["run_id"] is not None or previous["reserved_at"] is not None:
             prior_run = previous["run_id"]
@@ -1669,8 +1877,12 @@ def reserve_scheduled_alerts_catchup(*, window: timedelta, history: dict[str, An
             url, headers=_headers(), timeout=5, allow_redirects=False,
             json={"files": {ALERTS_CATCHUP_FILENAME: {"content": json.dumps(receipt, sort_keys=True, separators=(",", ":"))}}},
         )
-        return (response.status_code == 200 and read()[0] == receipt
-                and (expires is None or datetime.now(UTC) <= expires))
+        if response.status_code != 200:
+            return False
+        _, current_history = read(expected_receipt=receipt)
+        confirmed_at = datetime.now(UTC)
+        return ((expires is None or confirmed_at <= expires)
+                and catchup_due(current_history, now=confirmed_at, max_age=window))
     except (requests.RequestException, ValueError, TypeError, OverflowError, RecursionError,
             StateReadError, gist_route.RouteRefused):
         return False
@@ -1700,6 +1912,21 @@ def _decode_gist_state_json(content: str) -> dict:
     if duplicate and readable:
         raise StateReadError("Gist state contains ambiguous readable station evidence")
     return value
+
+
+def _inline_gist_state_text(file_meta: dict, *, require_size: bool = False) -> str:
+    content = file_meta.get("content")
+    if not isinstance(content, str) or file_meta.get("filename", STATE_FILENAME) != STATE_FILENAME:
+        raise StateReadError("Gist inline state file metadata is invalid")
+    if require_size or "size" in file_meta:
+        size = file_meta.get("size")
+        try:
+            matches = type(size) is int and len(content.encode("utf-8")) == size
+        except UnicodeError:
+            matches = False
+        if not matches:
+            raise StateReadError("Gist inline state does not match the advertised length")
+    return content
 
 
 def _read_raw_gist_state(gist: dict, file_meta: dict) -> str:
@@ -1739,10 +1966,25 @@ def _read_raw_gist_state(gist: dict, file_meta: dict) -> str:
         raise StateReadError("Gist raw state could not be read as complete UTF-8") from None
 
 
-def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) -> BotState:
-    """Read state.json; ``route_sink`` (P00c) receives the route file entry of the SAME GET.
+@contextmanager
+def gist_write_evidence() -> Iterator[None]:
+    """Keep the last acknowledged payload digest only for this bot invocation."""
+    token = _GIST_WRITE_ACK.set("")
+    try:
+        yield
+    finally:
+        _GIST_WRITE_ACK.reset(token)
 
-    No extra request: the Gist envelope already carries every file. Absent file -> None.
+
+def _gist_payload_digest(content: str) -> str:
+    return sha256(f"{GIST_ID}\0{content}".encode("utf-8", errors="surrogatepass")).hexdigest()
+
+
+def _read_gist_state(*, strict: bool = False, route_sink: list | None = None,
+                     prior_ack_match: list[bool] | None = None) -> BotState:
+    """Read state.json; ``route_sink`` (P00c) receives the route-file map from the same GET.
+
+    Keep an absent filename distinct from a present but unreadable entry.
     """
     if not GIST_ID and not GITHUB_TOKEN:
         return _fresh_state()
@@ -1760,8 +2002,9 @@ def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) ->
         )
         resp.raise_for_status()
         gist = resp.json()
-        if not isinstance(gist, dict) or gist.get("truncated", False) is not False:
-            raise StateReadError("Gist state file inventory is incomplete")
+        if (not isinstance(gist, dict) or gist.get("truncated", False) is not False
+                or gist.get("id", GIST_ID) != GIST_ID or not isinstance(gist.get("files"), dict)):
+            raise StateReadError("Gist state file inventory is incomplete or does not match")
         file_meta = gist["files"][STATE_FILENAME]
         if not isinstance(file_meta, dict):
             raise StateReadError("Gist state file metadata is invalid")
@@ -1775,7 +2018,7 @@ def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) ->
         truncated = file_meta.get("truncated", False)
         if type(truncated) is not bool:
             raise StateReadError("Gist state truncation flag is invalid")
-        content = _read_raw_gist_state(gist, file_meta) if truncated else file_meta["content"]
+        content = _read_raw_gist_state(gist, file_meta) if truncated else _inline_gist_state_text(file_meta)
         decoded = _decode_gist_state_json(content)
         if type(decoded) is not dict:
             raise StateReadError("Gist state root must be a JSON object")
@@ -1787,7 +2030,11 @@ def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) ->
             normalized["fire_complex_tiers"] = {NIFC_TIER_TRACKING_UNAVAILABLE: 0}
         if route_sink is not None:
             from src.commands.gist_route import ROUTE_FILENAME
-            route_sink.append(gist["files"].get(ROUTE_FILENAME))
+            files = gist["files"]
+            route_sink.append({ROUTE_FILENAME: files[ROUTE_FILENAME]} if ROUTE_FILENAME in files else {})
+        if prior_ack_match is not None:
+            acknowledged = _GIST_WRITE_ACK.get()
+            prior_ack_match.append(bool(acknowledged and acknowledged == _gist_payload_digest(content)))
         return normalized
     except requests.RequestException as exc:
         if strict:
@@ -1832,6 +2079,8 @@ def _write_gist_state(state: BotState) -> bool:
             timeout=15,
         )
         resp.raise_for_status()
+        if _GIST_WRITE_ACK.get() is not None:
+            _GIST_WRITE_ACK.set(_gist_payload_digest(payload))
         return True
     except (requests.RequestException, TypeError, ValueError) as exc:
         # Request/error text can contain URLs or source content. Expose only
@@ -1855,10 +2104,19 @@ def _read_sqlite_state() -> BotState:
         raise StateReadError(f"Failed to read SQLite state store: {exc}") from exc
 
 
-def read_state() -> BotState:
+def read_state(*, gist_writer: str | None = None) -> BotState:
+    """Read state and optionally check the saved Gist route before writer work."""
     if _configured_backend() == "sqlite":
         return _read_sqlite_state()
-    return _read_gist_state(strict=True)
+    if gist_writer is None:
+        return _read_gist_state(strict=True)
+    from src.commands import gist_route
+
+    route_files: list[dict] = []
+    current = _read_gist_state(strict=True, route_sink=route_files)
+    record = gist_route.record_from_files(route_files[0] if route_files else {})
+    gist_route.check_writer(record, writer=gist_writer)
+    return current
 
 
 def _state_rev_value(snapshot: BotState | dict | None) -> int:
@@ -1875,14 +2133,22 @@ def _prepare_merged_write(
     normalized: BotState,
     *,
     log_conflict: bool = False,
+    matches_prior_ack: bool = False,
 ) -> BotState:
     current_rev = _state_rev_value(current)
     incoming_rev = _state_rev_value(normalized)
     if log_conflict and current_rev != incoming_rev:
-        print("[state] write conflict re-merged")
-    merged = _merge_state(current, normalized)
-    if (maintenance_clock := _rolling_metadata_completion_clock(merged)) is not None:
+        if matches_prior_ack:
+            print("[state] re-merged the exact state acknowledged earlier in this run")
+        else:
+            print("[state] write conflict re-merged")
+    merged = _merge_state(current, normalized, preserve_saved_temperature_representation=True)
+    maintenance_clock, synthesis_clock = _rolling_retention_clocks(merged)
+    if maintenance_clock is not None:
         _prune_rolling_metadata(merged, maintenance_clock)
+        _prune_merged_daily_mm_records(current, normalized, merged, maintenance_clock)
+    if synthesis_clock is not None:
+        prune_stale_synthesis_components(merged, now=synthesis_clock)
     merged["_state_rev"] = max(current_rev, incoming_rev) + 1
     return merged
 
@@ -1929,10 +2195,14 @@ def _expected_draft_matches(current: BotState | dict, expected: dict | None, exp
     )
 
 
-def write_state(state: BotState, *, expected_draft: dict | None = None, expected_publish_ledger: dict | None = None) -> bool:
+def write_state(
+    state: BotState, *, expected_draft: dict | None = None, expected_publish_ledger: dict | None = None,
+    before_write: Callable[[BotState], bool] | None = None,
+) -> bool:
     """Merge a snapshot; optionally reject an observed stale publishing decision.
 
     The expected row must be captured before publication markers are mutated.
+    A caller's precondition can inspect the same read before the merge is saved.
     This checks the latest read, not an atomic compare-and-swap on the Gist.
     """
     # Economics P0.6: fold any buffered per-call LLM usage into the state
@@ -1955,21 +2225,23 @@ def write_state(state: BotState, *, expected_draft: dict | None = None, expected
         if not _expected_draft_matches(current, expected_draft, expected_publish_ledger):
             return False
         try:
+            if before_write is not None and not before_write(cast(BotState, current)):
+                return False
             return sqlite_store.write_state(
                 DB_PATH, cast(dict, _prepare_merged_write(current, normalized))
             )
         except (TypeError, ValueError):
             return False
     route_sink: list = []
+    prior_ack_match: list[bool] = []
     try:
-        current = _read_gist_state(strict=True, route_sink=route_sink)
+        current = _read_gist_state(strict=True, route_sink=route_sink, prior_ack_match=prior_ack_match)
     except StateReadError:
         return False
     # P00c: in route mode only a serialized-group job (marker, current generation) may PATCH.
     from src.commands import gist_route
     try:
-        route_meta = route_sink[0] if route_sink else None
-        record = gist_route.record_from_files({} if route_meta is None else {gist_route.ROUTE_FILENAME: route_meta})
+        record = gist_route.record_from_files(route_sink[0] if route_sink else {})
         gist_route.check_writer(record, writer="bot_state")
     except gist_route.RouteRefused as refused:
         print(gist_route.refusal_line("bot_state", refused.code))
@@ -1977,7 +2249,11 @@ def write_state(state: BotState, *, expected_draft: dict | None = None, expected
     if not _expected_draft_matches(current, expected_draft, expected_publish_ledger):
         return False
     try:
-        return _write_gist_state(_prepare_merged_write(current, normalized, log_conflict=True))
+        if before_write is not None and not before_write(current):
+            return False
+        merged = _prepare_merged_write(current, normalized, log_conflict=True,
+                                       matches_prior_ack=any(prior_ack_match))
+        return _write_gist_state(merged)
     except (TypeError, ValueError):
         return False
 
@@ -2142,16 +2418,16 @@ def log_error(state: BotState, source: str, msg: str) -> BotState:
         "ts": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         "msg": str(msg)[:200],
     })
-    # Keep last 50 errors
-    if len(errors) > 50:
-        state["errors"] = errors[-50:]
+    retained = _retain_latest_state_size(errors)
+    if len(retained) > 50 or retained is not errors:
+        state["errors"] = retained[-50:]
     return state
 
 
 def init_run(mode: str) -> dict:
     """Create an in-memory run record."""
     started_at = datetime.now(UTC)
-    run_id = f"run_{mode}_{started_at.strftime('%Y%m%dT%H%M%SZ')}"
+    run_id = f"run_{mode}_{started_at.strftime('%Y%m%dT%H%M%SZ')}_{uuid4().hex}"
     return {
         "id": run_id,
         "mode": mode,
@@ -2234,6 +2510,12 @@ def _nonnegative_int(value: Any) -> int | None:
         return None
 
 
+def _source_health_metric(metric: str, value: Any) -> int | None:
+    if metric == "observed":
+        return value if type(value) is int and value >= 0 else None
+    return _nonnegative_int(value)
+
+
 def _source_health_status(status: str) -> str:
     if status == "partial_failure":
         return "degraded"
@@ -2300,7 +2582,7 @@ def _metrics_opportunity_day(value: Any) -> str | None:
 def _rebuild_source_health(runs: list[SourceHealthRun]) -> SourceHealth:
     health = _empty_source_health()
     cutoff = _source_health_window_cutoff(runs)
-    seen = set()
+    seen: dict[tuple, SourceHealthRun] = {}
     ordered: list[SourceHealthRun] = []
     for run in sorted(runs, key=lambda row: _parse_state_timestamp(row.get("ts"))):
         ts = _format_state_timestamp(run.get("ts"))
@@ -2315,8 +2597,10 @@ def _rebuild_source_health(runs: list[SourceHealthRun]) -> SourceHealth:
         day = _metrics_opportunity_day(run.get("metrics_opportunity_day_utc")) if has_day else None
         key = (ts, status, error_text, error_class_text, has_day, day)
         if key in seen:
+            previous = seen[key]
+            if previous.get("observed") != _source_health_metric("observed", run.get("observed")):
+                previous.pop("observed", None)
             continue
-        seen.add(key)
         entry: SourceHealthRun = {"ts": ts, "status": status}
         if has_day:
             # Preserve an invalid explicit day as an unverifiable sentinel,
@@ -2329,10 +2613,11 @@ def _rebuild_source_health(runs: list[SourceHealthRun]) -> SourceHealth:
         entry_writeable = cast(dict, entry)
         for metric in _SOURCE_HEALTH_METRICS:
             raw_value = run.get(metric)
-            value = _nonnegative_int(raw_value)
-            if value is None or value == 0:
+            value = _source_health_metric(metric, raw_value)
+            if value is None or (value == 0 and metric != "observed"):
                 continue
             entry_writeable[metric] = value
+        seen[key] = entry
         ordered.append(entry)
 
     ordered = ordered[-SOURCE_HEALTH_MAX_RUNS:]
@@ -2401,7 +2686,7 @@ def record_source_health(
         if metrics is None or metric not in metrics:
             continue
         value = metrics.get(metric)
-        coerced = _nonnegative_int(value)
+        coerced = _source_health_metric(metric, value)
         if coerced is None:
             continue
         run_writeable[metric] = coerced
@@ -2440,7 +2725,7 @@ MERGE_SPEC: dict[str, Callable[..., Any]] = {
     "last_hot10": _strat_take_incoming,
     "streaks": _strat_take_incoming,
     "posted_events": _strat_ordered_unique(500),
-    "daily_tweet_count": _strat_dict_overlay,
+    "daily_tweet_count": merge_daily_tweet_counts,
     "co2_annual_count": _strat_max_by_key(0),
     "ch4_annual_count": _strat_max_by_key(0),
     "ch4_last_milestone": _merge_ch4_last_milestone,
@@ -2866,7 +3151,7 @@ def finalize_run(state: BotState, run: dict, status: str = "success", max_runs: 
     history = state.setdefault("run_history", [])
     history.insert(0, completed)
     if len(history) > max_runs:
-        state["run_history"] = history[:max_runs]
+        state["run_history"] = retain_run_history(history, max_runs)
     prune_state(state, datetime.now(UTC))
     return state
 
@@ -2900,7 +3185,8 @@ def record_synthesis_component(
     # restricts keys to literals which doesn't match the conditional above.
     components_writeable: dict = cast(dict, state["synthesis_components"])
     bucket = components_writeable.setdefault(bucket_key, {}).setdefault(region, [])
-    if any(entry.get("event_id") == event_id for entry in bucket):
+    if any(isinstance(entry, dict) and entry.get("event_id") == event_id
+           and _retention_timestamp(entry.get("at")) is not None for entry in bucket):
         return state
     entry = {
         "event_id": event_id,
@@ -2921,7 +3207,11 @@ def get_synthesis_components(
     entries = (components.get(bucket_key) or {}).get(region) or []
     if since is None:
         return list(entries)
-    return [e for e in entries if e.get("at", "") >= since]
+    cutoff = _retention_timestamp(since)
+    if cutoff is None:
+        return []
+    return [entry for entry in entries if isinstance(entry, dict)
+            and (at := _retention_timestamp(entry.get("at"))) is not None and at >= cutoff]
 
 
 def record_synthesis_drought_snapshot(state: BotState, updates) -> BotState:
@@ -2985,23 +3275,46 @@ def record_synthesis_fired(
     return state
 
 
-def prune_stale_synthesis_components(state: BotState, ttl_days: int = 14) -> BotState:
-    cutoff = (datetime.now(UTC) - timedelta(days=ttl_days)).isoformat().replace("+00:00", "Z")
+_RETENTION_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
+    r"(?:\.[0-9]{1,6})?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+
+
+def _retention_timestamp(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not _RETENTION_TIMESTAMP.fullmatch(value):
+        return None
+    try:
+        return datetime.fromisoformat(value).astimezone(UTC)
+    except (ValueError, OverflowError):
+        return None
+
+
+def prune_stale_synthesis_components(
+    state: BotState, ttl_days: int = SYNTHESIS_COMPONENT_RETENTION_DAYS, *, now: datetime | None = None,
+) -> BotState:
+    """Expire only dated components from supported rolling synthesis buckets."""
     state.setdefault("synthesis_components", {
         "fires": {}, "heats": {}, "drought_snapshot": None
     })
+    try:
+        cutoff = (now or datetime.now(UTC)) - timedelta(days=ttl_days)
+        if cutoff.utcoffset() is None:
+            return state
+    except OverflowError:
+        return state
     components: dict = cast(dict, state["synthesis_components"])
-    event_bucket_keys = [
-        key
-        for key, value in components.items()
-        if key != "drought_snapshot" and isinstance(value, dict)
-    ]
-    for bucket_key in event_bucket_keys:
-        bucket = components.setdefault(bucket_key, {})
-        for region in list(bucket.keys()):
-            fresh = [e for e in bucket[region] if e.get("at", "") >= cutoff]
-            if fresh:
-                bucket[region] = fresh
+    for key in _SYNTHESIS_COMPONENT_BUCKET_BY_KIND.values():
+        bucket = components.get(key)
+        if not isinstance(bucket, dict):
+            continue
+        for region, rows in list(bucket.items()):
+            if not isinstance(rows, list) or not rows:
+                continue
+            retained = [row for row in rows if not isinstance(row, dict)
+                        or (at := _retention_timestamp(row.get("at"))) is None or at >= cutoff]
+            if retained:
+                bucket[region] = retained
             else:
                 del bucket[region]
     return state

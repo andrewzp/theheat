@@ -101,6 +101,7 @@ export function SuppressedView({ suppressions, stats, sourceFilter, setSourceFil
             const gap = threshold - total
             const tone = gap <= 5 ? "tight" : gap <= 15 ? "near" : "far"
             const stage = s.stage || "unknown"
+            const cycloneReview = s.cyclone_warning_review || s.cyclone_cap_review
             return (
               <div key={s.id} className="supp-item">
                 <div className="supp-meta">
@@ -123,6 +124,20 @@ export function SuppressedView({ suppressions, stats, sourceFilter, setSourceFil
                       <span key={`${s.id}-r-${i}`} className="supp-reason">{r}</span>
                     ))}
                   </div>
+                )}
+                {cycloneReview && (
+                  <details className="supp-rejected-copy">
+                    <summary>{s.cyclone_warning_review ? "Cyclone held for editorial review" : "Review cyclone held by the cycle limit"}</summary>
+                    <p>Category {cycloneReview.to_category} equivalent · {cycloneReview.wind_kt} kt one-minute sustained winds
+                      {" · Earlier recorded tier "}{cycloneReview.from_category}</p>
+                    <p>JTWC warning {cycloneReview.advisory_number} issued{" "}
+                      <time dateTime={cycloneReview.issued_at}>
+                        {cycloneReview.issued_at.replace("T", " ").replace("Z", " UTC")}
+                      </time></p>
+                    <a href={cycloneReview.url} target="_blank" rel="noreferrer noopener">
+                      Compare with the current JTWC warning (opens in a new tab)
+                    </a>
+                  </details>
                 )}
                 {s.rejected_copy?.status === "retained" ? (
                   <details className="supp-rejected-copy">

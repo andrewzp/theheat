@@ -148,17 +148,21 @@ def test_bot_drains_only_in_route_mode_and_keeps_every_existing_default():
     # Exact cumulative additions since the frozen .51 comparison: route ownership,
     # source opt-ins, automatic-only selection, and the nominated observed report.
     # Root checkpoint R2 (deliberate): + the route sender's text source (references-only dispatch).
-    assert set(step["env"]) - set(old_step["env"]) == {"THEHEAT_GIST_WRITE_ROUTE", "THEHEAT_SERIALIZED_WRITER",
+    review_only_sources = {"THEHEAT_HKO_DAILY_COMPARISON", "THEHEAT_JMA_COMPLETED_HIGHS", "THEHEAT_CWA_TAIPEI_REVIEW"}
+    assert set(step["env"]) - set(old_step["env"]) == {*review_only_sources,
+                                                       "THEHEAT_GIST_WRITE_ROUTE", "THEHEAT_SERIALIZED_WRITER",
                                                        "THEHEAT_HOT10_NORMALS_PRODUCT", "THEHEAT_SENDER_TEXT_SOURCE",
                                                        "THEHEAT_NWPS_MAJOR_FORECASTS", "THEHEAT_NWPS_PACKET_RETENTION",
                                                        "THEHEAT_AUTOMATIC_SELECTION_ONLY", "THEHEAT_OBSERVED_WEATHER_ONLY",
                                                        "THEHEAT_OBSERVED_REPORT_MONTH", "THEHEAT_AWC_OBSERVED_CONTRAST",
                                                        "THEHEAT_AWC_OBSERVED_GUST",
                                                        "THEHEAT_POST_COLLECTION_SENDER", "THEHEAT_GPM_OBSERVED_REPORT",
-                                                       "THEHEAT_METRICS_MAX_IDS"}
+                                                       "THEHEAT_NWS_COMPLETED_RAINFALL", "THEHEAT_METRICS_MAX_IDS"}
     assert step["env"]["THEHEAT_METRICS_MAX_IDS"] == "${{ vars.THEHEAT_METRICS_MAX_IDS || '10' }}"
     assert step["env"]["THEHEAT_GPM_OBSERVED_REPORT"] == "${{ vars.THEHEAT_GPM_OBSERVED_REPORT || '0' }}"
-    for flag in ("THEHEAT_AWC_OBSERVED_CONTRAST", "THEHEAT_POST_COLLECTION_SENDER"):
+    for flag in review_only_sources:
+        assert step["env"][flag] == "${{ vars." + flag + " || '0' }}"
+    for flag in ("THEHEAT_AWC_OBSERVED_CONTRAST", "THEHEAT_POST_COLLECTION_SENDER", "THEHEAT_NWS_COMPLETED_RAINFALL"):
         assert step["env"][flag] == "${{ vars." + flag + " || '0' }}"
     assert step["env"]["THEHEAT_SENDER_TEXT_SOURCE"] == "${{ github.event.inputs.text_source }}"
     assert set(doc["on"]["workflow_dispatch"]["inputs"]) - set(old["on"]["workflow_dispatch"]["inputs"]) == {

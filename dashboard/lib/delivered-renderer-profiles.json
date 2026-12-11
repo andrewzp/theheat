@@ -1,61 +1,212 @@
 {
-  "current": {
+ "current": {
+  "src/media/gist_hazard_media.py": "f42b9e5cb91cd63fdcca43637281edd69f9ac1146a29191ddd98b60a417f0c9c",
+  "src/media/gist_media.py": "d54b1c7eff1f6995cc4d2e7f0af0338dbe88d705ef84517a9ecb27cdbb8fb7c8",
+  "src/editorial/revisions.py": "e65bae6b15a447908fbd28a56d91fba58edb1254aa22b8bc406cf0b085ad36f9",
+  "src/media/c3s_daily_graphic_adapter.py": "d6410c4f71a3165641da02c3c59b22f19cab76c20ae313b512c6e423dd1fa96a",
+  "src/media/evidence_graphic.py": "2eeb238429f042327f8a70dabb49a08e65b4c46aa359184751476fc15963df53",
+  "src/data/c3s_daily_record.py": "d3218851cbd880101e0d1956ffb6beffc8eecd837f64d3e0575aa559f9348f47"
+ },
+ "profiles": [
+  {
+   "commit": "34ceddf0",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_pm25_forecast_v1", "gist_modis_locator_v1",
+     "gist_viirs_locator_v1", "gist_hot10_bulletin_v1", "gist_crw_anomaly_v1", "gist_nwps_forecast_v1",
+     "gist_published_radar_v1", "gist_published_chart_v1"
+   ],
+   "files": {
+    "src/media/gist_hazard_media.py": "910b98da8db10ce32ec9e12b6c9b328abc7c294bbfcf5fe35bb6a265dd7398f4",
+    "src/media/gist_media.py": "d1df9d0aace5214074598670e0a8a8c4b63a6f4bb18b218499f56bddb31b3319",
+    "src/editorial/revisions.py": "3dd1a98539d2d8fc98647a847edbcf253d8dd38376f0e8eecb0f087cecb3f34c",
+    "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f"
+   }
+  },
+  {
+   "commit": "83aa7397",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_pm25_forecast_v1", "gist_modis_locator_v1",
+     "gist_viirs_locator_v1", "gist_hot10_bulletin_v1", "gist_crw_anomaly_v1", "gist_nwps_forecast_v1",
+     "gist_published_radar_v1", "gist_published_chart_v1", "gist_nino12_monthly_record_v1"
+   ],
+   "files": {
     "src/media/gist_hazard_media.py": "cf4d4a7dbd8511cb6aab3d710bc24a5e4368e883221462173932161e0887973c",
     "src/media/gist_media.py": "a2c5d96287386c15ecce4811e6244a30a1947f72b00927bb1add6870b0ac97f0",
-    "src/editorial/revisions.py": "5f1bb2b7d94b36d446abb1e012391499f3eaf7c454881078df7df0b2dc287944"
+    "src/editorial/revisions.py": "ad1f6c4b45be9573aef270ae06524ea331913ae9d4dcf14f5ecb2201e95615be",
+    "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f"
+   }
   },
-  "profiles": [
-    {
-      "commit": "34ceddf0",
-      "kinds": [
-        "gist_awc_observed_pair_v1",
-        "gist_pm25_forecast_v1",
-        "gist_modis_locator_v1",
-        "gist_viirs_locator_v1",
-        "gist_hot10_bulletin_v1",
-        "gist_crw_anomaly_v1",
-        "gist_nwps_forecast_v1",
-        "gist_published_radar_v1",
-        "gist_published_chart_v1"
-      ],
-      "files": {
-        "src/media/gist_hazard_media.py": "910b98da8db10ce32ec9e12b6c9b328abc7c294bbfcf5fe35bb6a265dd7398f4",
-        "src/media/gist_media.py": "d1df9d0aace5214074598670e0a8a8c4b63a6f4bb18b218499f56bddb31b3319",
-        "src/editorial/revisions.py": "3dd1a98539d2d8fc98647a847edbcf253d8dd38376f0e8eecb0f087cecb3f34c"
-      }
-    },
-    {
-      "commit": "83aa7397",
-      "kinds": [
-        "gist_awc_observed_pair_v1",
-        "gist_pm25_forecast_v1",
-        "gist_hot10_bulletin_v1",
-        "gist_nino12_monthly_record_v1"
-      ],
-      "files": {
-        "src/media/gist_hazard_media.py": "cf4d4a7dbd8511cb6aab3d710bc24a5e4368e883221462173932161e0887973c",
-        "src/media/gist_media.py": "a2c5d96287386c15ecce4811e6244a30a1947f72b00927bb1add6870b0ac97f0",
-        "src/editorial/revisions.py": "ad1f6c4b45be9573aef270ae06524ea331913ae9d4dcf14f5ecb2201e95615be"
-      }
-    },
-    {
-      "commit": "fc249318",
-      "kinds": [
-        "gist_awc_observed_pair_v1",
-        "gist_pm25_forecast_v1",
-        "gist_modis_locator_v1",
-        "gist_viirs_locator_v1",
-        "gist_hot10_bulletin_v1",
-        "gist_crw_anomaly_v1",
-        "gist_nwps_forecast_v1",
-        "gist_published_radar_v1",
-        "gist_published_chart_v1"
-      ],
-      "files": {
-        "src/media/gist_hazard_media.py": "910b98da8db10ce32ec9e12b6c9b328abc7c294bbfcf5fe35bb6a265dd7398f4",
-        "src/media/gist_media.py": "d1df9d0aace5214074598670e0a8a8c4b63a6f4bb18b218499f56bddb31b3319",
-        "src/editorial/revisions.py": "9475b8b743ebe1b0afd94427a17115e9a0461fce9c15e760c579ea2ce8f96027"
-      }
-    }
-  ]
+  {
+   "commit": "fc249318",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_pm25_forecast_v1", "gist_modis_locator_v1",
+     "gist_viirs_locator_v1", "gist_hot10_bulletin_v1", "gist_crw_anomaly_v1", "gist_nwps_forecast_v1",
+     "gist_published_radar_v1", "gist_published_chart_v1"
+   ],
+   "files": {
+    "src/media/gist_hazard_media.py": "910b98da8db10ce32ec9e12b6c9b328abc7c294bbfcf5fe35bb6a265dd7398f4",
+    "src/media/gist_media.py": "d1df9d0aace5214074598670e0a8a8c4b63a6f4bb18b218499f56bddb31b3319",
+    "src/editorial/revisions.py": "9475b8b743ebe1b0afd94427a17115e9a0461fce9c15e760c579ea2ce8f96027",
+    "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f"
+   }
+  },
+  {
+   "commit": "83e769fd",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_pm25_forecast_v1", "gist_modis_locator_v1",
+     "gist_viirs_locator_v1", "gist_hot10_bulletin_v1", "gist_crw_anomaly_v1", "gist_nwps_forecast_v1",
+     "gist_published_radar_v1", "gist_published_chart_v1", "gist_nino12_monthly_record_v1"
+   ],
+   "files": {
+    "src/media/gist_hazard_media.py": "cf4d4a7dbd8511cb6aab3d710bc24a5e4368e883221462173932161e0887973c",
+    "src/media/gist_media.py": "a2c5d96287386c15ecce4811e6244a30a1947f72b00927bb1add6870b0ac97f0",
+    "src/editorial/revisions.py": "5f1bb2b7d94b36d446abb1e012391499f3eaf7c454881078df7df0b2dc287944",
+    "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f"
+   }
+  },
+  {
+   "commit": "a383da24",
+   "kinds": [
+     "gist_c3s_daily_record_v1"
+   ],
+   "files": {
+    "src/media/gist_hazard_media.py": "8b2ce3b1ad111058202f3e36d69e26fa985b378084653c3b98ac06699a155978",
+    "src/media/gist_media.py": "a2c5d96287386c15ecce4811e6244a30a1947f72b00927bb1add6870b0ac97f0",
+    "src/media/c3s_daily_graphic_adapter.py": "3a7a73a9ee3e53befea57e806801836bd3de2975b6d4ec0cb507c9fd9c77e270",
+    "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f",
+    "src/editorial/revisions.py": "8bb806b1da751328408834a1a7e5c9193028be7d762fc188c85dc7eb4e9b7e4b",
+    "src/data/c3s_daily_record.py": "95bd13b0f3d49037d6b082a88fe7dfad5ba90dd525c8def3ea6b1f49a978ccf1"
+   }
+  },
+  {
+   "commit": "91afb932",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_pm25_forecast_v1", "gist_modis_locator_v1",
+     "gist_viirs_locator_v1", "gist_hot10_bulletin_v1", "gist_crw_anomaly_v1", "gist_nwps_forecast_v1",
+     "gist_published_radar_v1", "gist_published_chart_v1", "gist_nino12_monthly_record_v1"
+   ],
+   "files": {
+    "src/media/gist_hazard_media.py": "cf4d4a7dbd8511cb6aab3d710bc24a5e4368e883221462173932161e0887973c",
+    "src/media/gist_media.py": "a2c5d96287386c15ecce4811e6244a30a1947f72b00927bb1add6870b0ac97f0",
+    "src/editorial/revisions.py": "083843904444a227c8e7fd6df0a98575d73796022621dd641e1b25e0ce54cd30",
+    "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f"
+   }
+  },
+  {
+   "commit": "6c5f8b74",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_pm25_forecast_v1", "gist_modis_locator_v1",
+     "gist_viirs_locator_v1", "gist_hot10_bulletin_v1", "gist_crw_anomaly_v1", "gist_nwps_forecast_v1",
+     "gist_published_radar_v1", "gist_published_chart_v1", "gist_nino12_monthly_record_v1",
+     "gist_c3s_daily_record_v1"
+   ],
+   "files": {
+    "src/media/gist_hazard_media.py": "c503b93711ce3322f7a8026ed471eb1dc9cf6a75e125dedc93deadc174b859ea",
+    "src/media/gist_media.py": "a2c5d96287386c15ecce4811e6244a30a1947f72b00927bb1add6870b0ac97f0",
+    "src/editorial/revisions.py": "b68c5ed9a6786b4594c326ba7e896cecc29d8c8fa896f2e667fcd0fe22b010fa",
+    "src/media/c3s_daily_graphic_adapter.py": "d6410c4f71a3165641da02c3c59b22f19cab76c20ae313b512c6e423dd1fa96a",
+    "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f",
+    "src/data/c3s_daily_record.py": "95bd13b0f3d49037d6b082a88fe7dfad5ba90dd525c8def3ea6b1f49a978ccf1"
+   }
+  },
+  {
+   "commit": "40a181f0",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_c3s_daily_record_v1", "gist_coastal_gauge_v1",
+     "gist_hot10_bulletin_v1", "gist_modis_locator_v1", "gist_pm25_forecast_v1", "gist_viirs_locator_v1"
+   ],
+   "files": {
+    "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f",
+    "src/editorial/revisions.py": "8bb806b1da751328408834a1a7e5c9193028be7d762fc188c85dc7eb4e9b7e4b",
+    "src/media/gist_hazard_media.py": "dfef20a5795316e0dca94fc6a1e96ae93a7338a0cf6c6de2cd102c2ab8bc252a",
+    "src/media/gist_media.py": "9a1182fee61580d4891dac0c2ade316f7971c6a3951289959aadbb83b27b8714",
+    "src/data/c3s_daily_record.py": "1ab5ea75c5ec833eced09f08c906ce97856a6ed47b8d507673fe8b2e5beafb5f"
+   }
+  },
+  {
+   "commit": "0abd93e5",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_c3s_daily_record_v1", "gist_coastal_gauge_v1",
+     "gist_hot10_bulletin_v1", "gist_nino12_monthly_record_v1", "gist_pm25_forecast_v1"
+   ],
+   "files": {
+    "src/editorial/revisions.py": "8bb806b1da751328408834a1a7e5c9193028be7d762fc188c85dc7eb4e9b7e4b",
+    "src/media/gist_hazard_media.py": "dfef20a5795316e0dca94fc6a1e96ae93a7338a0cf6c6de2cd102c2ab8bc252a",
+    "src/media/gist_media.py": "9a1182fee61580d4891dac0c2ade316f7971c6a3951289959aadbb83b27b8714",
+    "src/data/c3s_daily_record.py": "1ab5ea75c5ec833eced09f08c906ce97856a6ed47b8d507673fe8b2e5beafb5f"
+   }
+  },
+  {
+   "commit": "0364c6c6",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_pm25_forecast_v1", "gist_modis_locator_v1",
+     "gist_viirs_locator_v1", "gist_hot10_bulletin_v1", "gist_crw_anomaly_v1", "gist_nwps_forecast_v1",
+     "gist_published_radar_v1", "gist_published_chart_v1", "gist_nino12_monthly_record_v1",
+     "gist_coastal_gauge_v1"
+   ],
+   "files": {
+    "src/media/gist_hazard_media.py": "fb999b414a89edbf206e5a5d3e5ec77736bd1799cbeddd0e58724d4e9253b1c4",
+    "src/media/gist_media.py": "9a1182fee61580d4891dac0c2ade316f7971c6a3951289959aadbb83b27b8714",
+    "src/editorial/revisions.py": "083843904444a227c8e7fd6df0a98575d73796022621dd641e1b25e0ce54cd30"
+   }
+  },
+  {
+   "commit": "644581ac",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_c3s_daily_record_v1", "gist_coastal_gauge_v1",
+     "gist_crw_anomaly_v1", "gist_hot10_bulletin_v1", "gist_modis_locator_v1",
+     "gist_nino12_monthly_record_v1", "gist_nwps_forecast_v1", "gist_pm25_forecast_v1",
+     "gist_published_chart_v1", "gist_published_radar_v1", "gist_viirs_locator_v1"
+   ],
+   "files": {
+    "src/editorial/revisions.py": "7c1c15df526ce0cb64dd44c8fdbf4913d3da208c5a854d277cd15fc4cce05ef2",
+    "src/media/gist_hazard_media.py": "dfef20a5795316e0dca94fc6a1e96ae93a7338a0cf6c6de2cd102c2ab8bc252a",
+    "src/media/gist_media.py": "9a1182fee61580d4891dac0c2ade316f7971c6a3951289959aadbb83b27b8714",
+    "src/data/c3s_daily_record.py": "1ab5ea75c5ec833eced09f08c906ce97856a6ed47b8d507673fe8b2e5beafb5f"
+   }
+  },
+  {
+   "commit": "56e6161a",
+   "kinds": [
+     "gist_imerg_daily_cell_v1"
+   ],
+   "files": {
+    "src/media/gist_hazard_media.py": "efd3a33f4093a0b3831e323b4e419fdb2767aed91b3d48c5d24c7f3133e2a268",
+    "src/media/gist_media.py": "d54b1c7eff1f6995cc4d2e7f0af0338dbe88d705ef84517a9ecb27cdbb8fb7c8",
+    "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f",
+    "src/editorial/revisions.py": "083843904444a227c8e7fd6df0a98575d73796022621dd641e1b25e0ce54cd30"
+   }
+  },
+  {
+   "commit": "fcf9dca7",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_c3s_daily_record_v1", "gist_coastal_gauge_v1",
+     "gist_hot10_bulletin_v1", "gist_imerg_daily_cell_v1", "gist_modis_locator_v1",
+     "gist_pm25_forecast_v1", "gist_viirs_locator_v1"
+   ],
+   "files": {
+    "src/editorial/revisions.py": "7c1c15df526ce0cb64dd44c8fdbf4913d3da208c5a854d277cd15fc4cce05ef2",
+    "src/media/evidence_graphic.py": "777f3b797b63c5f608d622ee95a1c95021dc516262adaeb88750834892920cd8",
+    "src/data/c3s_daily_record.py": "1ab5ea75c5ec833eced09f08c906ce97856a6ed47b8d507673fe8b2e5beafb5f"
+   }
+  },
+  {
+   "commit": "5bc56f97",
+   "kinds": [
+     "gist_c3s_daily_record_v1"
+   ],
+   "files": {
+    "src/editorial/revisions.py": "7c1c15df526ce0cb64dd44c8fdbf4913d3da208c5a854d277cd15fc4cce05ef2",
+    "src/data/c3s_daily_record.py": "1ab5ea75c5ec833eced09f08c906ce97856a6ed47b8d507673fe8b2e5beafb5f"
+   }
+  },
+  {
+   "commit": "c9542975",
+   "kinds": [
+     "gist_awc_observed_pair_v1", "gist_c3s_daily_record_v1", "gist_coastal_gauge_v1",
+     "gist_hot10_bulletin_v1", "gist_imerg_daily_cell_v1", "gist_nino12_monthly_record_v1", "gist_pm25_forecast_v1"
+   ],
+   "files": { "src/editorial/revisions.py": "7c1c15df526ce0cb64dd44c8fdbf4913d3da208c5a854d277cd15fc4cce05ef2" }
+  }
+ ]
 }

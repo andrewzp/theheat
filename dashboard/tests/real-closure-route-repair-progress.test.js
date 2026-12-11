@@ -5,7 +5,12 @@
 // OFFLINE FIXTURE (in-process Gist and artifact store). Red: red-b2-drain-starvation.txt.
 import test from "node:test"
 import assert from "node:assert/strict"
-import { acknowledgeArtifacts } from "../lib/gist-command-consumer.js"
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { acknowledgeable, acknowledgeArtifacts, recordSettledRuns } from "../lib/gist-command-consumer.js"
+import { CODE_GENERATION, RESULTS_FILE, ROUTE_FILE } from "../lib/gist-write-route.js"
+import { GIST_EDIT_MAX_BYTES } from "../lib/lossless-gist.js"
 import { byId, commandStatus, consume, entry, identity, post, resultsDoc, seed, sha, stateOf, withConsumerEnv, withRoute } from "./helpers/route-repair-fixture.js"
 
 async function rejectAll(gist, ids) {
@@ -31,6 +36,132 @@ function artifactsFor(gist, raws, { unrelated = 0 } = {}) {
 }
 
 const ack = entries => withConsumerEnv({}, () => acknowledgeArtifacts(entries, { token: "invented", repo: "invented/theheat" }))
+
+for (const retired of [false, true]) test(retired
+  ? "the CLI holds all capacity cleanup under a retired writer generation"
+  : "the CLI retires a durable artifact above the edit limit and leaves a pending artifact queued", async () => {
+  await withRoute(seed(2), async gist => {
+    const raws = await rejectAll(gist, ["draft_route_1", "draft_route_2"])
+    const entries = artifactsFor(gist, raws)
+    assert.equal((await consume([entries[0]])).applied.length, 1)
+    const files = gist.store.routestategist
+    const original = files["state.json"]
+    const oversized = original + " ".repeat(GIST_EDIT_MAX_BYTES + 1 - Buffer.byteLength(original))
+    files["state.json"] = oversized
+    if (retired) {
+      const route = JSON.parse(files[ROUTE_FILE])
+      files[ROUTE_FILE] = JSON.stringify({ ...route, generation: CODE_GENERATION + 1 })
+    }
+
+    const inbox = mkdtempSync(join(tmpdir(), "theheat-command-capacity-"))
+    const reportPath = join(inbox, "report.json")
+    const manifest = {}
+    const argv = process.argv
+    const exit = process.exit
+    const stopped = new Error("fixture CLI exited")
+    let exitStatus
+    try {
+      for (const [index, item] of entries.entries()) {
+        const name = item.admission.command_id + "-" + item.artifact_id
+        mkdirSync(join(inbox, name))
+        writeFileSync(join(inbox, name, "command.json"), item.raw)
+        writeFileSync(join(inbox, name, "admission.json"), JSON.stringify(item.admission))
+        manifest[name] = { artifact_id: item.artifact_id, run_id: 501 + index, run_attempt: 1, run_completed: true,
+          run_created_at: new Date().toISOString() }
+      }
+      writeFileSync(join(inbox, "manifest.json"), JSON.stringify(manifest))
+      process.argv = [...argv.slice(0, 2), "--inbox", inbox, "--report", reportPath]
+      process.exit = status => { exitStatus = status; throw stopped }
+      const cli = new URL("../scripts/consume-gist-commands.mjs", import.meta.url)
+      cli.searchParams.set("capacity-test", retired ? "retired" : "current")
+      await withConsumerEnv({}, async () => {
+        await assert.rejects(import(cli.href), error => error === stopped)
+      })
+      assert.equal(exitStatus, 2)
+      const report = JSON.parse(readFileSync(reportPath, "utf8"))
+      assert.equal(report.status, "failed")
+      assert.equal(report.code, "state_evidence_limit")
+      if (retired) {
+        assert.equal(report.acknowledged.code, "stale_writer_generation")
+        await assert.rejects(withConsumerEnv({}, () => recordSettledRuns({}, { discovery: null })),
+          { code: "stale_writer_generation" })
+        assert.deepEqual(gist.deleted, [])
+        assert.deepEqual(gist.patches.slice(1), [])
+        assert.equal(sha(files["state.json"]), sha(oversized))
+        return
+      }
+      assert.deepEqual(report.acknowledged?.deleted.map(row => row.artifact_id), [entries[0].artifact_id])
+      assert.deepEqual(gist.artifacts.map(row => row.id), [entries[1].artifact_id])
+      assert.equal(files["state.json"].length, oversized.length)
+      assert.equal(sha(files["state.json"]), sha(oversized))
+      assert.equal(resultsDoc(gist).results[entries[1].admission.command_id], undefined)
+      assert.deepEqual(Object.keys(resultsDoc(gist).inbox_settled_runs), ["501"])
+      assert.deepEqual(gist.patches.slice(1).map(patch => patch.files), [[RESULTS_FILE]])
+      assert.ok(gist.dispatches.every(row => row.workflow !== "bot.yml"))
+
+      files["state.json"] = original
+      assert.equal((await consume([entries[1]])).applied.length, 1)
+      assert.equal((await ack([entries[1]])).deleted.length, 1)
+    } finally {
+      process.argv = argv
+      process.exit = exit
+      rmSync(inbox, { recursive: true, force: true })
+    }
+  })
+})
+
+test("a queued artifact needs an exact terminal receipt before cleanup", () => {
+  const item = { artifact_id: 12, admission: { action: "draft_update", command_id: "invented-command", digest: "a".repeat(64) } }
+  const check = receipt => acknowledgeable([item], {
+    stateDocument: { results: { [item.admission.command_id]: receipt }, rejected: {} },
+  })
+  assert.deepEqual(check({ status: "pending", digest: item.admission.digest }), [])
+  assert.deepEqual(check({ status: "applied", digest: "not a digest" }), [])
+  assert.equal(check({ status: "applied", digest: item.admission.digest })[0].reason, "result_persisted")
+  assert.equal(check({ status: "refused", digest: "b".repeat(64) })[0].reason, "command_id_reused")
+})
+
+test("the same command ID in another store does not retire a queued edit or feedback artifact", () => {
+  const id = "invented-command"
+  const item = { artifact_id: 12, admission: { action: "post_feedback", command_id: id, digest: "a".repeat(64) } }
+  const receipt = { status: "applied", digest: "b".repeat(64) }
+  const stateDocument = { results: { [id]: receipt }, rejected: {} }
+  const feedbackDocument = { results: { [id]: receipt }, rejected: {} }
+  assert.deepEqual(acknowledgeable([item], { stateDocument }), [])
+  assert.deepEqual(acknowledgeable([{ ...item, admission: { ...item.admission, action: "draft_update" } }],
+    { stateDocument: { results: {}, rejected: {} }, feedbackDocument }), [])
+  assert.equal(acknowledgeable([item], { stateDocument, feedbackDocument })[0].reason, "command_id_reused")
+})
+
+test("capacity cleanup still refuses an unreadable result or mismatched state reference", async () => {
+  await withRoute(seed(1), async gist => {
+    const entries = artifactsFor(gist, await rejectAll(gist, ["draft_route_1"]))
+    assert.equal((await consume(entries)).applied.length, 1)
+    const files = gist.store.routestategist
+    const validResults = files[RESULTS_FILE]
+    files["state.json"] += " ".repeat(GIST_EDIT_MAX_BYTES + 1 - Buffer.byteLength(files["state.json"]))
+    files[RESULTS_FILE] = "{"
+    await assert.rejects(ack(entries), { code: "command_results_unreadable" })
+    assert.deepEqual(gist.deleted, [])
+    files[RESULTS_FILE] = validResults
+    const fetch = globalThis.fetch
+    globalThis.fetch = async (url, options) => {
+      const response = await fetch(url, options)
+      if (String(url) !== "https://api.github.com/gists/routestategist") return response
+      const metadata = await response.json()
+      metadata.owner = { login: "fixture" }
+      metadata.files["state.json"] = { filename: "state.json", truncated: true, size: GIST_EDIT_MAX_BYTES + 1,
+        raw_url: "https://gist.githubusercontent.com/fixture/" + "a".repeat(32) + "/raw/" + "b".repeat(40) + "/state.json" }
+      return Response.json(metadata)
+    }
+    try {
+      await assert.rejects(ack(entries), /raw state metadata does not match/)
+      assert.deepEqual(gist.deleted, [])
+    } finally {
+      globalThis.fetch = fetch
+    }
+  })
+})
 
 test("B2 >100 commands: drain 1 applies 100 and defers 1; drain 2 applies the 101st (duplicates never use the budget); acks retire them", async () => {
   await withRoute(seed(101), async (gist) => {

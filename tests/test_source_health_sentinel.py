@@ -61,7 +61,7 @@ def _yield_src(statuses, *, observed=0):
         "skipped": statuses.count("skipped"),
         "total_observed": observed,
         "last_success_ts": "2026-06-04T17:00:00Z",
-        "runs": [{"status": status} for status in statuses],
+        "runs": [{"status": status, "observed": observed if i == 0 else 0} for i, status in enumerate(statuses)],
     }
 
 
@@ -292,6 +292,9 @@ class TestRunSentinel:
     @pytest.mark.parametrize("invalid_run", [
         {"mode": "alerts", "started_at": "2026-06-04T18:00:01Z"},
         {"mode": "alerts", "started_at": "2026-06-04T17:59:00"},
+        {"mode": "alerts", "started_at": "2026-06-04T17:59:00-00:00"},
+        {"mode": "both", "started_at": "2026-06-04 17:59:00+00:00"},
+        {"mode": "alerts", "started_at": "0001-01-01T00:00:00+01:00"},
         {"mode": "both", "started_at": "2026-06-04T17:59:00Z", "configuration_only": True},
     ])
     def test_invalid_alert_evidence_cannot_close_a_stale_incident(self, invalid_run):
@@ -303,12 +306,47 @@ class TestRunSentinel:
         action, = plan_health_issue_actions(report, {LIVENESS_SOURCE: 999})
         assert action["action"] == "update"
 
+    def test_known_local_offset_recovers_the_alert_lane(self):
+        report = run_sentinel({}, now=NOW, run_history=[
+            {"mode": "alerts", "started_at": "2026-06-04T13:59:00-04:00"},
+        ])
+        assert plan_health_issue_actions(report, {LIVENESS_SOURCE: 999}) == [
+            {"action": "close", "source": LIVENESS_SOURCE, "number": 999},
+        ]
+
     @pytest.mark.parametrize("history", [None, {}, "unavailable"])
     def test_unavailable_history_holds_open_liveness_incident(self, history):
         report = run_sentinel({}, now=NOW, run_history=history)
         assert plan_health_issue_actions(report, {LIVENESS_SOURCE: 999}) == []
         assert report["liveness_history_available"] is False
         assert report["has_failures"] is False
+
+    def test_recent_pause_record_does_not_resolve_a_stale_collection_incident(self):
+        report = run_sentinel({}, now=NOW, run_history=[
+            {"mode": "both", "started_at": "2026-06-04T17:50:00Z", "collection_paused": True, "sources": []},
+            {"mode": "alerts", "started_at": "2026-06-04T11:00:00Z"},
+        ])
+        verdict, = report["failing"]
+        assert verdict["last_alert_at"] == "2026-06-04T11:00:00Z"
+        assert plan_health_issue_actions(report, {LIVENESS_SOURCE: 999})[0]["action"] == "update"
+
+    @pytest.mark.parametrize("conflict", [
+        {"collection_paused": "false"},
+        {"configuration_only": None},
+        {"collection_paused": True, "late_source_evidence": [{"source": "gpm_imerg"}]},
+        {"configuration_only": True, "source_count": 1},
+        {"collection_paused": True, "drafted_count": False},
+        {"retention_conflict": True},
+    ])
+    def test_conflicting_collection_evidence_leaves_the_incident_open(self, conflict):
+        report = run_sentinel({"gpm_imerg": _src(statuses=["failed"] * 5, last_error="401 Unauthorized")},
+                              now=NOW, run_history=[
+            {"mode": "alerts", "started_at": "2026-06-04T17:59:00Z", **conflict},
+            {"mode": "alerts", "started_at": "2026-06-04T17:58:00Z"},
+        ])
+        assert report["liveness_history_available"] is False
+        assert [(row["action"], row["source"]) for row in plan_health_issue_actions(
+            report, {LIVENESS_SOURCE: 999})] == [("create", "gpm_imerg")]
 
     def test_explicit_empty_history_differs_from_a_recent_failed_alert_run(self):
         no_runs = run_sentinel({}, now=NOW, run_history=[])
@@ -330,6 +368,37 @@ class TestYieldWatch:
         })
 
         assert [row["source"] for row in watched] == ["gdacs"]
+
+    def test_missing_counts_cannot_open_a_zero_observation_alert_or_clear_an_existing_one(self):
+        saved = _yield_src(["success"] * 10)
+        saved["runs"][0].pop("observed")
+        watched = yield_watch_sources({"nws_alerts": saved})
+        [row] = watched
+        assert row["total_observed"] is None
+        assert plan_yield_watch_action(watched, None) is None
+        previous = {"number": 728, "body": YIELD_WATCH_MARKER + "\n- `nws_alerts`: 10 success runs, 0 observed"}
+        action = plan_yield_watch_action(watched, previous)
+        assert action["action"] == "update_yield_watch"
+        assert "observation counts unverified" in action["body"] and "0 recorded results" not in action["body"]
+        unwatched = yield_watch_sources({"reanalysis_anomaly": saved})
+        assert plan_yield_watch_action(unwatched, previous) == {"action": "close_yield_watch", "number": 728}
+
+    def test_collector_telemetry_keeps_omission_distinct_from_an_empty_result(self):
+        from freezegun import freeze_time
+        from src.orchestrator.telemetry import _record_source_run
+
+        state = {}
+        with freeze_time(NOW) as clock:
+            for _ in range(10):
+                _record_source_run(None, state, "reanalysis_anomaly", 0, status="success", promoted=1)
+                _record_source_run(None, state, "nws_alerts", 0, status="success", observed=0)
+                clock.tick(timedelta(minutes=1))
+        watched = yield_watch_sources(state["source_health"])
+        assert [{row["source"]: row["total_observed"]} for row in watched] == [
+            {"nws_alerts": 0}, {"reanalysis_anomaly": None},
+        ]
+        action = plan_yield_watch_action(watched, None)
+        assert "`nws_alerts`" in action["body"] and "`reanalysis_anomaly`" not in action["body"]
 
     def test_yield_watch_ignores_allowlisted(self):
         watched = yield_watch_sources({
@@ -623,10 +692,13 @@ class TestCoverageWatchIssue:
         history = [
             {"mode": "auto_publish_due", "started_at": "2026-06-25T00:00:00Z"},
             {"mode": "alerts", "started_at": "2026-06-25T00:00:00Z", "configuration_only": True},
+            {"mode": "alerts", "started_at": "2026-06-25T00:00:00Z", "collection_paused": True},
+            {"mode": "alerts", "started_at": "2026-06-25T00:00:00Z", "retention_conflict": True},
             {"mode": "both", "started_at": "2026-04-25T00:00:00Z"},
             {"mode": "alerts", "started_at": "2026-06-26T00:00:00Z"},
         ]
         assert coverage_watch([], history, now=TestCoverageWatch.NOW) == []
+        assert coverage_watch([], [*history, *_alerts()], now=TestCoverageWatch.NOW)[0]["kind"] == "no_data"
 
     def test_noop_when_clear_no_issue(self):
         assert plan_coverage_watch_action([], None) is None

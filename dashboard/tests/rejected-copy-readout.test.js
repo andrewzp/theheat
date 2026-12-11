@@ -24,7 +24,7 @@ function row() {
         response_diagnostic: "response_chars=7 response_sha256=" + "a".repeat(64) } } }
 }
 
-async function apiRows(route, records, authorization = true) {
+async function apiRows(route, records, authorization = true, search = "") {
   const originalEnv = { ...process.env }, originalFetch = globalThis.fetch
   let reads = 0
   Object.assign(process.env, { NODE_ENV: "production", DASHBOARD_USERNAME: "invented-reviewer",
@@ -41,7 +41,7 @@ async function apiRows(route, records, authorization = true) {
   try {
     const { GET } = await importFresh(`app/api/${route}/route.js`)
     const headers = authorization ? { authorization: "Basic " + Buffer.from("invented-reviewer:invented-password").toString("base64") } : {}
-    const response = await GET(new Request(`http://localhost/api/${route}`, { headers }))
+    const response = await GET(new Request(`http://localhost/api/${route}${search}`, { headers }))
     const payload = response.status === 200 ? await response.json() : {}
     assert.deepEqual(state, before)
     return { status: response.status, rows: route === "dashboard" ? payload.suppressions?.suppressions : payload.suppressions, reads }
@@ -64,6 +64,17 @@ for (const route of ["dashboard", "suppressions"]) {
     assert.equal(result.rows[0].rejected_copy.response_diagnostic, undefined)
     assert.deepEqual(result.rows[0].rejected_candidate, record.rejected_candidate)
   })
+  test(`${route}: a collector filter finds its rejected draft and keeps earlier operation rows separate`, async () => {
+    const legacy = row()
+    const current = { ...row(), id: "invented-current", source: "gpm_imerg", run_id: "invented-alerts-run" }
+    const records = [legacy, current]
+    const result = await apiRows(route, records, true, "?source=gpm_imerg")
+    assert.equal(result.status, 200)
+    assert.deepEqual(result.rows.map(item => item.id), [current.id])
+    assert.equal(result.rows[0].run_id, current.run_id)
+    assert.equal(result.rows[0].rejected_copy.status, "retained")
+    assert.equal(legacy.source, "alerts")
+  })
   test(`${route}: unauthorized requests read no state or workflow`, async () => {
     const result = await apiRows(route, [row()], false)
     assert.equal(result.status, 401)
@@ -82,6 +93,49 @@ function component(filename) {
   return module.exports
 }
 const { SuppressedView } = component(resolve(dirname(fileURLToPath(import.meta.url)), "../app/components/SuppressedView.js"))
+for (const [stage, field, reason, heading] of [
+  ["triage_cap", "cyclone_cap_review", "global_cap=1", "Review cyclone held by the cycle limit"],
+  ["automatic_policy", "cyclone_warning_review", "pre-writer: type_has_no_automatic_arming_route",
+    "Cyclone held for editorial review"],
+]) test(`exact cyclone warning retained for ${stage} in both authenticated views`, async () => {
+  const review = { advisory_number: "013", issued_at: "2026-05-17T18:00:00Z",
+    from_category: 3, to_category: 4, wind_kt: 125, url: "https://www.metoc.navy.mil/jtwc/products/sh0526web.txt" }
+  const record = { id: "invented-cyclone-review", ts: "2026-05-17T19:00:00Z", source: "jtwc",
+    stage, category: "cyclone_tier_crossing", event_id: "jtwc_tier_05s_013_cat4",
+    reasons: [reason], [field]: review }
+  const invalid = [
+    { ...record, stage: "factual" },
+    { ...record, stage: stage === "triage_cap" ? "automatic_policy" : "triage_cap" },
+    { ...record, source: "nhc" },
+    { ...record, reasons: ["per_category_cap=1"] },
+    { ...record, reasons: [reason, "context_comparison_fallback"] },
+    { ...record, [field]: { ...review, advisory_number: "014" } },
+    { ...record, [field]: { ...review, wind_kt: 137 } },
+    { ...record, [field]: { ...review, issued_at: "2026-05-17T20:00:00Z" } },
+    { ...record, [field]: { ...review, url: "https://www.metoc.navy.mil/jtwc/products/sh0627web.txt" } },
+    { ...record, [field]: { ...review, url: "https://www.metoc.navy.mil/jtwc/products/sh0527web.txt" } },
+    { ...record, [field]: { ...review, url: "https://www.metoc.navy.mil.example/sh0527web.txt" } },
+  ]
+  for (const route of ["dashboard", "suppressions"]) {
+    const result = await apiRows(route, [record, ...invalid.map((value, i) => ({ ...value, id: `invalid-${i}` }))])
+    assert.equal(result.status, 200)
+    assert.deepEqual(result.rows[0][field], review)
+    assert.ok(result.rows.slice(1).every(value => value[field] === undefined))
+    const html = renderToStaticMarkup(createElement(SuppressedView, { suppressions: result.rows, stats: {},
+      sourceFilter: "", stageFilter: "", setSourceFilter() {}, setStageFilter() {} }))
+    assert.equal((html.match(new RegExp(heading, "g")) || []).length, 1)
+    assert.match(html, /Category 4 equivalent · 125 kt/)
+    assert.match(html, /JTWC warning 013 issued/)
+    assert.match(html, /dateTime="2026-05-17T18:00:00Z"/)
+    assert.ok(html.includes(`href="${review.url}"`))
+    assert.doesNotMatch(html, /href="https:\/\/www\.metoc\.navy\.mil\.example|Approve|Request draft/)
+  }
+  const southernRollover = { ...review, issued_at: "2026-07-01T00:00:00Z",
+    url: "https://www.metoc.navy.mil/jtwc/products/sh0527web.txt" }
+  assert.deepEqual(projectSuppression({ ...record, ts: "2026-07-01T00:30:00Z",
+    [field]: southernRollover })[field], southernRollover)
+})
+
 test("actual Suppressed view discloses escaped rejected text with no publishing action", () => {
   const record = row()
   record.rejected_copy = { status: "retained", stage: "critic", attempt: 1, text: record.rejected_candidate.text,

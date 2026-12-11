@@ -29,28 +29,124 @@ def world(monkeypatch):
         yield spy
 
 
-def add_warning(state, condition):
+def add_warning(state, condition, *, at=NOW):
     source = _typhoon_feature()
     props = source["properties"]
     end = {"expired": -1, "short": 29, "exact": 30, "valid": 120,
-           "future": 120, "forecast_onset": 120, "just_enough": 30, "event_short": 120}[condition]
-    props["expires"] = (NOW + timedelta(minutes=end, microseconds=1 if condition == "just_enough" else 0)).isoformat()
+           "future": 120, "forecast_onset": 120, "just_enough": 30, "event_short": 120, "issuance": 120}[condition]
+    props["expires"] = (at + timedelta(minutes=end, microseconds=1 if condition == "just_enough" else 0)).isoformat()
     if condition == "future":
-        props["sent"] = props["effective"] = props["onset"] = (NOW + timedelta(minutes=1)).isoformat()
+        props["sent"] = props["effective"] = props["onset"] = (at + timedelta(minutes=1)).isoformat()
     elif condition == "forecast_onset":
-        props["onset"] = (NOW + timedelta(hours=4)).isoformat()
+        props["onset"] = (at + timedelta(hours=4)).isoformat()
     elif condition == "event_short":
-        props["ends"] = (NOW + timedelta(minutes=29)).isoformat()
+        props["ends"] = (at + timedelta(minutes=29)).isoformat()
+    elif condition == "issuance":
+        props["sent"] = props["effective"] = props["onset"] = (at - timedelta(hours=5, minutes=40)).isoformat()
     event_id = "nws_" + props["id"]
     bundle = build_severe_weather_bundle(SevereWeatherAlert(
         props["event"], props["areaDesc"], props["severity"], props["headline"], event_id,
-        description=props["description"], source_evidence=source_envelope(source, utc_text(NOW))))
+        description=props["description"], source_evidence=source_envelope(source, utc_text(at))))
     score = replace(state["_triage_queue"][0].score, category="severe_weather", total=100)
     out = {}
     assert triage_queue._enqueue_story_candidate(state, bundle=bundle, score=score, source="nws_alerts",
         legacy_type="severe_weather", event_id=event_id, admission_out=out,
         review_context=_review_context(source="NWS", source_key="nws_alerts", headline="Invented warning", facts=[])), out
     return event_id
+
+
+@pytest.mark.parametrize(("case", "reason"), [
+    ("engagement", "nws_source_automatic_window_unavailable"),
+    ("spacing", "nws_spacing_exceeds_source_window"),
+    ("daily_cap", "nws_daily_cap_exceeds_source_window"),
+    ("issuance", "nws_source_automatic_window_unavailable"),
+])
+def test_warning_cannot_take_the_writer_slot_when_the_existing_sender_cannot_deliver(world, monkeypatch, case, reason):
+    at = NOW.replace(hour=6) if case == "engagement" else NOW
+    with freeze_time(at):
+        state, _ = scheduled.manual_slate()
+        if case == "engagement":
+            monkeypatch.setenv("THEHEAT_ENGAGEMENT_WINDOW_ENABLED", "1")
+        elif case == "spacing":
+            monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+            state["drafts"].append({"id": "invented-receipt", "status": "posted", "posted_at": utc_text(at)})
+        elif case == "daily_cap":
+            state["daily_tweet_count"][at.date().isoformat()] = 6
+        warning = add_warning(state, "issuance" if case == "issuance" else "valid", at=at)
+        eligible = scheduled.enqueue_automatic(state, world, monkeypatch)
+        budget, record = CandidateBudget("invented", 1), scheduled.run()
+        assert triage_queue._drain_and_write_triage_queue(state, record, candidate_budget=budget) == 1
+    assert world.writer_events() == [eligible]
+    assert not budget.seen("event:" + warning) and budget.attempts == 1
+    assert [stage for stage, _ in world.calls] == ["writer", "safety", "fact_check", "critic"]
+    selection = next(row for row in record["sources"] if row["source"] == "automatic_selection")
+    assert selection["details"]["source_holds"] == {reason: 1}
+
+
+@pytest.mark.parametrize("boundary", ["spacing_equal", "cap_resets"])
+def test_warning_keeps_its_slot_if_spacing_or_cap_clears_before_expiry(world, monkeypatch, boundary):
+    at = NOW.replace(hour=23, minute=20) if boundary == "cap_resets" else NOW
+    with freeze_time(at):
+        state, _ = scheduled.manual_slate()
+        if boundary == "spacing_equal":
+            monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+            state["drafts"].append({"id": "invented-receipt", "status": "posted",
+                                    "posted_at": utc_text(at - timedelta(microseconds=1))})
+        else:
+            state["daily_tweet_count"][at.date().isoformat()] = 6
+        warning = add_warning(state, "valid", at=at)
+        scheduled.enqueue_automatic(state, world, monkeypatch)
+        triage_queue._drain_and_write_triage_queue(state, scheduled.run(),
+                                                  candidate_budget=CandidateBudget("invented", 1))
+    assert world.writer_events() == [warning]
+
+
+@pytest.mark.parametrize("timing", ["current", "late_critique", "late_approval"])
+def test_checked_warning_arms_only_if_its_source_outlives_review(world, monkeypatch, timing):
+    from src.orchestrator import draft_save
+    from src.two_bot import pipeline
+
+    state, _ = scheduled.manual_slate()
+    warning = add_warning(state, "valid")
+    with freeze_time(NOW) as timer:
+        authorize = draft_save.authorize_draft
+
+        def exact_warning(bundle, memory, **kwargs):
+            result = world.writer(bundle, memory, **kwargs)
+            return replace(result, tweet="Invented island is under a typhoon warning, the NWS says.")
+
+        def later_critique(text, bundle, *args, **kwargs):
+            result = world.critic(text, bundle, *args, **kwargs)
+            if timing == "late_critique":
+                timer.move_to(NOW + timedelta(minutes=100))
+            elif timing == "late_approval":
+                timer.move_to(NOW + timedelta(minutes=89))
+            return result
+
+        def advancing_clock(*args, **kwargs):
+            if timing == "late_approval":
+                timer.move_to(NOW + timedelta(minutes=91))
+            return authorize(*args, **kwargs)
+
+        monkeypatch.setattr(pipeline.writer, "write_tweet", exact_warning)
+        monkeypatch.setattr(pipeline.critic, "critic_review", later_critique)
+        monkeypatch.setattr(draft_save, "authorize_draft", advancing_clock)
+        assert triage_queue._drain_and_write_triage_queue(
+            state, scheduled.run(), candidate_budget=CandidateBudget("invented", 1),
+        ) == 1, [(row.get("stage"), row.get("reasons")) for row in state["suppressions"]]
+
+    [draft] = state["drafts"]
+    assert draft["event_id"] == warning and draft["status"] == "pending"
+    if timing != "current":
+        assert draft["automatic_source_hold"] == "nws_source_automatic_window_unavailable"
+        assert "auto_approve_at" not in draft and "approval_binding" not in draft
+    else:
+        assert draft["approval_binding"]["mode"] == "auto"
+        assert draft["approval_mode"] == "policy_auto"
+        assert draft["auto_approve_requested_at"] == draft["approval_binding"]["authorized_at"] == utc_text(NOW)
+        assert draft["auto_approve_at"] == utc_text(NOW + timedelta(minutes=30))
+        assert "automatic_source_hold" not in draft
+    assert world.writer_events() == [warning]
 
 
 @pytest.mark.parametrize("mode", ["triage", "legacy", "refill"])
@@ -173,9 +269,64 @@ def test_positive_preflight_grants_nothing_and_later_expiry_still_holds(world, m
     add_warning(state, "valid")
     payload = state["_triage_queue"][-1].bundle.to_dict()
     original = deepcopy(payload)
-    assert nws_publication.nws_generation_hold(payload, now=NOW, minimum_delay=timedelta(minutes=30)) is None
+    assert nws_publication.nws_generation_hold(payload, now=NOW, publish_at=NOW + timedelta(minutes=30)) is None
     assert payload == original and "approval_binding" not in payload
     prototype = {"type": payload["signal_kind"], "event_id": payload["event_id"],
                  "review_context": {"two_bot": {"bundle": payload}}}
     monkeypatch.setattr(nws_publication, "_clock", lambda: NOW + timedelta(hours=3))
     assert nws_publication.current_nws_source(prototype, live=False) == "nws_source_expired_or_future"
+
+
+@pytest.mark.parametrize("boundary", ["time", "spacing", "rerun", "refill"])
+def test_warning_rechecks_the_delivery_window_after_ranking(world, monkeypatch, boundary):
+    from src.orchestrator import triage
+
+    for key, value in {
+        "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_REPOSITORY": "andrewzp/theheat",
+        "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
+        "GITHUB_RUN_ATTEMPT": "2" if boundary == "rerun" else "1", "GITHUB_RUN_ID": "123",
+        "THEHEAT_REFILL_ENABLED": "1" if boundary == "refill" else "0",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    with freeze_time(NOW) as timer:
+        state, _ = scheduled.manual_slate()
+        warning = add_warning(state, "valid")
+        other = scheduled.enqueue_automatic(state, world, monkeypatch)
+        world.writer_kill.add(warning)
+        select = triage.select_survivors
+        rankings = 0
+
+        def rank_then_cross_cutoff(*args, **kwargs):
+            nonlocal rankings
+            ranked = select(*args, **kwargs)
+            rankings += 1
+            if rankings == 1:
+                assert ranked[0].event_id == warning
+                if boundary == "spacing":
+                    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+                    state["drafts"].append({"id": "invented-post", "status": "posted",
+                                            "posted_at": utc_text(NOW)})
+                else:
+                    timer.move_to(NOW + timedelta(minutes=90))
+            return ranked
+
+        monkeypatch.setattr(triage, "select_survivors", rank_then_cross_cutoff)
+        budget, sink, record = CandidateBudget("invented-post-ranking", 1), funnel.new_funnel(), scheduled.run()
+        record["sources"].append({"source": "nws_alerts", "triaged_in": 0, "triaged_out": 0,
+                                  "writer_attempted": 0, "drafted": 0})
+        count = triage_queue._drain_and_write_triage_queue(
+            state, record, candidate_budget=budget, funnel_sink=sink,
+        )
+
+    stages = [] if boundary == "rerun" else ["writer", "safety", "fact_check", "critic"]
+    assert [stage for stage, _ in world.calls] == stages, world.calls
+    assert world.writer_events() == ([] if boundary == "rerun" else [other])
+    assert budget.attempts == count == (0 if boundary == "rerun" else 1)
+    assert not budget.seen("event:" + warning) and sink["_slate_terminal"][warning] == "nws_source"
+    assert rankings == (1 if boundary in {"rerun", "refill"} else 2)
+    nws = next(row for row in record["sources"] if row["source"] == "nws_alerts")
+    assert nws["writer_attempted"] == nws["drafted"] == 0
+    reason = "nws_spacing_exceeds_source_window" if boundary == "spacing" else "nws_source_automatic_window_unavailable"
+    assert any(row.get("event_id") == warning and row["stage"] == "nws_source"
+               and row["reasons"] == [f"pre-writer: {reason}"] for row in state["suppressions"])

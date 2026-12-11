@@ -4,6 +4,9 @@ import { buildRuntimeConfig } from "./runtime-inventory.js"
 import { isSourceAttempt } from "./source-registry.js"
 import { automaticTextHold, HOLD_MESSAGES } from "./automatic-text.js"
 import { postingEvidence } from "./posting-cadence.js"
+import { canonicalReceiptId } from "./retained-receipt-identity.js"
+import { latestCollectionRun } from "./collection-history.js"
+import { isRunCheckRejection, sourceCheckWindow } from "./live-content-status.js"
 
 const HOUR = 3600000
 const DAY = 24 * HOUR
@@ -16,6 +19,38 @@ const identifier = (value) => typeof value === "string" && value.trim() ? value.
 const draftInventoryKnown = (state) => Array.isArray(state.drafts) && state.drafts.every(object)
 const validAttempt = (row) => object(row) && (row.attempt_conflicts == null || (Array.isArray(row.attempt_conflicts) && row.attempt_conflicts.every(validAttempt)))
 const ledgerInventoryKnown = (state) => object(state.publish_ledger) && Object.values(state.publish_ledger).every(validAttempt)
+
+function latestCollectionOutcome(state, now) {
+  const history = Array.isArray(state.run_history) ? state.run_history : []
+  const run = latestCollectionRun(history)
+  const window = sourceCheckWindow(history, run, new Date(now).toISOString())
+  if (!window || !["success", "partial_failure", "failed", "skipped"].includes(run.status)) return null
+  const outcome = { at: new Date(window.start).toISOString(), writer_attempts: null, drafts_saved: null, check_stages: [] }
+  const sources = window.sources
+  if (sources.length === 0 || run.source_count !== sources.length
+      || !sources.every(row => object(row) && identifier(row.source))
+      || new Set(sources.map(row => row.source)).size !== sources.length) return outcome
+
+  const sum = (selected, field) => {
+    if (selected.length === 0 || !selected.every(row => count(row[field]) !== null)) return null
+    return count(selected.reduce((total, row) => total + row[field], 0))
+  }
+  const weather = sources.filter(row => isSourceAttempt(row.source))
+  outcome.writer_attempts = sum(weather, "writer_attempted")
+  const drafted = sum(sources, "drafted")
+  if (drafted === run.drafted_count) outcome.drafts_saved = drafted
+
+  if (outcome.writer_attempts > 0 && outcome.drafts_saved === 0) {
+    const scope = new Set(weather.map(row => row.source))
+    // The writer also records checks against the collection mode (for example
+    // "alerts"). These explain the collection, never an individual source.
+    if (typeof run.mode === "string") scope.add(run.mode)
+    outcome.check_stages = [...new Set(rows(state.suppressions)
+      .filter(item => scope.has(item.source) && isRunCheckRejection(item, window))
+      .map(item => item.stage))].sort()
+  }
+  return outcome
+}
 
 // Date.parse normalizes invalid calendar dates. Reject those, ambiguous local
 // clocks and future rows instead of making corrupt telemetry look recent.
@@ -147,12 +182,16 @@ function receiptPosts(state, drafts, now) {
       eligibility_time: previous?.eligibility_time != null && (eligibility_time === null || previous.eligibility_time > eligibility_time) ? previous.eligibility_time : eligibility_time,
     })
   }
-  for (const draft of drafts) add(draft.tweet_id, draft.posted_at || draft.last_publish_attempt_at, draft.posted_at || draft.last_publish_attempt_at, { id: draft.id ?? null, evidence: "draft_receipt" })
+  for (const draft of drafts) add(draft.tweet_id, draft.posted_at, draft.posted_at || draft.last_publish_attempt_at, { id: draft.id ?? null, evidence: "draft_receipt" })
   for (const [event_id, row] of entries(state.publish_ledger)) {
     // The current collector reads only the top-level ledger row and draft IDs.
     // Conflict receipts remain real publication evidence, but are not silently
     // advertised as IDs that this collector knows how to fetch.
-    for (const attempt of attempts(row)) add(attempt.tweet_id, attempt.confirmed_at || attempt.at, attempt === row ? attempt.at : null, { event_id, evidence: "publish_ledger" }, attempt === row)
+    for (const attempt of attempts(row)) {
+      const modern = Object.hasOwn(attempt, "phase") || Object.hasOwn(attempt, "intent_id")
+      const postedAt = modern ? (attempt.phase === "confirmed" ? attempt.confirmed_at : null) : attempt.confirmed_at || attempt.at
+      add(attempt.tweet_id, postedAt, attempt === row ? attempt.at : null, { event_id, evidence: "publish_ledger" }, attempt === row)
+    }
   }
   return [...posts.values()]
 }
@@ -228,14 +267,14 @@ function writerHealth(state, now) {
   }
 }
 
-function metricsHealth(state, posts, sources, now) {
+function metricsHealth(state, posts, sources, now, unconfirmedAttemptClockIds) {
   const inventoryKnown = draftInventoryKnown(state) && ledgerInventoryKnown(state)
   const runtime = buildRuntimeConfig(state, { now })
   const collectionEnabled = runtime.status === "recorded" && typeof runtime.flags.metrics_enabled === "boolean" ? runtime.flags.metrics_enabled : null
   // The collector selects at most 50 unique IDs from a 30-day lookback.
   const eligible = posts.filter((post) => post.eligibility_time !== null && post.eligibility_time >= now - 30 * DAY)
     .sort((a, b) => b.eligibility_time - a.eligibility_time).slice(0, 50)
-  const undated = posts.filter((post) => post.time === null).length
+  const undated = posts.filter((post) => post.time === null || unconfirmedAttemptClockIds.has(canonicalReceiptId(post.tweet_id))).length
   const unknownEligibility = posts.filter((post) => post.collector_supported && post.eligibility_time === null).length
   const sampled = eligible.map((post) => {
     const row = object(state.tweet_metrics) ? state.tweet_metrics[post.tweet_id] : null
@@ -269,16 +308,19 @@ function metricsHealth(state, posts, sources, now) {
 }
 
 /** A read-only evidence projection. Workflow success and generation memory are not product outcomes. */
-export function buildProductHealth(rawState, { now = Date.now(), runtimeReport = null, publicationInventoryKnown } = {}) {
+export function buildProductHealth(rawState, {
+  now = Date.now(), runtimeReport = null, publicationInventoryKnown, strictObservationCutoff = false,
+} = {}) {
   const clock = now instanceof Date ? now.getTime() : now
   if (!Number.isFinite(clock) || !Number.isFinite(new Date(clock).getTime())) throw new TypeError("Product health requires a valid clock")
   const state = object(rawState) ? rawState : {}
   const drafts = rows(state.drafts)
   const sources = sourceRows(state, clock)
   const posts = receiptPosts(state, drafts, clock)
-  const { cadence, outcomes } = postingEvidence(state, { now: clock, publicationInventoryKnown })
+  const { cadence, outcomes, unconfirmedAttemptClockIds } = postingEvidence(state, { now: clock, publicationInventoryKnown, strictObservationCutoff })
   return {
     generated_at: new Date(clock).toISOString(),
+    latest_collection_outcome: latestCollectionOutcome(state, clock),
     latest_saved_draft: latestSavedDraft(drafts, state, clock),
     milestones: {
       source_observed: milestone(sources.filter((row) => isSourceAttempt(row.source) && count(row.observed) > 0).map((row) => ({ time: row.time, source: row.source, observed: row.observed, reported_status: row.status ?? null, evidence: row.evidence, timestamp_precision: row.timestamp_precision ?? "source" })), clock),
@@ -288,7 +330,7 @@ export function buildProductHealth(rawState, { now = Date.now(), runtimeReport =
     },
     queue: queueHealth(state, drafts, clock),
     writer: writerHealth(state, clock),
-    metrics: metricsHealth(state, posts, sources, clock),
+    metrics: metricsHealth(state, posts, sources, clock, unconfirmedAttemptClockIds),
     post_outcomes: outcomes,
     publication_cadence: cadence,
     notes: ["These are latest retained observations, not a complete account history or a health guarantee. Source observations require a positive recorded count; success without an observation count does not establish that input arrived. Source-health rows retain a 7-day window and at most 10 runs per source; run history retains at most 20 runs.", "A current review is bound to the exact retained text and evidence; it is not independent scientific validation. A draft or legacy generation-memory text is not a publication. Only an explicit tweet ID establishes a stored publication receipt; this projection does not re-verify the platform.", "Missing, malformed and future timestamps cannot establish freshness. Retention can hide earlier successes and failures; absence of telemetry is unknown, not a recorded zero."],

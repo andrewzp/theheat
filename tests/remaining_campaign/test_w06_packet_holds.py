@@ -16,7 +16,7 @@ def test_incomplete_packet_is_named_in_the_run_details_and_complete_details_are_
     assert "rainfall_packet_holds" not in complete["details"]  # nothing withheld: today's details exactly
     held = child.gpm_run(monkeypatch.setattr, complete=False)["sources"][0]
     rows = held["details"]["rainfall_packet_holds"]
-    assert held["promoted"] == 1 and rows == [{"event_id": rows[0]["event_id"], "location": "Ficta", "holds": [
+    assert held["promoted"] == 0 and rows == [{"event_id": rows[0]["event_id"], "location": "Ficta", "holds": [
         "accumulation_window_missing", "footprint_missing", "evidence_type_unknown", "source_product_missing"]}]
     assert rs.packet_ready is not None  # the gate itself is unchanged; only its hold is now retained
 

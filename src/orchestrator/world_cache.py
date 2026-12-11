@@ -245,7 +245,7 @@ def _gist_request() -> None:
 def _read_remote(route_sink: list | None = None) -> dict:
     """Strict read: an absent file is empty; any failure or invalid content raises.
 
-    ``route_sink`` (P00c) receives the route file entry of the SAME GET (absent -> None).
+    ``route_sink`` (P00c) receives the route-file map from the same GET.
     """
     try:
         _gist_request()
@@ -258,7 +258,8 @@ def _read_remote(route_sink: list | None = None) -> dict:
             raise CacheUnreadable("gist_files_invalid")
         if route_sink is not None:
             from src.commands.gist_route import ROUTE_FILENAME
-            route_sink.append(envelope["files"].get(ROUTE_FILENAME))
+            files = envelope["files"]
+            route_sink.append({ROUTE_FILENAME: files[ROUTE_FILENAME]} if ROUTE_FILENAME in files else {})
         if WORLD_CACHE_FILENAME not in envelope["files"]:
             return {}
         meta = envelope["files"][WORLD_CACHE_FILENAME]
@@ -307,8 +308,7 @@ def write_cache(cache: dict) -> bool:
     # P00c: in route mode only a serialized-group job (marker, current generation) may PATCH.
     from src.commands import gist_route
     try:
-        meta = route_sink[0] if route_sink else None
-        gist_route.check_writer(gist_route.record_from_files({} if meta is None else {gist_route.ROUTE_FILENAME: meta}),
+        gist_route.check_writer(gist_route.record_from_files(route_sink[0] if route_sink else {}),
                                 writer="world_threshold_cache")
     except gist_route.RouteRefused as refused:
         print(gist_route.refusal_line("world_threshold_cache", refused.code))
