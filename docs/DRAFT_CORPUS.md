@@ -138,6 +138,7 @@ predicted. The send is the part that broke.
 - Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
 - Infra: no staleness write attempted (0 strict candidates). State gist 7.97 MB at HEAD, touched 8.01 MB at
   Dec 11 08:09Z, the highest logged, with the size warning on every run. `EARTHDATA_TOKEN` expires Dec 29.
+  `ROUTINE_BEACON` write blocked again (403 on the Actions variables path), 5th cycle.
 
 ---
 
