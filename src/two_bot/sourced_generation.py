@@ -20,6 +20,8 @@ def refuse(condition, code):
 
 
 def source_bundle(value, *, resolved=None):
+    from src.data.nwps_observed_stage import is_stage_bundle
+    refuse(not is_stage_bundle(value), "nwps_observed_stage_command_unsupported")
     try:
         bundle = retained_bundle(value, resolved=resolved)
         refuse(capture_bundle(bundle).payload() == value, "generation_bundle_changed")

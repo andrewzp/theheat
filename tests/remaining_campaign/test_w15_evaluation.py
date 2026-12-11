@@ -153,7 +153,7 @@ def test_misses_name_what_differed_and_ambiguity_is_neither_success_nor_miss():
     saved["drafts"].append({"id": "d_fiction_2", "event_id": "openmeteo_fictionville_x", "type": "heat_anomaly",
                             "city": "Fictionville", "status": "pending", "created_at": "2026-10-10T20:00:00Z"})
     rec = record(
-        event("ref-ambiguous"),
+        event("ref-ambiguous", regions=[{"label": "Fictionville", "evidence_sha256": SHA}]),
         event("ref-late", event_start="2026-09-01T00:00:00Z", event_end="2026-09-02T00:00:00Z"),
         event("ref-atlantis-flood", hazards=[{"label": "Flood", "evidence_sha256": SHA}],
               regions=[{"label": "Atlantis", "evidence_sha256": SHA}],
@@ -186,10 +186,391 @@ def test_alias_identity_matches_even_when_place_text_is_absent():
     assert unit["match_evidence"]["status"] == "matched" and unit["match_evidence"]["matched"][0]["evidence"]["alias"]
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_unbound_alias_cannot_create_a_reference_match(legacy):
+    aliases = ["ghcn_fictionville_2026-10-10"]
+    rec = record(event("ref-alias", production_aliases=aliases if legacy else []))
+    if legacy:
+        # Rebuild the exact v1 layout from before alias refs were populated.
+        wrapper = rec["retained"]["wrapper"]
+        wrapper["document"]["units"][0]["source_alias_refs"] = []
+        rec["reference"]["sha256"] = cov.digest(wrapper)
+        rec["retained"]["reference"] = deepcopy(rec["reference"])
+    else:
+        rec["labels"]["ref-alias"]["production_aliases"] = aliases
+    saved = state()
+    saved["drafts"][0].pop("city")
+    saved["drafts"][0].pop("country")
+    assert reference_intake.retained_input(rec).value(cov.SET)["reference"] == rec["reference"]
+    unit = _assess(rec, saved)["units"][0]
+    assert unit["match_evidence"]["status"] == "near_match"
+    assert unit["match_evidence"]["matched"] == []
+    assert "place_mismatch" in unit["holds"]
+
+
+@pytest.mark.parametrize("edit", ["replace", "remove", "outer-reference"])
+def test_changed_reference_alias_binding_is_refused(edit):
+    rec = record(event("ref-bound", production_aliases=["other_exact_candidate"]))
+    if edit == "outer-reference":
+        rec["reference"]["sha256"] = "b" * 64
+    else:
+        rec["labels"]["ref-bound"]["production_aliases"] = (
+            ["ghcn_fictionville_2026-10-10"] if edit == "replace" else []
+        )
+    with pytest.raises(reference_intake.IntakeError, match="record_reference_changed|record_aliases_changed"):
+        _assess(rec, state())
+
+
+def test_a_bound_exact_alias_cannot_claim_another_candidate_by_prefix():
+    rec = record(event("ref-prefix", production_aliases=["ghcn_fictionville"]))
+    saved = state()
+    saved["drafts"][0].pop("city")
+    saved["drafts"][0].pop("country")
+    unit = _assess(rec, saved)["units"][0]
+    assert unit["match_evidence"]["status"] == "near_match"
+    assert unit["match_evidence"]["matched"] == []
+    assert "place_mismatch" in unit["holds"]
+
+
+@pytest.mark.parametrize("kind", ["draft", "suppression"])
+def test_numeric_candidate_identity_cannot_match_a_bound_text_alias(kind):
+    rec = record(event("ref-typed", production_aliases=["123"]))
+    if kind == "draft":
+        saved = {"drafts": [{"id": "typed-draft", "event_id": 123, "type": "heat_record",
+                             "created_at": "2026-10-10T18:00:00Z", "status": "pending"}]}
+    else:
+        saved = {"suppressions": [{"id": "typed-suppression", "event_id": 123, "category": "heat_record",
+                                   "ts": "2026-10-10T18:00:00Z", "stage": "triage_cap"}]}
+    unit = _assess(rec, saved)["units"][0]
+    assert unit["match_evidence"]["status"] == "unobserved"
+    assert unit["match_evidence"]["matched"] == []
+
+
+@pytest.mark.parametrize("conflict", [False, True])
+def test_alias_match_never_inherits_evidence_from_a_reused_row_id(conflict):
+    saved = state()
+    first = saved["drafts"][0]
+    if conflict:
+        saved["drafts"][1]["id"] = first["id"]
+    else:
+        saved["drafts"].append(deepcopy(first))
+    rec = record(event("ref-reused-id", production_aliases=[first["event_id"]]))
+    for drafts in (saved["drafts"], list(reversed(saved["drafts"]))):
+        unit = _assess(rec, {**saved, "drafts": drafts})["units"][0]
+        match = unit["match_evidence"]
+        cells = {cell["stage"]: cell for cell in unit["stages"]}
+        if conflict:
+            assert match["status"] == "ambiguous" and "trace_ambiguous" in unit["holds"]
+            assert all(cell["state"] != "recorded" for cell in unit["stages"])
+        else:
+            assert match["status"] == "matched" and len(match["matched"]) == 1
+            assert cells["publication_confirmed"]["state"] == "recorded"
+
+
+def test_multiple_aliased_candidate_ids_do_not_establish_one_reference_event():
+    first, second = "ghcn_fictionville_2026-10-10", "ghcn_elsewhere_2026-10-10"
+    rec = record(event("ref-multiple", production_aliases=[first, second]))
+    unit = _assess(rec, state())["units"][0]
+    assert unit["match_evidence"]["status"] == "ambiguous"
+    assert unit["match_evidence"]["reasons"] == ["trace_ambiguous"]
+    assert all(cell["state"] != "recorded" for cell in unit["stages"])
+
+
 def test_wrong_place_is_named_not_counted():
     rec = record(event("ref-elsewhere", regions=[{"label": "Nowhereland", "evidence_sha256": SHA}]))
     unit = _assess(rec, state())["units"][0]
     assert unit["match_evidence"]["status"] == "near_match" and "place_mismatch" in unit["holds"]
+
+
+def _scoped_flood_record(**overrides: Any) -> dict:
+    fields = {
+        "regions": [{"label": "Santa Maria, Sal, Cabo Verde", "evidence_sha256": SHA},
+                    {"label": "Cabo Verde", "evidence_sha256": SHA}],
+        "hazards": [{"label": "Coastal flooding", "evidence_sha256": SHA}],
+        **overrides,
+    }
+    return record(event("invented-scoped-flood", **fields))
+
+
+@pytest.mark.parametrize(("city", "region", "country"), [
+    ("Santa Maria", "Rio Grande do Sul", "BR"),
+    ("Santa Maria", "Santiago", "CV"),
+    ("Santa Maria", "Sal", None),
+    ("Santa Maria", None, "CV"),
+    ("Maria", "Sal", "CV"),
+    ("Santa Maria", "Sal", "Made-up country"),
+])
+def test_scoped_place_needs_the_complete_locality_before_crediting_a_receipt(city, region, country):
+    saved = state()
+    draft = saved["drafts"][0]
+    draft.update(city=city, country=country, region=region, type="coastal_flood")
+    unit = _assess(_scoped_flood_record(), saved)["units"][0]
+    assert unit["match_evidence"]["matched"] == []
+    assert all(stage["state"] != "recorded" for stage in unit["stages"])
+
+
+@pytest.mark.parametrize("country", ["CV", "Cape Verde", "Cabo Verde"])
+def test_scoped_place_can_use_the_retained_source_bundle(country):
+    saved = state()
+    draft = saved["drafts"][0]
+    del draft["city"], draft["country"]
+    draft.update(type="coastal_flood", review_context={"two_bot": {"bundle": {
+        "where": f"Santa Maria, Sal, {country}",
+    }}})
+    unit = _assess(_scoped_flood_record(), saved)["units"][0]
+    assert unit["match_evidence"]["status"] == "matched"
+    assert any(stage["stage"] == "publication_confirmed" and stage["state"] == "recorded"
+               for stage in unit["stages"])
+    draft["country"] = "Brazil"
+    unit = _assess(_scoped_flood_record(), saved)["units"][0]
+    assert unit["match_evidence"]["matched"] == []
+    assert all(stage["state"] != "recorded" for stage in unit["stages"])
+
+
+def test_scoped_place_does_not_join_partial_geography_from_two_representations():
+    saved = state()
+    draft = saved["drafts"][0]
+    draft.update(city="Santa Maria", country="CV", type="coastal_flood",
+                 review_context={"two_bot": {"bundle": {"where": "Espargos, Sal, Cabo Verde"}}})
+    unit = _assess(_scoped_flood_record(), saved)["units"][0]
+    assert unit["match_evidence"]["matched"] == []
+    assert all(stage["state"] != "recorded" for stage in unit["stages"])
+    draft["region"] = "Sal"
+    draft["review_context"] = {"two_bot": "malformed historical context"}
+    unit = _assess(_scoped_flood_record(), saved)["units"][0]
+    assert unit["match_evidence"]["status"] == "matched"
+    assert any(stage["stage"] == "publication_confirmed" and stage["state"] == "recorded"
+               for stage in unit["stages"])
+
+
+def test_scoped_suppression_needs_structured_geography_or_an_exact_candidate_id():
+    candidate_id = "invented-santa-maria-flood"
+    hold = {"id": "invented-suppression", "event_id": candidate_id, "category": "coastal_flood",
+            "ts": "2026-10-10T22:00:00Z", "stage": "fact_check",
+            "summary": "Invented flooding in Santa Maria, Sal, Cabo Verde"}
+    saved = {"suppressions": [hold]}
+    unit = _assess(_scoped_flood_record(), saved)["units"][0]
+    assert unit["match_evidence"]["matched"] == []
+    unit = _assess(_scoped_flood_record(production_aliases=[candidate_id]), saved)["units"][0]
+    assert unit["match_evidence"]["status"] == "matched"
+    assert "checks_failed" in unit["holds"]
+    hold.update(city="Santa Maria", region="Sal", country="Cabo Verde")
+    unit = _assess(_scoped_flood_record(), saved)["units"][0]
+    assert unit["match_evidence"]["status"] == "matched"
+    assert "checks_failed" in unit["holds"]
+
+
+def test_unscoped_place_requires_a_complete_name_in_a_legacy_summary():
+    rec = record(event("ref-name", regions=[{"label": "Santa Maria", "evidence_sha256": SHA}]))
+    hold = {"id": "invented-suppression", "event_id": "invented-heat", "category": "heat_record",
+            "ts": "2026-10-10T22:00:00Z", "stage": "fact_check",
+            "summary": "Invented heat report from Maria Island"}
+    assert _assess(rec, {"suppressions": [hold]})["units"][0]["match_evidence"]["matched"] == []
+    hold["summary"] = "Invented heat report from Santa Maria"
+    unit = _assess(rec, {"suppressions": [hold]})["units"][0]
+    assert unit["match_evidence"]["status"] == "matched"
+
+
+@pytest.mark.parametrize("kind", ["draft", "suppression"])
+@pytest.mark.parametrize("at", ["2026-10-20T12:00:00.000001Z", "2026-10-20T12:00:00.0000001Z", NOW])
+def test_report_cutoff_applies_before_candidate_matching(kind, at):
+    rec = record(event("ref-as-of", regions=[{"label": "Fictionville", "evidence_sha256": SHA}],
+                       event_start="2026-10-20T00:00:00Z",
+                       event_end="2026-10-20T10:00:00Z"))
+    saved = {"drafts": [], "suppressions": []}
+    if kind == "draft":
+        saved["drafts"].append({"id": "late-draft", "event_id": "invented-late",
+                                "created_at": at, "type": "heat_record",
+                                "city": "Fictionville", "status": "pending"})
+    else:
+        saved["suppressions"].append({"id": "late-hold", "event_id": "invented-late", "ts": at,
+                                      "category": "heat_record", "stage": "triage_cap",
+                                      "summary": "Fictionville"})
+    result = _assess(rec, saved)
+    unit = result["units"][0]
+    if at == NOW:
+        assert unit["match_evidence"]["status"] == "matched"
+        assert result["production_match"]["rows_examined"] == 1
+    else:
+        assert unit["match_evidence"]["status"] == "unobserved"
+        assert "budget_excluded" not in unit["holds"]
+        assert result["production_match"]["rows_examined"] == 0
+
+
+@pytest.mark.parametrize("change", [
+    "receipt-after", "receipt-exact", "receipt-without-time", "receipt-before-draft",
+    "other-id", "wrong-text", "wrong-hash", "wrong-revision", "receipts-conflict", "overprecision",
+])
+def test_reference_publication_stage_uses_exact_receipt_and_confirmation_clock(change):
+    from src.editorial.revisions import draft_identity
+
+    saved = state()
+    draft = saved["drafts"][0]
+    receipt = saved["publish_ledger"][draft["event_id"]]
+    if change == "receipt-after":
+        receipt["confirmed_at"] = "2026-10-20T12:00:00.000001Z"
+    elif change == "overprecision":
+        receipt["confirmed_at"] = "2026-10-20T12:00:00.0000001Z"
+    elif change == "receipt-exact":
+        receipt.update(draft_identity(draft))
+        receipt["confirmed_at"] = NOW
+    elif change == "receipt-without-time":
+        receipt.pop("confirmed_at")
+    elif change == "receipt-before-draft":
+        receipt["confirmed_at"] = "2026-10-10T17:00:00Z"
+    elif change == "other-id":
+        receipt["tweet_id"] = "1900000000000000002"
+    elif change == "wrong-text":
+        receipt["text"] += " Different."
+    elif change == "wrong-hash":
+        receipt["text_sha256"] = "0" * 64
+    elif change == "wrong-revision":
+        receipt.update(draft_identity(draft))
+        receipt["content_revision"] += 1
+    elif change == "receipts-conflict":
+        receipt["attempt_conflicts"] = [{"phase": "unknown"}]
+    before = deepcopy(saved)
+    result = _assess(record(event("ref-receipt")), saved)
+    cells = {cell["stage"]: cell for cell in result["units"][0]["stages"]}
+    assert cells["draft_saved"]["state"] == "recorded"
+    assert cells["draft_saved"]["recorded_at"]["utc"] == draft["created_at"]
+    publication = cells["publication_confirmed"]
+    if change == "receipt-exact":
+        assert publication["state"] == "recorded"
+        assert publication["recorded_at"]["utc"] == NOW
+    elif change == "receipt-after":
+        assert publication["state"] == "held"
+        assert publication["reason_codes"] == ["later_knowledge"]
+        assert publication["recorded_at"]["utc"] == receipt["confirmed_at"]
+    else:
+        assert publication["state"] == "held"
+        assert publication["reason_codes"] == ["publication_unknown"]
+        assert publication["recorded_at"] is None
+    assert result["metrics"]["event_recall"] is None
+    assert result["metrics"]["publication_recall"] is None and saved == before
+
+
+def test_pending_copy_cannot_hide_an_exact_earlier_receipt_in_either_order():
+    saved = state()
+    original = saved["drafts"][0]
+    pending = {**original, "id": "pending-later", "status": "pending", "text": "Invented alternate.",
+               "created_at": "2026-10-10T20:00:00Z"}
+    pending.pop("tweet_id")
+    pending.pop("posted_at")
+    saved["drafts"].append(pending)
+    rec = record(event("ref-bound-receipt"))
+    views = []
+    for drafts in (saved["drafts"], list(reversed(saved["drafts"]))):
+        unit = _assess(rec, {**saved, "drafts": drafts})["units"][0]
+        cells = {cell["stage"]: cell for cell in unit["stages"]}
+        assert unit["match_evidence"]["status"] == "matched"
+        assert cells["publication_confirmed"]["state"] == "recorded"
+        assert cells["publication_confirmed"]["recorded_at"]["utc"] == "2026-10-10T19:00:01Z"
+        assert cells["draft_saved"]["recorded_at"]["utc"] == original["created_at"]
+        views.append(cells)
+    assert views[0] == views[1]
+
+
+@pytest.mark.parametrize("variant,expected", [
+    ("conflict", "held"), ("conflict-at-cutoff", "held"), ("conflict-after-cutoff", "recorded"),
+    ("later-alias-later-descendant", "recorded"), ("later-alias-visible-descendant", "held"),
+    ("same-id-later-descendant", "recorded"),
+    ("same-id", "recorded"), ("unknown", "held"), ("not-sent", "recorded"),
+])
+def test_reference_receipt_respects_visible_event_and_draft_key_aliases(variant, expected):
+    from src.editorial.revisions import draft_identity
+
+    saved = state()
+    draft = saved["drafts"][0]
+    receipt = saved["publish_ledger"][draft["event_id"]]
+    receipt.update(draft_identity(draft))
+    other = {**receipt, "tweet_id": "1900000000000000002"}
+    if variant == "conflict-at-cutoff":
+        other["confirmed_at"] = NOW
+    elif variant == "conflict-after-cutoff":
+        other["confirmed_at"] = "2026-10-20T12:00:00.000001Z"
+    elif variant == "same-id":
+        other["tweet_id"] = receipt["tweet_id"]
+    elif variant in {"later-alias-later-descendant", "later-alias-visible-descendant"}:
+        other["confirmed_at"] = "2026-10-21T12:00:00Z"
+        nested = {**other, "confirmed_at": "2026-10-22T12:00:00Z"
+                  if variant == "later-alias-later-descendant" else NOW}
+        other["attempt_conflicts"] = [nested]
+    elif variant == "same-id-later-descendant":
+        later = {**other, "confirmed_at": "2026-10-22T12:00:00Z"}
+        other = {**receipt, "attempt_conflicts": [later]}
+    elif variant in {"unknown", "not-sent"}:
+        other = {"phase": variant.replace("-", "_"), "at": receipt["confirmed_at"]}
+    saved["publish_ledger"][f" {draft['id']} "] = other
+
+    unit = _assess(record(event("ref-visible-receipt-alias")), saved)["units"][0]
+    cells = {cell["stage"]: cell for cell in unit["stages"]}
+    assert cells["draft_saved"]["state"] == "recorded"
+    published = cells["publication_confirmed"]
+    assert published["state"] == expected
+    if expected == "held":
+        assert published["reason_codes"] == ["publication_unknown"]
+    else:
+        assert published["recorded_at"]["utc"] == receipt["confirmed_at"]
+
+
+def _flood_source_context(run_overrides: dict, source_overrides: dict, *, conflict: bool = False,
+                          legacy_id: bool = False) -> dict:
+    rec = record(event("ref-rain", hazards=[{"label": "Flood", "evidence_sha256": SHA}],
+                       event_start="2026-10-20T00:00:00Z", event_end="2026-10-20T09:00:00Z"))
+    run = {"id": "run_both_20261020T080000Z", "mode": "both", "status": "success",
+           "started_at": "2026-10-20T08:00:00.123456Z", "ended_at": "2026-10-20T08:10:00.987654Z",
+           **run_overrides}
+    if legacy_id:
+        run["run_id"] = run.pop("id")
+    source = {"source": "gpm_imerg", "status": "failed", "error": "private detail", **source_overrides}
+    run["sources"] = [source, {**source, "status": "success"} if conflict else source.copy()]
+    return _assess(rec, {"run_history": [run]})
+
+
+def test_completed_collection_failure_is_same_hazard_context_only():
+    result = _flood_source_context({}, {})
+    unit = result["units"][0]
+    assert unit["match_evidence"]["status"] == "unobserved"
+    assert unit["match_evidence"]["source_failures"] == ["run_both_20261020T080000Z:gpm_imerg"]
+    assert unit["match_evidence"]["source_failure_scope"] == "same_hazard_and_window_only"
+    assert "source_failed" in unit["holds"]
+    assert all(cell["state"] != "recorded" for cell in unit["stages"])
+    assert "private detail" not in json.dumps(result)
+    assert result["metrics"]["event_recall"] is None
+
+
+@pytest.mark.parametrize("run_overrides,source_overrides,conflict", [
+    ({"id": ""}, {}, False),
+    ({"mode": "auto_publish_due"}, {}, False),
+    ({"mode": []}, {}, False),
+    ({"status": "running"}, {}, False),
+    ({"status": []}, {}, False),
+    ({"ended_at": None}, {}, False),
+    ({"ended_at": "2026-10-20T07:00:00Z"}, {}, False),
+    ({"ended_at": "2026-10-20T12:00:00.001Z"}, {}, False),
+    ({"started_at": "2026-10-16T08:00:00Z", "ended_at": "2026-10-16T08:10:00Z"}, {}, False),
+    ({"started_at": "0001-01-01T00:00:00+01:00"}, {}, False),
+    ({}, {"name": "gdacs_cyclone"}, False),
+    ({}, {"status": "degraded"}, False),
+    ({}, {"source": "gdacs_cyclone"}, False),
+    ({}, {}, True),
+])
+def test_unavailable_or_conflicting_source_outcomes_supply_no_failure_context(run_overrides, source_overrides, conflict):
+    unit = _flood_source_context(run_overrides, source_overrides, conflict=conflict)["units"][0]
+    assert "source_failed" not in unit["holds"]
+    assert "source_failures" not in unit["match_evidence"]
+
+
+@pytest.mark.parametrize("overrides,expected", [
+    ({}, ["run_both_20261020T080000Z:gpm_imerg"]),
+    ({"ended_at": "2026-10-20T12:00:00.001Z"}, None),
+    ({"ended_at": None}, None),
+    ({"status": "running"}, None),
+])
+def test_legacy_id_cannot_hide_end_time_or_unfinished_status(overrides, expected):
+    unit = _flood_source_context(overrides, {}, legacy_id=True)["units"][0]
+    assert unit["match_evidence"].get("source_failures") == expected
 
 
 # 15.4 -----------------------------------------------------------------------

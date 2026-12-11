@@ -312,8 +312,10 @@ class _Join:
     path: str
     rows: list
     overflow: int = 0
+    writer_dispatched: bool = False
     closed: bool = False
     event_id: str | None = None
+    publication_sha256: str | None = None
     late_after_close: int = 0
     late_by_stage: dict = field(default_factory=dict)
     _published: list = field(default_factory=list)
@@ -327,6 +329,9 @@ class _Join:
                 published["late_after_close"] = self.late_after_close
                 published["late_by_stage"] = dict(self.late_by_stage)
             return None
+        if row["stage"] == "writer":
+            # Keep the fact of a writer request even if its detail row overflows.
+            self.writer_dispatched = True
         if len(self.rows) >= MAX_JOIN_ROWS:
             self.overflow += 1
             return None
@@ -465,7 +470,11 @@ def consume(stage: str, *, provider: str | None = None, model: str | None = None
         if join and (operation is None or operation.closed):
             reason = "late_after_close" if late else "no_operation"
             _UNJOINED[(stage, reason)] = _UNJOINED.get((stage, reason), 0) + 1
-        attribution = _attribution(operation, attempt, late)
+        if stage == "safety" and operation is not None and not operation.closed and operation.publication_sha256:
+            attribution = _attribution(operation, None, late)
+            attribution["publication_sha256"] = operation.publication_sha256
+        else:
+            attribution = _attribution(operation, attempt, late)
     if join:  # Only joinable (provider/platform) calls have a usage observation to attribute.
         _DISPATCH.set((stage, attribution))
     return CallTicket(stage, chosen, model, ordinal, _rows=tuple(rows))
@@ -524,10 +533,12 @@ def inventory() -> dict:
 
 
 @contextmanager
-def operation_scope(operation: str, path: str = "ordinary") -> Iterator[_Join]:
+def operation_scope(
+    operation: str, path: str = "ordinary", *, publication_sha256: str | None = None,
+) -> Iterator[_Join]:
     if operation not in OPERATIONS or path not in PATHS:
         raise UndeclaredCallError("undeclared_operation")
-    join = _Join("operation", operation, path, [])
+    join = _Join("operation", operation, path, [], publication_sha256=publication_sha256)
     token = _OPERATION.set(join)
     try:
         yield join
@@ -544,7 +555,8 @@ def open_attempt_join(key: str) -> tuple[_Join, Any]:
     """
     stale = _ATTEMPT.get()
     if stale is not None:
-        stale.closed = True
+        with _LOCK:
+            stale.closed = True
     event_id = key[len("event:"):] if isinstance(key, str) and key.startswith("event:") else None
     join = _Join("attempt", hashlib.sha256(key.encode("utf-8")).hexdigest()[:16], "ordinary", [],
                  event_id=event_id if event_id is not None and _EVENT_ID.fullmatch(event_id) else None)
@@ -553,7 +565,10 @@ def open_attempt_join(key: str) -> tuple[_Join, Any]:
 
 def close_attempt_join(join: _Join, token: Any = None) -> None:
     """Close without restoring an earlier (stale) attempt as the active one."""
-    join.closed = True
+    # Finish any dispatch admission already inside consume before settlement
+    # reads the bounded request count and the independent writer marker.
+    with _LOCK:
+        join.closed = True
     if _ATTEMPT.get() is join:
         _ATTEMPT.set(None)
 

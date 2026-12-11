@@ -6,6 +6,7 @@ from freezegun import freeze_time
 import pytest
 
 from src.data import ghcn, ghcn_format
+from src.orchestrator.common import _classify_ghcn_source_status
 from tests.ghcn_intake_cases import DATES, NOW, SID, TODAY, Replies, csv, payloads
 from tests.test_ghcn_format import _make_diff_tar
 
@@ -44,6 +45,22 @@ def test_any_unrecognized_fetched_date_withholds_diagnostic_without_changing_sci
     assert (values, revisions, calls) == (plain_values, plain_revisions, plain_calls)
     assert metrics["diff_dates_fetched"] == 3 and len(calls) == 3
     assert "diff_intake" not in metrics
+    assert _classify_ghcn_source_status(metrics, today=TODAY) == "degraded"
+
+
+@pytest.mark.parametrize("missing_newest", [False, True])
+def test_recognized_intake_keeps_expected_success(missing_newest):
+    data = payloads()
+    if missing_newest:
+        del data[DATES[-1]]
+    metrics: dict = {}
+    replies = Replies(data)
+    with patch.object(ghcn.requests, "get", replies.get), freeze_time(NOW):
+        values = ghcn._fetch_recent_obs(
+            frozenset({SID}), today=TODAY, metrics_out=metrics, revisions_out=[],
+        )
+    assert values and "diff_intake" in metrics
+    assert _classify_ghcn_source_status(metrics, today=TODAY) == "success"
 
 
 @pytest.mark.parametrize("raw", [csv("20261118").encode(), gzip.compress(csv("20261118").encode())])

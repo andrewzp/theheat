@@ -157,7 +157,7 @@ def test_lost_create_response_stays_unknown_and_is_never_resent(monkeypatch):
 def test_the_ordinary_cli_installs_an_owner_for_every_mode(monkeypatch):
     from src.orchestrator import cli
     seen = {}
-    monkeypatch.setattr(cli.state, "read_state", lambda: {"drafts": []})
+    monkeypatch.setattr(cli.state, "read_state", lambda *, gist_writer: {"drafts": []})
     monkeypatch.setattr(cli.state, "write_state", lambda *a, **k: True)
     monkeypatch.setattr(cli.state, "finalize_run", lambda *a, **k: None)
     monkeypatch.setattr(cli.runtime_inventory, "collect_runtime_inventory", lambda *a, **k: {})

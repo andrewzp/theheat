@@ -15,7 +15,7 @@ import { operatorReferencesForDisplay } from "../../lib/operator-claim-reference
 import { GraphicPreview } from "./GraphicPreview.js"
 import { DeliveredGraphics } from "./DeliveredGraphics.js"
 import { GIST_POST_IMAGE_KINDS } from "../../lib/graphic-preview.js"
-import { EditorMedia } from "./EditorMedia.js"
+import { EditorMedia, hasLocalMediaPanel } from "./EditorMedia.js"
 import { CopyNotes } from "./CopyNotes.js"
 import RecoveredRecord, { recoveryLabel } from "./RecoveredRecord.js"
 import { formatDuration, timeAgo } from "../../lib/format.js"
@@ -29,8 +29,6 @@ import {
   findDraftSourceRun,
   policySummary,
 } from "./shared.js"
-
-const hasLocalMediaPanel = draft => draft?.local_preview && ["fire", "air_quality_hazard", "severe_weather"].includes(draft.type)
 
 export function DraftWorkbench({
   drafts,
@@ -67,6 +65,7 @@ export function DraftWorkbench({
   const heading = useRef(null)
   const editorId = useId()
   const selectedDraft = drafts.find((d) => d.id === selectedDraftId) || drafts[0] || null
+  const comparisonReviewOnly = selectedDraft?.local_preview === true && selectedDraft.type === "hko_daily_warm_low"
   const controls = draftReviewControls(selectedDraft)
   // W14.6: an imported/restored/superseded record offers only the actions its projection keeps.
   const recovery = selectedDraft?.recovery || null
@@ -176,7 +175,7 @@ export function DraftWorkbench({
                 <div className="queue-text">{clipText(draft.text, 118)}</div>
                 <div className="queue-meta">
                   <span>{timeAgo(draft.created_at)}</span>
-                  <span>{recoveryLabel(draft.recovery) || (draft.publish_blocked ? "publication needs reconciliation" : draftReviewControls(draft).sourceHold ? "source update needed" : draft.review_status === "media_review_required" ? (hasLocalMediaPanel(draft) ? "Text and graphic status" : "graphic review needed") : draft.review_status === "policy_unverified" ? "editorial policy unverified" : draft.review_status !== "passed" ? "review needed" : draft.status === "approved" ? (draft.local_preview ? "local intent parked" : "awaiting publication") : manualReviewLabel(draft) || policySummary(draft))}</span>
+                  <span>{recoveryLabel(draft.recovery) || (draft.publish_blocked ? "publication needs reconciliation" : draftReviewControls(draft).holdLabel || (draft.review_status === "media_review_required" ? (hasLocalMediaPanel(draft) ? "Text and graphic status" : "graphic review needed") : draft.review_status === "policy_unverified" ? "editorial policy unverified" : draft.review_status !== "passed" ? "review needed" : draft.status === "approved" ? (draft.local_preview ? "local intent parked" : "awaiting publication") : manualReviewLabel(draft) || policySummary(draft)))}</span>
                 </div>
               </button>
             ))}
@@ -196,7 +195,7 @@ export function DraftWorkbench({
 
                 <div className="draft-status-row">
                   <span className="workbench-pill">
-                    {recoveryLabel(recovery) || (selectedDraft.publish_blocked ? "publication needs reconciliation" : controls.sourceHold ? "source update needed" : selectedDraft.review_status === "media_review_required" ? (hasLocalMediaPanel(selectedDraft) ? "Text and graphic status" : "graphic review needed") : selectedDraft.review_status === "policy_unverified" ? "editorial policy unverified" : controls.conflict ? "conflicting versions" : controls.needsReview ? "review needed" : selectedDraft.status === "approved" ? (selectedDraft.local_preview ? "local intent parked" : "awaiting publication") : manualReviewLabel(selectedDraft) || "model checks current")}
+                    {recoveryLabel(recovery) || (selectedDraft.publish_blocked ? "publication needs reconciliation" : controls.holdLabel || (selectedDraft.review_status === "media_review_required" ? (hasLocalMediaPanel(selectedDraft) ? "Text and graphic status" : "graphic review needed") : selectedDraft.review_status === "policy_unverified" ? "editorial policy unverified" : controls.conflict ? "conflicting versions" : controls.needsReview ? "review needed" : selectedDraft.status === "approved" ? (selectedDraft.local_preview ? "local intent parked" : "awaiting publication") : manualReviewLabel(selectedDraft) || "model checks current"))}
                   </span>
                   <span className="workbench-pill">
                     signal {selectedDraft.score?.total ?? "—"}
@@ -245,6 +244,20 @@ export function DraftWorkbench({
                       {draftTextLength(editText)}/280
                     </div>
                     <CopyNotes id={`${editorId}-copy`} text={editText} live />
+                    {controls.copyOptions.length > 0 && (
+                      <div className="draft-actions" role="group" aria-label="Copernicus wording">
+                        {controls.copyOptions.map(text => (
+                          <button key={text} type="button" className="btn sm btn-ghost" disabled={!!pendingCommand || text === editText}
+                            onClick={() => {
+                              setEditText(text)
+                              setReferenceEdit({ key: referenceEditKey, text, items: [] })
+                              editor.current?.focus()
+                            }}>
+                            Use “{text.split(" ").slice(0, 2).join(" ")}…”
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </>
                 ) : (
                   <>
@@ -299,7 +312,8 @@ export function DraftWorkbench({
                 {controls.canReview && !selectedDraft.media_attachment_sha256 && !selectedDraft.media_attachment && allows("review") && editingId !== selectedDraft.id && (
                   <div className="workbench-panel">
                     <h3>Review this version</h3>
-                    <p>Previous checks do not cover this text. Check it against the saved source evidence. Recording your review permits manual approval; it does not run or replace model checks.</p>
+                    <p>Check the lead fact, place, time and the detail that shows why it matters against the saved source evidence. Keep any forecast or warning clearly labeled.</p>
+                    <p>{comparisonReviewOnly ? "This draft is available for local review." : "Previous checks do not cover this text. Recording your review permits manual approval; it does not run or replace model checks."}</p>
                     <label>
                       <input
                         type="checkbox"
@@ -413,7 +427,9 @@ export function DraftWorkbench({
                   <div className="workbench-panel">
                     <h3>Approval Policy</h3>
                     <div className="workbench-headline">
-                      {selectedDraft.review_status === "media_review_required"
+                      {comparisonReviewOnly
+                        ? "Use Text and graphic to review the saved copy, chart and description together."
+                        : selectedDraft.review_status === "media_review_required"
                         ? (hasLocalMediaPanel(selectedDraft) ? "Use Text and graphic for joint review, required checks and local approval status. Publishing is unavailable." : GIST_POST_IMAGE_KINDS.includes(selectedDraft.media_attachment?.kind) ? "Review the text, image and full description together in Graphic preview before approval." : "Review the text and attached graphic together before approval. Joint graphic review is not available here yet.")
                         : selectedDraft.review_status === "policy_unverified"
                         ? selectedDraft.editorial_policy?.reason
@@ -544,7 +560,7 @@ export function DraftWorkbench({
                     </>
                   ) : (
                     <>
-                      {allows("approve") && <button
+                      {!comparisonReviewOnly && allows("approve") && <button
                         type="button"
                         className="btn approve sm"
                         disabled={!!draftAction || !controls.canApprove}

@@ -8,10 +8,26 @@ cache, retired or unresolved), provider, data kind, health keys, geographic, tim
 and unit limits, provenance, any code request bound and the claim restrictions
 already in force.
 
-`product_contract_document()` returns the versioned product export
-(`theheat.source-product-contracts/v11`). It covers the explicitly nominated
-NOAA CPC monthly Niño 1+2 series as a regional index with manual review.
-The separate source registry describes collectors and health keys.
+`product_contract_document()` returns a separate versioned export
+(`theheat.source-product-contracts/v16`). The Camarillo entry covers the
+completed NWS daily climate bulletin and its same-date record comparison.
+Its collection flag defaults off. The Niño 1+2 entry covers the official
+monthly NOAA departure in the eastern tropical Pacific. It requires a
+deliberate report nomination and manual review. The Copernicus entry covers
+the manual comparison of streaks in finalized global daily ERA5 estimates.
+That entry records the publisher's daily update schedule and the reuse
+conditions from the exact CC BY 4.0 CSV. The export grants no claim permission.
+The Copernicus request quota and cost remain unverified. The v14 airport entries
+record the hold on scheduled and verified catch-up candidates. The v16 Hong Kong
+entry distinguishes the provisional station observation from the mean maximum
+used as its reference. The collector is off by default and records the
+comparison for source review. The v15 river
+entries cover optional USGS v1 acquisition and local review of observed NOAA
+gauge stages and their same-gauge thresholds. Earlier v1–v14
+exports retain their original inventory and collection wording.
+The reader also recognizes the exact NOAA-only v11 export by its
+content digest. The current export keeps one NOAA entry and the Camarillo
+entry. Both historical v11 forms retain their original product identities.
 
 What the contracts do not do:
 
@@ -60,7 +76,7 @@ fire/drought/heat overlap, and the CRW DHW / regional SST anomaly pairing. The
 pairing keeps each component's own date and footprint; a configured association
 is not a shared footprint.
 
-`decode_product_contract_document()` validates detached v1–v9 and v11 exports. A matching
+`decode_product_contract_document()` validates a detached v1 through v16 export. A matching
 digest only binds bytes. The rows must decode to the supported finite inventory
 with valid kinds, parents, health keys, restrictions and scoped enforcement.
 `missing_work`, `unmet_criteria` and the upstream groups are recomputed from those

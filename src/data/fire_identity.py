@@ -16,6 +16,13 @@ from src.data.fire_source_contract import parse_minute
 _NEW_ID = re.compile(r"fire_(-?[0-9]+\.[0-9]{2})_(-?[0-9]+\.[0-9]{2})_([0-9]{4}-[0-9]{2}-[0-9]{2})_utc1")
 
 
+def is_source_cell_event_id(value: Any) -> bool:
+    """Recognize both retained day namespaces for a thermal point."""
+    if not isinstance(value, str) or len(value) > 100:
+        return False
+    return _NEW_ID.fullmatch(value.removesuffix("_utc1") + "_utc1") is not None
+
+
 def source_event_id(lat: float, lon: float, acquired_at: str) -> str:
     if (type(lat) not in (int, float) or type(lon) not in (int, float)
             or not -90 <= lat <= 90 or not -180 <= lon <= 180

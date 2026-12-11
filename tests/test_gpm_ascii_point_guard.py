@@ -2,11 +2,13 @@
 
 from copy import deepcopy
 from datetime import date
+import re
 from types import SimpleNamespace
 
 from freezegun import freeze_time
 import pytest
 import responses
+from requests import Request
 
 from dashboard.tests.fixtures.rainfall_grid_hold_producer import ENV
 from src import state
@@ -116,18 +118,23 @@ def test_actual_collector_holds_wrong_grid_cell_before_history_and_queue(monkeyp
               if (row["city"], row["country"]) in {("Paris", "France"), ("Berlin", "Germany")}}
     paris, berlin = cities["Paris"], cities["Berlin"]
 
-    def url(lat, lon):
-        return gpm._ascii_subset_url(lat=lat, lon=lon, target_date=day, product="late",
-                                     variable="precipitation")
+    def request_pattern(lat, lon):
+        url = gpm._ascii_subset_url(lat=lat, lon=lon, target_date=day, product="late",
+                                    variable="precipitation")
+        # DAP constraints are bare expressions. The HTTP fake's ordinary
+        # query-parameter matching drops them and can swap the two responses.
+        encoded_url = Request("GET", url).prepare().url
+        assert encoded_url is not None
+        return re.compile(rf"^{re.escape(encoded_url)}$")
 
     bot = deepcopy(state.DEFAULT_STATE)
     run = {"id": "invented-point-binding", "started_at": "2026-11-02T05:59:00Z"}
     with responses.RequestsMock() as transport, freeze_time("2026-11-02T06:00:00Z"):
-        transport.get(url(gpm._PROBE_REFERENCE_LAT, gpm._PROBE_REFERENCE_LON),
+        transport.get(request_pattern(gpm._PROBE_REFERENCE_LAT, gpm._PROBE_REFERENCE_LON),
                       body="precipitation[0][0][0], 0")
-        transport.get(url(float(paris["lat"]), float(paris["lon"])),
+        transport.get(request_pattern(float(paris["lat"]), float(paris["lon"])),
                       body="precipitation.lat[0], 49.85\nprecipitation[0][0][0], 200")
-        transport.get(url(float(berlin["lat"]), float(berlin["lon"])),
+        transport.get(request_pattern(float(berlin["lat"]), float(berlin["lon"])),
                       body="precipitation[0][0][0], 190")
         run_gpm_imerg(bot, run, [paris, berlin])
         assert len(transport.calls) == 3

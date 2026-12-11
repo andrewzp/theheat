@@ -1,14 +1,19 @@
 """Posting and publish queue modes."""
 
 from __future__ import annotations
+import re
 from collections import Counter
-from datetime import UTC
+from collections.abc import Callable, Iterator
+from datetime import UTC, date
+from src.commands.schema import CommandError, utc_datetime
+from src.data import c3s_daily_record
 from src.data.fire_identity import legacy_history_reason
 from src.data.places import has_unregistered_identity, legacy_publication_status, requires_identity_review
 
 from copy import deepcopy
 from src.posting import outbox_outcome
 from src.posting.twitter import sender_text_source
+from src.state import _merge_publish_ledger, merge_daily_tweet_counts
 
 # ruff: noqa: F403,F405
 from src.orchestrator.common import *
@@ -32,18 +37,38 @@ from src.editorial.revisions import (
 )
 
 
-_DEFAULT_MIN_TWEET_SPACING_MIN = 15
+_DEFAULT_MIN_TWEET_SPACING_MIN = 120
+_AUTOMATIC_DAILY_CAP = 6
+_SEND_JOB_TIMEOUT = timedelta(minutes=20)  # The canonical bot.yml run job owns X Create.
+COASTAL_SPACING_WINDOW_SHORT = "coastal_spacing_exceeds_source_window"
+COASTAL_DAILY_CAP_WINDOW_SHORT = "coastal_daily_cap_exceeds_source_window"
+
+
+def _current_manual_report(draft, *, live):
+    from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
+
+    return (nino12_draft_hold(draft, live=live, clock=_utc_now)
+            or c3s_daily_record.current_draft_hold(draft, live=live, clock=_utc_now))
 
 
 def _current_nws_source(draft, *, live, bot_state=None):
     # The supplied-warning seam has no implicit URL lookup. Without its owner's
     # independently current input this family stops before paid safety/transport.
+    from src.commands.hko_comparison_generation import review_target as hko_comparison_review
+    from src.commands.hko_daily_generation import review_target as hko_daily_review
+    from src.commands.hko_thunder_generation import review_target as hko_thunder_review
     from src.editorial.nhc_advisory_runtime import current_advisory_source
     from src.editorial.warning_runtime import current_warning_source
     from src.two_bot.intern.nwps_forecast import current_nwps_forecast
     from src.data.c3s_monthly import current_draft_hold
-    from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
-    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication
+    from src.data import (coastal_observed, awc_observed, rainfall_observed, ghcn_publication,
+                          nws_completed_rainfall, nwps_observed_stage, regional_observations)
+    from src.editorial.coastal_copy import current_draft_hold as coastal_draft_hold
+
+    if isinstance(draft, dict) and (hko_daily_review(draft) or hko_comparison_review(draft) or hko_thunder_review(draft)):
+        return "hko_daily_review_only"
+    if nwps_observed_stage.review_only(draft):
+        return "nwps_observed_stage_review_only"
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
         return calendar_hold
@@ -55,13 +80,15 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or _current_air_quality_source(draft, live=live) or _current_warning_auto_source(draft)
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
             or current_draft_hold(draft, live=live, now=_utc_now())
-            or nino12_draft_hold(draft, live=live, clock=_utc_now)
-            or coastal_observed.current_draft_hold(draft, live=live, now=_utc_now)
+            or _current_manual_report(draft, live=live)
+            or coastal_draft_hold(draft, live=live, now=_utc_now)
             or coastal_observed.legacy_station_day_hold(draft, bot_state)
             or awc_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or _gust_operation_hold(draft, bot_state)
             or rainfall_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or rainfall_observed.operation_hold(draft, bot_state)
+            or nws_completed_rainfall.send_hold(draft, bot_state, clock=_utc_now, live=live)
+            or regional_observations.draft_time_hold(draft, now=_utc_now())
             or ghcn_publication.current_draft_hold(draft, live=live, now=_utc_now)
             or _current_calendar_automatic(draft, bot_state))
 
@@ -160,13 +187,28 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
     revoke_approval(draft)
     draft["status"] = "pending"
     draft["approval_mode"] = "manual"
+    if reason == "nwps_observed_stage_review_only":
+        draft["post_error"] = "This gauge comparison is available for review only."
+        _touch_draft(draft)
+        return
+    if reason == "hko_daily_review_only":
+        draft["post_error"] = "This Hong Kong Observatory report is available for local review only."
+        _touch_draft(draft)
+        return
     source_names: dict[object, str] = {"official_warning": "Official warning", "nhc_advisory": "NHC advisory",
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "observed_metar_contrast": "Observed airport report",
                                        "observed_metar_gust": "Observed airport gust",
+                                       "nws_lox_daily_rainfall_record": "NWS completed daily rainfall report",
+                                       c3s_daily_record.KIND: "Copernicus daily record",
                                        "nino12_monthly_sst_record": "NOAA monthly ocean record"}
-    source = "GHCN station record" if reason.startswith("ghcn_") else source_names.get(draft.get("type"), "NWS warning")
+    if reason.startswith("ghcn_"):
+        source = "GHCN station record"
+    elif reason.startswith(("time_support_", "regional_clock_")):
+        source = "Regional station observation"
+    else:
+        source = source_names.get(draft.get("type"), "NWS warning")
     draft["post_error"] = f"{source} needs fresh source review: {reason}"
     _touch_draft(draft)
 
@@ -193,6 +235,15 @@ def _autoship_freshness_anchor(draft: dict):
     ]
     review = draft.get("review_context")
     bundle = review.get("two_bot", {}).get("bundle") if isinstance(review, dict) else None
+    if draft.get("type") == "nws_lox_daily_rainfall_record":
+        if not isinstance(bundle, dict):
+            return datetime.min.replace(tzinfo=UTC)
+        try:
+            issued = _parse_iso_utc(bundle["raw_signal_dump"]["evidence"]["issue_time"])
+            created = anchors[0]
+            return min(issued, created) if issued and created else datetime.min.replace(tzinfo=UTC)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            return datetime.min.replace(tzinfo=UTC)
     if draft.get("type") == "monthly_climate_report":
         # A completed-month finding is retrospective by design. Its actual
         # measurement period stays in bundle.when; queue age and independently
@@ -270,6 +321,29 @@ def _publish_intent_id(draft: dict, event_id: str) -> str:
     return str(draft.get("publish_intent_id") or draft.get("id") or event_id)
 
 
+def _check_publication_safety(draft: dict, text: str, path: str) -> tuple[bool, str | None]:
+    """Observe the final check against the identity the sender will use."""
+    from src.two_bot.call_inventory import operation_scope
+
+    # Use the already-validated binding. Accounting must never replace safety,
+    # and a mismatched text must never borrow the approved revision's identity.
+    if text != draft["text"]:
+        return run_safety_pipeline(text)
+    binding = draft["approval_binding"]
+    event_id = _publish_event_id(draft, ensure=False)
+    intent = _publish_intent_id(draft, event_id)
+    if len(event_id) > 256 or len(intent) > 256:
+        return run_safety_pipeline(text)
+    try:
+        identity = fingerprint([
+            event_id, intent, binding["content_revision"], binding["text_sha256"], binding["evidence_sha256"],
+        ])
+    except (ValueError, TypeError):
+        return run_safety_pipeline(text)
+    with operation_scope("publish", path, publication_sha256=identity):
+        return run_safety_pipeline(text)
+
+
 def _publish_ledger(bot_state: BotState) -> dict:
     ledger = bot_state.get("publish_ledger")
     if not isinstance(ledger, dict):
@@ -299,10 +373,19 @@ def _reconcile_publish_ledger(bot_state: BotState) -> None:
                 draft["status"] = "posted"
                 draft["publish_outcome"] = "confirmed"
                 draft["tweet_id"] = str(tweet_id)
-                draft["posted_at"] = row.get("confirmed_at") or row.get("at") or _utc_now_iso()
-                draft["last_publish_attempt_at"] = (
-                    row.get("at") or draft.get("last_publish_attempt_at") or draft["posted_at"]
-                )
+                confirmed_at, attempted_at, _ = _receipt_clocks(row)
+                if confirmed_at is not None:
+                    draft["posted_at"] = row["confirmed_at"]
+                elif ("phase" not in row and "intent_id" not in row and row.get("confirmed_at") is None
+                      and attempted_at is not None):
+                    draft["posted_at"] = row["at"]  # Legacy receipt clock, before recorded intents.
+                else:
+                    draft.pop("posted_at", None)
+                    # Preserve the existing spacing guard without claiming an
+                    # intent or reconstruction clock is the publication time.
+                    draft["undated_receipt_spacing_at"] = attempted_at.isoformat() if attempted_at is not None else _utc_now_iso()
+                if attempted_at is not None:
+                    draft["last_publish_attempt_at"] = row["at"]
                 draft.pop("auto_approve_at", None)
                 draft.pop("auto_approve_requested_at", None)
                 draft.pop("post_error", None)
@@ -327,15 +410,224 @@ def _min_tweet_spacing() -> timedelta:
     return timedelta(minutes=minutes)
 
 
+def _retained_publish_attempts(ledger: object) -> Iterator[dict]:
+    if not isinstance(ledger, dict):
+        return
+    attempts = list(ledger.values())
+    visited: set[int] = set()
+    while attempts:
+        row = attempts.pop()
+        if not isinstance(row, dict) or id(row) in visited:
+            continue
+        visited.add(id(row))
+        conflicts = row.get("attempt_conflicts")
+        if isinstance(conflicts, list):
+            attempts.extend(conflicts)
+        yield row
+
+
+def _confirmed_ledger_times(ledger: object) -> Iterator[tuple[Any, datetime]]:
+    # A confirmed send can outlive its draft or belong to an earlier revision.
+    for row in _retained_publish_attempts(ledger):
+        if row.get("phase") != "confirmed" or not row.get("tweet_id"):
+            continue
+        confirmed_at, _, _ = _receipt_clocks(row)
+        if confirmed_at is not None:
+            yield row["tweet_id"], confirmed_at
+
+
+def _publish_clock(row: dict, key: str) -> datetime | None:
+    raw = row.get(key)
+    try:
+        return _parse_iso_utc(raw) if isinstance(raw, str) else None
+    except OverflowError:
+        return None
+
+
+def _receipt_clocks(row: dict) -> tuple[datetime | None, datetime | None, bool]:
+    attempted = _publish_clock(row, "at")
+    confirmed = _publish_clock(row, "confirmed_at")
+    inverted = attempted is not None and confirmed is not None and confirmed < attempted
+    return (None if inverted else confirmed), attempted, inverted
+
+
+def _canonical_x_id(value: Any) -> str:
+    return value.lstrip("0") if isinstance(value, str) and re.fullmatch(r"[0-9]{1,30}", value) else ""
+
+
+def _confirmed_receipts_on(ledger: object, now: datetime) -> set[str]:
+    return {
+        receipt for value, clock in _confirmed_ledger_times(ledger)
+        if clock.date() == now.date() and clock <= now and (receipt := _canonical_x_id(value))
+    }
+
+
+def _legacy_draft_post_day(draft: dict, row: dict, now: datetime) -> date | None:
+    conflicts = row.get("attempt_conflicts", [])
+    if (set(row) - {"attempt_conflicts"} != {"intent_id", "tweet_id", "at"}
+            or not isinstance(conflicts, list) or any(not isinstance(item, dict) for item in conflicts)
+            or not isinstance(row["intent_id"], str) or not row["intent_id"].strip()):
+        return None
+    try:
+        submitted = utc_datetime(row["at"])
+        returned = utc_datetime(draft.get("last_publish_attempt_at"))
+        posted = utc_datetime(draft.get("posted_at"))
+    except CommandError:
+        return None
+    # The old repair copied the pre-send intent clock into both draft fields.
+    # Separately saved post-send clocks must agree on the UTC day.
+    if submitted < returned <= posted <= now and returned.date() == posted.date():
+        return posted.date()
+    return None
+
+
+def _legacy_confirmed_receipts_on(bot_state: BotState, now: datetime) -> set[str]:
+    """Use the separate posted clock from the original three-field ledger format."""
+    ledger = bot_state.get("publish_ledger")
+    if not isinstance(ledger, dict):
+        return set()
+    dates: dict[str, set[date]] = {}
+    for draft in bot_state.get("drafts", []):
+        if not isinstance(draft, dict) or draft.get("status") != "posted" or draft.get("publish_outcome") != "confirmed":
+            continue
+        event = draft.get("event_id") or draft.get("id")
+        value = draft.get("tweet_id")
+        if not isinstance(event, str) or event not in ledger or not (receipt := _canonical_x_id(value)):
+            continue
+        for row in _retained_publish_attempts({event: ledger[event]}):
+            if value == row.get("tweet_id") and (day := _legacy_draft_post_day(draft, row, now)) is not None:
+                dates.setdefault(receipt, set()).add(day)
+    if not dates:
+        return set()
+    claims = Counter(_canonical_x_id(row.get("tweet_id")) for row in _retained_publish_attempts(ledger))
+    return {receipt for receipt, days in dates.items() if claims[receipt] == 1 and days == {now.date()}}
+
+
+def _possible_create_clocks(row: dict) -> tuple[datetime | None, datetime | None]:
+    phase = row.get("phase")
+    if phase == "confirmed" and row.get("tweet_id"):
+        _, started, inverted = _receipt_clocks(row)
+        if inverted and started is not None:
+            # The retained ID still fences resends. Its earliest credible
+            # local clock is dispatch, and Create can complete before job timeout.
+            return started, min(started, datetime.max.replace(tzinfo=UTC) - _SEND_JOB_TIMEOUT) + _SEND_JOB_TIMEOUT
+    if phase not in ("submitted", "unknown"):
+        return None, None
+    outcome = row.get("delivery_outcome")
+    if phase == "unknown" and isinstance(outcome, dict) and outcome.get("stage") in ("upload", "alt"):
+        return None, None  # The retained transport stopped before Create.
+    return _publish_clock(row, "at"), _publish_clock(row, "outcome_unknown_at") if phase == "unknown" else None
+
+
+def _recent_possible_create(bot_state: BotState, now: datetime, spacing: timedelta) -> bool:
+    return bool(spacing) and any(
+        timestamp is not None and now - timestamp < spacing
+        for row in _retained_publish_attempts(bot_state.get("publish_ledger"))
+        for timestamp in _possible_create_clocks(row)
+    )
+
+
+def _possible_creates_on(ledger: dict, now: datetime) -> int:
+    day = now.date()
+    midnight = datetime.combine(day, datetime.min.time(), UTC)
+    count = 0
+    possible_receipts: set[str] = set()
+    for row in _retained_publish_attempts(ledger):
+        started, unknown_at = _possible_create_clocks(row)
+        if ((unknown_at is not None and unknown_at.date() == day)
+                or (started is not None and (
+                    started.date() == day
+                    or (unknown_at is None and timedelta(0) < midnight - started <= _SEND_JOB_TIMEOUT)
+                ))):
+            if row.get("phase") == "confirmed":
+                if receipt := _canonical_x_id(row.get("tweet_id")):
+                    possible_receipts.add(receipt)
+            else:
+                count += 1
+    if possible_receipts:
+        count += len(possible_receipts - _confirmed_receipts_on(ledger, now))
+    return count
+
+
 def _last_posted_at(bot_state: BotState):
     last_post = None
     for draft in bot_state.get("drafts", []):
         if draft.get("status") != "posted":
             continue
-        posted_at = _parse_iso_utc(draft.get("posted_at"))
+        posted_at = _publish_clock(draft, "posted_at")
+        if posted_at is None and draft.get("tweet_id"):
+            posted_at = _publish_clock(draft, "undated_receipt_spacing_at")
         if posted_at is not None and (last_post is None or posted_at > last_post):
             last_post = posted_at
+    for _, confirmed_at in _confirmed_ledger_times(bot_state.get("publish_ledger")):
+        if last_post is None or confirmed_at > last_post:
+            last_post = confirmed_at
     return last_post
+
+
+def _automatic_spacing_hold(bot_state: BotState, at: datetime, spacing: timedelta) -> bool:
+    """Whether retained delivery evidence prevents an automatic send at this time."""
+    last_post = _last_posted_at(bot_state)
+    return ((last_post is not None and at - last_post < spacing)
+            or _recent_possible_create(bot_state, at, spacing))
+
+
+def _coastal_automatic_write_hold(bundle, bot_state: BotState | None, *, now: Callable[[], datetime]) -> str | None:
+    from src.data import coastal_observed
+
+    clock = now()
+    if hold := coastal_observed.automatic_write_window_hold(bundle, now=clock):
+        return hold
+    if bot_state is not None:
+        # The gauge window check binds bundle.when to the observed valid time.
+        valid_time = _parse_iso_utc(bundle.when)
+        if valid_time is None:
+            return "coastal_current_source_unavailable"
+        deadline = valid_time + coastal_observed.MAX_AGE
+        if _automatic_spacing_hold(bot_state, deadline, _min_tweet_spacing()):
+            return COASTAL_SPACING_WINDOW_SHORT
+        if _automatic_confirmed_cap_outlasts(bot_state, clock, deadline):
+            return COASTAL_DAILY_CAP_WINDOW_SHORT
+    return None
+
+
+def _automatic_confirmed_slots_remaining(bot_state: BotState, now: datetime) -> int:
+    current_day = now.date()
+    counter = bot_state.get("daily_tweet_count", {}).get(current_day.isoformat(), 0)
+    if counter >= _AUTOMATIC_DAILY_CAP:
+        return 0
+    # Confirmations can survive a lost aggregate counter. The two sources
+    # overlap, so use the larger count instead of adding them.
+    receipt_ids = (_confirmed_receipts_on(bot_state.get("publish_ledger"), now)
+                   | _legacy_confirmed_receipts_on(bot_state, now))
+    return max(0, _AUTOMATIC_DAILY_CAP - max(counter, len(receipt_ids)))
+
+
+def _automatic_confirmed_cap_outlasts(bot_state: BotState, now: datetime, deadline: datetime) -> bool:
+    """Only established sends exhaust a day before a candidate can be written."""
+    return deadline.date() == now.date() and _automatic_confirmed_slots_remaining(bot_state, now) == 0
+
+
+def _automatic_daily_cap_reached(bot_state: BotState, now: datetime) -> bool:
+    if not state.check_daily_cap(bot_state, cap=_AUTOMATIC_DAILY_CAP):
+        return True
+    remaining = _automatic_confirmed_slots_remaining(bot_state, now)
+    if remaining <= 0:
+        return True
+    ledger = _publish_ledger(bot_state)
+    if _possible_creates_on(ledger, now) < remaining:
+        return False
+    # Use the same attempt reconciliation as storage. A duplicate or a
+    # superseded possible Create does not reserve a second slot.
+    return _possible_creates_on(_merge_publish_ledger({}, ledger), now) >= remaining
+
+
+def _automatic_pacing_hold(bot_state: BotState, now: datetime, spacing: timedelta) -> str | None:
+    if _automatic_daily_cap_reached(bot_state, now):
+        return "daily_cap_deferred"
+    if _automatic_spacing_hold(bot_state, now, spacing):
+        return "spacing_deferred"
+    return None
 
 
 def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
@@ -434,6 +726,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     event_id = _publish_event_id(draft, ensure=not tracked)
     intent_id = _publish_intent_id(draft, event_id)
     ledger = _publish_ledger(bot_state)
+    prior_present = event_id in ledger
     prior = ledger.get(event_id)
     expected_publish_ledger = deepcopy(prior)
     if (tracked and event_id in (bot_state.get("posted_events") or [])) or (prior is not None and (
@@ -476,6 +769,26 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     context = publication_observation(snapshot, event_id, row)
     if context is not None:
         row["publication_observations"] = {fingerprint(context): context}
+
+    pacing_hold: str | None = None
+    observed_counts: dict[str, int] | None = None
+    before_write = {}
+    if mode == "auto":
+        pre_intent_ledger = dict(ledger)
+
+        def confirm_pacing(latest: BotState) -> bool:
+            nonlocal pacing_hold, observed_counts
+            observed_counts = merge_daily_tweet_counts(latest.get("daily_tweet_count"), bot_state.get("daily_tweet_count"))
+            pacing_state: BotState = {
+                "drafts": [*bot_state.get("drafts", []), *latest.get("drafts", [])],
+                "daily_tweet_count": observed_counts,
+                "publish_ledger": _merge_publish_ledger(latest.get("publish_ledger"), pre_intent_ledger),
+            }
+            pacing_hold = _automatic_pacing_hold(pacing_state, _utc_now(), _min_tweet_spacing())
+            return pacing_hold is None
+
+        before_write["before_write"] = confirm_pacing
+
     ledger[event_id] = row
     draft["publish_outcome"] = "submitted"
     draft["last_publish_attempt_at"] = row["at"]
@@ -487,9 +800,19 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             bot_state,
             expected_draft=expected_draft,
             expected_publish_ledger=expected_publish_ledger,
+            **before_write,
         )
         if tracked else state.write_state(bot_state)
     )
+    if pacing_hold is not None and expected_draft is not None:
+        # Storage declined the write. Restore only this tentative attempt.
+        if prior_present:
+            ledger[event_id] = prior
+        else:
+            del ledger[event_id]
+        draft.clear()
+        draft.update(expected_draft)
+        return pacing_hold
     if not persisted:
         row["phase"] = "not_sent"
         draft["publish_outcome"] = "not_sent"
@@ -499,6 +822,9 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         print(f"[post] Failed to durably record current publish intent for {event_id}, aborting")
         return "failed"
 
+    if observed_counts is not None:
+        # A later confirmed send increments the count observed at reservation.
+        bot_state["daily_tweet_count"] = observed_counts
     if "media_attachment" not in snapshot:
         media_png, alt_text = _hot10_media_for_draft(snapshot)
     source_hold = _current_nws_source(snapshot, live=True, bot_state=bot_state)
@@ -556,6 +882,12 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         draft.pop("autoship_attempted", None)
         _demote_autoship_to_manual(draft, "Automatic publication authority changed before transport; nothing sent")
         return "failed"
+    if source_hold := _current_manual_report(snapshot, live=False):
+        row["phase"] = "not_sent"
+        draft["publish_outcome"] = "not_sent"
+        draft.pop("autoship_attempted", None)
+        _hold_nws_draft(draft, source_hold)
+        return "failed"
     with outbox_outcome.recording() as stage_report:
         try:
             result = post_tweet(tweet_text, media_png=media_png, alt_text=alt_text)
@@ -579,6 +911,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     tweet_id = str((result or {}).get("id") or "") if outcome["status"] == "confirmed" else ""
     if not tweet_id:
         row["phase"] = "unknown"
+        row["outcome_unknown_at"] = _utc_now_iso()
         draft["publish_outcome"] = "unknown"
         draft["post_error"] = "Publication outcome unknown; reconcile before another attempt"
         _touch_draft(draft)
@@ -705,21 +1038,22 @@ def run_manual_tweet(bot_state: BotState, current_run: dict | None = None) -> Bo
         return bot_state
 
     source_hold = _current_nws_source(draft, live=True, bot_state=bot_state)
+    if not source_hold:
+        if not approval_is_current(draft, "manual"):
+            _record_source_run(current_run, bot_state, "manual_publish", manual_start,
+                               status="failed", observed=1, error="Editorial policy changed before final safety")
+            return bot_state
+        source_hold = _current_manual_report(draft, live=False)
     if source_hold:
         _hold_nws_draft(draft, source_hold)
         _record_source_run(current_run, bot_state, "manual_publish", manual_start,
                            status="failed", observed=1, error=draft["post_error"])
         return bot_state
-    if not approval_is_current(draft, "manual"):
-        _record_source_run(current_run, bot_state, "manual_publish", manual_start,
-                           status="failed", observed=1, error="Editorial policy changed before final safety")
-        return bot_state
-
     from src.editorial.official_warning import WarningHold
     from src.editorial.warning_runtime import warning_final_safety_scope
     try:
         with warning_final_safety_scope(draft):
-            passed, safety_reason = run_safety_pipeline(tweet_text)
+            passed, safety_reason = _check_publication_safety(draft, tweet_text, "manual")
     except WarningHold as exc:
         _hold_nws_draft(draft, exc.code)
         _record_source_run(current_run, bot_state, "manual_publish", manual_start,
@@ -795,6 +1129,18 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
         _log_automatic_outcome(policy_hold=1)
         return bot_state
     now = _utc_now()
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" and os.environ.get("GITHUB_REF") == "refs/heads/main":
+        from src.orchestrator import triage
+
+        for source, sweep in (
+            ("coastal", triage.apply_coastal_expired_auto_pending_sweep),
+            ("rainfall", triage.apply_rainfall_expired_auto_pending_sweep),
+        ):
+            try:
+                if expired := sweep(bot_state, now=now):
+                    print(f"[posting] {source} source-window sweep rejected {expired} draft(s)")
+            except Exception:
+                print(f"[posting] {source} source-window sweep unavailable (continuing)")
     due_drafts = []
     waiting = unscheduled = 0
     for draft in bot_state.get("drafts", []):
@@ -826,14 +1172,15 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
 
     spacing = _min_tweet_spacing()
     for idx, draft in enumerate(due_drafts):
-        last_post = _last_posted_at(bot_state)
-        if last_post is not None and _utc_now() - last_post < spacing:
+        now = _utc_now()
+        if pacing_hold := _automatic_pacing_hold(bot_state, now, spacing):
             deferred = sum(
                 1 for remaining in due_drafts[idx:]
                 if remaining.get("status") == "pending"
             )
-            print(f"[posting] spacing guard: deferring {deferred} due drafts")
-            outcomes["spacing_deferred"] += deferred
+            guard = "daily cap" if pacing_hold == "daily_cap_deferred" else "spacing"
+            print(f"[posting] {guard} guard: deferring {deferred} due drafts")
+            outcomes[pacing_hold] += deferred
             break
 
         if _publish_intent_in_progress(draft, bot_state):
@@ -969,7 +1316,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
                 continue
 
         # Safety check before auto-posting (same gate as manual path)
-        passed, reason = run_safety_pipeline(draft["text"])
+        passed, reason = _check_publication_safety(draft, draft["text"], "ordinary")
         if not passed:
             revoke_approval(draft)
             draft["status"] = "pending"
@@ -981,6 +1328,9 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
 
         requested_identity = draft_identity(draft)
         result = post_approved(draft, bot_state)
+        if result in ("daily_cap_deferred", "spacing_deferred"):
+            outcomes[result] += sum(row.get("status") == "pending" for row in due_drafts[idx:])
+            break
         if result == "posted" and not binding_matches(draft, requested_identity):
             draft["post_error"] = "A prior revision was published; current text was not sent"
             published += 1

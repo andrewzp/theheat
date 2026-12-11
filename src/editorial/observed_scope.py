@@ -7,6 +7,9 @@ metadata is inspected, never words occurring in a source's prose.
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 import os
 from typing import Any
 
@@ -22,10 +25,31 @@ FORECAST_PRODUCTS = frozenset({
     "Open-Meteo multi-model forecast precipitation", "openmeteo-marine-forecast",
 })
 FORECAST_TYPES = frozenset({"forecast", "model_forecast"})
+_REPORT_INVOCATION: ContextVar[str | None] = ContextVar("observed_report_invocation", default=None)
 
 
 def enabled() -> bool:
     return os.environ.get(FLAG) == "1"
+
+
+@contextmanager
+def report_invocation(nomination: str, mode: str | None) -> Iterator[None]:
+    """Bind writer admission to the exact observed-report operation."""
+    token = _REPORT_INVOCATION.set(nomination if mode == "observed_report" else None)
+    try:
+        yield
+    finally:
+        _REPORT_INVOCATION.reset(token)
+
+
+def explicit_report_matches(nomination: str) -> bool:
+    return (_REPORT_INVOCATION.get() == nomination
+            and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
+            and os.environ.get("GITHUB_REF") == "refs/heads/main"
+            and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
+            and os.environ.get("THEHEAT_PRODUCTION_PAUSED") != "1"
+            and os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0") == "0"
+            and os.environ.get("THEHEAT_OBSERVED_REPORT_MONTH") == nomination)
 
 
 def _field(value: Any, key: str) -> Any:

@@ -335,16 +335,23 @@ def test_retained_station_and_unknown_attempt_are_not_refilled(world):
     assert called == [] and state["drafts"] == [] and transport.x_posts == []
 
 
-def test_both_profiles_share_one_cache_acquisition(world, monkeypatch):
+@pytest.mark.parametrize("intent", ["0", "1"], ids=["manual", "automatic-only"])
+def test_both_profiles_share_one_cache_acquisition(world, monkeypatch, intent):
     monkeypatch.setenv(awc.ENABLE_FLAG, "1")
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", intent)
     transport, state, run, called, _ = world
     with freeze_time(NOW):
-        from src.orchestrator.sources.awc_observed import run_awc_observed
         run_awc_observed(state, run)
     assert len(transport.awc_calls) == 2 and called == []
-    assert run["sources"][0]["details"]["gust_nominated"] == 1
-    assert run["sources"][0]["details"]["contrast_nominated"] == 1
-    assert {candidate.legacy_type for candidate in state["_triage_queue"]} == {gust.KIND, awc.KIND}
+    row, = run["sources"]
+    assert row["details"]["gust_nominated"] == row["details"]["contrast_nominated"] == 1
+    queued = {candidate.legacy_type for candidate in state["_triage_queue"]}
+    if intent == "1":
+        assert queued == {awc.KIND} and row["promoted"] == 1
+        assert row["details"]["editorial_holds"] == ["awc_gust_reader_context_unavailable"]
+    else:
+        assert queued == {gust.KIND, awc.KIND} and row["promoted"] == 2
+        assert row["details"]["editorial_holds"] == []
 
 
 @pytest.mark.parametrize("stage", ["safety", "fact_check", "critic"])

@@ -182,11 +182,17 @@ def _classify_ghcn_source_status(
     today: date | None = None,
 ) -> str:
     """Classify GHCN source health while tolerating usable newest-diff lag."""
+    diff_fetched = int(pipeline_metrics.get("diff_dates_fetched", 0) or 0)
+    capture = pipeline_metrics.get("diff_fetch")
+    # A captured HTTP response does not certify its content. The intake
+    # diagnostic is emitted only when all fetched payloads were recognized.
+    if diff_fetched > 0 and isinstance(capture, dict) and "diff_intake" not in pipeline_metrics:
+        return "degraded"
+
     diff_missing = int(pipeline_metrics.get("diff_dates_missing", 0) or 0)
     if diff_missing <= 0:
         return "success"
 
-    diff_fetched = int(pipeline_metrics.get("diff_dates_fetched", 0) or 0)
     if diff_fetched <= 0:
         return "degraded"
 
@@ -196,7 +202,6 @@ def _classify_ghcn_source_status(
 
     current_date = today or date.today()
     tolerated_missing_dates = {current_date - timedelta(days=1)}
-    capture = pipeline_metrics.get("diff_fetch")
     if (isinstance(capture, dict) and capture.get("schema_version") == 2
             and capture.get("window_day") == current_date.isoformat()):
         counts = capture.get("counts")

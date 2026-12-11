@@ -3,8 +3,9 @@
 import csv
 import io
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
+from math import floor
 from typing import Any
 
 import requests
@@ -555,6 +556,33 @@ def reverse_geocode_simple(lat: float, lon: float) -> tuple[str, str]:
         return near
     region = f"{abs(lat):.1f}{'N' if lat >= 0 else 'S'}, {abs(lon):.1f}{'E' if lon >= 0 else 'W'}"
     return region, "Unknown"
+
+
+def qualify_story_locations(events: list[FireEvent]) -> list[FireEvent]:
+    """Resolve asserted countries from the pinned inland tiles, once per batch."""
+    if not events:
+        return events
+    from src.data import rainfall_grid
+
+    try:
+        tiles, names = rainfall_grid.geography()
+    except (OSError, rainfall_grid.GridHeld):
+        tiles, names = {}, {}
+
+    resolved = []
+    for event in events:
+        lat, lon = event.lat, event.lon
+        code = tiles.get((floor(lon + 180), floor(lat + 90)))
+        if code is not None:
+            name = names[code]
+            resolved.append(replace(event, nearest_city=name, country=name))
+            continue
+        near = _nearest_city(lat, lon)
+        location = near[0] if near is not None else (
+            f"{abs(lat):.1f}{'N' if lat >= 0 else 'S'}, {abs(lon):.1f}{'E' if lon >= 0 else 'W'}"
+        )
+        resolved.append(replace(event, nearest_city=location, country=""))
+    return resolved
 
 
 def _lat_lon_to_region(lat: float, lon: float) -> str:

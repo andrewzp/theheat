@@ -471,6 +471,97 @@ test("shared cache coalesces the pause read and keeps the default fifteen-second
   }
 })
 
+for (const stage of ["workflow-state", "workflow-body", "beacon", "gist-body", "raw-body"]) {
+  test(`a stalled ${stage} read leaves the authenticated automation response usable`, async (t) => {
+    configurePauseBoundary()
+    const now = Date.parse("2026-12-02T07:54:44Z")
+    const gistId = "a".repeat(32)
+    process.env.GIST_ID = gistId
+    const rawUrl = `https://gist.githubusercontent.com/fixture/${gistId}/raw/${"b".repeat(40)}/state.json`
+    const state = { drafts: [], run_history: [{ mode: "alerts", started_at: "2026-12-01T21:37:45Z" }] }
+    t.mock.method(Date, "now", () => now)
+    const nativeTimeout = AbortSignal.timeout.bind(AbortSignal)
+    t.mock.method(AbortSignal, "timeout", delay =>
+      nativeTimeout(delay === 4000 || delay === 8000 ? 15 : 1000))
+    const ordinary = pauseBoundaryFetch(() => Response.json({ value: "0" }), [], state)
+    const registrations = file => workflowRunsResponse([{
+      id: file === "bot" ? 1 : 2, status: "completed", event: "schedule",
+      head_branch: "main", head_sha: "a".repeat(40), conclusion: "success",
+      created_at: file === "bot" ? "2026-12-01T21:37:00Z" : "2026-12-01T21:36:45Z",
+    }])
+    let stallCount = 0
+    let releaseStall
+    let hardStop
+    const stall = signal => new Promise((_resolve, reject) => {
+      stallCount++
+      releaseStall = () => reject(new Error("fixture cleanup"))
+      if (signal?.aborted) reject(signal.reason)
+      else signal?.addEventListener("abort", () => reject(signal.reason), { once: true })
+    })
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+      const u = String(url)
+      assert.equal(options.method || "GET", "GET")
+      const { signal } = options
+      if (stage === "workflow-state" && u.endsWith("/workflows/source-health-sentinel.yml")) return stall(signal)
+      if (u.includes("/workflows/source-health-sentinel.yml/runs?")) {
+        if (stage === "workflow-body") return { ok: true, json: () => stall(signal) }
+        return registrations("sentinel")
+      }
+      if (u.includes("/workflows/bot.yml/runs?")) return registrations("bot")
+      if (stage === "beacon" && u.endsWith("/actions/variables/ROUTINE_BEACON")) return stall(signal)
+      if (u.endsWith(`/gists/${gistId}`)) {
+        if (stage === "gist-body") return { ok: true, json: () => stall(signal) }
+        if (stage === "raw-body") {
+          const bytes = Buffer.byteLength(JSON.stringify(state))
+          return Response.json({ id: gistId, owner: { login: "fixture" },
+            files: { "state.json": { filename: "state.json", truncated: true, size: bytes, raw_url: rawUrl } } })
+        }
+      }
+      if (u === rawUrl) {
+        assert.equal(options.credentials, "omit")
+        assert.equal(options.redirect, "error")
+        assert.equal(options.headers, undefined)
+        const body = new ReadableStream({ async start(controller) {
+          controller.enqueue(new TextEncoder().encode("{"))
+          try { await stall(signal) } catch (error) { controller.error(error) }
+        } })
+        return new Response(body, { status: 200 })
+      }
+      return ordinary(url, options)
+    })
+    try {
+      const { GET } = await importFresh("app/api/automation/route.js")
+      const [a, b] = await Promise.race([
+        Promise.all([GET(pauseRequest()), GET(pauseRequest())]),
+        new Promise((_resolve, reject) => {
+          hardStop = setTimeout(() => reject(new Error("automation did not settle after one stalled read")), 350)
+        }),
+      ])
+      assert.equal(a.status, 200)
+      const status = await a.json()
+      assert.deepEqual(await b.json(), status)
+      assert.equal(stallCount, 1, "shared pending reads must settle without retry")
+      assert.equal(status.collection_pause.status, "not_configured")
+      assert.equal(status.workflows.find(row => row.file === "bot.yml").last_run_conclusion, "success")
+      if (stage.startsWith("workflow")) {
+        const sentinel = status.workflows.find(row => row.file === "source-health-sentinel.yml")
+        assert.match(sentinel.error, /abort|time/i)
+        assert.equal(status.collection_recovery.status, "activity_unavailable")
+      } else if (stage === "beacon") {
+        assert.equal(status.routine.last_run_at, null)
+        assert.equal(status.collection_recovery.status, "registration_gap")
+      } else {
+        assert.equal(status.posting_state_summary, null)
+        assert.match(status.posting_mode_error, /abort|time|raw state/i)
+        assert.equal(status.collection_recovery, null)
+      }
+    } finally {
+      clearTimeout(hardStop)
+      releaseStall?.()
+    }
+  })
+}
+
 test("authenticated serialization failure retains no-store response policy", async () => {
   configurePauseBoundary()
   const calls = []

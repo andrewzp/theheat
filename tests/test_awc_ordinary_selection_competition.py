@@ -23,7 +23,7 @@ from src.two_bot.types import StoryBundle
 from tests import live_content_harness as h
 from tests.test_awc_observed import NOW, TARGET, csv_bytes, history_xml
 from tests.test_awc_observed_automatic import Transport
-from tests.test_observed_airport_body_budget import SHORT, clock, nominated_comparison
+from tests.test_observed_airport_body_budget import SHORT, clock, nominated_comparison, stage_and_drain
 
 
 class DatedTransport(h.Transport):
@@ -52,6 +52,92 @@ class DatedTransport(h.Transport):
             body = gzip.compress(raw, mtime=0)
         self.awc_calls.append((url, query))
         return h._reply(request, 200, body)
+
+
+def _relabel_pair(transport, target):
+    for row in transport.rows:
+        row[0] = row[0].replace("151200Z", target.strftime("%d%H%MZ"))
+        row[2] = target.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@pytest.mark.parametrize("triage", ["0", "1"])
+def test_engagement_window_cannot_consume_writer_for_soon_expired_pair(monkeypatch, fresh_state, triage):
+    target = NOW.replace(hour=8, minute=45)
+    initial, models, run, budget = nominated_comparison(monkeypatch, fresh_state, triage=triage,
+                                          copy=SHORT.replace("12:00 UTC", "08:45 UTC"))
+    transport = DatedTransport(initial)
+    _relabel_pair(transport, target)
+    transport.install(monkeypatch.setattr)
+    monkeypatch.setenv("THEHEAT_ENGAGEMENT_WINDOW_ENABLED", "1")
+
+    with freeze_time(target + timedelta(minutes=10)):
+        assert stage_and_drain(fresh_state, run, budget) == 0
+
+    assert budget.attempts == 0 and fresh_state["drafts"] == [] and models.stages() == []
+    assert [url for url, _ in transport.awc_calls] == [source.STATIONS_URL, source.METARS_URL]
+    report = next(row for row in run["sources"] if row["source"] == "automatic_selection")
+    assert report["details"]["source_holds"] == {"awc_source_insufficient_window": 1}
+
+
+@pytest.mark.parametrize("advance_at", ["reread", "critic"])
+def test_pair_review_window_checked_after_reread_and_at_save(monkeypatch, fresh_state, advance_at):
+    target = NOW.replace(hour=4, minute=45)
+    initial, models, run, budget = nominated_comparison(monkeypatch, fresh_state,
+                                          copy=SHORT.replace("12:00 UTC", "04:45 UTC"))
+    transport = DatedTransport(initial)
+    _relabel_pair(transport, target)
+    transport.install(monkeypatch.setattr)
+    monkeypatch.setenv("THEHEAT_ENGAGEMENT_WINDOW_ENABLED", "1")
+    from src.orchestrator import common
+
+    with freeze_time(target.replace(minute=58, second=50)) as timer:
+        if advance_at == "reread":
+            history = source._history
+
+            def history_then_advance(*args, **kwargs):
+                result = history(*args, **kwargs)
+                timer.tick(delta=timedelta(seconds=20))
+                return result
+
+            monkeypatch.setattr(source, "_history", history_then_advance)
+        else:
+            reply = models.google_text
+
+            def reply_then_advance(request):
+                stage, text = reply(request)
+                if stage == "critic":
+                    timer.tick(delta=timedelta(seconds=20))
+                return stage, text
+
+            monkeypatch.setattr(models, "google_text", reply_then_advance)
+        assert stage_and_drain(fresh_state, run, budget) == 0
+        assert common._utc_now().hour == 4
+
+    stages = [] if advance_at == "reread" else ["writer", "safety", "fact_check", "critic"]
+    assert models.stages() == stages and budget.attempts == int(bool(stages))
+    assert fresh_state["drafts"] == [] and transport.x_posts == []
+    [hold] = fresh_state["suppressions"]
+    assert hold["stage"] == ("awc_source" if advance_at == "reread" else "awc_save_source")
+    assert hold["reasons"] == ["awc_source_insufficient_window"]
+
+
+def test_engagement_window_preserves_manual_only_pair(monkeypatch, fresh_state):
+    target = NOW.replace(hour=8, minute=45)
+    initial, models, run, budget = nominated_comparison(monkeypatch, fresh_state,
+                                          copy=SHORT.replace("12:00 UTC", "08:45 UTC"))
+    transport = DatedTransport(initial)
+    _relabel_pair(transport, target)
+    transport.install(monkeypatch.setattr)
+    monkeypatch.setenv("THEHEAT_ENGAGEMENT_WINDOW_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "0")
+    monkeypatch.delenv("THEHEAT_AUTOMATIC_SELECTION_ONLY")
+
+    with freeze_time(target + timedelta(minutes=10)):
+        assert stage_and_drain(fresh_state, run, budget) == 1
+    [draft] = fresh_state["drafts"]
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"] and budget.attempts == 1
+    assert draft["status"] == "pending" and "auto_approve_at" not in draft
+    assert draft["approval_mode"] == "manual"
 
 
 def stage(state, run):

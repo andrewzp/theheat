@@ -136,6 +136,7 @@ def test_one_grounded_search_per_retrieval_and_discovery_row_reaches_the_run(mon
     from src.state import _fresh_state
 
     sdk.models = _Models(['[{"kind": "fire", "headline": "Invented", "place": {"country": "Invented"}, '
+                          '"window_start": "2026-10-29", "window_end": "2026-10-29", '
                           '"impact": [{"claim": "Invented claim", "value": 3, "source_name": "Invented", '
                           '"url": "https://example.invalid/r", "as_of": "2026-10-29"}]}]', '{"supported": true}'])
     _page_session(monkeypatch, [200])
@@ -162,6 +163,41 @@ def test_search_failure_after_egress_is_unknown_and_never_released(monkeypatch, 
     search = result.allowance.summary()["stages"]["newsworthiness_search"]
     assert search["reserved"] == 1 and search["physical_attempts"] == 1 and search["outcomes"]["unknown"] == 1
     assert search["remaining"] == 0 and any("grounded_search leg failed" in n for n in result.notes)
+
+
+@pytest.mark.parametrize("answer,malformed", [
+    ("invented non-JSON example", True),
+    ('{"kind":"fire"}', True),
+    ("[]", False),
+])
+def test_discovery_distinguishes_unreadable_output_from_a_valid_empty_result(monkeypatch, sdk, answer, malformed):
+    from freezegun import freeze_time
+    from src.orchestrator.sources.newsworthiness import run_newsworthiness
+    from src.state import _fresh_state
+
+    sdk.models = _Models([answer])
+    pages = _page_session(monkeypatch, [])
+    structured = {**_event(0), "confidence": "structured", "retrieved_via": "feed:nifc"}
+    monkeypatch.setattr(news, "_fetch_nifc_events", lambda now: [structured])
+    monkeypatch.setenv("THEHEAT_NEWSWORTHINESS_ENABLED", "1")
+    state = _fresh_state()
+    run: dict[str, Any] = {"sources": []}
+    with freeze_time("2026-10-29T12:00:00Z"):
+        run_newsworthiness(state, run)
+
+    assert sdk.models.calls == 1 and not pages
+    [source] = run["sources"]
+    assert source["observed"] == 1 and [item["retrieved_via"] for item in state["news_events"]] == ["feed:nifc"]
+    [operation] = run["operation_costs"]
+    assert operation["requests"]["total"] == 1 and operation["financial_cap"] is False
+    assert operation["actual_cost_known"] is False
+    search = operation["allowances"][0]["stages"]["newsworthiness_search"]
+    assert search["reserved"] == search["physical_attempts"] == 1 and search["remaining"] == 0
+    assert search["outcomes"]["malformed"] == int(malformed)
+    assert search["outcomes"]["returned"] == int(not malformed)
+    assert source["status"] == ("degraded" if malformed else "success")
+    assert ("malformed_grounded_search_response" in source["note"]) is malformed
+    assert "invented non-JSON example" not in source["note"]
 
 
 def test_discovery_and_selection_usage_are_summarized_separately():

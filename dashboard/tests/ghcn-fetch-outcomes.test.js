@@ -94,7 +94,8 @@ test("old useful intakes and recorded checker rejection retain their original me
   assert.match(projected(old).detail, /1 station-day retained/)
   assert.doesNotMatch(projected(old).detail, /client calls/)
   const rejected = copy("payload")
-  rejected.suppressions = [{ source: key, stage: "critic" }]
+  const run = rejected.run_history[0]
+  rejected.suppressions = [{ source: key, stage: "critic", run_id: run.id, ts: run.ended_at }]
   assert.equal(projected(rejected).state, "writer_or_check_rejection")
   assert.match(projected(rejected).detail, /Saved GHCN intake:/)
 })

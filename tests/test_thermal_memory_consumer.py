@@ -56,13 +56,167 @@ def remember(state, bundle):
         peer_comparison_used=None, reasoning="Explicit offline recorder input; no model or post."), [])
 
 
+@pytest.mark.parametrize(("point", "place", "country", "wrong_country"), [
+    ((-4.5, 34.0), "Tanzania", "Tanzania", "Kenya"),
+    ((1.2, 32.6), "Uganda", "Uganda", "Kenya"),
+    ((38.7, -9.1), "near Lisbon", "", "Spain"),
+    ((10.5, -12.4), "near Conakry", "", "Mali"),
+    ((-32.0, 126.0), "32.0S, 126.0E", "", "Australia"),
+])
+def test_actual_thermal_writer_gets_supported_location_from_source_coordinates(
+    monkeypatch, point, place, country, wrong_country,
+):
+    [event] = source_events(points=[point])
+    assert event.country == wrong_country
+    receipt = deepcopy(event.acquisition_provenance)
+    monkeypatch.setattr(runner, "_fetch_firms_with_attempts", lambda attempts: [event])
+    state = deepcopy(DEFAULT_STATE)
+    run = {"id": "invented-thermal-location-run", "sources": []}
+    runner.run_firms(state, run)
+    [candidate] = state["_triage_queue"]
+    bundle = candidate.bundle
+    assert run["sources"][-1]["promoted"] == 1
+    assert bundle.where == place
+    assert bundle.raw_signal_dump["country"] == country
+    assert bundle.raw_signal_dump["acquisition_provenance"] == receipt
+    assert bundle.event_id == candidate.event_id == event.event_id
+    assert event.country == wrong_country
+    assert candidate.review_context["headline"].count("near") <= 1
+    assert bool([f for f in candidate.review_context["facts"] if f["label"] == "Country"]) == bool(country)
+    remember(state, bundle)
+    memory = build_memory_slice(state, bundle)
+    assert bool(memory.recent_tweets_same_country) == bool(country)
+    prompt = build_writer_user_prompt(bundle, memory)
+    assert place in prompt and wrong_country not in prompt
+
+
+def test_missing_pinned_map_preserves_reference_place_without_a_country_claim(monkeypatch):
+    from src.data import rainfall_grid
+
+    [event] = source_events(points=[(1.2, 32.6)])
+    assert event.country == "Kenya"
+    monkeypatch.setattr(runner, "_fetch_firms_with_attempts", lambda attempts: [event])
+
+    def missing_map():
+        raise rainfall_grid.GridHeld("rainfall_grid_geography_identity_changed")
+
+    monkeypatch.setattr(rainfall_grid, "geography", missing_map)
+    state = deepcopy(DEFAULT_STATE)
+    run = {"id": "invented-thermal-missing-map", "sources": []}
+    runner.run_firms(state, run)
+    [candidate] = state["_triage_queue"]
+    assert candidate.bundle.where == "near Nansana"
+    assert not candidate.bundle.raw_signal_dump["country"]
+    assert candidate.bundle.raw_signal_dump["acquisition_provenance"] == event.acquisition_provenance
+    assert run["sources"][-1]["status"] == "success"
+
+
+def test_coastal_thermal_prompt_omits_box_derived_valley_claims(monkeypatch):
+    [event] = source_events(points=[(37.77, -122.42)])
+    monkeypatch.setattr(runner, "_fetch_firms_with_attempts", lambda attempts: [event])
+    state = deepcopy(DEFAULT_STATE)
+    runner.run_firms(state, {"id": "invented-coastal-thermal", "sources": []})
+    [candidate] = state["_triage_queue"]
+    prompt = build_writer_user_prompt(candidate.bundle, build_memory_slice(state, candidate.bundle))
+    assert "near San Francisco" in prompt
+    assert "California Central Valley" not in prompt
+    assert "local_topography_note" not in prompt and "climate_mechanism_note" not in prompt
+
+
+def test_thermal_point_cannot_supply_us_state_synthesis_even_when_country_is_bound(monkeypatch):
+    from src.editorial.synthesis import detect_fire_drought_heat
+    from src.state import record_synthesis_component, record_synthesis_drought_snapshot
+
+    [event] = source_events(points=[(35.22, -101.83)])
+    monkeypatch.setattr(runner, "_fetch_firms_with_attempts", lambda attempts: [event])
+    state = deepcopy(DEFAULT_STATE)
+    runner.run_firms(state, {"id": "invented-state-border-thermal", "sources": []})
+    [candidate] = state["_triage_queue"]
+    assert candidate.bundle.raw_signal_dump["country"] == "United States"
+    assert not state["synthesis_components"]["fires"]
+
+    record_synthesis_drought_snapshot(state, [{"state": "Oklahoma", "d4_pct": 12}])
+    record_synthesis_component(state, kind="heat", region="Oklahoma", event_id="invented-heat", metadata={"value_c": 41})
+    for event_id in (event.event_id, event.event_id.removesuffix("_utc1")):
+        record_synthesis_component(state, kind="fire", region="Oklahoma", event_id=event_id, metadata={"frp": event.frp})
+    before = deepcopy(state["synthesis_components"])
+    assert detect_fire_drought_heat(state) == []
+    assert state["synthesis_components"] == before
+
+
+@pytest.mark.parametrize(("point", "country", "admin1"), [
+    ((39.0, -105.5), "United States", "CO"),
+    ((1.2, 32.6), "Uganda", None),
+])
+def test_qualified_thermal_candidate_reaches_writer_without_unrelated_incident_context(monkeypatch, point, country, admin1):
+    from src.orchestrator import common
+    from src.two_bot.types import MemorySlice
+    from tests.test_news_enrich import _news_event, _impact
+
+    monkeypatch.setenv("THEHEAT_NEWSWORTHINESS_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_NEWS_ENRICH_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_MAX_DRAFTS_PER_CYCLE", "1")
+    monkeypatch.setenv("THEHEAT_REFILL_ENABLED", "0")
+    monkeypatch.delenv("THEHEAT_RETAINED_REPORT_PACKETS", raising=False)
+    [event] = source_events(points=[point])
+    monkeypatch.setattr(runner, "_fetch_firms_with_attempts", lambda attempts: [event])
+    state = deepcopy(DEFAULT_STATE)
+    state["news_events"] = [_news_event(country=country, admin1=admin1, name=None, impact=[_impact(
+        claim="Invented unrelated evacuation count", source_name="Invented Incident Desk", value=331,
+    )])]
+    run = {"id": "invented-thermal-impact-overlap", "sources": []}
+    runner.run_firms(state, run)
+    [candidate] = state["_triage_queue"]
+    initial_prompt = build_writer_user_prompt(candidate.bundle, MemorySlice())
+    assert candidate.bundle.raw_signal_dump["country"] == country
+    prompts = []
+    def writer(bundle, *_args, **_kwargs):
+        prompts.append(build_writer_user_prompt(bundle, MemorySlice()))
+        return False
+
+    monkeypatch.setattr(common, "_try_two_bot_draft", writer)
+    common._drain_and_write_triage_queue(state, run)
+    assert prompts == [initial_prompt]
+    assert candidate.bundle.human_impact == []
+    [firms_row] = [item for item in run["sources"] if item["source"] == "firms"]
+    assert firms_row["writer_attempted"] == 1 and firms_row["drafted"] == 0
+
+
+def test_exact_bundle_hash_does_not_join_an_unrelated_report_to_a_thermal_cell(monkeypatch, tmp_path):
+    from hashlib import sha256
+    from src.editorial import newsworthiness, report_supply
+    from src.two_bot.bundle_capture import capture_bundle
+
+    [event] = source_events(points=[(1.2, 32.6)])
+    monkeypatch.setattr(runner, "_fetch_firms_with_attempts", lambda attempts: [event])
+    state = deepcopy(DEFAULT_STATE)
+    runner.run_firms(state, {"id": "invented-thermal-report-target", "sources": []})
+    [candidate] = state["_triage_queue"]
+    body = "The invented report records 331 evacuations in a separate incident."
+    report = {"schema": report_supply.REPORT_SCHEMA, "retrieval_status": "full_text_retained",
+              "retained_text": body, "retained_text_sha256": sha256(body.encode()).hexdigest(),
+              "report_sha256": "a" * 64, "source_date": event.acquired_at,
+              "source_name": "Invented Incident Desk", "url": "https://example.test/separate-incident",
+              "claims": [{"claim_id": "evacuation", "quote": body, "attribution": "Invented Incident Desk",
+                          "original_language": "en"}]}
+    packet = {"target_event_id": candidate.event_id, "selected_claim_ids": ["evacuation"], "report": report,
+              "bundle_sha256": sha256(capture_bundle(candidate.bundle).serialized.encode()).hexdigest()}
+    (tmp_path / "exact-target.json").write_text(json.dumps(packet))
+    monkeypatch.setenv(report_supply.PACKET_DIRECTORY_ENV, str(tmp_path))
+    assert newsworthiness.attach_human_impact([candidate], []) == 0
+    assert candidate.bundle.human_impact == []
+    assert candidate.review_context["retained_report_holds"] == ["report_thermal_incident_unbound"]
+
+
 @pytest.mark.parametrize("enabled", ["0", "1"])
 @pytest.mark.parametrize("product", ["VIIRS_SNPP_NRT", "MODIS_NRT", HMS_PRODUCT])
 def test_distinct_qualified_cells_in_one_real_geocoder_region_do_not_share_incident_memory(
     monkeypatch, enabled, product,
 ):
     monkeypatch.setenv(hazard_episodes.FLAG, enabled)
-    events = source_events(product)
+    # Both invented samples have an affirmative inland country tile.
+    points = [(35, -119), (40, -121)] if product == HMS_PRODUCT else [(-25, 117), (-26, 120)]
+    events = source_events(product, points=points)
     assert len(events) == 2 and events[0].event_id != events[1].event_id
     assert events[0].nearest_city == events[1].nearest_city
     assert events[0].country == events[1].country

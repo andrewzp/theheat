@@ -97,6 +97,7 @@ def detect_fire_drought_heat(bot_state: BotState) -> list[SynthesisSignal]:
     the rule isn't on cooldown for that state."""
     if bot_state.get("synthesis_enabled") is False:
         return []
+    from src.data.fire_identity import is_source_cell_event_id
 
     snapshot = get_synthesis_drought_snapshot(bot_state)
     if not snapshot or not _snapshot_is_fresh(snapshot):
@@ -113,7 +114,10 @@ def detect_fire_drought_heat(bot_state: BotState) -> list[SynthesisSignal]:
         if is_synthesis_on_cooldown(bot_state, RULE_FIRE_DROUGHT_HEAT, state_name):
             continue
 
-        fires = get_synthesis_components(bot_state, kind="fire", region=state_name, since=since)
+        # Retained FIRMS/HMS point cells carried a coarse state guess. Their
+        # original measurements remain in history without state synthesis authority.
+        fires = [fire for fire in get_synthesis_components(bot_state, kind="fire", region=state_name, since=since)
+                 if not is_source_cell_event_id(fire.get("event_id"))]
         heats = get_synthesis_components(bot_state, kind="heat", region=state_name, since=since)
         if not fires or not heats:
             continue

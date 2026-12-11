@@ -9,6 +9,8 @@ import {
   sourceDiagnosticLabel,
 } from "../../lib/source-diagnostic.js"
 
+const RECEIPT_COUNT_LABELS = { posted: "posted with matching X receipt", legacy_x_receipt: "legacy X receipt" }
+
 function formatTroubleshootingMetric(entry) {
   return [
     `observed ${entry.observed ?? 0}`,
@@ -68,7 +70,9 @@ export function SourcesView({ sources, stats, trace = null }) {
           {trace?.counts && (
             <p className="source-history-note" data-testid="selection-trace">
               Coverage to selection (retained only; not recall):{" "}
-              {Object.entries(trace.counts).map(([key, n]) => `${key.replaceAll("_", " ")} ${n}`).join(" · ")}
+              {Object.entries(trace.counts)
+                .filter(([key]) => key !== "missing_trace" || trace.supplied_references > 0)
+                .map(([key, n]) => `${RECEIPT_COUNT_LABELS[key] ?? key.replaceAll("_", " ")} ${n}`).join(" · ")}
             </p>
           )}
           {trace?.collection_run && (
@@ -77,7 +81,7 @@ export function SourcesView({ sources, stats, trace = null }) {
               {trace.collection_run.started_at && <>{" at "}<time dateTime={trace.collection_run.started_at}>
                 {trace.collection_run.started_at.slice(0, 16).replace("T", " ")} UTC
               </time></>}
-              {trace.not_fetched_sources?.length ? `. Not fetched: ${trace.not_fetched_sources.join(", ")}` : ""}
+              {trace.not_fetched_sources?.length ? `. Source attempts failed or skipped: ${trace.not_fetched_sources.join(", ")}` : ""}
             </p>
           )}
           {trace?.source_gaps?.length > 0 && (
@@ -145,6 +149,19 @@ export function SourcesView({ sources, stats, trace = null }) {
             {s.outcome && s.outcome.state !== "unknown" && (
               <div className="source-outcome" data-outcome={s.outcome.state}>
                 <strong>{s.outcome.label}</strong>{s.outcome.detail ? ` — ${s.outcome.detail}` : ""}. Next: {s.outcome.next_action}
+                {s.jma_review && (
+                  <div className="source-review-links">
+                    <a href={s.jma_review.details.jma_completed_highs.url} target="_blank" rel="noopener noreferrer">Open JMA CSV</a>
+                    <a href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(s.jma_review))}`}
+                      download={`theheat-jma-${s.jma_review.details.jma_completed_highs.day}-receipt.json`}>Download review receipt</a>
+                  </div>
+                )}
+                {s.cwa_review && (
+                  <div className="source-review-links">
+                    <a href={`data:application/json;charset=utf-8,${encodeURIComponent(JSON.stringify(s.cwa_review))}`}
+                      download={`theheat-taipei-${s.cwa_review.details.cwa_taipei_review.observation_day}-receipt.json`}>Download Taipei source receipt</a>
+                  </div>
+                )}
                 {s.coverage_row?.universe?.checked != null && (
                   <span> Checked {s.coverage_row.universe.usable ?? "unknown"} of {s.coverage_row.universe.checked} {s.coverage_row.universe.label}; not global recall.</span>
                 )}

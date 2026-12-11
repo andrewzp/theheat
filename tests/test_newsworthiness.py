@@ -5,7 +5,10 @@ source_name + url + as_of; grounded events are verified-or-dropped.
 """
 
 from datetime import UTC, datetime
+import json
 from unittest.mock import patch
+
+import pytest
 
 from src.data import newsworthiness as nw
 from src.orchestrator.sources.newsworthiness import run_newsworthiness
@@ -210,6 +213,51 @@ class TestVerificationLadder:
 
 
 class TestGroundedParse:
+    def test_verifies_only_search_reports_with_a_complete_ordered_calendar_window(self, monkeypatch):
+        valid = _event(confidence="unverified", window_start="2026-07-02", window_end="2026-07-03")
+        reports = [
+            {key: value for key, value in valid.items() if key not in {"window_start", "window_end"}},
+            {**valid, "window_start": None},
+            {**valid, "window_start": "2026-07-04"},
+            {**valid, "window_end": "2026-07-03 partial"},
+            {**valid, "window_end": "2026-02-29"},
+            valid,
+        ]
+        # A distinct cited claim for each row prevents cache hits from hiding
+        # unintended attempts. Only the last row should reach verification.
+        for index, report in enumerate(reports):
+            report["impact"] = [_impact(value=index + 1, url=f"https://example.org/case/{index}")]
+
+        class Page:
+            text = "Invented verification page"
+
+            def raise_for_status(self):
+                return None
+
+        pages, checks = [], []
+
+        def fetch(url, **kwargs):
+            pages.append(url)
+            return Page()
+
+        def verify(claim, value, page_text):
+            checks.append(value)
+            return '{"supported": true}'
+
+        monkeypatch.setattr(nw, "_fetch_nifc_events", lambda now: [])
+        monkeypatch.setattr(nw, "_call_grounded_search", lambda now: json.dumps(reports))
+        monkeypatch.setattr(nw, "fetch_with_retry", fetch)
+        monkeypatch.setattr(nw, "_call_verify_flash", verify)
+
+        result = nw.fetch_news_events(NOW)
+
+        assert pages == ["https://example.org/case/5"]
+        assert checks == [6]
+        assert result.dropped_unwarranted == 5
+        assert len(result.events) == 1
+        assert result.events[0]["window_start"] == valid["window_start"]
+        assert result.events[0]["window_end"] == valid["window_end"]
+
     def test_parses_strict_json_and_stamps_provenance(self):
         raw = (
             '[{"kind": "heat_mortality", "headline": "Europe heat deaths",'
@@ -218,14 +266,16 @@ class TestGroundedParse:
             ' "impact": [{"claim": "1300 excess deaths", "value": 1300,'
             ' "source_name": "WHO", "url": "https://who.int/x", "as_of": "2026-07-01"}]}]'
         )
-        events = nw._parse_grounded(raw, NOW)
+        events = nw._parse_grounded(raw)
         assert len(events) == 1
         assert events[0]["confidence"] == "unverified"
         assert events[0]["retrieved_via"] == "grounded_search"
 
-    def test_garbage_and_unknown_kinds_dropped(self):
-        assert nw._parse_grounded("not json", NOW) == []
-        assert nw._parse_grounded('[{"kind": "sports"}]', NOW) == []
+    def test_unreadable_response_is_distinct_from_an_empty_or_unsupported_list(self):
+        with pytest.raises(ValueError, match="^malformed_grounded_search_response$"):
+            nw._parse_grounded("not json")
+        assert nw._parse_grounded("[]") == []
+        assert nw._parse_grounded('[{"kind": "sports"}]') == []
 
 
 class TestStateRecording:

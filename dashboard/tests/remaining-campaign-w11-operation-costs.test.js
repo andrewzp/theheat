@@ -44,15 +44,31 @@ test("invalid rows are dropped rather than repaired into a cost", () => {
   assert.equal(projectOperationCost(null), null)
   const odd = projectOperationCost(row({requests: {total: -1, by_outcome: {returned: "9"}}, unpriced_requests: 1.5}))
   assert.equal(odd.requests.total, null)
-  assert.equal(odd.requests.by_outcome.returned, 0)
+  assert.equal(odd.requests.by_outcome.returned, null)
   assert.equal(odd.unpriced_requests, null)
+})
+
+test("missing or conflicting operation detail cannot read as a no-request run", () => {
+  const html = requests => renderToStaticMarkup(React.createElement(CostPanel, {
+    evidence: buildCostEvidence({run_history: [{operation_costs: [row({requests})]}]}),
+  }))
+  for (const requests of [{total: 4}, {total: -1}]) {
+    assert.match(html(requests), /Request stages unavailable/)
+    assert.doesNotMatch(html(requests), /No joined requests were recorded|No requests were sent/)
+  }
+  assert.match(html({total: 0}), /No joined requests were recorded/)
+  const by_stage = {writer: {requests: 2, unsettled: 0, unknown_or_malformed: 0}}
+  assert.match(html({total: 4, by_stage}), /2 of 4 joined requests have a recorded stage/)
+  const conflicting = html({total: 1, by_stage})
+  assert.match(conflicting, /Stage counts conflict with the recorded request total/)
+  assert.doesNotMatch(conflicting, /Observed: Writer 2/)
 })
 
 test("rows persisted with run history survive a reload and render in Operations", () => {
   const state = {run_history: [{started_at: "2026-10-29T09:00:00Z", operation_costs: [row(),
     row({spend_class: "discovery", source: "newsworthiness", candidate_attempts: null, requests: {total: 0, by_outcome: {}, by_stage: {}, interrupted: 0, truncated: false},
       allowances: [{stages: {newsworthiness_verify: {limit: 6, reserved: 6, remaining: 0, refused_before_egress: 3, physical_attempts: 6,
-        outcomes: {returned: 5, malformed: 0, unavailable: 0, unknown: 1, released_unstarted: 0}, pricing: "estimate_partial", spend_class: "discovery"}}}],
+        outcomes: {returned: 4, malformed: 1, unavailable: 0, unknown: 1, released_unstarted: 0}, pricing: "estimate_partial", spend_class: "discovery"}}}],
       another_attempt_allowed: {newsworthiness_verify: false}})]}]}
   const reloaded = JSON.parse(JSON.stringify(state))
   const rows = recentOperationCosts(reloaded)
@@ -66,7 +82,7 @@ test("rows persisted with run history survive a reload and render in Operations"
   assert.match(html, /Interrupted \(outcome unknown\)/)
   assert.match(html, /State storage \(unpriced\)/)
   assert.match(html, /News verification allowance/)
-  assert.match(html, /6 of 6 reserved · 6 physical attempts · 3 refused before sending/)
+  assert.match(html, /6 of 6 reserved · 6 physical attempts · 3 refused before sending · 1 malformed output/)
   assert.match(html, /Another attempt allowed: Candidate attempt no|Another attempt allowed: candidate attempt no/)
   assert.match(html, /invoice ceiling \(not enforced: no invoice access\)/)
   assert.match(html, /monthly budget watch \(alert only, not a cap\)/)

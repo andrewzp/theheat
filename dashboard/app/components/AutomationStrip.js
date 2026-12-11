@@ -6,6 +6,7 @@ import {
   failingWorkflows,
   isBotWorkflow,
   collectionPauseSummary,
+  collectionRecoveryMessage,
   recordedBotLaneStarts,
   botActivityPresentation,
   postingStatePresentation,
@@ -67,7 +68,15 @@ export function AutomationStatusStrip({ status, error, runHistory, localPreview 
   const failing = failingWorkflows(status)
   const pause = collectionPauseSummary(status)
   const botWorkflow = workflows.find(isBotWorkflow)
-  const starts = recordedBotLaneStarts(runHistory)
+  const saved = status.saved_bot_lanes
+  const displayed = recordedBotLaneStarts(runHistory)
+  // Fall back only when the separate Automation read failed. A successful
+  // strict read with a null lane may have seen conflicting history.
+  const latest = (lane) => !saved || Date.parse(displayed[lane]) > Date.parse(saved[lane])
+    ? displayed[lane] : saved[lane]
+  const alerts = latest("alerts")
+  const sender = latest("dueSender")
+  const overdue = collectionRecoveryMessage(status.collection_recovery, alerts)
   const activity = botActivityPresentation(botWorkflow?.current_activity)
 
   return (
@@ -154,11 +163,12 @@ export function AutomationStatusStrip({ status, error, runHistory, localPreview 
             )}
           </div>
         )}
+        {overdue && <p className="automation-collection-overdue" role="status"><strong>{overdue}</strong></p>}
         <p className="automation-retained-run">
-          {starts.alerts ? `Latest saved alerts run started ${new Date(starts.alerts).toUTCString()}.` : "No saved alerts run start."}
+          {alerts ? `Last saved alerts run started ${new Date(alerts).toUTCString()}.` : "Saved alerts run timing unavailable."}
         </p>
         <p className="automation-retained-run">
-          {starts.dueSender ? `Latest saved due-sender run started ${new Date(starts.dueSender).toUTCString()}.` : "No saved due-sender run start."}
+          {sender ? `Last saved due-sender run started ${new Date(sender).toUTCString()}.` : "Saved due-sender timing unavailable."}
         </p>
       </div>
     </>

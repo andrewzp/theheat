@@ -81,7 +81,11 @@ export function mediaImageIdentity(view) {
 
 export function mediaStatus(view) {
   if (view.parked) return "Approval parked for this text and graphic. Nothing will be published."
+  if (view.status === "unavailable" && view.code === "nws_generation_source_changed") {
+    return "Refresh the retained NWS rainfall report before reviewing this draft and graphic."
+  }
   if (view.status === "unavailable") return "Graphic unavailable for this saved revision. " + (view.code || "").replaceAll("_", " ")
+  if (view.review_only && view.review_current) return "Joint human review recorded for this graphic and saved text."
   if (view.checks_status === "passed") return "All four required checks passed for this text and graphic."
   if (view.checks_status === "pending") return "Checks are pending. The separate local worker runs one stage at a time."
   if (view.review_current) return "Joint human review recorded. Run fresh checks before parking approval."

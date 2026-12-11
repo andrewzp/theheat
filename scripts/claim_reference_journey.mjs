@@ -7,9 +7,12 @@ import { createServer } from "node:net"
 import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { options, startOwned, superviseJourney, waitOwnedReady } from "./operator_media_journey.mjs"
+import { observedBundles } from "../dashboard/tests/helpers/observed-reference-bundles.js"
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), ".."), dashboard = join(repo, "dashboard")
 const fixture = join(dashboard, "tests/fixtures/claim-reference-journey")
-const selected = options(process.argv.slice(2)), result = selected.result, origin = `http://127.0.0.1:${selected.port}`
+const args = process.argv.slice(2)
+const observed = args[0] === "--observed"
+const selected = options(observed ? args.slice(1) : args), result = selected.result, origin = `http://127.0.0.1:${selected.port}`
 if (existsSync(result)) throw new Error("Use a new private result directory")
 const probe = createServer()
 await new Promise((resolve, reject) => { probe.once("error", reject); probe.listen(selected.port, "127.0.0.1", resolve) })
@@ -21,10 +24,18 @@ const env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: join(res
   LC_ALL: "C", LANG: "C", TZ: "UTC", NETRC: "/dev/null", NEXT_TELEMETRY_DISABLED: "1", NO_PROXY: "*", no_proxy: "*",
   THEHEAT_CLAIM_JOURNEY_DIST_DIR: relative(fixture, join(result, "next-dist")), THEHEAT_STATE_BACKEND: "gist", GIST_ID: "invented-claim-journey",
   DASHBOARD_USERNAME: "fixture", DASHBOARD_PASSWORD: "invented" }
-const receipt = { scope: "invented_claim_reference_journey", origin, node: process.version, playwright: selected.playwright, chromium: selected.chromium, steps: [] }
+const receipt = { scope: observed ? "invented_observed_reference_journey" : "invented_claim_reference_journey",
+  origin, node: process.version, playwright: selected.playwright, chromium: selected.chromium, steps: [] }
 const next = join(dashboard, "node_modules/next/dist/bin/next"), token = randomBytes(32).toString("hex")
 let server, journey
 try {
+  if (observed) {
+    const bundles = JSON.stringify(observedBundles())
+    const seed = join(result, "observed-bundles.json")
+    writeFileSync(seed, bundles, { flag: "wx", mode: 0o600 })
+    env.THEHEAT_CLAIM_OBSERVED_SEED = seed
+    receipt.seed_sha256 = createHash("sha256").update(bundles).digest("hex")
+  }
   const build = startOwned({ command: process.execPath, argv: [next, "build", fixture], cwd: dashboard, env, logPath: join(result, "fixture-build.log") })
   const timer = setTimeout(() => build.stop(), 300000)
   let built
@@ -36,7 +47,8 @@ try {
   receipt.readiness = await waitOwnedReady({ origin, token, owned: server, deadline: Date.now() + 30000 })
   if (!receipt.readiness.ready) throw new Error("Owned invented fixture not ready")
   const config = join(result, "journey-config.json")
-  writeFileSync(config, JSON.stringify({ origin, playwright: selected.playwright, chromium: selected.chromium, screens: join(result, "screens"), result: join(result, "journey-result.json") }), { flag: "wx" })
+  writeFileSync(config, JSON.stringify({ origin, observed, playwright: selected.playwright, chromium: selected.chromium,
+    screens: join(result, "screens"), result: join(result, "journey-result.json") }), { flag: "wx" })
   journey = startOwned({ command: process.execPath, argv: ["--test", "tests/claim-reference-journey.test.js"], cwd: dashboard,
     env: { ...env, THEHEAT_CLAIM_JOURNEY_CONFIG: config }, logPath: join(result, "journey.log") })
   receipt.supervised = await superviseJourney({ journey, server })

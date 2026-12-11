@@ -24,9 +24,14 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_actual_report_census_survives_durable_zero_omission_and_node_reader(
     monkeypatch, fresh_state, capture, truncated,
 ):
-    capture["payload"] = {"features": [record(), record(IncidentSize=True),
-                                          record(IncidentSize=1), record(IsCpxChild=1)],
-                          "exceededTransferLimit": truncated}
+    # Independent source rows measure each reason. Competing revisions of a
+    # single incident are covered by the separate conflict tests.
+    capture["payload"] = {
+        "features": [record(), record(UniqueFireIdentifier="census-invalid", IncidentSize=True),
+                     record(UniqueFireIdentifier="census-below-floor", IncidentSize=1),
+                     record(UniqueFireIdentifier="census-child", IsCpxChild=1)],
+        "exceededTransferLimit": truncated,
+    }
     monkeypatch.setattr(nifc, "_should_draft", lambda *_args, **_kwargs: False)
     run = {"id": "invented-fire-census", "mode": "alerts", "started_at": NOW.isoformat(), "sources": []}
     with freeze_time(NOW, tick=True):

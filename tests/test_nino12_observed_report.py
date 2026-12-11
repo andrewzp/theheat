@@ -166,3 +166,67 @@ def test_report_input_alone_cannot_reach_the_writer_or_save_boundary(monkeypatch
                               review_context={"two_bot": {"bundle": capture_bundle(bundle).payload()}})
     assert state == before
     blocked.assert_not_called()
+
+
+@pytest.mark.parametrize(("timing", "evidence", "source_reads", "may_draft"), [
+    ("retained", "confirmed", 1, False),
+    ("retained", "padded", 1, False),
+    ("retained", "padded_conflicting_clock", 1, False),
+    ("retained", "conflicting", 1, False),
+    ("writer_reread", "unknown", 2, False),
+    ("save_reread", "confirmed", 3, False),
+    ("retained", "not_sent", 3, True),
+    ("retained", "padded_not_sent", 3, True),
+    ("retained", "other_month", 3, True),
+])
+def test_report_cannot_rebuy_a_published_or_unresolved_record(
+    monkeypatch, timing, evidence, source_reads, may_draft,
+):
+    current = archive(MONTH)
+    state = deepcopy(DEFAULT_STATE)
+    event = f"{nino12.LINEAGE_PREFIX}{MONTH:%Y-%m}"
+    key = f" {event} " if evidence.startswith("padded") else event
+    if evidence == "other_month":
+        key = f"{nino12.LINEAGE_PREFIX}2026-10"
+    if evidence == "unknown":
+        row = {"phase": "unknown", "intent_id": "invented-possible-send"}
+    elif evidence == "conflicting":
+        row = {"phase": "not_sent", "attempt_conflicts": [{"phase": "submitted"}]}
+    elif evidence in ("not_sent", "padded_not_sent", "padded_conflicting_clock"):
+        row = {"phase": "not_sent", "intent_id": "invented-refused-before-egress"}
+        if evidence == "padded_conflicting_clock":
+            row["confirmed_at"] = utc_text(NOW)
+    else:
+        row = {"phase": "confirmed", "tweet_id": "12345", "confirmed_at": utc_text(NOW)}
+    original_reads = 0
+
+    def put_evidence():
+        state["publish_ledger"][key] = deepcopy(row)
+
+    def fetch():
+        nonlocal original_reads
+        original_reads += 1
+        if (timing, original_reads) in (("writer_reread", 2), ("save_reread", 3)):
+            put_evidence()
+        return capture(current)
+
+    if timing == "retained":
+        put_evidence()
+    monkeypatch.setattr(nino12_monthly_capture, "capture_monthly_table", fetch)
+    stages = []
+    for owner, attribute, fake in zip(
+        (pipeline.writer, pipeline, pipeline.fact_check, pipeline.critic),
+        ("write_tweet", "run_safety_pipeline", "fact_check", "critic_review"),
+        stage_fakes(stages, copy=COPY), strict=True,
+    ):
+        monkeypatch.setattr(owner, attribute, fake)
+
+    audit = run(state)
+
+    assert bool(state["drafts"]) == may_draft
+    assert state["publish_ledger"] == {key: row}
+    assert original_reads == source_reads
+    assert stages == (["writer", "safety", "fact_check", "critic"] if may_draft or timing == "save_reread" else [])
+    assert audit["sources"][0]["drafted"] == int(may_draft)
+    if not may_draft and timing == "retained":
+        assert audit["sources"][0]["details"]["admission_hold"] == "nino12_event_retained_or_unresolved"

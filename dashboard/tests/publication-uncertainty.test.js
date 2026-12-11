@@ -2,10 +2,50 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { hasUnresolvedPublish } from "../lib/draft-revisions.js"
+import { inspectReconciliation, retryPermitted } from "../lib/delivery-reconciliation.js"
+import { publicationAttempt } from "../lib/publication-attempt.js"
+import { projectRecoveredRecord } from "../lib/recovery-continuity.js"
 import { mergePublishLedger } from "../lib/state-store.js"
 
 const cases = JSON.parse(readFileSync(new URL("../../tests/fixtures/publication_uncertainty_contract.json", import.meta.url)))
 const draft = { id: "draft", event_id: "event", text: "Current reviewed text.", status: "pending" }
+
+test("the operator sees a held legacy attempt when its confirmation time contradicts its phase", () => {
+  const row = { phase: "not_sent", confirmed_at: "2026-12-08T02:02:00Z" }
+  const state = { publish_ledger: { " event ": row } }
+  assert.equal(retryPermitted(row), false)
+  assert.equal(publicationAttempt(draft, state).phase, "unknown")
+  assert.equal(publicationAttempt(draft, state).legacy_identity, true)
+  assert.equal(retryPermitted({ phase: "not_sent", confirmed_at: null }), true)
+  assert.equal(retryPermitted({ phase: "not_sent", attempt_conflicts: null }), false)
+  const [view] = inspectReconciliation({ drafts: [draft], publish_ledger: { event: row } }).rows
+  assert.equal(view.phase, "unknown")
+  assert.equal(view.hold, "delivery_phase_conflict")
+  assert.ok(!view.actions.includes("confirm"))
+  state.publish_ledger.event = { phase: "not_sent" }
+  for (const surface of ["operations", "published"]) {
+    const recovery = projectRecoveredRecord(draft, state, { surface })
+    assert.equal(recovery.attempt.retry_permitted, false)
+    assert.ok(!recovery.actions.includes("retry"))
+    assert.ok(recovery.holds.some(hold => hold.code === "unknown_delivery_never_retried"))
+  }
+})
+
+test("ordinary state merging preserves a contradictory confirmation time in either order", () => {
+  for (const empty of [null, ""]) {
+    const clean = { phase: "not_sent", intent_id: "retained-attempt", confirmed_at: empty }
+    const conflict = { ...clean, confirmed_at: "2026-12-08T02:02:00Z" }
+    const merged = mergePublishLedger({ event: conflict }, { event: clean })
+    assert.deepEqual(merged, mergePublishLedger({ event: clean }, { event: conflict }))
+    assert.equal(hasUnresolvedPublish(draft, { publish_ledger: merged }), true)
+    assert.ok(containsValue(merged.event, conflict))
+    assert.deepEqual(mergePublishLedger(merged, { event: clean }), merged)
+    assert.equal(publicationAttempt(draft, { publish_ledger: merged }).phase, "unknown")
+    const [view] = inspectReconciliation({ drafts: [draft], publish_ledger: merged }).rows
+    assert.equal(view.phase, "unknown")
+    assert.deepEqual(view.actions, [])
+  }
+})
 
 function malformedSubtrees(row) {
   if (!row || typeof row !== "object" || Array.isArray(row)) return [row]

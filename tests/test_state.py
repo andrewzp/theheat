@@ -204,6 +204,25 @@ class TestErrorLog:
         log_error(state, "new", "msg")
         assert len(state["errors"]) <= 51
 
+    def test_merge_retains_source_failures_before_applying_warning_limit(self):
+        from src.state import _merge_state
+
+        failures = [
+            {"source": "weather", "ts": f"2026-11-28T10:{i:02}:00Z", "msg": f"loss {i}"}
+            for i in range(50)
+        ]
+        older_warnings = [
+            {"source": "state_size", "ts": f"2026-11-29T10:{i:02}:00Z", "msg": f"bytes {i}"}
+            for i in range(47)
+        ]
+        older = {"source": "state_size", "ts": "2026-11-30T10:00:00.123001Z", "msg": "older"}
+        latest = {"source": "state_size", "ts": "2026-11-30T10:00:00.123999Z", "msg": "latest"}
+        base = {"errors": failures + older_warnings + [latest]}
+        incoming = {"errors": [failures[-1], older]}
+
+        assert _merge_state(base, incoming)["errors"] == failures[1:] + [latest]
+        assert _merge_state(incoming, base)["errors"] == failures[1:] + [latest]
+
 
 class TestRunHistory:
     def test_init_run_creates_running_record(self):
@@ -563,13 +582,15 @@ class TestMergeStateContract:
         kept = _merge_state({"data_source_failures": {"s": 4}}, {"data_source_failures": {}})
         assert kept["data_source_failures"] == {"s": 4}
 
-    def test_dict_overlay_does_not_alias_input(self):
-        """Codex #2: dict_overlay deepcopies, so a merged value never aliases a source snapshot."""
+    def test_daily_post_count_preserves_the_greater_valid_value_without_aliasing(self):
         from src.state import _merge_state
 
         cur = {"daily_tweet_count": {"2026-06-01": 3}}
-        merged = _merge_state(cur, {"daily_tweet_count": {}})
-        assert merged["daily_tweet_count"] == {"2026-06-01": 3}
+        other = {"daily_tweet_count": {"2026-06-01": 1, "2026-06-02": 0}}
+        merged = _merge_state(cur, other)
+        assert merged["daily_tweet_count"] == _merge_state(other, cur)["daily_tweet_count"] == {
+            "2026-06-01": 3, "2026-06-02": 0,
+        }
         merged["daily_tweet_count"]["2026-06-01"] = 99
         assert cur["daily_tweet_count"]["2026-06-01"] == 3  # source snapshot untouched
 
@@ -947,6 +968,31 @@ class TestStatePruning:
         assert "approaching gist inline cliff" in out
         payload = mock_patch.call_args.kwargs["json"]["files"]["state.json"]["content"]
         assert '"source":"state_size"' in payload
+
+    def test_large_gist_write_does_not_evict_failures_with_repeated_size_warnings(self, capsys):
+        import json
+
+        from src.state import _write_gist_state
+
+        state = _fresh_state()
+        state["memory"]["used_framings"] = [f"{i}-" + ("x" * 1000) for i in range(820)]
+        failures = [
+            {"source": "weather", "ts": f"2026-11-28T10:{i:02}:00Z", "msg": f"loss {i}"}
+            for i in range(12)
+        ]
+        state["errors"] = failures + [
+            {"source": "state_size", "ts": f"2026-11-29T10:{i:02}:00Z", "msg": f"bytes {i}"}
+            for i in range(47)
+        ]
+
+        with patch.multiple("src.state", GIST_ID="gist", GITHUB_TOKEN="token"):
+            with patch("src.state.requests.patch") as mock_patch:
+                assert _write_gist_state(state) is True
+
+        written = json.loads(mock_patch.call_args.kwargs["json"]["files"]["state.json"]["content"])
+        assert written["errors"][:-1] == failures
+        assert written["errors"][-1]["source"] == "state_size"
+        assert "[state] WARNING size" in capsys.readouterr().out
 
 
 class TestLane08State:

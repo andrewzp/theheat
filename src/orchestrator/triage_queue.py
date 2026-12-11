@@ -35,6 +35,9 @@ _TRIAGE_QUEUE_LOCK = threading.Lock()
 # an entry dies with its candidate and never reaches a bundle, review context,
 # prompt or stored state. Guarded by _TRIAGE_QUEUE_LOCK.
 _GDACS_INTAKE: dict[int, tuple[str, str, str]] = {}
+_DELIVERY_HISTORY_REASON = "event_has_retained_delivery_history"
+_NWS_WARNING_ROUTE = ("nws_alerts", "severe_weather")
+_GHCN_CALENDAR_SOURCE = "open_meteo_extreme_signals"
 
 
 def _triage_enabled() -> bool:
@@ -82,6 +85,8 @@ def _enqueue_story_candidate(
     annual_cap_check: Callable[[], bool] | None = None,
     intake_identity: tuple[str, str, str] | None = None,
     admission_out: dict | None = None,
+    nominated_at: str | None = None,
+    observed_jtwc_warning: bool = False,
 ) -> bool:
     """Audit and enqueue one writer candidate.
 
@@ -92,6 +97,8 @@ def _enqueue_story_candidate(
     GDACS alone passes ``intake_identity``: an exact repeat of a pending row
     from the same returned capture is reused, not queued again. Returns True
     only for a new queue row; ``admission_out`` records the disposition.
+    A source may share its nomination time across an already ordered slate
+    so microseconds spent auditing each row do not reverse that order.
     """
     from src.editorial.observed_scope import MESSAGE, story_hold
     if scope_hold := story_hold(bundle):
@@ -153,10 +160,11 @@ def _enqueue_story_candidate(
         tweet_date=tweet_date,
         cooldown_exempt=cooldown_exempt,
         legacy_type=legacy_type,
-        created_at=_utc_now_iso(),
+        created_at=nominated_at if nominated_at is not None else _utc_now_iso(),
         draft_metadata=draft_metadata,
         on_draft_success=on_draft_success,
         annual_cap_check=annual_cap_check,
+        observed_jtwc_warning=observed_jtwc_warning,
     )
     if intake_identity is None:
         _enqueue_candidate(bot_state, candidate)
@@ -206,6 +214,7 @@ def _draft_kwargs_for(candidate: "TriageCandidateBundle") -> dict:
         "legacy_type": candidate.legacy_type,
         "event_id": candidate.event_id,
         "review_context": candidate.review_context,
+        "candidate_source": candidate.source,
     }
     if candidate.city:
         kwargs["city"] = candidate.city
@@ -407,15 +416,9 @@ def _hold_operation(
 
 def _settle_attempt(budget: CandidateBudget, key: str, drafted: bool, result: dict,
                     current_run: dict | None, candidate: "TriageCandidateBundle", *, counted: bool) -> None:
-    """Keep a started attempt's slot; return it only on an explicit pre-writer report.
-
-    A cache hit or deterministic refusal inside the dispatch made no paid
-    attempt: its slot and its ``writer_attempted`` count are returned, and the
-    budget records it as ``refused_before_writer``.
-    """
-    started = writer_started(drafted, result)
-    budget.settle(key, writer_started=started)
-    if not started and counted:
+    """Use the settled writer evidence for the source's attempt counter."""
+    attempted = budget.settle(key, writer_started=writer_started(drafted, result))
+    if not attempted and counted:
         _bump_source_field_in_run(current_run, candidate.source, "writer_attempted", -1)
 
 
@@ -456,14 +459,24 @@ def _automatic_type_may_arm(kind: str, signal_total: int, *, mode: str | None = 
         policy.mode == "armed_auto" and bool(policy.recommended_delay_minutes))
 
 
-def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
-    """Known source/time refusals before selection, without any source refresh."""
+def _automatic_source_hold(
+    candidate: "TriageCandidateBundle", *, bot_state: BotState | None = None,
+) -> str | None:
+    """Known source, time and saved history refusals without a source refresh."""
     from src.editorial.approval import AUTOSHIP_ALLOWLIST, autoship_max_age_hours, autoship_on_critic_pass_enabled
     from src.orchestrator.posting import _autoship_freshness_anchor
-    from src.data import air_quality_current
+    from src.data import air_quality_current, nws_completed_rainfall
     from src.data.nws_alerts import NWS_URL
 
     bundle = candidate.bundle
+    if candidate.legacy_type == nws_completed_rainfall.KIND or nws_completed_rainfall.is_family(bundle):
+        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
+            return "nws_completed_rainfall_identity_changed"
+        if hold := nws_completed_rainfall.bundle_hold(bundle, clock=_utc_now, pending_delay=True, bot_state=bot_state):
+            return hold
+        if bot_state is not None:
+            return nws_completed_rainfall.operation_hold(candidate.event_id, bot_state)
+        return None
     if autoship_on_critic_pass_enabled() and candidate.legacy_type in AUTOSHIP_ALLOWLIST:
         now = _utc_now()
         # A newly written draft cannot repair an already stale source date.
@@ -481,26 +494,29 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
             or getattr(bundle, "signal_kind", None) in ghcn_publication.CALENDAR_SIGNALS):
         return ghcn_publication.automatic_calendar_hold({
             "type": candidate.legacy_type, "event_id": candidate.event_id,
+            "tweet_date": candidate.tweet_date,
             "review_context": {"two_bot": {"bundle": bundle.to_dict()}},
-        }, now=_utc_now, minimum_delay=timedelta(minutes=90))
+        }, now=_utc_now, minimum_delay=timedelta(minutes=90), bot_state=bot_state)
     from src.data import coastal_observed
     from src.data import awc_observed
     from src.data import rainfall_observed
     if candidate.legacy_type == rainfall_observed.KIND or rainfall_observed.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "rainfall_source_identity_changed"
-        return rainfall_observed.current_bundle_hold(bundle, now=_utc_now,
-            minimum_delay=timedelta(minutes=rainfall_observed.AUTO_DELAY_MINUTES))
+        return rainfall_observed.automatic_write_window_hold(bundle, now=_utc_now, bot_state=bot_state)
     if candidate.legacy_type in (awc_observed.KIND, "observed_metar_gust") or awc_observed.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "awc_source_identity_changed"
+        if candidate.legacy_type == awc_observed.KIND:
+            return awc_observed.automatic_write_window_hold(bundle, now=_utc_now)
         return awc_observed.current_bundle_hold(bundle, now=_utc_now,
             minimum_delay=timedelta(minutes=awc_observed.AUTO_DELAY_MINUTES))
     if candidate.legacy_type == coastal_observed.KIND or bundle.signal_kind == coastal_observed.KIND:
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "coastal_source_identity_changed"
-        return coastal_observed.current_bundle_hold(bundle, now=_utc_now,
-            minimum_delay=timedelta(minutes=coastal_observed.AUTO_DELAY_MINUTES))
+        from src.orchestrator.posting import _coastal_automatic_write_hold
+
+        return _coastal_automatic_write_hold(bundle, bot_state, now=_utc_now)
     if candidate.legacy_type in air_quality_current.KINDS or bundle.signal_kind in air_quality_current.KINDS:
         if candidate.event_id != bundle.event_id or candidate.legacy_type != bundle.signal_kind:
             return "air_quality_contract_invalid"
@@ -514,14 +530,16 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
             or str(bundle.event_id).startswith("nws_")
             or isinstance(envelope, dict) and envelope.get("source_url") == NWS_URL):
         return None
+    from src.editorial.scheduling import automatic_review_time
     from src.editorial.warning_automatic import AUTO_DELAY_MINUTES
     from src.orchestrator.nws_publication import nws_generation_hold
 
     try:
         if candidate.event_id != bundle.event_id or candidate.legacy_type != bundle.signal_kind:
             return "nws_source_identity_changed"
-        return nws_generation_hold(bundle.to_dict(), now=_utc_now(),
-                                   minimum_delay=timedelta(minutes=AUTO_DELAY_MINUTES))
+        now = _utc_now()
+        publish_at = automatic_review_time(now + timedelta(minutes=AUTO_DELAY_MINUTES))
+        return nws_generation_hold(bundle.to_dict(), now=now, publish_at=publish_at, bot_state=bot_state)
     except Exception:  # noqa: BLE001 — unreadable source is not a paid fallback
         return "nws_source_unverified"
 
@@ -537,6 +555,84 @@ def _scheduled_automatic_drain(bot_state: BotState, current_run: dict | None) ->
             and isinstance(current_run, dict) and current_run.get("mode") in {"alerts", "both"}
             and autoship_on_critic_pass_enabled()
             and automatic_publication_policy(bot_state)["enabled"])
+
+
+def _source_reservation_hold(bot_state: BotState, candidate: TriageCandidateBundle,
+                             *, automatic_selection: bool) -> tuple[str, str] | None:
+    if not automatic_selection:
+        return None
+    from src.data.ghcn_publication import CALENDAR_TYPES
+
+    if (candidate.source, candidate.legacy_type) == _NWS_WARNING_ROUTE:
+        stage = "nws_source"
+    elif candidate.source == _GHCN_CALENDAR_SOURCE and candidate.legacy_type in CALENDAR_TYPES:
+        stage = "ghcn_source"
+    else:
+        return None
+    if reason := _automatic_source_hold(candidate, bot_state=bot_state):
+        return stage, reason
+    return None
+
+
+def _automatic_source_stage(reason: str) -> str:
+    for prefix in ("air_quality", "autoship", "awc", "ghcn", "rainfall", "coastal", "nws_completed_rainfall"):
+        if reason.startswith(prefix + "_"):
+            return prefix + "_source"
+    return "nws_source"
+
+
+def _annual_cap_hold(candidate: "TriageCandidateBundle") -> str | None:
+    if candidate.annual_cap_check is None:
+        return None
+    try:
+        reached = candidate.annual_cap_check()
+    except Exception:  # noqa: BLE001 — a source cap failure holds only its candidate
+        return "annual_cap_unavailable"
+    if type(reached) is not bool:
+        return "annual_cap_unavailable"
+    return "annual_cap_reached" if reached else None
+
+
+def _has_retained_event_delivery(bot_state: BotState, candidate: "TriageCandidateBundle") -> bool:
+    from src.editorial.revisions import has_pending_delivery_evidence
+
+    return bool(candidate.event_id and has_pending_delivery_evidence({"event_id": candidate.event_id}, bot_state))
+
+
+def _alternate_pre_writer_hold(bot_state: BotState, candidate: "TriageCandidateBundle") -> tuple[str, str] | None:
+    from src.data import rainfall_observed
+    from src.orchestrator.draft_save import can_draft_candidate
+
+    if not _automatic_type_may_arm(candidate.legacy_type, candidate.score.total):
+        return "automatic_policy", "type_has_no_automatic_arming_route"
+    if source_hold := _automatic_source_hold(candidate, bot_state=bot_state):
+        return _automatic_source_stage(source_hold), source_hold
+    allowed, reason = can_draft_candidate(bot_state, candidate)
+    if not allowed:
+        return reason, reason
+    if annual_hold := _annual_cap_hold(candidate):
+        return "annual_cap", annual_hold
+
+    if _has_retained_event_delivery(bot_state, candidate):
+        return "publication_history", _DELIVERY_HISTORY_REASON
+    if rainfall_hold := rainfall_observed.operation_hold(candidate.bundle, bot_state):
+        return "rainfall_source", rainfall_hold
+    return None
+
+
+def _ordinary_post_collection_context(current_run: dict | None) -> bool:
+    """Use the same first-attempt workflow boundary as the ordinary sender."""
+    from scripts.post_collection_sender import eligible
+
+    return isinstance(current_run, dict) and eligible(os.environ, current_run.get("mode"))
+
+
+def _alternate_cycle_current(bot_state: BotState, current_run: dict | None, *, automatic_only: bool) -> bool:
+    expected_intent = "1" if automatic_only else "0"
+    return (os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0") == expected_intent
+            and _ordinary_post_collection_context(current_run)
+            and (not _automatic_selection_intent_hold(bot_state, current_run) if automatic_only
+                 else _scheduled_automatic_drain(bot_state, current_run)))
 
 
 def _automatic_selection_intent_hold(bot_state: BotState, current_run: dict | None) -> str | None:
@@ -575,6 +671,7 @@ def _refill_drain(
     funnel_sink: dict | None = None,
     generation_client=None,
     candidate_budget: CandidateBudget | None = None,
+    automatic_selection: bool = False,
 ) -> int:
     """Phase C generate-and-select loop (THEHEAT_REFILL_ENABLED=1).
 
@@ -609,7 +706,7 @@ def _refill_drain(
 
     try:
         # W08 (THEHEAT_PORTFOLIO_SELECTION, default off): importance-vector portfolio order.
-        ranked = (_portfolio.select(bot_state, queue, cap=None, full=True) if _portfolio.enabled()
+        ranked = (_portfolio.select(bot_state, queue, cap=None, full=True, funnel_sink=funnel_sink) if _portfolio.enabled()
                   else _triage.select_survivors(bot_state, queue, refill=True))
     except _portfolio.PortfolioRankingFailed as exc:
         return _hold_operation(bot_state, current_run, funnel_sink, list(queue), budget,
@@ -753,15 +850,10 @@ def _refill_drain(
         # cap predicate against LIVE state. Prior successes' callbacks fired inline,
         # so this reflects this-cycle drafts and keys the cap correctly (event-date
         # year, per-index counter) where a static legacy_type map could not.
-        if candidate.annual_cap_check is not None:
-            try:
-                capped = bool(candidate.annual_cap_check())
-            except Exception as exc:  # noqa: BLE001 — a broken check must not crash the cron
-                print(f"[triage] annual_cap_check error for {candidate.source}: {exc!r}")
-                capped = False
-            if capped:
-                _pre_writer_kill(candidate, "annual_cap", "pre-writer: annual cap reached in-cycle")
-                continue
+        if annual_hold := _annual_cap_hold(candidate):
+            _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
+            _pre_writer_kill(candidate, "annual_cap", f"pre-writer: {annual_hold}")
+            continue
 
         if _ended_air_quality_window(candidate):
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
@@ -805,6 +897,15 @@ def _refill_drain(
         from src.editorial.format_spacing import candidate_format_hold
         if spacing := candidate_format_hold(bot_state, candidate, now=_utc_now()):
             _pre_writer_kill(candidate, "editorial_spacing", f"pre-writer: {spacing}")
+            continue
+        if automatic_selection and _has_retained_event_delivery(bot_state, candidate):
+            _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
+            _pre_writer_kill(candidate, "publication_history", f"pre-writer: {_DELIVERY_HISTORY_REASON}")
+            continue
+        if source_hold := _source_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection):
+            stage, reason = source_hold
+            _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
+            _pre_writer_kill(candidate, stage, f"pre-writer: {reason}")
             continue
         # Reserve before the paid boundary; a rejected attempt keeps its slot.
         if not budget.reserve(budget_key):
@@ -959,6 +1060,15 @@ def _drain_and_write_triage_queue(
         except Exception:
             # Failed cleanup leaves capacity occupied; it never expands a cap.
             print("[triage] airport source-window sweep unavailable (continuing)")
+        for source, sweep in (
+            ("coastal", _triage.apply_coastal_expired_auto_pending_sweep),
+            ("rainfall", _triage.apply_rainfall_expired_auto_pending_sweep),
+        ):
+            try:
+                if _scheduled_automatic_drain(bot_state, current_run) and (expired := sweep(bot_state)):
+                    print(f"[triage] {source} source-window sweep rejected {expired} draft(s)")
+            except Exception:
+                print(f"[triage] {source} source-window sweep unavailable (continuing)")
         # Pending-queue TTL sweep — auto-reject stale drafts BEFORE triage so the
         # freshly-opened slots are immediately available to incoming candidates
         # via the pending-type cap. Errors here must NOT block the cycle: a
@@ -1174,8 +1284,10 @@ def _drain_and_write_triage_queue(
         return _hold_operation(bot_state, current_run, funnel_sink, queue, budget,
                                note=intent_hold, error=intent_hold)
 
-    if queue and (os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1"
-                  or _scheduled_automatic_drain(bot_state, current_run)):
+    automatic_only = os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1"
+    scheduled_automatic = bool(queue) and not automatic_only and _scheduled_automatic_drain(bot_state, current_run)
+    automatic_selection = automatic_only or scheduled_automatic
+    if queue and automatic_selection:
         try:
             # Classify the whole pool before recording any disposition. A broken
             # policy lookup cannot partially select or fall back to paid writing.
@@ -1184,9 +1296,11 @@ def _drain_and_write_triage_queue(
             mode = (current_run or {}).get("mode")
             for candidate in queue:
                 possible = _automatic_type_may_arm(candidate.legacy_type, candidate.score.total, mode=mode)
-                source_hold = _automatic_source_hold(candidate) if possible else None
+                source_hold = _automatic_source_hold(candidate, bot_state=bot_state) if possible else None
                 spacing = candidate_format_hold(bot_state, candidate, now=_utc_now()) if possible and source_hold is None else None
-                classified.append((candidate, possible, source_hold, spacing))
+                delivery_hold = (possible and source_hold is None and spacing is None
+                                 and _has_retained_event_delivery(bot_state, candidate))
+                classified.append((candidate, possible, source_hold, spacing, delivery_hold))
         except Exception:  # noqa: BLE001 — fail closed without leaking private diagnostics
             return _hold_operation(bot_state, current_run, funnel_sink, queue, budget,
                                    note="automatic_policy_unavailable", error="automatic_policy_unavailable")
@@ -1194,26 +1308,23 @@ def _drain_and_write_triage_queue(
         held_types: Counter[str] = Counter()
         source_holds: Counter[str] = Counter()
         editorial_holds: Counter[str] = Counter()
-        for candidate, possible, source_hold, spacing in classified:
-            if possible and source_hold is None and spacing is None:
+        delivery_holds = 0
+        for candidate, possible, source_hold, spacing, delivery_hold in classified:
+            if possible and source_hold is None and spacing is None and not delivery_hold:
                 ready.append(candidate)
                 continue
             if spacing is not None:
                 editorial_holds[spacing] += 1
-            elif source_hold is None:
-                held_types[candidate.legacy_type] += 1
-            else:
+                stage, reason = "editorial_spacing", spacing
+            elif source_hold is not None:
                 source_holds[source_hold] += 1
-            stage = "automatic_policy"
-            if spacing:
-                stage = "editorial_spacing"
-            elif source_hold:
-                stage = ("air_quality_source" if source_hold.startswith("air_quality_") else
-                         "autoship_source" if source_hold.startswith("autoship_") else
-                         "awc_source" if source_hold.startswith("awc_") else
-                         "ghcn_source" if source_hold.startswith("ghcn_") else
-                         "coastal_source" if source_hold.startswith("coastal_") else "nws_source")
-            reason = spacing or source_hold or "type_has_no_automatic_arming_route"
+                stage, reason = _automatic_source_stage(source_hold), source_hold
+            elif delivery_hold:
+                delivery_holds += 1
+                stage, reason = "publication_history", _DELIVERY_HISTORY_REASON
+            else:
+                held_types[candidate.legacy_type] += 1
+                stage, reason = "automatic_policy", "type_has_no_automatic_arming_route"
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
             _record_downstream_suppression(
                 bot_state=bot_state, source=candidate.source,
@@ -1221,6 +1332,7 @@ def _drain_and_write_triage_queue(
                 event_id=candidate.event_id, score=candidate.score,
                 kill_stage=stage, kill_reason=f"pre-writer: {reason}",
                 summary=getattr(candidate.bundle, "where", None) or candidate.city or None,
+                cyclone_review_candidate=candidate if stage == "automatic_policy" and candidate.source == "jtwc" else None,
             )
             if funnel_sink is not None and candidate.event_id not in funnel_sink.get("_slate_terminal", {}):
                 from src.orchestrator import funnel as _funnel
@@ -1229,18 +1341,21 @@ def _drain_and_write_triage_queue(
         # Workflow diagnostic, not a second source observation/promotion. Keep
         # counts in details so funnel/coverage denominators are not duplicated.
         details = {"policy_only": True, "candidate_count": len(queue),
-                   "potential_type_count": sum(possible for _, possible, _, _ in classified),
+                   "potential_type_count": sum(possible for _, possible, _, _, _ in classified),
                    "held_manual_types": sum(held_types.values()), "held_types": dict(sorted(held_types.items()))}
         note = f"automatic type preflight: {len(ready)} potential; {sum(held_types.values())} held; required checks still apply"
         if source_holds:
             details.update(policy_only=False,
-                           source_ready_count=sum(possible and hold is None for _, possible, hold, _ in classified),
+                           source_ready_count=sum(possible and hold is None for _, possible, hold, _, _ in classified),
                            held_source_candidates=sum(source_holds.values()), source_holds=dict(sorted(source_holds.items())))
             note = f"automatic preflight: {len(ready)} potential; {sum(held_types.values())} type holds; {sum(source_holds.values())} source holds; required checks still apply"
         if editorial_holds:
             details.update(held_editorial_candidates=sum(editorial_holds.values()),
                            editorial_holds=dict(sorted(editorial_holds.items())))
             note += f"; {sum(editorial_holds.values())} editorial spacing holds"
+        if delivery_holds:
+            details.update(policy_only=False, held_delivery_history_candidates=delivery_holds)
+            note += f"; {delivery_holds} delivery history holds"
         _record_source_run(
             current_run, bot_state, "automatic_selection", time.perf_counter(),
             status="success" if ready else "degraded", note=note, details=details,
@@ -1255,7 +1370,7 @@ def _drain_and_write_triage_queue(
         return _refill_drain(
             bot_state, current_run, queue,
             defer_callbacks=defer_callbacks, funnel_sink=funnel_sink, generation_client=generation_client,
-            candidate_budget=budget,
+            candidate_budget=budget, automatic_selection=automatic_selection,
         )
 
     # Economics P1.3 (codex r9–r11): the negative cache protects the legacy
@@ -1351,6 +1466,10 @@ def _drain_and_write_triage_queue(
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
             _legacy_pre_writer_row(candidate, reason, f"pre-writer: {reason}")
             continue
+        if annual_hold := _annual_cap_hold(candidate):
+            _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
+            _legacy_pre_writer_row(candidate, "annual_cap", f"pre-writer: {annual_hold}")
+            continue
         negcache_reason = _negcache.should_skip(
             bot_state, candidate.event_id, candidate.bundle
         )
@@ -1369,6 +1488,44 @@ def _drain_and_write_triage_queue(
         live_queue.append(candidate)
 
     survivors = live_queue  # default: legacy passthrough
+    deferred_spills: list[tuple[TriageCandidateBundle, str]] | None = None
+    from src.data import coastal_observed, ghcn_publication, nws_completed_rainfall, rainfall_observed
+    from src.editorial.observed_scope import enabled as observed_scope_enabled
+    from src.editorial.warning_automatic import auto_text_enabled
+    from src.orchestrator.posting import COASTAL_DAILY_CAP_WINDOW_SHORT, COASTAL_SPACING_WINDOW_SHORT
+
+    alternate_source_holds = {
+        ("gpm_imerg", rainfall_observed.KIND): (
+            "rainfall_source", (*rainfall_observed.CURRENT_SOURCE_FAILURES,
+                                rainfall_observed.SOURCE_WINDOW_SHORT, rainfall_observed.SPACING_WINDOW_SHORT,
+                                rainfall_observed.DAILY_CAP_WINDOW_SHORT),
+            lambda: rainfall_observed.settings_hold() is None,
+        ),
+        ("water_levels", coastal_observed.KIND): (
+            "coastal_source", (coastal_observed.REREAD_TRANSPORT_UNAVAILABLE, coastal_observed.SOURCE_WINDOW_SHORT,
+                               COASTAL_SPACING_WINDOW_SHORT, COASTAL_DAILY_CAP_WINDOW_SHORT),
+            coastal_observed.enabled,
+        ),
+        (nws_completed_rainfall.SOURCE_KEY, nws_completed_rainfall.KIND): (
+            "nws_completed_rainfall_source", (
+                nws_completed_rainfall.REREAD_TRANSPORT_UNAVAILABLE, nws_completed_rainfall.WINDOW_CLOSED,
+                nws_completed_rainfall.SPACING_WINDOW_SHORT, nws_completed_rainfall.DAILY_CAP_WINDOW_SHORT,
+            ),
+            lambda: nws_completed_rainfall.settings_hold() is None,
+        ),
+        _NWS_WARNING_ROUTE: (
+            "nws_source", (
+                "nws_source_automatic_window_unavailable", "nws_source_expired_or_future",
+                "nws_spacing_exceeds_source_window", "nws_daily_cap_exceeds_source_window",
+            ),
+            lambda: auto_text_enabled("severe_weather"),
+        ),
+        **{(_GHCN_CALENDAR_SOURCE, kind): (
+            "ghcn_source", ("autoship_source_stale", "ghcn_calendar_review_window_stale",
+                            "ghcn_calendar_spacing_exceeds_source_window", "ghcn_calendar_daily_cap_exceeds_source_window"),
+            observed_scope_enabled,
+        ) for kind in ghcn_publication.CALENDAR_TYPES},
+    }
     if not triage_enabled and budget.limit is not None:
         from src.editorial.format_spacing import is_context_comparison
 
@@ -1381,8 +1538,19 @@ def _drain_and_write_triage_queue(
 
         try:
             # W08 (THEHEAT_PORTFOLIO_SELECTION, default off): importance-vector portfolio within the same cap.
-            selected = (_portfolio.select(bot_state, live_queue, cap=cap) if _portfolio.enabled()
-                        else _triage.select_survivors(bot_state, live_queue, global_cap=cap))
+            if _portfolio.enabled():
+                selected = _portfolio.select(bot_state, live_queue, cap=cap, funnel_sink=funnel_sink)
+            elif ((scheduled_automatic or automatic_only) and _ordinary_post_collection_context(current_run)
+                    and generation_client is None and budget.limit == 1
+                    and not budget.exhausted()
+                    and len({candidate.source for candidate in live_queue}) > 1):
+                # Wait for the first candidate's source and delivery checks
+                # before recording which peers actually lost the single slot.
+                deferred_spills = []
+                selected = _triage.select_survivors(bot_state, live_queue, global_cap=cap,
+                                                     deferred_spills=deferred_spills)
+            else:
+                selected = _triage.select_survivors(bot_state, live_queue, global_cap=cap)
         except _portfolio.PortfolioRankingFailed as exc:
             return _hold_operation(bot_state, current_run, funnel_sink, live_queue, budget,
                                    note="portfolio_ranking_failed", error=exc.code)
@@ -1405,7 +1573,9 @@ def _drain_and_write_triage_queue(
     # carry their own terminal, and first-terminal-wins (codex r10/r11) —
     # a cap-cut changed-facts sibling of a skipped event must not overwrite
     # the event's negative_cache resolution with triage_cap.
-    if funnel_sink is not None:
+    def record_cap_terminals() -> None:
+        if funnel_sink is None:
+            return
         from src.orchestrator import funnel as _funnel
 
         survivor_ids = {candidate.event_id for candidate in survivors}
@@ -1414,6 +1584,14 @@ def _drain_and_write_triage_queue(
                 "_slate_terminal", {}
             ):
                 _funnel.record_slate_terminal(funnel_sink, candidate.event_id, "triage_cap")
+
+    prior_tail_id = None
+    if deferred_spills is None:
+        record_cap_terminals()
+    else:
+        selection_at = _triage._utc_now_iso()
+        retained = bot_state.get("suppressions", [])
+        prior_tail_id = retained[-1].get("id") if retained else None
 
     drafted_count = 0
     # One paid shot per event per cycle (codex r11 P2): the fingerprint
@@ -1434,53 +1612,55 @@ def _drain_and_write_triage_queue(
                 candidate, "duplicate_draft", "pre-writer: event already handled this operation"
             )
             continue
+        # An earlier inline success can update the annual count after ranking.
+        annual_hold = _annual_cap_hold(candidate)
         from src.editorial.format_spacing import candidate_format_hold
-        if spacing := candidate_format_hold(bot_state, candidate, now=_utc_now()):
+        if not annual_hold and (spacing := candidate_format_hold(bot_state, candidate, now=_utc_now())):
             _legacy_pre_writer_row(candidate, "editorial_spacing", f"pre-writer: {spacing}")
             continue
-        # Reserve before the paid boundary; a rejected attempt keeps its slot.
-        if not budget.reserve(budget_key):
-            _triage._record_triage_suppression(
-                bot_state, candidate, cap=_triage._per_category_cap(), global_cap=budget.limit or 0,
-                reason="candidate_budget",
-            )
-            budget.hold()
-            if funnel_sink is not None and candidate.event_id not in funnel_sink.get("_slate_terminal", {}):
-                from src.orchestrator import funnel as _funnel
+        cand_result: dict
+        pre_writer_hold: tuple[str, str] | None
+        late_delivery_hold = False
+        if annual_hold:
+            pre_writer_hold = ("annual_cap", annual_hold)
+        elif automatic_selection and _has_retained_event_delivery(bot_state, candidate):
+            late_delivery_hold = True
+            pre_writer_hold = ("publication_history", _DELIVERY_HISTORY_REASON)
+        else:
+            pre_writer_hold = _source_reservation_hold(bot_state, candidate, automatic_selection=automatic_selection)
+        if pre_writer_hold:
+            stage, reason = pre_writer_hold
+            _legacy_pre_writer_row(candidate, stage, f"pre-writer: {reason}")
+            drafted = False
+            cand_result = {"kill_stage": stage, "kill_reason": reason, "writer_started": False}
+        else:
+            # Reserve before the paid boundary; settle against the actual writer dispatch.
+            if not budget.reserve(budget_key):
+                _triage._record_triage_suppression(
+                    bot_state, candidate, cap=_triage._per_category_cap(), global_cap=budget.limit or 0,
+                    reason="candidate_budget",
+                )
+                budget.hold()
+                if funnel_sink is not None and candidate.event_id not in funnel_sink.get("_slate_terminal", {}):
+                    from src.orchestrator import funnel as _funnel
 
-                _funnel.record_slate_terminal(funnel_sink, candidate.event_id, "triage_cap")
-            continue
-        if candidate.event_id:
-            attempted_event_ids.add(candidate.event_id)
-        if generation_client is None:
-            _bump_source_field_in_run(current_run, candidate.source, "writer_attempted")
-        draft_kwargs = {
-            "legacy_type": candidate.legacy_type,
-            "event_id": candidate.event_id,
-            "review_context": candidate.review_context,
-        }
-        if candidate.city:
-            draft_kwargs["city"] = candidate.city
-        if candidate.tweet_date:
-            draft_kwargs["tweet_date"] = candidate.tweet_date
-        if candidate.cooldown_exempt:
-            draft_kwargs["cooldown_exempt"] = candidate.cooldown_exempt
-        if candidate.draft_metadata:
-            draft_kwargs["draft_metadata"] = candidate.draft_metadata
-        # Always request result_out — the billing circuit breaker below reads
-        # kill_stage even when funnel telemetry is off.
-        cand_result: dict = {}
-        draft_kwargs["result_out"] = cand_result
-        if generation_client is not None:
-            draft_kwargs["generation_client"] = generation_client
-        drafted = _common._try_two_bot_draft(
-            candidate.bundle,
-            bot_state,
-            candidate.score,
-            **draft_kwargs,
-        )
-        _settle_attempt(budget, budget_key, drafted, cand_result, current_run, candidate,
-                        counted=generation_client is None)
+                    _funnel.record_slate_terminal(funnel_sink, candidate.event_id, "triage_cap")
+                continue
+            if candidate.event_id:
+                attempted_event_ids.add(candidate.event_id)
+            if generation_client is None:
+                _bump_source_field_in_run(current_run, candidate.source, "writer_attempted")
+            draft_kwargs = _draft_kwargs_for(candidate)
+            # Always request the result for the billing circuit breaker.
+            cand_result = {}
+            draft_kwargs["result_out"] = cand_result
+            if generation_client is not None:
+                draft_kwargs["generation_client"] = generation_client
+            drafted = _common._try_two_bot_draft(
+                candidate.bundle, bot_state, candidate.score, **draft_kwargs,
+            )
+            _settle_attempt(budget, budget_key, drafted, cand_result, current_run, candidate,
+                            counted=generation_client is None)
         if cand_result.get("generation_status") in {"queued", "reused"}:
             if funnel_sink is not None and candidate.event_id not in funnel_sink.get("_slate_terminal", {}):
                 from src.orchestrator import funnel as _funnel
@@ -1531,6 +1711,60 @@ def _drain_and_write_triage_queue(
             # drain, so evidence accumulates regardless of the refill flag.
             _record_negcache_kill_if_eligible(bot_state, candidate, cand_result)
 
+        source_refusal = alternate_source_holds.get((candidate.source, candidate.legacy_type))
+        scheduled_cap_hold = annual_hold is not None and scheduled_automatic
+        if (deferred_spills is not None and idx == 0 and not drafted
+                and cand_result.get("writer_started") is False and budget.attempts == 0
+                and (scheduled_cap_hold or late_delivery_hold or (
+                    source_refusal is not None and cand_result.get("kill_stage") == source_refusal[0]
+                    and cand_result.get("kill_reason") in source_refusal[1] and source_refusal[2]()))
+                and _alternate_cycle_current(bot_state, current_run, automatic_only=automatic_only)):
+            # The settled budget keeps a slot for every dispatched model request.
+            # A scheduled candidate-local cap, a delivery hold and exact no-writer source
+            # refusals can return the unused slot to selection.
+            # Reuse the same ranking and caps once, across other sources only.
+            other_sources = [row for row in live_queue
+                             if row.source != candidate.source and row.legacy_type != candidate.legacy_type]
+            alternate_ids = {id(row) for row in other_sources}
+            deferred_spills[:] = [(row, reason) for row, reason in deferred_spills if id(row) not in alternate_ids]
+            alternate_spills: list[tuple[TriageCandidateBundle, str]] = []
+            try:
+                alternate_pool = []
+                for row in other_sources:
+                    # The previous source reread can outlast an admission or
+                    # source-policy change. Rank only currently eligible peers.
+                    if hold := _alternate_pre_writer_hold(bot_state, row):
+                        stage, reason = hold
+                        _bump_source_field_in_run(current_run, row.source, "triaged_out")
+                        _legacy_pre_writer_row(row, stage, f"pre-writer: {reason}")
+                    else:
+                        alternate_pool.append(row)
+                alternate = _validated_selection(
+                    _triage.select_survivors(bot_state, alternate_pool, global_cap=1,
+                                             deferred_spills=alternate_spills),
+                    alternate_pool, cap=1,
+                )
+                if alternate:
+                    peer = alternate[0]
+                    # Ranking can cross the source deadline too. Recheck before
+                    # allowing the single alternate to reserve the writer.
+                    hold = (_alternate_pre_writer_hold(bot_state, peer)
+                            if _alternate_cycle_current(bot_state, current_run, automatic_only=automatic_only)
+                            else ("automatic_policy", "source_alternate_context_changed"))
+                    if hold:
+                        stage, reason = hold
+                        _bump_source_field_in_run(current_run, peer.source, "triaged_out")
+                        _legacy_pre_writer_row(peer, stage, f"pre-writer: {reason}")
+                        alternate = []
+            except Exception:  # noqa: BLE001 — a selector failure cannot start the writer
+                _hold_operation(bot_state, current_run, funnel_sink, other_sources, budget,
+                                note="selector_unavailable", error="source_alternate_selection_failed")
+                break
+            deferred_spills.extend(alternate_spills)
+            if alternate:
+                survivors.append(alternate[0])
+                _bump_source_field_in_run(current_run, alternate[0].source, "triaged_out")
+
         if cand_result.get("kill_stage") == "budget_exhausted":
             _abort_cycle_on_billing(
                 bot_state, current_run, funnel_sink,
@@ -1546,6 +1780,11 @@ def _drain_and_write_triage_queue(
                 cand_result.get("provider_preflight"), bump_triaged_out=False,
             )
             break
+
+    if deferred_spills is not None:
+        _triage._record_deferred_spills(bot_state, deferred_spills, prior_tail_id=prior_tail_id,
+                                       global_cap=1, selection_at=selection_at)
+        record_cap_terminals()
 
     return drafted_count
 

@@ -5,6 +5,8 @@ from __future__ import annotations
 from contextlib import nullcontext
 
 # ruff: noqa: F403,F405
+from src.data.cwa_capture import FLAG as CWA_TAIPEI_FLAG
+from src.data.jma_completed_highs import FLAG as JMA_HIGHS_FLAG
 from src.data.nwps_major_forecasts import ENABLE_FLAG as NWPS_FORECAST_FLAG
 from src.orchestrator.common import *
 from src.orchestrator.finalize import _fire_surviving_draft_callbacks, _prune_weakest_cycle_drafts
@@ -16,16 +18,20 @@ from src.orchestrator.sources.co_ops import run_water_levels
 from src.orchestrator.sources.climate_indices import run_climate_indices
 from src.orchestrator.sources.copernicus_ems import run_copernicus_ems
 from src.orchestrator.sources.coral_dhw import run_coral_dhw
+from src.orchestrator.sources.cwa_taipei_review import run_cwa_taipei_review
 from src.orchestrator.sources.drought import run_drought
 from src.orchestrator.sources.enso import run_enso
 from src.orchestrator.sources.firms import run_firms
 from src.orchestrator.sources.gdacs import run_gdacs
 from src.orchestrator.sources.gpm_imerg import run_gpm_imerg
+from src.orchestrator.sources.hko_daily_comparison import run_hko_daily_comparison
 from src.orchestrator.sources.ice_mass import run_ice_mass
+from src.orchestrator.sources.jma_completed_highs import run_jma_completed_highs
 from src.orchestrator.sources.marine import run_ocean
 from src.orchestrator.sources.methane import run_methane
 from src.orchestrator.sources.nifc import run_fire_footprint
 from src.orchestrator.sources.nws_alerts import run_nws_alerts
+from src.orchestrator.sources.nws_completed_rainfall import run_nws_completed_rainfall
 from src.orchestrator.sources.nsidc_snow import run_nsidc_snow
 from src.orchestrator.sources.ocean_sst import run_ocean_sst
 from src.orchestrator.sources.ocean_sst_anomaly import run_ocean_sst_anomaly
@@ -183,6 +189,11 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                     health_sources=("ice_mass_greenland", "ice_mass_antarctica"),
                 ),
                 SourceRunner("gpm_imerg", lambda bs, run: run_gpm_imerg(bs, run, cities)),
+                SourceRunner("hko_daily_comparison", lambda bs, run: run_hko_daily_comparison(bs, run)),
+                *([SourceRunner("jma_completed_highs", lambda bs, run: run_jma_completed_highs(bs, run))]
+                  if os.environ.get(JMA_HIGHS_FLAG) == "1" else []),
+                *([SourceRunner("cwa_taipei_review", lambda bs, run: run_cwa_taipei_review(bs, run))]
+                  if os.environ.get(CWA_TAIPEI_FLAG) == "1" else []),
                 # W05: owner-supplied observed packets; returns at once unless its flag is exactly "1".
                 SourceRunner("regional_observed", lambda bs, run: run_regional_observed(bs, run)),
                 SourceRunner("nsidc_snow", lambda bs, run: run_nsidc_snow(bs, run)),
@@ -243,6 +254,10 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
         run_nwps_major_forecasts(bot_state, current_run)
         run_ice_mass(bot_state, current_run)
         run_gpm_imerg(bot_state, current_run, cities)
+        run_hko_daily_comparison(bot_state, current_run)
+        run_jma_completed_highs(bot_state, current_run)
+        if os.environ.get(CWA_TAIPEI_FLAG) == "1":
+            run_cwa_taipei_review(bot_state, current_run)
         run_regional_observed(bot_state, current_run)
         run_nsidc_snow(bot_state, current_run)
         run_ozone_hole(bot_state, current_run)
@@ -260,6 +275,7 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
     # above; finalize freezes the complete funnel onto current_run AFTER the
     # cycle-cap prune, so cycle_cap reclassification is included.
     pending_callbacks: list = []
+    SourceRunner("nws_lox_cli_cma", lambda bs, run: run_nws_completed_rainfall(bs, run)).run(bot_state, current_run)
     from src.orchestrator.sources.nhc_advisory import configured as nhc_advisory_configured, run_nhc_advisory_source
     if nhc_advisory_configured():
         # Explicit opt-in only; its owner/budget is installed by the CLI command.
@@ -276,6 +292,7 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
     # included); a later independent operation starts with its own.
     from src.orchestrator.candidate_budget import CandidateBudget
     from src.two_bot.call_inventory import operation_cost_row, operation_scope, record_operation_cost
+    queued_count = len(cast(dict, bot_state).get("_triage_queue", []))
     alerts_budget = CandidateBudget.for_operation("alerts")
     with warning_context, operation_scope("alerts") as cost_join:
         try:
@@ -285,8 +302,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
             )
         finally:
             # Persisted with the run, so an interrupted request survives a reload.
-            record_operation_cost(current_run, operation_cost_row(
-                "alerts", join=cost_join, candidate_budget=alerts_budget))
+            selection_cost = operation_cost_row("alerts", join=cost_join, candidate_budget=alerts_budget)
+            record_operation_cost(current_run, selection_cost)
 
     pruned_event_ids: set = set()
     drafted = _prune_weakest_cycle_drafts(
@@ -306,5 +323,20 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
     # gate, including this unfinished run when both mode also visits Hot 10.
     from src.orchestrator.hot10 import _run_twitter_metrics
     _run_twitter_metrics(bot_state, current_run)
+
+    # Public workflow logs need only operation-local counts to distinguish
+    # empty selection, pre-writer refusal and checked drafts that did not survive.
+    # Counts cover the recorded operation window; cached checks need no dispatch.
+    # A truncated join cannot prove stage totals.
+    requests = selection_cost["requests"]
+    stages = requests["by_stage"]
+    writer_dispatches: int | str = "unknown"
+    check_dispatches: int | str = "unknown"
+    if not requests["truncated"]:
+        writer_dispatches = stages.get("writer", {}).get("requests", 0)
+        check_dispatches = sum(stages.get(name, {}).get("requests", 0) for name in ("safety", "fact_check", "critic"))
+    print(f"[alerts] Draft flow: queued={queued_count} slots_used={alerts_budget.attempts} "
+          f"pre_writer_returns={alerts_budget.refused_before_writer} writer_dispatches={writer_dispatches} "
+          f"check_dispatches={check_dispatches} drafts={drafted}")
     print(f"[alerts] Done. Saved {drafted} drafts.")
     return bot_state

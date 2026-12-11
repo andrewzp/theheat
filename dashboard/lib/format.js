@@ -30,6 +30,16 @@ export function formatDuration(ms) {
   return `${(ms / 1000).toFixed(1)}s`
 }
 
+export function postingGapLabel(value) {
+  if (value?.status === "too_few") return "No recorded pair"
+  if (value?.status === "unverified") return "Spacing unverified"
+  const minutes = value?.closest_gap_minutes
+  if (!["bunched", "spaced"].includes(value?.status) || !Number.isSafeInteger(minutes) || minutes < 0) return null
+  const gap = minutes === 0 ? "Under 1 min" : minutes < 60 ? `${minutes} min`
+    : `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ""}`
+  return `${gap}${value.status === "bunched" ? " · Below spacing target" : ""}`
+}
+
 export function hot10IsStale(dateStr, nowIso) {
   const stampMs = dayStampMs(dateStr)
   const nowMs = new Date(nowIso).getTime()

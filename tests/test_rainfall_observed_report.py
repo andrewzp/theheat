@@ -258,6 +258,20 @@ def test_source_failure_and_expiry_during_read_cannot_promote(bundle, reading, e
     assert report.current_bundle_hold(bundle, live=True, now=lambda: next(times)) == "rainfall_completed_window_expired"
 
 
+@pytest.mark.parametrize(("remaining_seconds", "delay_minutes", "hold"), [
+    (60, 1, None), (59, 1, "rainfall_source_insufficient_window"), (59, 0, None),
+])
+def test_point_reread_retains_the_required_delay_without_changing_send_freshness(
+    bundle, reading, enabled, remaining_seconds, delay_minutes, hold,
+):
+    expiry = NOW.replace(hour=0) + report.MAX_AGE
+    times = iter([expiry - timedelta(minutes=2), expiry - timedelta(seconds=remaining_seconds)])
+    enabled.setattr(gpm, "_fetch_daily_precip_primary", lambda *a, **kw: [reading])
+    assert report.current_bundle_hold(
+        bundle, live=True, now=lambda: next(times), minimum_delay=timedelta(minutes=delay_minutes)
+    ) == hold
+
+
 @pytest.mark.parametrize("flag", [report.ENABLE_FLAG, "THEHEAT_OBSERVED_WEATHER_ONLY"])
 def test_disabled_profile_refuses_before_live_requests(bundle, enabled, flag):
     enabled.setenv(flag, "0")
@@ -275,6 +289,14 @@ def test_disabled_profile_refuses_before_live_requests(bundle, enabled, flag):
 ])
 def test_copy_cannot_change_amount_scope_source_date_or_window(bundle, enabled, old, new, reason):
     assert report.claim_failures(TEXT.replace(old, new), bundle, now=NOW) == [reason]
+
+
+@pytest.mark.parametrize(("date_label", "holds"), [
+    ("15 November", []),
+    ("16 November (15 Nov data)", ["rainfall_date_required"]),
+])
+def test_named_place_copy_uses_only_the_supported_source_day(bundle, enabled, date_label, holds):
+    assert report.claim_failures(TEXT.replace("15 Nov", date_label), bundle, now=NOW) == holds
 
 
 @pytest.mark.parametrize("period", ["24-hour period", "24‑hour period", "a day", "one day"])

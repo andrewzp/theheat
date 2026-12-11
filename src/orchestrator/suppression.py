@@ -8,11 +8,15 @@ from copy import deepcopy
 import os
 import secrets
 import threading
+from typing import TYPE_CHECKING
 
 from src.editorial.scoring import EditorialScore
 from src.orchestrator.common import _utc_now_iso
 from src.state import MAX_SUPPRESSIONS
 from src.state_schema import BotState
+
+if TYPE_CHECKING:
+    from src.orchestrator.triage import TriageCandidateBundle
 
 # One lock for EVERY suppressions append+trim (codex r2 P2): source runners
 # write from worker threads, and the cap trim REPLACES the list object — an
@@ -158,6 +162,7 @@ def _record_downstream_suppression(
     evidence_readiness: dict | None = None,
     model_diagnostics: list[dict] | None = None,
     rejected_candidate: dict | None = None,
+    cyclone_review_candidate: TriageCandidateBundle | None = None,
 ) -> None:
     """Append a downstream-kill suppression — a bundle that passed the
     editorial score gate but died in the two-bot pipeline (writer kill,
@@ -196,6 +201,14 @@ def _record_downstream_suppression(
         row["model_diagnostics"] = model_diagnostics
     if rejected_candidate is not None:
         row["rejected_candidate"] = deepcopy(rejected_candidate)
+    if (cyclone_review_candidate is not None and source == "jtwc" and kill_stage == "automatic_policy"
+            and cyclone_review_candidate.event_id == event_id
+            and reasons == ["pre-writer: type_has_no_automatic_arming_route"]):
+        from src.orchestrator.triage import _jtwc_warning_review
+
+        review = _jtwc_warning_review(cyclone_review_candidate, ts)
+        if review is not None:
+            row["cyclone_warning_review"] = review
     with _SUPPRESSIONS_LOCK:
         suppressions = bot_state.setdefault("suppressions", [])
         suppressions.append(row)

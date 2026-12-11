@@ -11,6 +11,8 @@ from hashlib import sha256
 import re
 from urllib.parse import urlencode
 
+import requests
+
 from src.data import water_levels as wl
 from src.editorial.observed_scope import enabled
 from src.two_bot.types import StoryBundle
@@ -19,6 +21,8 @@ KIND = "coastal_observed_report"
 SCHEMA = "noaa-coops-observed-point-v1"
 AUTO_DELAY_MINUTES = 1
 MAX_AGE = timedelta(hours=6)
+SOURCE_WINDOW_SHORT = "coastal_source_insufficient_window"
+REREAD_TRANSPORT_UNAVAILABLE = "coastal_reread_transport_unavailable"
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
@@ -185,9 +189,17 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
         clock = _clock(now)
         evidence = validate_bundle(value, now=clock)
         if clock + minimum_delay - _time(evidence["valid_time"]) > MAX_AGE:
-            return "coastal_source_insufficient_window"
+            return SOURCE_WINDOW_SHORT
         if live:
-            fresh = fetch_point(evidence["station_id"], evidence["valid_time"], now=now)
+            try:
+                fresh = fetch_point(evidence["station_id"], evidence["valid_time"], now=now)
+            except (requests.ConnectionError, requests.Timeout):
+                return REREAD_TRANSPORT_UNAVAILABLE
+            except requests.HTTPError as exc:
+                status = exc.response.status_code if exc.response is not None else None
+                if status is not None and (status == 429 or 500 <= status < 600):
+                    return REREAD_TRANSPORT_UNAVAILABLE
+                raise
             after = _clock(now)
             if after < clock or after - _time(evidence["valid_time"]) > MAX_AGE:
                 return "coastal_source_expired"
@@ -201,6 +213,15 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
         return str(exc)
     except Exception:  # noqa: BLE001 — unavailable source never becomes a pass
         return "coastal_current_source_unavailable"
+
+
+def automatic_write_window_hold(bundle, *, now=None):
+    """The earliest configured automatic review must fit the exact gauge window."""
+    from src.editorial.scheduling import automatic_review_time
+
+    clock = _clock(now)
+    due = automatic_review_time(clock + timedelta(minutes=AUTO_DELAY_MINUTES))
+    return current_bundle_hold(bundle, now=clock, minimum_delay=due - clock)
 
 
 def current_draft_hold(draft, *, live=False, now=None):
@@ -245,9 +266,11 @@ def legacy_station_day_hold(value, bot_state):
         station_id = _station(evidence["station_id"])[0]
         day = _time(evidence["valid_time"]).date().isoformat()
         aliases = {f"surge_{level}_{station_id}_{day}" for level in ("notable", "major")}
-        if (any(key in bot_state.get("posted_events", []) for key in aliases)
-                or any(key in bot_state.get("publish_ledger", {}) for key in aliases)
-                or any(row.get("event_id") in aliases for row in bot_state.get("drafts", []))):
+        saved_ids = (
+            bot_state.get("posted_events", []), bot_state.get("publish_ledger", {}),
+            (row.get("event_id") or row.get("id") for row in bot_state.get("drafts", [])),
+        )
+        if any(isinstance(key, str) and key.strip() in aliases for keys in saved_ids for key in keys):
             return "coastal_legacy_station_day_held"
         return None
     except Exception:  # noqa: BLE001 — malformed state is never publication authority

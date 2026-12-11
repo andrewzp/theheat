@@ -17,7 +17,7 @@ from src.orchestrator.signal_partition import is_us_location, partition_us_world
 from src.data import open_meteo, places
 from src.orchestrator import staging, world_cache
 from src.orchestrator.staging import authority_current, defer_or_run
-from src.orchestrator.caps import select_individual_station_bundles
+from src.orchestrator.caps import refill_enabled, select_individual_station_bundles
 from src.data.world_thresholds import CityThresholds, compute_city_thresholds, evaluate_city
 from src.data.openmeteo_budget import OpenMeteoBudget, OpenMeteoSaturated
 from src.two_bot.call_inventory import current_cancel_token
@@ -634,6 +634,25 @@ def _verified_ghcn_signals(bot_state: BotState, metrics: dict, *, ghcn_supply: S
             result = ([], [])
         else:
             metrics["status"] = _classify_ghcn_source_status(metrics)
+
+    # Workflow logs are public. Report fixed counters only, before optional
+    # retention and editorial selection. Missing measurements remain unknown.
+    intake = metrics.get("diff_intake")
+    diff_counts = intake.get("counts") if isinstance(intake, dict) else None
+    counters = {
+        "diff_dates_fetched": metrics.get("diff_dates_fetched"),
+        "diff_dates_attempted": metrics.get("diff_dates_attempted"),
+        "diff_station_days": diff_counts.get("final_station_days") if isinstance(diff_counts, dict) else None,
+        "stations_with_obs": metrics.get("stations_with_obs"),
+        "station_days": metrics.get("station_obs_pairs"),
+        "scientific_signal_bundles": metrics.get("scientific_signal_bundles"),
+    }
+    counts_summary = " ".join(
+        f"{name}={value if type(value) is int and 0 <= value <= 1_000_000 else 'unknown'}"
+        for name, value in counters.items()
+    )
+    print(f"[alerts] GHCN intake: status={metrics['status']} threshold={outcome} {counts_summary}")
+
     if ghcn_supply is not None:
         if not authority_current():
             # An expired staged worker never starts a retained-supply write.
@@ -937,6 +956,13 @@ def _select_individual_signal(bot_state, bundle, records_cluster_suppressed_ids,
         strongest_headline, strongest_facts, strongest_type, strongest_city, signal_counts, simultaneous_record_stations)
 
 
+def _extreme_cooldown_exempt(kind: str, signal: object) -> bool:
+    return kind in ("all_time_high", "all_time_low") or (
+        kind in ("anomaly_hot", "anomaly_cold")
+        and abs(getattr(signal, "anomaly_c", 0) or 0) >= 18
+    )
+
+
 def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed_ids, city_elevations, *, observed_labels):
     """Apply existing free gates before country diversity; final admission still rechecks.
 
@@ -945,8 +971,9 @@ def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed
     Retained scientific replay keeps its original independent cap contract.
     """
     from src.editorial.observed_scope import story_hold
+    from src.orchestrator.draft_save import can_draft_candidate
     from src.orchestrator.triage_queue import (
-        _automatic_source_hold, _automatic_type_may_arm, _scheduled_automatic_drain,
+        _automatic_source_hold, _automatic_type_may_arm, _scheduled_automatic_drain, _triage_enabled,
     )
     from src.two_bot.evidence_contract import audit_story_bundle
     from src.two_bot.types import TriageCandidateBundle
@@ -954,6 +981,7 @@ def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed
 
     automatic_only = (os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1"
                       or _scheduled_automatic_drain(bot_state, current_run))
+    after_pending_cleanup = _triage_enabled() or refill_enabled()
     eligible, prepared = [], {}
     holds: dict[str, int] = {}
 
@@ -1005,13 +1033,14 @@ def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed
             hold(bundle, selection, "bundle_retention", str(exc))
             continue
         if automatic_only:
-            # Use the drain's existing intent/type/source rules; this grants
-            # neither a check nor an approval, and the drain repeats its fences.
+            # Apply existing automatic and admission rules before filling the
+            # country slot. The drain rechecks them against current state.
             candidate = TriageCandidateBundle(
                 bundle=packet, score=selection.score, event_id=selection.event_id,
                 source="open_meteo_extreme_signals", review_context={},
                 city=selection.city, tweet_date=(bundle.signal_date or date.today()).isoformat(),
-                cooldown_exempt=False, legacy_type=selection.legacy_type,
+                cooldown_exempt=_extreme_cooldown_exempt(selection.legacy_type, selection.signal),
+                legacy_type=selection.legacy_type,
                 created_at=_utc_now_iso(),
             )
             if not _automatic_type_may_arm(selection.legacy_type, selection.score.total):
@@ -1020,10 +1049,23 @@ def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed
             if reason := _automatic_source_hold(candidate):
                 hold(bundle, selection, "automatic_source", reason)
                 continue
+            allowed, reason = can_draft_candidate(bot_state, candidate, after_pending_cleanup=after_pending_cleanup)
+            if not allowed:
+                hold(bundle, selection, reason, f"pre-writer: {reason}")
+                continue
         eligible.append(bundle)
         prepared[id(bundle)] = (selection, packet)
 
-    selected = select_individual_station_bundles(eligible)
+    # The old bundle weights count signals that did not survive automatic
+    # preflight. Rank only the selected eligible story at this cap boundary.
+    def selected_score(bundle: open_meteo.ExtremeSignalBundle) -> int:
+        score = prepared[id(bundle)][0].score
+        assert score is not None
+        return score.total
+
+    selected = select_individual_station_bundles(
+        eligible, rank_key=selected_score if automatic_only else None,
+    )
     cap_excluded = sum(bool(b.station_id) for b in eligible) - sum(bool(b.station_id) for b in selected)
     return selected, prepared, holds, cap_excluded
 
@@ -1191,17 +1233,6 @@ def run_extreme_signals(bot_state: BotState, current_run: dict | None, cities: l
                     current_run=current_run,
                     facts=strongest_facts,
                 )
-                # Elite signals bypass the city cooldown. Non-elite signals
-                # (calendar-date, monthly, modest anomalies) apply it so a
-                # single city heatwave doesn't monopolize the feed.
-                elite = strongest_type in ("all_time_high", "all_time_low")
-                if strongest_type in ("anomaly_hot", "anomaly_cold"):
-                    anomaly_magnitude = abs(
-                        getattr(strongest_signal, "anomaly_c", 0) or 0
-                    )
-                    if anomaly_magnitude >= 18:
-                        elite = True
-
                 # Route through the two-bot pipeline. User directive
                 # 2026-05-04: the cheap model never writes audience-
                 # facing prose. If a future signal type is added that
@@ -1247,7 +1278,7 @@ def run_extreme_signals(bot_state: BotState, current_run: dict | None, cities: l
                     review_context=review_context,
                     city=strongest_city,
                     tweet_date=(bundle.signal_date or date.today()).isoformat(),
-                    cooldown_exempt=elite,
+                    cooldown_exempt=_extreme_cooldown_exempt(strongest_type, strongest_signal),
                 )
                 source_promoted += int(candidate_queued)
 

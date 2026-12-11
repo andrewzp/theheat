@@ -8,6 +8,7 @@ from src.data._freshness import assert_freshness
 from src.data.source_status import SourceFetchError, assert_response_schema
 from src.state import (
     DEFAULT_STATE,
+    _merge_source_health,
     _merge_state,
     record_source_health,
 )
@@ -84,7 +85,7 @@ def test_record_source_health_rolls_up_duration_and_funnel_metrics():
     assert health["runs"][0]["duration_ms"] == 1200
 
 
-def test_record_source_health_caps_run_rows_and_omits_zero_metrics():
+def test_record_source_health_caps_run_rows_and_preserves_known_empty_observations():
     state = {"source_health": {}}
 
     for i in range(12):
@@ -109,8 +110,23 @@ def test_record_source_health_caps_run_rows_and_omits_zero_metrics():
     assert len(health["runs"]) == 10
     assert health["runs"][0]["ts"] == "2026-06-15T02:00:00Z"
     assert "duration_ms" in health["runs"][0]
-    assert "observed" not in health["runs"][0]
+    assert health["runs"][0]["observed"] == 0
+    assert "promoted" not in health["runs"][0]
     assert "drafted" not in health["runs"][0]
+
+
+def test_observation_count_does_not_turn_missing_or_conflicting_reports_into_zero():
+    base, conflicting = {}, {}
+    stamp = "2026-06-15T02:00:00Z"
+    record_source_health(base, "nws_alerts", "success", timestamp=stamp, metrics={"observed": 0})
+    record_source_health(conflicting, "nws_alerts", "success", timestamp=stamp, metrics={"observed": 2})
+    assert base["source_health"]["nws_alerts"]["runs"][0]["observed"] == 0
+    for first, second in ((base, conflicting), (conflicting, base)):
+        merged = _merge_source_health(first["source_health"], second["source_health"])
+        [row] = merged["nws_alerts"]["runs"]
+        assert "observed" not in row
+    record_source_health(base, "nws_alerts", "success", timestamp="2026-06-15T03:00:00Z")
+    assert "observed" not in base["source_health"]["nws_alerts"]["runs"][-1]
 
 
 def test_record_source_health_aggregates_multiple_statuses():

@@ -6,10 +6,16 @@ import test from "node:test"
 import { spawnFixtureWithFileInput } from "./helpers/fixture-file-input.js"
 import { createHash } from "node:crypto"
 import path from "node:path"
+import React from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import { importFresh } from "./helpers/import-fresh.js"
 import { policy, runtimeRun } from "./helpers/review-policy.js"
 import { draftIdentity, fingerprint, reviewIsCurrent, approvalIsCurrent } from "../lib/draft-revisions.js"
 import { prepareGistTemperatureMedia, validGistTemperatureMedia } from "../lib/gist-temperature-media.js"
+import { draftReviewControls } from "../lib/draft-review-ui.js"
+import { dispatchSender, outboxEntry, planOutbox } from "../lib/gist-sender-outbox.js"
+import { temperatureMediaTiming } from "../lib/temperature-media-timing.js"
+import { GraphicState, MediaControls } from "../app/components/GraphicPreview.js"
 import manifest from "../lib/graphic-runtime-manifest.json" with { type: "json" }
 
 const root = path.resolve(process.cwd(), "..")
@@ -47,8 +53,11 @@ function pythonJSON(code, input) {
   return JSON.parse(result.stdout)
 }
 let fixture
+const fixtureTime = "2026-09-09T13:00:00.000Z"
+const reportTime = "2026-09-09T12:59:00.000Z"
+const dayMs = 24 * 60 * 60 * 1000
 function inventedFixture() {
-  fixture ??= pythonJSON(fixtureCode, { now: new Date().toISOString(), runtime: runtimeRun(new Date().toISOString()) })
+  fixture ??= pythonJSON(fixtureCode, { now: fixtureTime, runtime: runtimeRun(reportTime) })
   return structuredClone(fixture)
 }
 function revision(draft) { return { ...draftIdentity(draft), decision_revision: draft.decision_revision ?? 0 } }
@@ -58,6 +67,10 @@ async function withGist(run, options = {}) {
   const values = inventedFixture()
   let rawState = values.raw_state, patches = [], previews = [], dispatches = [], reads = 0
   const originalFetch = globalThis.fetch
+  const originalNow = Date.now
+  let clock = Date.parse(fixtureTime)
+  let stamp = reportTime
+  Date.now = () => clock
   const keys = ["NODE_ENV", "DASHBOARD_USERNAME", "DASHBOARD_PASSWORD", "THEHEAT_STATE_BACKEND", "THEHEAT_DB_PATH", "GIST_ID", "GITHUB_TOKEN", "VERCEL", "VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL"]
   const previous = Object.fromEntries(keys.map(k => [k, process.env[k]]))
   Object.assign(process.env, { NODE_ENV: "production", DASHBOARD_USERNAME: "invented-reviewer", DASHBOARD_PASSWORD: "invented-password",
@@ -67,6 +80,13 @@ async function withGist(run, options = {}) {
   const state = () => JSON.parse(rawState)
   const get = (id = "invented-station") => state().drafts.find(d => d.id === id)
   function replaceState(value) { rawState = typeof value === "string" ? value : JSON.stringify(value) }
+  function at(time) {
+    clock = time
+    const reportAt = new Date(time - 60000).toISOString()
+    // Keep the unrelated policy heartbeat current without rewriting source or draft identity.
+    rawState = rawState.replaceAll(`"${stamp}"`, `"${reportAt}"`)
+    stamp = reportAt
+  }
   globalThis.fetch = async (url, request = {}) => {
     url = String(url)
     if (url === "http://localhost:3000/api/graphic_preview") {
@@ -91,7 +111,7 @@ async function withGist(run, options = {}) {
         rawState = patch.files["state.json"].content
         patches.push(rawState)
         assert.ok(!rawState.includes('"png_base64"'), "PNG bytes must never be stored in Gist")
-        options.onPatch?.({ state, get, replaceState, patches })
+        options.onPatch?.({ state, get, replaceState, patches, at })
         return new Response("{}")
       }
       assert.ok(!request.method || request.method === "GET")
@@ -112,12 +132,19 @@ async function withGist(run, options = {}) {
       const response = await route.POST(new Request("http://localhost:3000/api/drafts", { method: "POST", headers, body: JSON.stringify(value) }))
       return { status: response.status, body: await response.json() }
     }
-    const preview = draft => pythonJSON(renderCode, { raw_state: rawState, request: { draft_id: draft.id, expected_revision: revision(draft),
-      expected_policy_source_sha256: manifest.identity.policy_source_sha256, expected_preview_runtime_sha256: manifest.runtime_sha256, format: "png" },
+    const previewRequest = request => pythonJSON(renderCode, { raw_state: rawState, request,
       policy: manifest.identity.policy_source_sha256, runtime: manifest.runtime_sha256 })
-    await run({ post, state, get, replaceState, raw: () => rawState, patches, previews, dispatches, preview, rawBundle: values.raw_bundle })
+    const preview = draft => previewRequest({ draft_id: draft.id, expected_revision: revision(draft),
+      expected_policy_source_sha256: manifest.identity.policy_source_sha256, expected_preview_runtime_sha256: manifest.runtime_sha256, format: "png" })
+    const list = async (query = "") => {
+      const response = await route.GET(new Request(`http://localhost:3000/api/drafts${query}`, { headers }))
+      assert.equal(response.status, 200)
+      return response.json()
+    }
+    await run({ post, state, get, replaceState, raw: () => rawState, patches, previews, dispatches, preview, at, list, rawBundle: values.raw_bundle })
   } finally {
     globalThis.fetch = originalFetch
+    Date.now = originalNow
     for (const key of keys) { if (previous[key] === undefined) delete process.env[key]; else process.env[key] = previous[key] }
   }
 }
@@ -135,6 +162,137 @@ async function joint(t) {
   assert.equal(result.status, 200, JSON.stringify(result.body))
   return t.get()
 }
+
+const sourceMidnight = draft => Date.parse(`${draft.media_attachment.valid_date}T00:00:00Z`)
+const expiresAt = draft => sourceMidnight(draft) + 5 * dayMs
+
+test("temperature PNG approval matches the sender's UTC calendar window", async () => {
+  await withGist(async t => {
+    await attach(t)
+    const reviewed = await joint(t), expires = expiresAt(reviewed)
+    for (const [clock, code] of [[sourceMidnight(reviewed) - 1, "media_source_future"], [expires, "media_source_stale"]]) {
+      t.at(clock)
+      const before = t.raw()
+      const held = await t.post(body(reviewed, "approve"))
+      assert.equal(held.status, 409)
+      assert.equal(held.body.code, code)
+      assert.equal(t.raw(), before)
+      assert.equal(t.dispatches.length, 0)
+    }
+    t.at(expires - 1)
+    const saved = (await t.list()).drafts.find(row => row.id === reviewed.id)
+    assert.equal(draftReviewControls(saved, expires - 1).canApprove, true)
+    assert.equal((await t.post(body(reviewed, "approve"))).status, 200)
+    assert.equal(t.dispatches.length, 1)
+  })
+})
+
+test("expired temperature PNG stays inspectable, jointly reviewable and removable", async () => {
+  await withGist(async t => {
+    const { preview, attached } = await attach(t)
+    const expires = expiresAt(attached)
+    t.at(expires)
+    const reviewed = await joint(t)
+    const saved = (await t.list()).drafts.find(row => row.id === reviewed.id)
+    const controls = draftReviewControls(saved, expires)
+    assert.equal(controls.canEdit, true)
+    assert.equal(controls.canApprove, false)
+    assert.match(controls.sourceHold, /station date is outside the four-day posting window/)
+    const status = { status: "ready", value: t.preview(reviewed) }
+    assert.equal(status.value.png_sha256, preview.png_sha256)
+    assert.equal(status.value.alt_text, preview.alt_text)
+    const render = Component => renderToStaticMarkup(React.createElement(Component, { draft: saved, preview: status, onAction() {} }))
+    assert.match(render(GraphicState), /data-graphic-state="temperature_source_held"/)
+    assert.match(render(MediaControls), /Remove graphic/)
+    assert.match(render(MediaControls), /Record joint review/)
+    assert.equal((await t.post(body(reviewed, "remove_graphic"))).status, 200)
+    assert.equal(t.get().media_attachment, undefined)
+    assert.equal(reviewIsCurrent(t.get(), policy), false)
+    const review = await t.post(body(t.get(), "review", { reviewConfirmed: true, expectedPolicySha256: fingerprint(policy) }))
+    assert.equal(review.status, 200)
+    assert.equal((await t.post(body(t.get(), "approve"))).status, 200)
+    assert.equal(t.dispatches.length, 1)
+  })
+})
+
+test("temperature timing requires a real date matching the retained observation", async () => {
+  await withGist(async t => {
+    const { attached } = await attach(t)
+    assert.equal(temperatureMediaTiming(attached, sourceMidnight(attached)), null)
+    for (const day of ["2026-09-09", "2026-09-31", "0000-09-08", "2026-09-08T00:00:00Z", null]) {
+      const bad = structuredClone(attached)
+      bad.media_attachment.valid_date = day
+      if (day !== "2026-09-09") bad.review_context.two_bot.bundle.raw_signal_dump.evidence.valid_date = day
+      assert.equal(temperatureMediaTiming(bad)?.code, "media_source_unqualified")
+    }
+    assert.equal(temperatureMediaTiming(attached, NaN)?.code, "media_source_unqualified")
+  })
+})
+
+test("temperature expiry after the approval write rolls back only the unsent request", async () => {
+  let expires
+  await withGist(async t => {
+    await attach(t)
+    const reviewed = await joint(t)
+    expires = expiresAt(reviewed)
+    t.at(expires - 1)
+    const held = await t.post(body(reviewed, "approve"))
+    assert.equal(held.status, 409)
+    assert.equal(held.body.code, "media_source_stale")
+    assert.equal(held.body.rollbackSkipped, false)
+    assert.equal(t.dispatches.length, 0)
+    assert.equal(t.get().status, "pending")
+    assert.equal(t.get().publish_intent_id, undefined)
+    assert.deepEqual(t.get().review_binding, reviewed.review_binding)
+  }, { onPatch: ({ patches, at }) => { if (patches.length === 3) at(expires) } })
+})
+
+test("temperature expiry holds queued sends while preserving unknown outcomes", async () => {
+  await withGist(async t => {
+    await attach(t)
+    const reviewed = await joint(t), expires = expiresAt(reviewed)
+    t.at(expires - 1)
+    assert.equal((await t.post(body(reviewed, "approve"))).status, 200)
+    const approved = t.get()
+    const entry = outboxEntry({ commandId: "invented", draft: approved, publishIntentId: approved.publish_intent_id,
+      activation: "invented", at: new Date(expires - 1).toISOString() })
+    const plan = (row, at) => planOutbox({ outbox: { entry: row }, state: t.state(), activation: "invented", runs: {}, at: new Date(at) })
+    assert.deepEqual(plan(entry, expires - 1).dispatch, ["entry"])
+    t.at(expires)
+    const held = plan(entry, expires)
+    assert.deepEqual(held.dispatch, [])
+    assert.equal(held.outbox.entry.code, "media_source_stale")
+    const uncertain = { ...entry, state: "uncertain", attempts: 1, code: "dispatch_request_uncertain" }
+    assert.deepEqual(plan(uncertain, expires).outbox.entry, uncertain)
+    assert.deepEqual(await dispatchSender(approved, entry, {
+      now: () => new Date(expires), fetchImpl() { assert.fail("Expired graphic reached dispatch") },
+    }), { state: "superseded", code: "media_source_stale" })
+  })
+})
+
+test("a prior-policy temperature image dispatch remains open to late reconciliation", async () => {
+  await withGist(async t => {
+    await attach(t)
+    await joint(t)
+    assert.equal((await t.post(body(t.get(), "approve"))).status, 200)
+    const approved = t.get(), now = Date.now()
+    const entry = outboxEntry({ commandId: "invented", draft: approved, publishIntentId: approved.publish_intent_id,
+      activation: "invented", at: new Date(now - 600000).toISOString() })
+    const state = t.state()
+    state.run_history[0].runtime_inventory.editorial_policy.execution_sha256 = "b".repeat(64)
+    const plan = (row, runs = {}) => planOutbox({ outbox: { entry: row }, state, activation: "invented", runs, at: new Date(now) })
+    assert.equal(plan(entry).outbox.entry.code, "approval_not_current")
+    const uncertain = { ...entry, state: "uncertain", attempts: 1, attempt_at: entry.created_at, code: "dispatch_request_uncertain" }
+    const stillOpen = plan(uncertain)
+    assert.deepEqual(stillOpen.dispatch, [])
+    assert.deepEqual(stillOpen.outbox.entry, uncertain)
+    const cancelled = plan(uncertain, { entry: { id: 1, status: "completed", conclusion: "cancelled", updated_at: entry.created_at } })
+    assert.deepEqual(cancelled.dispatch, [])
+    assert.equal(cancelled.outbox.entry.code, "approval_not_current")
+    state.publish_ledger[entry.event_id] = { intent_id: entry.publish_intent_id, phase: "confirmed", tweet_id: "12345" }
+    assert.equal(plan(stillOpen.outbox.entry).outbox.entry.state, "completed")
+  })
+})
 
 test("real PNG -> lossless Gist attach -> joint review -> manual approval preserves exact recipe and source", async () => {
   await withGist(async t => {

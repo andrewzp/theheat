@@ -28,10 +28,17 @@ from collections.abc import Mapping
 from datetime import date, datetime, timedelta, timezone
 import json
 import os
+from pathlib import Path
 import re
 import subprocess
 import sys
 from typing import Any
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from scripts.alerts_lane_catchup import collection_start, collection_was_skipped  # noqa: E402
+from scripts.automatic_catchup_provenance import _time as _retained_alert_time  # noqa: E402
 
 # How many of the last ACTIVE (non-skip) attempts decide a source's state.
 RECENT_WINDOW = 5
@@ -138,7 +145,7 @@ def classify_error(last_error: str | None) -> str:
     return "unknown"
 
 
-def _parse_ts(ts: str | None, *, require_timezone: bool = False) -> datetime | None:
+def _parse_ts(ts: str | None) -> datetime | None:
     if not ts:
         return None
     try:
@@ -146,8 +153,6 @@ def _parse_ts(ts: str | None, *, require_timezone: bool = False) -> datetime | N
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        if require_timezone:
-            return None
         parsed = parsed.replace(tzinfo=timezone.utc)
     return parsed
 
@@ -170,12 +175,15 @@ def _alerts_liveness_verdict(
 
     newest_alerts: datetime | None = None
     for run in run_history or []:
-        if not isinstance(run, Mapping) or run.get("configuration_only") is True:
+        if not isinstance(run, Mapping):
             continue
-        if run.get("mode") not in ("alerts", "both"):
+        if run.get("mode") not in ("alerts", "both") or collection_was_skipped(run):
             continue
-        parsed = _parse_ts(run.get("started_at"), require_timezone=True)
-        if parsed is None or parsed > now:
+        try:
+            parsed = _retained_alert_time(run.get("started_at"))
+        except ValueError:
+            continue
+        if parsed > now:
             continue
         if newest_alerts is None or parsed > newest_alerts:
             newest_alerts = parsed
@@ -259,6 +267,8 @@ def classify_source(
                                 and latest.get("error_class") == "verification_budget")
     editorial_scope_only = (name == "air_quality" and latest.get("status") == "skipped"
                             and latest.get("error_class") == "editorial_scope")
+    incomplete_firms_coverage = (name == "firms" and latest.get("status") == "degraded"
+                                 and latest.get("error_class") == "firms_partial_coverage")
     if verification_budget_only:
         # Intentional work limits are partial coverage, not a broken provider.
         # They neither open new repair incidents nor resolve earlier outages.
@@ -296,7 +306,7 @@ def classify_source(
     return {
         "source": name,
         **({"issue_resolution_unknown": True}
-           if accounting_only or verification_budget_only or editorial_scope_only else {}),
+           if accounting_only or verification_budget_only or editorial_scope_only or incomplete_firms_coverage else {}),
         "category": category,
         "cause": cause if category == "failing" else None,
         "suggested_action": action if category == "failing" else None,
@@ -309,15 +319,8 @@ def classify_source(
     }
 
 
-def _int_or_zero(value: Any) -> int:
-    try:
-        return int(value or 0)
-    except (TypeError, ValueError):
-        return 0
-
-
 def yield_watch_sources(source_health: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """Advisory sources that report green while yielding zero observations."""
+    """Distinguish a recorded empty success window from missing counts."""
     watched: list[dict[str, Any]] = []
     for source, health in sorted((source_health or {}).items()):
         if source in YIELD_QUIET_OK or not isinstance(health, Mapping):
@@ -327,12 +330,17 @@ def yield_watch_sources(source_health: dict[str, Any] | None) -> list[dict[str, 
             continue
         if any(str(run.get("status") or "") != "success" for run in runs):
             continue
-        if _int_or_zero(health.get("total_observed")) != 0:
+        observations = [run.get("observed") for run in runs]
+        if any(type(count) is int and count > 0 for count in observations):
             continue
+        total = health.get("total_observed")
+        known_empty = type(total) is int and total == 0 and all(
+            type(count) is int and count == 0 for count in observations
+        )
         watched.append({
             "source": source,
             "runs": len(runs),
-            "total_observed": 0,
+            "total_observed": 0 if known_empty else None,
             "last_success_ts": health.get("last_success_ts"),
         })
     return watched
@@ -354,7 +362,12 @@ def run_sentinel(
         if isinstance(health, dict)
     ]
     history = run_history if isinstance(run_history, list) else None
-    liveness = _alerts_liveness_verdict(history, now=now, production_paused=production_paused)
+    try:
+        liveness = _alerts_liveness_verdict(history, now=now, production_paused=production_paused)
+    except ValueError:
+        # Keep the collection incident open without suppressing other sources.
+        history = None
+        liveness = _alerts_liveness_verdict(None, now=now, production_paused=production_paused)
     if liveness is not None:
         verdicts.append(liveness)
     failing = [v for v in verdicts if v["category"] == "failing"]
@@ -513,16 +526,17 @@ def build_issue_body(v: dict[str, Any]) -> str:
 def build_yield_watch_body(watched: list[dict[str, Any]]) -> str:
     lines = [
         YIELD_WATCH_MARKER,
-        "**Sources succeeding with zero observations**",
+        "**Source results need attention**",
         "",
-        "These sources are green but have produced zero observations across their retained source-health window.",
-        "This is advisory and labeled `unknown`; investigate whether the source is seasonal/quiet or silently empty.",
+        "The retained window can confirm an empty result only when each successful run recorded its count.",
+        "A source may be seasonal, quiet, or filtering its results under the adapter's collection rules.",
         "",
         "## Yield watch",
     ]
     for row in watched:
         last_success = row.get("last_success_ts") or "unknown"
-        lines.append(f"- `{row['source']}`: {row['runs']} success runs, 0 observed, last success {last_success}")
+        result = "0 recorded results" if row["total_observed"] == 0 else "observation counts unverified"
+        lines.append(f"- `{row['source']}` · {row['runs']} successful runs · {result} · last success {last_success}")
     lines.extend([
         "",
         "_Auto-maintained by the source-health sentinel. The issue closes when the watch list is empty._",
@@ -602,6 +616,9 @@ def plan_yield_watch_action(
     watched: list[dict[str, Any]],
     open_issue: Mapping[str, Any] | None,
 ) -> dict[str, Any] | None:
+    previous_body = _open_issue_body(open_issue) if open_issue is not None else ""
+    previous_sources = set(re.findall(r"(?m)^- `([^`\r\n]+)`(?=[: ·])", previous_body))
+    watched = [row for row in watched if row["total_observed"] == 0 or row["source"] in previous_sources]
     if watched:
         body = build_yield_watch_body(watched)
         labels = [LABEL, "unknown"]
@@ -610,7 +627,7 @@ def plan_yield_watch_action(
         existing_labels = _open_issue_labels(open_issue)
         stale_cause_labels = sorted((existing_labels & CAUSE_LABELS) - set(labels))
         labels_current = set(labels).issubset(existing_labels) and not stale_cause_labels
-        body_current = _open_issue_body(open_issue) == body
+        body_current = previous_body == body
         if labels_current and body_current:
             return None
         action = {
@@ -748,14 +765,15 @@ def coverage_watch(
     """Assess the retained, distinct heat events available for each class."""
     now = now.astimezone(timezone.utc)
     cutoff = now - timedelta(days=COVERAGE_WINDOW_DAYS)
-    collecting = any(
-        isinstance(run, Mapping)
-        and run.get("mode") in ("alerts", "both")
-        and run.get("configuration_only") is not True
-        and (started := _parse_ts(run.get("started_at"), require_timezone=True)) is not None
-        and cutoff <= started <= now
-        for run in run_history or []
-    )
+    collecting = False
+    for run in run_history or []:
+        try:
+            started = collection_start(run, now=now)
+        except ValueError:
+            continue
+        if started is not None and started >= cutoff:
+            collecting = True
+            break
     findings: list[dict] = []
     for cls in COVERAGE_WATCHED_CLASSES:
         locations = _coverage_geography(coverage_log, cls, cutoff=cutoff.date(), through=now.date())
@@ -1572,7 +1590,7 @@ def main(argv: list[str] | None = None) -> int:
     watched = yield_watch_sources(source_health)
     _print_report(report)
     if watched:
-        print(f"[sentinel] yield-watch advisory: {len(watched)} zero-observed green source(s)")
+        print(f"[sentinel] yield-watch candidates: {len(watched)} empty or unverified green source(s)")
 
     if not apply:
         print("[sentinel] dry-run — pass --apply or run in CI to open/close issues.")

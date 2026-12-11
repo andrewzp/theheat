@@ -9,24 +9,36 @@ import manifest from "./graphic-runtime-manifest.json" with { type: "json" }
 import { EDITORIAL_POLICY_MANIFEST } from "./editorial-policy-manifest.js"
 import { draftIdentity, fingerprint } from "./draft-revisions.js"
 import { retainedPacketReference, validRiverMediaShape, validateGraphicResponse } from "./graphic-preview.js"
+import { IMERG, IMERG_FAMILY, IMERG_SIGNAL, IMERG_TEMPLATE, isImergCell } from "./imerg-graphic.js"
+import { COASTAL, COASTAL_FAMILY, COASTAL_SIGNAL, COASTAL_SCHEMA, coastalContext, coastalTextMatches, isCoastalGauge } from "./coastal-graphic.js"
 import { prepareGistTemperatureMedia, validGistTemperatureMedia } from "./gist-temperature-media.js"
+import { C3S_CHART, c3sDailySourceTiming } from "./c3s-daily-source-timing.js"
+import { GIST_TEMPERATURE_KIND as TEMPERATURE, temperatureMediaTiming } from "./temperature-media-timing.js"
 
 // Literals, not imports: an import cycle with draft-revisions.js must never
 // evaluate another module's binding while this module initializes.
-const TEMPERATURE = "gist_temperature_comparator_v1"
 const PM25 = "gist_pm25_forecast_v1"
 const MODIS = "gist_modis_locator_v1"
 const VIIRS = "gist_viirs_locator_v1"
 const HOT10 = "gist_hot10_bulletin_v1"
 const AWC = "gist_awc_observed_pair_v1"
+const C3S_DAILY = "gist_c3s_daily_record_v1"
 const NWPS = "gist_nwps_forecast_v1"
 const FONT = "src/media/fonts/DejaVuSansMono.ttf"
 // Schema 2: canonical, host-independent PNG bytes (src/media/canonical_png.py).
-import { NINO12, NINO12_FAMILY, NINO12_SIGNAL, NINO12_PRODUCT, claimsNOAARecord, noaaCaptionMatches, noaaRecordContext } from "./nino12-graphic.js"
+import { NINO12, NINO12_EVENT_PREFIX, NINO12_FAMILY, NINO12_SIGNAL, NINO12_PRODUCT, claimsNOAARecord, noaaCaptionMatches, noaaRecordContext } from "./nino12-graphic.js"
 
 const CODEC_FILE = "src/media/canonical_png.py", PNG_CODEC = "canonical-png-fixed-huffman-1"
 const FAMILIES = Object.freeze({
   [NINO12]: NINO12_FAMILY,
+  [C3S_DAILY]: Object.freeze({ template: "c3s_daily_record_bars", ...C3S_CHART,
+    signalKind: "c3s_daily_archive_record", products: ["copernicus-c3s-era5-global-daily-record-v1"],
+    files: ["src/media/gist_media.py", "src/media/gist_hazard_media.py", CODEC_FILE, FONT,
+      "src/media/evidence_graphic.py", "src/media/c3s_daily_graphic_adapter.py", "src/data/c3s_daily_record.py",
+      "src/data/c3s_monthly.py", "src/editorial/revisions.py"],
+    source: ["bundle_sha256", "evidence_sha256", "source_product", "finding_sha256", "response_sha256", "issued_at", "retrieved_at"] }),
+  [COASTAL]: COASTAL_FAMILY,
+  [IMERG]: IMERG_FAMILY,
   [AWC]: Object.freeze({ template: "awc_airport_temperature_pair", templateVersion: "p31-awc-airport-pair-2",
     adapterVersion: "p31-awc-observed-pair-2", derivation: "awc_pair_delivery_v2", signalKind: "observed_metar_contrast",
     products: ["awc-observed-airport-pair-v1"],
@@ -67,7 +79,7 @@ const FAMILIES = Object.freeze({
     source: ["bundle_sha256", "evidence_sha256", "source_product", "baseline_product", "rows_sha256", "local_days"] }),
 })
 // Bundle signals the hazard families own; any other signal keeps the temperature path.
-const SIGNALS = ["air_quality_hazard", "fire", "hot10", "observed_metar_contrast", NINO12_SIGNAL]
+const SIGNALS = ["air_quality_hazard", "fire", "hot10", "observed_metar_contrast", NINO12_SIGNAL, COASTAL_SIGNAL, IMERG_SIGNAL, "c3s_daily_archive_record"]
 // Store-backed kinds (src/media/gist_crw_media.py, gist_published_media.py): Gist keeps
 // only the exact SHA256 of a retained CRW source packet or published asset manifest.
 const CRW = "gist_crw_anomaly_v1", RADAR = "gist_published_radar_v1", CHART = "gist_published_chart_v1"
@@ -96,7 +108,7 @@ export const GIST_HAZARD_KINDS = Object.freeze(Object.keys(FAMILIES))
 // Paired with gist_media.NATIVE_KINDS: rendered from retained source only, the
 // only kinds a trusted delegated joint review may cover.
 export const GIST_NATIVE_KINDS = Object.freeze([TEMPERATURE, ...Object.keys(FAMILIES)])
-export const GIST_DELEGATABLE_NATIVE_KINDS = Object.freeze(GIST_NATIVE_KINDS.filter(kind => kind !== NINO12))
+export const GIST_DELEGATABLE_NATIVE_KINDS = Object.freeze(GIST_NATIVE_KINDS.filter(kind => kind !== NINO12 && kind !== COASTAL && kind !== IMERG))
 export const MAX_DELIVERY = 1000
 const MAX_DESCRIPTOR_BYTES = 16384, MAX_PNG_BYTES = 750000, MAX_FULL_BYTES = 100000
 const SHA = /^[a-f0-9]{64}$/
@@ -117,6 +129,8 @@ export const gistHazardClaims = bundle => plain(bundle) && SIGNALS.includes(bund
 // primary product decide. A MODIS receipt is never reinterpreted as VIIRS.
 export function gistHazardFamilyFor(bundle) {
   if (!gistHazardClaims(bundle)) return null
+  if (bundle.signal_kind === IMERG_SIGNAL) return isImergCell(bundle) ? IMERG : null
+  if (bundle.signal_kind === COASTAL_SIGNAL) return isCoastalGauge(bundle) ? COASTAL : null
   const product = bundle.signal_kind === "fire" ? bundle.raw_signal_dump?.acquisition_provenance?.source_product
     : bundle.signal_kind === "hot10" ? bundle.raw_signal_dump?.source_product : null
   return Object.keys(FAMILIES).find(kind => bundle.signal_kind === FAMILIES[kind].signalKind
@@ -134,10 +148,28 @@ function wellFormed(text) {
 
 function sourceFields(kind, bundle) {
   const raw = bundle.raw_signal_dump
+  if (kind === IMERG) {
+    const source = raw.evidence, window = raw.rainfall_window
+    const context = { kind: IMERG_TEMPLATE, region: bundle.current_facts.find(fact => fact.label === "map_region")?.value,
+      source_date: source.source_date, accumulation_start: window.accumulation_start, accumulation_end: window.accumulation_end,
+      estimate_mm: bundle.headline_metric.value, center: window.footprint.center }
+    return { bundle_sha256: fingerprint(bundle), evidence_sha256: fingerprint(context), source_product: source.schema,
+      source_sha256: fingerprint(source), window_sha256: fingerprint(window), source_date: source.source_date,
+      accumulation_start: window.accumulation_start, accumulation_end: window.accumulation_end }
+  }
+  if (kind === COASTAL && isCoastalGauge(bundle)) {
+    const context = coastalContext(bundle)
+    return { bundle_sha256: fingerprint(bundle), evidence_sha256: fingerprint(context), source_product: COASTAL_SCHEMA,
+      source_sha256: fingerprint(raw.evidence), observed_at: context.observed_at, retrieved_at: context.retrieved_at }
+  }
   if (kind === NINO12) {
     const context = noaaRecordContext(bundle)
     return { bundle_sha256: fingerprint(bundle), evidence_sha256: fingerprint(context), source_product: NINO12_PRODUCT,
       table_sha256: context.table_sha256, captured_at: context.captured_at }
+  }
+  if (kind === C3S_DAILY) {
+    return { bundle_sha256: fingerprint(bundle), source_product: raw.source_product, finding_sha256: fingerprint(raw.finding),
+      response_sha256: raw.finding.response_sha256, issued_at: raw.finding.issued_at, retrieved_at: raw.finding.retrieved_at }
   }
   if (kind === AWC) {
     const source = raw.evidence
@@ -173,6 +205,7 @@ function validHazardMedia(draft, value) {
   if (value.kind !== HOT10 && Array.isArray(draft.hot10_rows) && draft.hot10_rows.length) return false
   if (!plain(bundle) || bundle.signal_kind !== family.signalKind) return false
   if (value.kind === NINO12 && !noaaCaptionMatches(draft, bundle)) return false
+  if (value.kind === COASTAL && !coastalTextMatches(draft.text, bundle.headline_metric?.value)) return false
   const source = value.source
   const fire = family.signalKind === "fire", list = source?.receipt_sha256
   if (!exact(source, family.source) || !Object.keys(source).every(k => k === "receipt_sha256" || typeof source[k] === "string")
@@ -195,6 +228,7 @@ function validHazardMedia(draft, value) {
   const d = value.description, text = d?.delivery_text
   return exact(d, ["derivation", "delivery_text", "delivery_sha256", "delivery_scalars", "delivery_bytes", "full_sha256", "full_bytes"])
     && d.derivation === family.derivation && wellFormed(text) && text.length > 0
+    && (!family.attribution || text.endsWith(family.attribution))
     && [...text].length <= MAX_DELIVERY && Buffer.byteLength(text, "utf8") <= MAX_DELIVERY
     && d.delivery_scalars === [...text].length && d.delivery_bytes === Buffer.byteLength(text, "utf8")
     && d.delivery_sha256 === digest(text) && isSHA(d.full_sha256)
@@ -319,22 +353,58 @@ function micros(value) {
   return ms * 1000 + Number((match[7] || "").padEnd(6, "0"))
 }
 
+// Same completed-month window for the NOAA text and image. Python still
+// validates and rereads the exact source before safety and publication.
+export function noaaReportTiming(draft, nowMs = Date.now()) {
+  if (!claimsNOAARecord(draft)) return null
+  const bundle = draft?.review_context?.two_bot?.bundle, source = bundle?.raw_signal_dump?.evidence
+  const captured = micros(source?.captured_at), now = new Date(nowMs)
+  const unqualified = { code: "media_source_unqualified", message: "The saved NOAA comparison is not qualified" }
+  if (draft.type !== NINO12_SIGNAL || bundle?.signal_kind !== NINO12_SIGNAL || bundle.event_id !== draft.event_id
+      || source?.source_product !== NINO12_PRODUCT || captured === null || !Number.isFinite(now.getTime()))
+    return unqualified
+  if (captured > nowMs * 1000) return { code: "media_source_future", message: "The saved NOAA table is dated in the future" }
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 0)).toISOString().slice(0, 10)
+  if (bundle.when !== end || source.captured_at.slice(0, 7) !== now.toISOString().slice(0, 7))
+    return { code: "media_source_stale", message: "The NOAA report is past its completed-month review window" }
+  if (draft.event_id !== NINO12_EVENT_PREFIX + end.slice(0, 7)) return unqualified
+  return null
+}
+
 // Paired with gist_hazard_media.currentness: explicit image-path recency for manual
 // approval and sending, not a provider-certified expiry. Null when current.
 export function gistMediaCurrentness(draft, nowMs = Date.now()) {
   const kind = gistMediaKind(draft?.media_attachment)
-  if (!kind || kind === TEMPERATURE) return null
+  if (!kind) return null
+  if (kind === TEMPERATURE) return temperatureMediaTiming(draft, nowMs)
   const now = nowMs * 1000, bundle = draft.review_context?.two_bot?.bundle
-  if (kind === NINO12) {
-    const captured = micros(bundle?.raw_signal_dump?.evidence?.captured_at)
-    if (!noaaCaptionMatches(draft, bundle) || !Number.isFinite(now) || captured === null)
-      return { code: "media_source_unqualified", message: "The saved NOAA comparison is not qualified" }
-    if (captured > now) return { code: "media_source_future", message: "The saved NOAA table is dated in the future" }
-    const current = new Date(nowMs)
-    const end = new Date(Date.UTC(current.getUTCFullYear(), current.getUTCMonth(), 0))
-    if (end.toISOString().slice(0, 7) !== bundle.when.slice(0, 7))
-      return { code: "media_source_stale", message: "The NOAA report is past its completed-month review window" }
+  if (kind === IMERG) {
+    const end = micros(bundle?.when)
+    if (!isImergCell(bundle) || !Number.isFinite(now) || end === null)
+      return { code: "media_source_unqualified", message: "The retained IMERG cell is not qualified" }
+    if (now < end) return { code: "media_source_future", message: "The IMERG accumulation window has not ended" }
+    if (now - end > 36 * 3600 * 1000000)
+      return { code: "media_source_stale", message: "The IMERG accumulation window ended more than 36 hours ago" }
     return null
+  }
+  if (kind === COASTAL) {
+    const saved = bundle?.raw_signal_dump?.evidence
+    const observed = micros(saved?.valid_time), captured = micros(saved?.retrieved_at)
+    if (!isCoastalGauge(bundle) || !Number.isFinite(now) || observed === null || captured === null || observed > captured)
+      return { code: "media_source_unqualified", message: "The retained gauge comparison is not qualified" }
+    if (captured > now) return { code: "media_source_future", message: "The retained gauge capture is in the future" }
+    if (now - observed > 6 * 3600 * 1000000)
+      return { code: "media_source_stale", message: "The saved coastal observation is older than six hours" }
+    return null
+  }
+  if (kind === NINO12) {
+    if (!noaaCaptionMatches(draft, bundle))
+      return { code: "media_source_unqualified", message: "The saved NOAA comparison is not qualified" }
+    return noaaReportTiming(draft, nowMs)
+  }
+  if (kind === C3S_DAILY) {
+    const timing = c3sDailySourceTiming(draft, nowMs)
+    return timing.blocked ? { code: "media_source_unqualified", message: timing.message } : null
   }
   if (kind === AWC) {
     const evidence = bundle?.raw_signal_dump?.evidence, points = evidence?.points

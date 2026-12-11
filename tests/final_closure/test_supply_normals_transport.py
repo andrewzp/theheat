@@ -276,6 +276,7 @@ def test_cancellation_stops_within_one_poll_interval(tmp_path, server):
     (fx.status(404), "provider_endpoint_missing"),
     (fx.status(403), "provider_access_refused"),
     (fx.status(302, "http://198.51.100.7/v2/stations/slim.csv.gz"), "provider_redirect_refused"),
+    (fx.status(302, "http://[unclosed-address"), "provider_redirect_refused"),
     (fx.ok(b"<html>not a product</html>"), "provider_malformed"),
 ])
 def test_unusable_station_list_refuses_the_run_without_guessing(tmp_path, server, route, reason):
@@ -285,6 +286,31 @@ def test_unusable_station_list_refuses_the_run_without_guessing(tmp_path, server
                         installed_path=installed)
     assert result["status"] == "incomplete" and result["reasons"] == [reason]
     assert not (tmp_path / "out/candidate").exists()
+    assert [path for _, path in server.requests] == ["/v2/stations/slim.csv.gz"]
+
+
+def test_malformed_station_redirect_keeps_progress_and_resumes_only_the_unfinished_point(tmp_path, server):
+    _, installed, plan = world(tmp_path, names=("Riyadh", "Cairo"))
+    publish_world(server, plan)
+    station_path = "/v2/normals/A0.csv.gz"
+    server.route(station_path, fx.status(302, "http://[unclosed-address"),
+                 fx.ok(fx.gz(_normals([(1991, 2020), (1961, 1990)], 30, skip_month=7))))
+    out = tmp_path / "out"
+    original = installed.read_bytes()
+    first = na.acquire(plan, out, provider_for(server), limits(), installed_path=installed)
+    assert first["status"] == "incomplete" and first["reasons"] == ["transport_failures_remaining"]
+    journal = json.loads((out / "journal.json").read_text())
+    assert first["counters"]["written"] == 1 and len(list((out / "partitions").glob("*.json"))) == 1
+    assert [failure["outcome"] for failure in journal["failures"].values()] == ["redirect_refused"]
+    assert [path for _, path in server.requests].count(station_path) == 1
+    assert not (out / "candidate").exists()
+    request_count = len(server.requests)
+
+    second = na.acquire(plan, out, provider_for(server), limits(), installed_path=installed)
+    paths = [path for _, path in server.requests[request_count:]]
+    assert second["status"] == "ready" and second["counters"]["resumed"] == second["counters"]["written"] == 1
+    assert paths.count(station_path) == 1 and not any(path.endswith("/A1.csv.gz") for path in paths)
+    assert (out / "candidate" / "normals.csv").exists() and installed.read_bytes() == original
 
 
 def test_station_file_server_error_keeps_the_point_pending_never_relabelled(tmp_path, server):

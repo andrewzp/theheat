@@ -84,3 +84,12 @@ test("missing input and unsupported families remain distinct; absent instruction
   const absent = nwsDraft(); envelope(absent).feature.properties.instruction = null
   assert.ok(render(absent).includes("No separate instructions were supplied"))
 })
+
+test("a retained NWS rainfall summary uses its own review panel", () => {
+  const event_id = "nws_lox:" + "a".repeat(64)
+  const draft = { type: "nws_lox_gauge_rainfall", event_id, local_preview: true,
+    review_context: { two_bot: { bundle: { signal_kind: "nws_lox_gauge_rainfall", event_id } } } }
+  assert.deepEqual(nwsWarningForDisplay(draft), { status: "unsupported" })
+  assert.equal(render(draft), "")
+  assert.equal(nwsWarningForDisplay({ ...draft, type: "severe_weather" }).status, "missing")
+})

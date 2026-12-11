@@ -6,11 +6,12 @@ import { readStateStore, readStateWithRuntimeReport, updateDraftStore } from "..
 import { requireDashboardAuth } from "../../../lib/auth.js"
 import { readJsonObject } from "../../../lib/request-json.js"
 import { nwsSourceTiming } from "../../../lib/nws-source-timing.js"
+import { observationWindowHold } from "../../../lib/observation-window-hold.js"
 import { confirmDraftDecision } from "../../../lib/draft-decision-confirm.js"
 import { DRAFT_ACTIONS as ACTIONS, applyBulkReject, applyDraftAction, assertExpected, assertMutable, bulkRejectSelected, fail, validIdentity } from "../../../lib/draft-operations.js"
 import { submitDraftUpdates, submittedResponse } from "../../../lib/gist-route-submit.js"
 import { publicationAttempt } from "../../../lib/publication-attempt.js"
-import { senderDispatchInputs } from "../../../lib/gist-sender-outbox.js"
+import { manualDispatchSourceHold, senderDispatchInputs } from "../../../lib/gist-sender-outbox.js"
 import {
   approvalIsCurrent,
   draftIdentity,
@@ -34,10 +35,10 @@ function githubHeaders() {
 function projection(draft, state, local = null, runtimeReport = null) {
   if (local) return localDraftProjection(draft, state, local)
   try {
-    return { ...projectDraft(draft, dashboardEditorialPolicy(state, { runtimeReport }).policy), editorial_policy: dashboardEditorialPolicy(state, { runtimeReport }), automatic_publication: dashboardAutomaticPolicy(state, { runtimeReport }), publish_blocked: hasUnresolvedPublish(draft, state),
+    return { ...projectDraft(draft, dashboardEditorialPolicy(state, { runtimeReport }).policy), local_preview: false, editorial_policy: dashboardEditorialPolicy(state, { runtimeReport }), automatic_publication: dashboardAutomaticPolicy(state, { runtimeReport }), publish_blocked: hasUnresolvedPublish(draft, state),
       publish_attempt: hasUnresolvedPublish(draft, state) ? publicationAttempt(draft, state) : null }
   } catch (error) {
-    return { ...draft, text: typeof draft.text === "string" ? draft.text : "[Invalid draft text]", revision_identity: null, review_status: "conflict", review_kind: null, publish_blocked: true, review_error: error.message }
+    return { ...draft, local_preview: false, text: typeof draft.text === "string" ? draft.text : "[Invalid draft text]", revision_identity: null, review_status: "conflict", review_kind: null, publish_blocked: true, review_error: error.message }
   }
 }
 
@@ -81,7 +82,8 @@ export async function GET(request) {
     const drafts = (state.drafts || [])
       .filter((d) => ["pending", "approved"].includes(d.status))
       .sort((a, b) => {
-        const sourceDiff = local ? 0 : Number(nwsSourceTiming(a, now).blocked) - Number(nwsSourceTiming(b, now).blocked)
+        const sourceDiff = local ? 0 : Number(nwsSourceTiming(a, now).blocked || observationWindowHold(a, now) !== null)
+          - Number(nwsSourceTiming(b, now).blocked || observationWindowHold(b, now) !== null)
         if (sourceDiff) return sourceDiff
         const priorityA = (a.score?.total || 0) + (a.candidate_score?.total || 0) * 0.35
         const priorityB = (b.score?.total || 0) + (b.candidate_score?.total || 0) * 0.35
@@ -113,7 +115,7 @@ export async function POST(request) {
     if (action === "bulk_reject_below") {
       const threshold = Number(delayMinutes ?? 72)
       if (!Number.isFinite(threshold) || threshold < 0 || threshold > 100) fail("Invalid threshold (0-100)", 400, "invalid_threshold")
-      const state = await readStateStore()
+      const state = await readStateStore(request, { forEdit: true })
       const targets = (state.drafts || []).filter((d) => bulkRejectSelected(d, threshold))
       // Validate the complete requested snapshot before the first write. Each
       // updater repeats this check because a later write can still conflict.
@@ -151,9 +153,9 @@ export async function POST(request) {
           (preparedMedia = await prepareGistMedia(request, current, expectedMediaSha256, undefined, retained)) })
       ;({ publishIntentId, autoApproveAt, minutes, checkedPolicySha, checkedAutomaticEpoch } = done)
       return done.draft
-    }, { expectedRevision, confirmContext: ["review", "approve", "auto_approve"].includes(action)
+    }, { expectedRevision, confirmContext: ["review", "approve", "auto_approve", "attach_graphic"].includes(action)
       ? (latestState, { runtimeReport = null } = {}) => confirmDraftDecision(latestState, { runtimeReport },
-        { action, draftId, checkedPolicySha, checkedAutomaticEpoch }) : undefined,
+        { action, draftId, checkedPolicySha, checkedAutomaticEpoch, autoApproveAt }) : undefined,
       // P00c route mode: the same operation and its request fields travel sealed; the serialized
       // consumer re-runs applyDraftAction and the confirmation on its own read (ROUTE-CONTRACT-v2 §2).
       routeCommand: (updates, route) => submitDraftUpdates(request, updates, route, { operation: action, body,
@@ -170,6 +172,32 @@ export async function POST(request) {
     if (!approvalIsCurrent(updatedDraft, "manual", dashboardEditorialPolicy(updatedState, { runtimeReport: updatedReport }).policy) || updatedDraft.publish_intent_id !== publishIntentId || hasUnresolvedPublish(updatedDraft, updatedState)) {
       fail("This draft changed before dispatch. Review its current version before publishing.")
     }
+    // Only undo our own definitely unsent approval. A new revision, approval
+    // or unresolved send keeps its own state and reconciliation.
+    const rollbackUnsent = async (reason) => {
+      try {
+        await updateDraftStore(draftId, (draft, state) => {
+          if (draft.publish_intent_id !== publishIntentId || draft.status !== "approved" || hasUnresolvedPublish(draft, state)) fail("Publication state changed while dispatching.")
+          revokeApproval(draft)
+          draft.status = "pending"
+          draft.post_error = reason
+          return draft
+        }, { expectedRevision: { ...draftIdentity(updatedDraft), decision_revision: updatedDraft.decision_revision ?? 0 } })
+        return false
+      } catch (error) {
+        if (error.status === 409 || error.statusCode === 409) return true
+        throw error
+      }
+    }
+    const sourceHold = manualDispatchSourceHold(updatedDraft)
+    if (sourceHold) {
+      const rollbackSkipped = await rollbackUnsent(sourceHold.message)
+      return Response.json({ error: sourceHold.message, code: sourceHold.code, rollbackSkipped }, { status: 409 })
+    }
+    const uncertainDispatch = () => Response.json({
+      error: "Unable to confirm workflow dispatch. Approval remains queued; check the workflow before retrying.",
+      code: "dispatch_uncertain",
+    }, { status: 503 })
     let res
     try {
       res = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/bot.yml/dispatches`, {
@@ -180,24 +208,13 @@ export async function POST(request) {
     } catch {
       // The request may have reached GitHub. Keep its exact approval/intent;
       // erasing it and retrying would conceal a potentially queued workflow.
-      return Response.json({ error: "Unable to confirm workflow dispatch. Approval remains queued; check the workflow before retrying.", code: "dispatch_uncertain" }, { status: 503 })
+      return uncertainDispatch()
     }
     if (res.ok || res.status === 204) return Response.json({ ok: true, action: "approved", draft: projection(updatedDraft, updatedState, null, updatedReport) })
+    // As with the serialized sender, only a 4xx response confirms refusal.
+    if (res.status < 400 || res.status >= 500) return uncertainDispatch()
 
-    // A failed old dispatch must never roll back a newer edit or approval.
-    let rollbackSkipped = false
-    try {
-      await updateDraftStore(draftId, (draft, state) => {
-        if (draft.publish_intent_id !== publishIntentId || draft.status !== "approved" || hasUnresolvedPublish(draft, state)) fail("Publication state changed while dispatching.")
-        revokeApproval(draft)
-        draft.status = "pending"
-        draft.post_error = `Failed to trigger workflow: ${res.status}`
-        return draft
-      }, { expectedRevision: { ...draftIdentity(updatedDraft), decision_revision: updatedDraft.decision_revision ?? 0 } })
-    } catch (rollbackError) {
-      if (rollbackError.status === 409 || rollbackError.statusCode === 409) rollbackSkipped = true
-      else throw rollbackError
-    }
+    const rollbackSkipped = await rollbackUnsent(`Failed to trigger workflow: ${res.status}`)
     return Response.json({ error: `Failed to trigger workflow: ${res.status}`, rollbackSkipped }, { status: 500 })
   } catch (failure) {
     const invalidData = /^(Invalid (?:draft text|content revision|decision revision|Unicode)|Draft text must|Revision evidence must)/.test(failure.message)

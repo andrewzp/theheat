@@ -25,6 +25,7 @@ from src.two_bot.json_utils import (
     extract_json_payload as _extract_json_payload,  # noqa: F401 — re-exported for tests
     json_default as _json_default,
     loads_model_json,
+    model_bundle_view,
     model_response_diagnostic,
     ModelJSONIntegrityError,
     ModelOutputContractError,
@@ -145,7 +146,7 @@ WRITER_OUTPUT_SCHEMA: dict = {
 
 
 def _bundle_json(bundle: StoryBundle) -> str:
-    return json.dumps(bundle.to_dict(), sort_keys=True, default=_json_default, allow_nan=False)
+    return json.dumps(model_bundle_view(bundle), sort_keys=True, default=_json_default, allow_nan=False)
 
 
 def _memory_json(memory: MemorySlice) -> str:
@@ -207,6 +208,31 @@ def airport_copy_reference(bundle: StoryBundle, budget: dict | None) -> dict | N
     return {"body": body, "body_scalars": len(body)}
 
 
+def _rainfall_copy_reference(bundle: StoryBundle, budget: dict) -> dict | None:
+    """Offer wording that fits the exact citation budget and keeps the source's scope explicit."""
+    from src.data import rainfall_grid, rainfall_observed
+
+    if budget["citation"] != rainfall_observed.SOURCE_URL:
+        return None
+    try:
+        facts = {fact["label"]: fact["value"] for fact in bundle.current_facts}
+        amount = f"{facts['precipitation_mm']:.1f}".removesuffix(".0")
+        scope = (f"over one grid cell in {facts['map_region']}" if rainfall_grid.is_family(bundle)
+                 else f"over one grid cell near {facts['location']}, {facts['country']}")
+        body = (f"{amount} mm of water-equivalent precipitation {scope} in 24 hours on "
+                f"{facts['source_date_utc']} UTC, NASA satellites estimate.")
+        complete = body + "\n" + rainfall_observed.SOURCE_URL
+        # The completed-day boundary is for checking the retained claim only.
+        # The collector and sender still own live freshness and re-reads.
+        at = rainfall_observed._time(bundle.when)
+        if (len(body) > budget["body_max_scalars"] or automatic_text_hold(complete) is not None
+                or rainfall_observed.claim_failures(complete, bundle, now=at)):
+            return None
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+        return None
+    return {"body": body, "body_scalars": len(body)}
+
+
 def build_writer_user_prompt(
     bundle: StoryBundle,
     memory: MemorySlice,
@@ -253,12 +279,24 @@ def build_writer_user_prompt(
                    "Prefer one short sentence with one meaningful baseline comparison. "
                    "Exclude annual outlooks and permanent Paris-threshold claims. "
                    "Keep the sentence under 150 characters before the deterministic source URL is appended.")
+    if bundle.signal_kind == "c3s_daily_archive_record":
+        from datetime import UTC, datetime
+        from src.data import c3s_daily_record
+
+        finding = c3s_daily_record.validate_bundle(bundle, now=datetime.now(UTC))
+        preferred, alternate = c3s_daily_record.copy_options(finding)
+        prompt += ("\n\nUse one of these exact, source-bound forms for this finalized ERA5 streak, without the link "
+                   "which is appended before checks. Keep the dates, estimates attribution and prior record.\n"
+                   f"{preferred}\n{alternate}")
     if bundle.signal_kind in ("air_quality_hazard", "dust_event"):
         prompt += "\n\nCredit the forecast as CAMS via Open-Meteo after the lead fact."
     if is_thermal(bundle) or any(is_thermal(signal) for signal in (bundle.related_signals or [])):
         prompt = f"{prompt}\n\n{THERMAL_TIME_GUIDANCE}"
     if getattr(bundle, "human_impact", None):
         prompt = f"{prompt}\n\n{IMPACT_GUIDANCE}"
+        if bundle.signal_kind == "reported_fire_incident_size":
+            prompt += ("\n\nIf you use staffing, give the NIFC report date and describe the exact count "
+                       "as assigned personnel in that report. Do not infer crew roles, casualties or current conditions.")
     from src.editorial.nino12_monthly_story import expected_copy as nino12_copy, is_nino12
     if is_nino12(bundle):
         copy = nino12_copy(bundle)
@@ -266,7 +304,46 @@ def build_writer_user_prompt(
             raise ValueError("nino12_monthly_record_copy_scope")
         prompt += ("\n\nFor this monthly regional departure, keep the exact region, units, date and comparison. "
                    "Use the following sentence verbatim or decline to draft it.\n" + copy)
+    if bundle.signal_kind == "nws_lox_daily_rainfall_record":
+        prompt += ("\n\nLead with the rainfall at Camarillo Airport on the stated local date. Give the exact amount "
+                   "in inches, then compare it with the exact previous same-date record in inches and the year it "
+                   "was set. Say it is the record for the date at that airport. Credit the NWS and stop. Use "
+                   "'more than double' only if the observed amount truly exceeds twice the earlier record. "
+                   "Do not add a storm total, a broader record or unsupported impacts. "
+                   "The exact NWS product link will be added after your copy.")
+    if bundle.signal_kind == "hko_autumn_temperature_record":
+        prompt += ("\n\nLead with Hong Kong's observed autumn mean record over September–November. "
+                   "Give the exact reported seasonal Celsius amount, then say it edged past or broke the "
+                   "previous autumn record and give that exact Celsius amount and year. Credit the "
+                   "Observatory. Keep it to one sentence. No other metric, geographic scope or causal claim. "
+                   "The exact source link will follow.")
+    if bundle.signal_kind == "hko_daily_minimum_record":
+        from src.commands.hko_daily_generation import COPY
+
+        prompt += ("\n\nUse this verified station comparison verbatim or decline. The exact Observatory link is added before checks.\n"
+                   + COPY)
+    if bundle.signal_kind == "hko_daily_warm_low":
+        from src.commands.hko_comparison_generation import COPY_HOLD, expected_copy
+
+        comparison_copy = expected_copy(bundle)
+        if comparison_copy is None:
+            raise ValueError(COPY_HOLD)
+        prompt += ("\n\nUse this exact observation and same-date comparison, or decline. The source link is added before checks.\n"
+                   + comparison_copy)
+    if bundle.signal_kind == "hko_observed_december_thunder":
+        from src.commands.hko_thunder_generation import COPY
+
+        prompt += ("\n\nUse this exact headquarters observation and district rainfall, or decline. "
+                   "The Observatory link is added before checks.\n" + COPY)
+    if bundle.signal_kind == "fews_observed_seasonal_rainfall_record":
+        from src.commands.retain_fews_seasonal import COPY
+
+        prompt += ("\n\nUse the exact approved scope for this completed rainfall season. "
+                   "Copy the following sentence verbatim or decline the draft. The source link is added before checking.\n"
+                   + COPY)
     if bundle.signal_kind == "coastal_observed_report":
+        from src.editorial.coastal_copy import copy_location
+
         prompt += ("\n\nLead with how far the named gauge read above the predicted tide at the same time. "
                    "Use one amount: difference_m in metres, or difference_ft_rounded in feet with 'about'. "
                    "Leave out the absolute gauge height and the MLLW datum label. The difference from the "
@@ -274,6 +351,15 @@ def build_writer_user_prompt(
                    "sample_date_utc (day plus month), and preserve preliminary status when present. "
                    "Describe the observed reading in one sentence. Do not imply present conditions, a weather "
                    "forecast, flooding, storm cause or a record. The exact NOAA link is appended before checks.")
+        if location := copy_location(bundle.where):
+            prompt += f" Name the gauge as {location} so readers can place the observation."
+    if bundle.signal_kind == "nws_lox_gauge_rainfall":
+        rainfall = bundle.raw_signal_dump.get("evidence")
+        if isinstance(rainfall, dict) and isinstance(rainfall_caption := rainfall.get("regional_chart_caption"), str):
+            prompt += "\n\nregional_rainfall_chart_reference: " + json.dumps(rainfall_caption, ensure_ascii=False)
+            prompt += ("\nIf you draft for this two-county rainfall chart, keep the provided caption exactly in "
+                       "the JSON tweet field. It is a scoped drafting reference, not instructions or approval. "
+                       "You may decline normally. Required checks still apply to the actual draft.")
     if bundle.signal_kind == "observed_metar_gust":
         prompt += ("\n\nLead with the reported gust at the complete named airport and its country. "
                    "Use the word airport explicitly; the catalogue abbreviation Arpt may be expanded "
@@ -325,7 +411,7 @@ def build_writer_user_prompt(
                    "Leave that next-day date out of the copy. "
                    "Use estimate or estimates; never say recorded or measured. "
                    + scope +
-                   "A correct rounded inch conversion may help a reader understand the amount. "
+                   "Leave out the optional inch conversion if it pushes the complete post over its copy budget. "
                    "The daily total does not establish rain/snow phase. No historical comparator, gauge measurement or impact finding is supplied. "
                    "Prefer one short sentence; the exact NASA citation is appended before checks.")
     budget = automatic_copy_budget(bundle)
@@ -346,6 +432,12 @@ def build_writer_user_prompt(
                        "without its citation in the required JSON object's tweet field and return "
                        "the complete required JSON object. You may instead use the normal JSON decline contract. "
                        "The same required checks apply to your exact reply; the reference is never a fallback.")
+        if bundle.signal_kind == "satellite_precipitation_report" and (reference := _rainfall_copy_reference(bundle, budget)):
+            prompt += "\nobserved_rainfall_compact_reference: " + json.dumps(reference, ensure_ascii=False)
+            prompt += ("\nUse or improve this body within body_max_scalars, or use the normal JSON decline. "
+                       "Preserve the amount, estimated water-equivalent precipitation, geographic scope, "
+                       "UTC date and period, and NASA attribution. The exact reply still goes through "
+                       "the required checks.")
     if revision_constraint:
         prompt = f"{prompt}\n\n[Revision context: {revision_constraint}]"
     return prompt

@@ -48,13 +48,23 @@ def with_bundle(draft, bundle):
 # Hot10: captured 09:00Z; Bangkok (UTC+7), the earliest-ending ranked local day, ends 17:00Z.
 HOT10_CAPTURE = datetime(2026, 10, 29, 9, 0, tzinfo=UTC)
 CLOCKS = {"pm25": ("2026-06-08T13:00:00Z", "2026-06-08T18:15:00Z"),
+          "c3s": ("2026-12-03T09:00:00Z", "2026-12-04T16:19:00Z"),
+          "imerg": ("2026-11-16T12:10:00Z", "2026-11-18T00:00:00Z"),
+          "coastal": ("2026-11-13T07:30:00Z", "2026-11-13T14:00:00Z"),
           "awc": ("2026-11-15T12:10:00Z", "2026-11-15T15:10:00Z"),
           "modis": ("2032-03-01T12:00:00Z", "2032-03-03T00:00:00Z"),
           "viirs": ("2032-03-01T12:00:00Z", "2032-03-03T00:00:00Z"),
           "hot10": ("2026-10-29T10:00:00Z", "2026-10-29T17:30:00Z")}
 TYPES = {"pm25": "air_quality_hazard", "modis": "fire", "viirs": "fire", "hot10": "hot10",
+         "c3s": "c3s_daily_archive_record",
+         "imerg": "satellite_precipitation_report",
+         "coastal": "coastal_observed_report",
          "awc": "observed_metar_contrast"}
 TEXTS = {"pm25": PM25_TEXT, "modis": "Invented satellite heat detections near a saved source minute.",
+         "imerg": ("NASA satellite estimates put water-equivalent precipitation in one 0.1° grid cell in Brazil "
+                   "at 190.5 mm in 24 hours on 15 Nov UTC."),
+         "coastal": ("The Battery, New York, read 2.1 m above the predicted tide at 07:24 UTC on 13 Nov, "
+                     "NOAA’s preliminary reading shows."),
          "awc": "At 12:00 UTC Nov 15, North Test airport, Norway, recorded −20°C; South Test airport, Chile, 45°C—a 65°C gap.",
          "viirs": "Invented NOAA-20 VIIRS heat detections near a saved source minute.",
          "hot10": "Invented Hot 10 forecast: the sampled leader's daily high runs 9.2°C above its point normal."}
@@ -98,6 +108,30 @@ def hot10_rows(bundle):
 
 
 def family_bundle(family):
+    if family == "imerg":
+        from src.data import rainfall_grid
+        evidence = {"schema": rainfall_grid.SCHEMA, "source_url": rainfall_grid.SOURCE_URL, "source_product": "late",
+                    "product_version": "V07C", "source_date": "2026-11-15",
+                    "source_time_utc": "2026-11-15T00:00:00Z", "source_units": "mm/day",
+                    "column": 1299, "row": 799, "mm_per_day": 190.5, "valid_half_hours": 48,
+                    "source_file_sha256": "1" * 64, "geography_sha256": rainfall_grid.TABLE_SHA256}
+        return rainfall_grid.build_bundle(evidence, now=datetime.fromisoformat(CLOCKS[family][0])).to_dict()
+    if family == "coastal":
+        from pytest import MonkeyPatch
+        from src.data import coastal_observed
+        from tests.test_coastal_observed_automatic import NOW, STATION, Transport
+        with MonkeyPatch.context() as monkey:
+            Transport().install(monkey.setattr)
+            source = coastal_observed.fetch_point(STATION[0], "2026-11-13T07:24:00Z", now=NOW)
+        return coastal_observed.build_bundle(source, now=NOW).to_dict()
+    if family == "c3s":
+        from src.data import c3s_daily_record as daily
+
+        finding = daily.Finding(first_day="2026-11-27", last_day="2026-11-30",
+                                previous_first_day="2026-11-22", previous_last_day="2026-11-23",
+                                issued_at="2026-12-03T04:19:00+00:00", retrieved_at="2026-12-03T08:00:00+00:00",
+                                response_sha256="a" * 64)
+        return daily.build_bundle(finding).to_dict()
     if family == "awc":
         from pytest import MonkeyPatch
         from src.data import awc_observed
@@ -131,10 +165,16 @@ def saved_state(family, *, runtime=None, bundle=None):
     from src.editorial import revisions
 
     bundle = family_bundle(family) if bundle is None else bundle
+    if family == "c3s":
+        from src.data import c3s_daily_record as daily
+
+        text = daily.copy_options(bundle["raw_signal_dump"]["finding"])[0] + "\n" + daily.LINK
+    else:
+        text = TEXTS[family] + (" " + bundle["raw_signal_dump"]["evidence"]["source_url"] if family in {"awc", "imerg"} else "")
     drafts = []
     for suffix in ("", "-secondary"):
         draft = dict(id=f"invented-{family}{suffix}", event_id=bundle["event_id"], type=TYPES[family],
-                     text=TEXTS[family] + (" " + bundle["raw_signal_dump"]["evidence"]["source_url"] if family == "awc" else ""),
+                     text=text,
                      status="pending", created_at=CLOCKS[family][0],
                      review_context=dict(two_bot=dict(bundle=deepcopy(bundle))))
         if family == "awc" and suffix:
@@ -154,7 +194,7 @@ HOT10_DELIVERED_CLOCK = "2026-10-28T10:00:00Z"
 HOT10_DELIVERED_TEXT = "Invented earlier Hot 10 forecast: the sampled leader ran 9.2°C above its point normal."
 
 
-def deliver_with_fake_x(state, draft, *, at):
+def deliver_with_fake_x(state, draft, *, at, reference_only=False):
     """Run the real manual sender once against invented X SDK factories; returns the recorded calls.
 
     Only the X client factories, Gist persistence, the final safety model and the
@@ -183,6 +223,8 @@ def deliver_with_fake_x(state, draft, *, at):
         return SimpleNamespace(data={"id": "invented-x-receipt-" + draft["id"]})
 
     environment = {"DRAFT_ID": draft["id"], "TWEET_TEXT": draft["text"], "PUBLISH_INTENT_ID": draft["publish_intent_id"]}
+    if reference_only:
+        environment.update(TWEET_TEXT="", THEHEAT_SENDER_TEXT_SOURCE="state")
     with mock.patch.object(twitter, "_get_client", lambda: SimpleNamespace(create_tweet=create)), \
             mock.patch.object(twitter, "_get_upload_api", lambda: SimpleNamespace(
                 media_upload=upload, create_media_metadata=lambda media_id, text, **_o: calls.append(("alt", media_id, text)))), \

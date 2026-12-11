@@ -9,11 +9,94 @@ from src.editorial.scoring.disasters import score_major_river_forecast
 from src.orchestrator.common import *
 
 
+def _run_v1_review(snapshot, bot_state: BotState, current_run: dict | None, started: float, details: dict) -> None:
+    from collections import Counter
+    from requests import RequestException
+    from src.data import nwps_observed_stage as observed
+    from src.data.source_status import SourceFetchError
+
+    holds: Counter[str] = Counter()
+    compared = []
+    lid_counts: Counter[str] = Counter()
+    quiet_lids = []
+    for reading in snapshot.readings:
+        try:
+            bundle = observed.collect_bundle(reading, snapshot, _utc_now)
+        except observed.BelowModerateStage as quiet:
+            quiet_lids.append(quiet.lid)
+            lid_counts[quiet.lid] += 1
+            continue
+        except ValueError as exc:
+            # Fixed qualification codes are emitted by the parser. Keep
+            # provider values and exception bodies out of the run report.
+            code = str(exc)
+            holds[code if code.startswith("nwps_") else "nwps_invalid_response"] += 1
+            continue
+        except (RequestException, SourceFetchError):
+            holds["nwps_observed_reference_unavailable"] += 1
+            continue
+        lid = bundle.raw_signal_dump[observed.EVIDENCE_KEY]["noaa"]["lid"]
+        compared.append((lid, bundle))
+        lid_counts[lid] += 1
+    if conflicts := sum(count for count in lid_counts.values() if count > 1):
+        holds["nwps_gauge_identity_conflict"] = conflicts
+    matched = promoted = 0
+    for lid, bundle in compared:
+        if lid_counts[lid] != 1:
+            continue
+        matched += 1
+        if state.is_duplicate(bot_state, bundle.event_id):
+            continue
+        category = bundle.raw_signal_dump[observed.EVIDENCE_KEY]["noaa"]["category"]
+        score = score_river_flood(bundle.headline_metric["value"], observed_category=category)
+        if not _should_draft(score, bundle.event_id):
+            continue
+        review = _review_context(
+            source="NOAA/NWS National Water Prediction Service", source_key="river_gauges",
+            headline=f"Observed flood stage at {bundle.where}", current_run=current_run,
+            facts=[_fact(row["label"], row["value"]) for row in bundle.current_facts],
+        )
+        if _enqueue_story_candidate(
+                bot_state, bundle=bundle, score=score, source="river_gauges", legacy_type=observed.KIND,
+                event_id=bundle.event_id, review_context=review):
+            promoted += 1
+    _record_source_run(
+        current_run, bot_state, "river_gauges", started,
+        status="degraded" if holds or snapshot.holds else "success",
+        observed=len(snapshot.readings), promoted=promoted,
+        note=f"Observed gauge review: {matched} qualified flood-stage comparisons.",
+        details={**details, "qualified_stage_comparisons": matched,
+                 "below_moderate_stage": sum(lid_counts[lid] == 1 for lid in quiet_lids),
+                 "comparison_holds": dict(holds)},
+    )
+
+
 def run_river_gauges(bot_state: BotState, current_run: dict | None) -> None:
     # 11. River flood stages (every run)
     print("[alerts] Checking river flood stages...")
     river_start = time.perf_counter()
     try:
+        if os.environ.get("THEHEAT_USGS_WATER_DATA_V1") == "1":
+            from collections import Counter
+            from src.data import nwps_observed_stage, usgs_water_data
+
+            stations = [site_id for site_id, _river, _place in river_gauges.MAJOR_STATIONS]
+            snapshot = usgs_water_data.fetch_latest_gage_heights(stations, clock=_utc_now)
+            details = {"product": usgs_water_data.PRODUCT, "stations_requested": len(stations),
+                       "qualified_gauge_readings": len(snapshot.readings),
+                       "provisional_gauge_readings": sum(row.approval_status == "Provisional" for row in snapshot.readings),
+                       "station_holds": dict(sorted(Counter(snapshot.holds.values()).items()))}
+            if nwps_observed_stage.enabled():
+                _run_v1_review(snapshot, bot_state, current_run, river_start, details)
+                return
+            comparison_hold = ("nwps_stage_reference_unverified" if snapshot.readings
+                               else "qualified_gauge_observation_unavailable")
+            _record_source_run(current_run, bot_state, "river_gauges", river_start,
+                status="degraded", observed=len(snapshot.readings),
+                note=("USGS v1 readings checked; the NOAA flood-stage comparison is held."
+                      if snapshot.readings else "USGS v1 returned no qualified gauge observations."),
+                details={**details, "comparison_hold": comparison_hold})
+            return
         river_readings = _fetch_strict(river_gauges.fetch_river_levels)
         floods = river_gauges.detect_floods(river_readings)
         source_promoted = 0
@@ -28,7 +111,6 @@ def run_river_gauges(bot_state: BotState, current_run: dict | None) -> None:
             )
             if not _should_draft(score, flood.event_id):
                 continue
-            source_promoted += 1
             if is_model_fallback:
                 review_source = "Open-Meteo Flood / GloFAS"
                 review_facts = [
@@ -59,7 +141,7 @@ def run_river_gauges(bot_state: BotState, current_run: dict | None) -> None:
             )
             from src.two_bot.intern import build_river_flood_bundle
             rf_bundle = build_river_flood_bundle(flood)
-            _enqueue_story_candidate(
+            admitted = _enqueue_story_candidate(
                 bot_state,
                 bundle=rf_bundle,
                 score=score,
@@ -68,6 +150,7 @@ def run_river_gauges(bot_state: BotState, current_run: dict | None) -> None:
                 event_id=flood.event_id,
                 review_context=review_context,
             )
+            source_promoted += int(admitted)
         served = degraded_via(river_readings)
         _record_source_run(
             current_run, bot_state, "river_gauges", river_start,

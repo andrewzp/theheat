@@ -83,7 +83,8 @@ export function OperatorClaimReferences({ draft, text = draft?.text ?? "", items
       h("p", null, `Saved source label: ${view.source_label || "Unknown"}`),
       h("p", null, `Saved source type: ${view.source_type || "Unknown"}`), h("p", null, `Saved source time: ${view.when || "Unknown"}`),
       h("p", null, `Saved place: ${view.where || "Unknown"}`), h("p", null, `Source scope: ${view.scope || "Unknown"}`),
-      h("p", null, `Issue time: ${view.issued_at || "Unknown"}`), h("p", null, `Valid time: ${view.valid_start || "Unknown"} to ${view.valid_end || "Unknown"}`),
+      h("p", null, `Issue time: ${view.issued_at || "Unknown"}`),
+      h("p", null, `Valid time: ${view.valid_start || "Unknown"}${view.valid_start && view.valid_start === view.valid_end ? "" : ` to ${view.valid_end || "Unknown"}`}`),
       h("p", { className: "text-muted" }, "A retained source fact is not an external official citation.")))
 }
 

@@ -42,7 +42,6 @@ def pending(monkeypatch):
         approval_binding={"fixture": "obsolete"},
         approval_mode="auto",
         auto_approve_at=NOW.isoformat(),
-        publish_intent_id="invented-unsent-intent",
         raw_model_output={"fixture": "retained"},
         review_binding={"fixture": "retained"},
     )
@@ -60,7 +59,7 @@ def test_expiry_preserves_content_and_history_but_revokes_decision(pending):
     before = deepcopy(draft)
     assert sweep(state) == 1
     expected = deepcopy(before)
-    for key in ("approval_binding", "auto_approve_at", "publish_intent_id"):
+    for key in ("approval_binding", "auto_approve_at"):
         expected.pop(key)
     expected.update(
         approval_mode="manual",
@@ -140,6 +139,10 @@ def test_unqualified_or_nonpending_items_are_untouched(pending, change):
         "ledger_conflict",
         "ledger_by_draft",
         "malformed_ledger",
+        "possibly_dispatched",
+        "requested",
+        "approved_clock",
+        "posted_marker",
     ],
 )
 def test_any_send_evidence_stays_for_existing_resolution(pending, witness):
@@ -152,6 +155,14 @@ def test_any_send_evidence_stays_for_existing_resolution(pending, witness):
         draft["last_publish_attempt_at"] = NOW.isoformat()
     elif witness == "malformed_ledger":
         state["publish_ledger"] = []
+    elif witness == "possibly_dispatched":
+        draft["publish_intent_id"] = "invented-possible-intent"
+    elif witness == "requested":
+        draft["publish_requested_at"] = NOW.isoformat()
+    elif witness == "approved_clock":
+        draft["approved_at"] = NOW.isoformat()
+    elif witness == "posted_marker":
+        state["posted_events"] = [draft["event_id"]]
     else:
         row = {
             "ledger_null": None,

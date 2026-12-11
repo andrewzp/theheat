@@ -30,6 +30,7 @@ SCHEMA = "awc-observed-airport-pair-v1"
 ENABLE_FLAG = "THEHEAT_AWC_OBSERVED_CONTRAST"
 AUTO_DELAY_MINUTES = 1
 MAX_AGE = timedelta(hours=2)
+SOURCE_WINDOW_SHORT = "awc_source_insufficient_window"
 MIN_DIFFERENCE_C = 60
 BASE = "https://aviationweather.gov"
 METARS_URL = BASE + "/data/cache/metars.cache.csv.gz"
@@ -497,7 +498,7 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
         clock = _clock(now)
         evidence = validate_bundle(value, now=clock)
         if clock + minimum_delay - _time(evidence["points"][0]["valid_time"]) > MAX_AGE:
-            return "awc_source_insufficient_window"
+            return SOURCE_WINDOW_SHORT
         if live and _history(evidence["points"], now=now) != evidence["points"]:
             return "awc_source_changed"
         after = _clock(now)
@@ -508,6 +509,15 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
         return str(exc)
     except Exception:  # noqa: BLE001 — missing/unavailable source is never a pass
         return "awc_current_source_unexpected"
+
+
+def automatic_write_window_hold(bundle, *, now=None):
+    """The earliest configured automatic review must fit the airport pair's window."""
+    from src.editorial.scheduling import automatic_review_time
+
+    clock = _clock(now)
+    due = automatic_review_time(clock + timedelta(minutes=AUTO_DELAY_MINUTES))
+    return current_bundle_hold(bundle, now=clock, minimum_delay=due - clock)
 
 
 def bundle_failures(bundle):

@@ -4,6 +4,7 @@ All weather bytes and SDK replies are invented; real source/audit/review/arming
 code runs. No model quality, actual NOAA availability or X outcome is asserted.
 """
 from copy import deepcopy
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import socket
 from types import SimpleNamespace
@@ -192,6 +193,133 @@ def test_calendar_preflight_preserves_enough_freshness_for_the_review_delay(monk
     with freeze_time("2026-09-09T11:30:00Z"):
         assert triage_queue._automatic_source_hold(candidate(bundle, kind)) == "ghcn_calendar_review_window_stale"
     assert not models.stages()
+
+
+@pytest.mark.parametrize(("constraint", "reason"), [
+    ("spacing", "ghcn_calendar_spacing_exceeds_source_window"),
+    ("capacity", "ghcn_calendar_daily_cap_exceeds_source_window"),
+])
+def test_calendar_automatic_drain_does_not_buy_a_record_that_cannot_send(monkeypatch, record, constraint, reason):
+    bundle, kind = record
+    models = _models(monkeypatch, copy=copy_for(kind))
+    state = deepcopy(DEFAULT_STATE)
+    if constraint == "spacing":
+        state["publish_ledger"] = {"invented-recent-send": {
+            "phase": "confirmed", "tweet_id": "99", "confirmed_at": NOW.isoformat(),
+        }}
+        monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "121")
+    else:
+        state["publish_ledger"] = {f"invented-send-{i}": {
+            "phase": "confirmed", "tweet_id": str(i), "confirmed_at": (NOW - timedelta(hours=i)).isoformat(),
+        } for i in range(1, 7)}
+    run = {"id": "invented-calendar-window", "mode": "alerts", "sources": []}
+    budget = CandidateBudget("invented-calendar-window", 1)
+    with freeze_time(NOW):
+        raw = bundle.raw_signal_dump
+        scorer = score_record_event if kind == "record" else score_record_low_event
+        score = scorer(raw["new_temp_c"], raw["old_record_c"], raw["old_record_year"])
+        assert triage_queue._enqueue_story_candidate(state, bundle=bundle, score=score,
+            source="open_meteo_extreme_signals", legacy_type=kind, event_id=bundle.event_id,
+            review_context={}, city="Calendar Fixture", tweet_date="2026-09-08")
+        assert triage_queue._drain_and_write_triage_queue(state, run, candidate_budget=budget) == 0
+    assert not models.stages() and budget.attempts == 0 and not state["drafts"]
+    trace = next(s for s in run["sources"] if s["source"] == "automatic_selection")
+    assert trace["details"]["source_holds"] == {reason: 1}
+
+
+@pytest.mark.parametrize("boundary", ["before_rank", "after_rank_clock", "after_rank_spacing", "rerun", "refill"])
+def test_calendar_timing_hold_leaves_one_attempt_for_a_viable_peer(monkeypatch, record, boundary):
+    from src.data.co2 import CO2Milestone
+    from src.orchestrator import triage
+    from src.two_bot.intern import build_co2_milestone_bundle
+
+    bundle, kind = record
+    copy = "Mauna Loa's CO₂ reading reached 450.4 ppm, crossing 450 ppm."
+    models = _models(monkeypatch, copy=copy)
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.delenv("THEHEAT_AUTOMATIC_SELECTION_ONLY")
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "121")
+    for key, value in {
+        "THEHEAT_POST_COLLECTION_SENDER": "1", "GITHUB_REPOSITORY": "andrewzp/theheat",
+        "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
+        "GITHUB_RUN_ATTEMPT": "2" if boundary == "rerun" else "1", "GITHUB_RUN_ID": "123",
+        "THEHEAT_REFILL_ENABLED": "1" if boundary == "refill" else "0",
+    }.items():
+        monkeypatch.setenv(key, value)
+    state = deepcopy(DEFAULT_STATE)
+    receipt = {"invented-recent-send": {
+        "phase": "confirmed", "tweet_id": "99", "confirmed_at": NOW.isoformat(),
+    }}
+    if boundary == "before_rank":
+        state["publish_ledger"] = deepcopy(receipt)
+    peer = build_co2_milestone_bundle(CO2Milestone(450, 450.4, "2026-09-09", "invented-co2-450"))
+    peer.current_facts.append({"label": "source_url", "value": "https://example.test/invented-co2"})
+    run = {"id": "invented-calendar-alternate", "mode": "alerts", "sources": []}
+    budget = CandidateBudget("invented-calendar-alternate", 1)
+    rankings = []
+    with freeze_time(NOW) as clock:
+        raw = bundle.raw_signal_dump
+        scorer = score_record_event if kind == "record" else score_record_low_event
+        score = scorer(raw["new_temp_c"], raw["old_record_c"], raw["old_record_year"])
+        assert triage_queue._enqueue_story_candidate(state, bundle=bundle, score=replace(score, total=99),
+            source="open_meteo_extreme_signals", legacy_type=kind, event_id=bundle.event_id,
+            review_context={}, city="Calendar Fixture", tweet_date="2026-09-08")
+        assert triage_queue._enqueue_story_candidate(state, bundle=peer,
+            score=replace(score, category="co2_milestone", total=80), source="co2",
+            legacy_type="co2_milestone", event_id=peer.event_id, review_context={})
+
+        if boundary != "before_rank":
+            select = triage.select_survivors
+
+            def rank_then_hold(state, queue, **options):
+                selected = select(state, queue, **options)
+                rankings.append([row.event_id for row in selected])
+                if len(rankings) == 1:
+                    assert selected[0].event_id == bundle.event_id
+                    if boundary == "after_rank_spacing":
+                        state["publish_ledger"].update(receipt)
+                    else:
+                        clock.move_to(NOW + timedelta(minutes=90))
+                return selected
+
+            monkeypatch.setattr(triage, "select_survivors", rank_then_hold)
+
+        count = triage_queue._drain_and_write_triage_queue(state, run, candidate_budget=budget)
+
+    reason = ("ghcn_calendar_spacing_exceeds_source_window" if boundary in ("before_rank", "after_rank_spacing")
+              else "ghcn_calendar_review_window_stale")
+    assert any(row.get("event_id") == bundle.event_id and row["stage"] == "ghcn_source"
+               and row["reasons"] == [f"pre-writer: {reason}"] for row in state["suppressions"])
+    assert not budget.seen(f"event:{bundle.event_id}")
+    if boundary == "rerun":
+        assert count == budget.attempts == 0 and not models.stages() and not state["drafts"]
+        assert rankings == [[bundle.event_id]]
+        return
+
+    assert count == 1 and budget.attempts == 1
+    [draft] = state["drafts"]
+    assert draft["event_id"] == peer.event_id and draft["status"] == "pending"
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"]
+    if boundary in ("after_rank_clock", "after_rank_spacing"):
+        assert rankings == [[bundle.event_id], [peer.event_id]]
+
+
+def test_calendar_window_includes_spacing_and_cap_reset_at_the_deadline(monkeypatch, record):
+    bundle, kind = record
+    _models(monkeypatch, copy=copy_for(kind))
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    state = deepcopy(DEFAULT_STATE)
+    state["publish_ledger"] = {"invented-recent-send": {
+        "phase": "confirmed", "tweet_id": "99", "confirmed_at": NOW.isoformat(),
+    }}
+    with freeze_time(NOW):
+        assert triage_queue._automatic_source_hold(candidate(bundle, kind), bot_state=state) is None
+        state["daily_tweet_count"] = {NOW.date().isoformat(): 6}
+        # The existing 48h setting would put the boundary at the next UTC
+        # midnight, when this day's confirmed cap no longer blocks the draft.
+        monkeypatch.setenv("THEHEAT_AUTOSHIP_MAX_AGE_H", "48")
+        assert triage_queue._automatic_source_hold(candidate(bundle, kind), bot_state=state) is None
 
 
 @pytest.mark.parametrize("timing", ["late", "deferred"])

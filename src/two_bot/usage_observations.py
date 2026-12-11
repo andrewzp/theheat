@@ -43,6 +43,7 @@ ATTRIBUTION_OPERATIONS = ("alerts", "leaderboard", "publish", "manual_generation
                           "threshold_refresh")
 ATTRIBUTION_PATHS = ("ordinary", "manual", "batch", "maintenance")
 _ATTEMPT_ID = re.compile(r"^[a-f0-9]{16}$")
+_PUBLICATION_SHA256 = re.compile(r"[a-f0-9]{64}")
 
 
 def canonical(value) -> str:
@@ -73,7 +74,17 @@ def _timestamp(value) -> bool:
 
 def valid_attribution(raw) -> bool:
     """Exact shape: joined statuses carry their codes, absent ones carry only nulls."""
-    if not isinstance(raw, dict) or len(raw) != len(ATTRIBUTION_KEYS) or set(raw) != set(ATTRIBUTION_KEYS):
+    if not isinstance(raw, dict):
+        return False
+    keys = set(ATTRIBUTION_KEYS)
+    if "publication_sha256" in raw:
+        keys.add("publication_sha256")
+        digest = raw["publication_sha256"]
+        if (raw.get("status") != "joined_operation" or raw.get("operation") != "publish"
+                or raw.get("path") not in ("ordinary", "manual")
+                or not isinstance(digest, str) or not _PUBLICATION_SHA256.fullmatch(digest)):
+            return False
+    if set(raw) != keys:
         return False
     if type(raw["schema_version"]) not in (int, float) or raw["schema_version"] != 1:
         return False
@@ -103,6 +114,8 @@ def valid_record(raw) -> bool:
     if len(raw) != len(keys) or set(raw) != keys:
         return False
     if attributed and not valid_attribution(raw["attribution"]):
+        return False
+    if attributed and "publication_sha256" in raw["attribution"] and raw["stage"] != "safety":
         return False
     if type(raw["schema_version"]) not in (int, float) or raw["schema_version"] != 1:
         return False
@@ -249,7 +262,8 @@ def observe_response(stage, response, model, provider, *, attribution: dict | No
     }
     raw["invalid_fields"] = sorted(errors)
     if attribution is not None:
-        raw["attribution"] = (dict(attribution) if valid_attribution(attribution) else
+        raw["attribution"] = (dict(attribution) if valid_attribution(attribution)
+                              and ("publication_sha256" not in attribution or raw["stage"] == "safety") else
                               {"schema_version": 1, "status": "unjoined", "operation": None, "path": None,
                                "attempt": None, "event_id": None})
     if not valid_record(raw):

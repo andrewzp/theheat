@@ -3,7 +3,7 @@ export const NINO12_SIGNAL = "nino12_monthly_sst_record"
 export const NINO12 = "gist_nino12_monthly_record_v1"
 export const NINO12_TEMPLATE = "nino12_monthly_comparator"
 export const NINO12_PRODUCT = "noaa_cpc_oisst_v2_1_monthly_nino12"
-const PREFIX = "noaa-cpc-nino12-monthly-oisst:"
+export const NINO12_EVENT_PREFIX = "noaa-cpc-nino12-monthly-oisst:"
 const monthLabel = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" })
 export const NINO12_FAMILY = Object.freeze({
   template: NINO12_TEMPLATE, templateVersion: "nino12-monthly-bars-1",
@@ -18,7 +18,7 @@ export const NINO12_FAMILY = Object.freeze({
 export function claimsNOAARecord(draft) {
   const bundle = draft?.review_context?.two_bot?.bundle
   return draft?.type === NINO12_SIGNAL || bundle?.signal_kind === NINO12_SIGNAL
-    || (typeof draft?.event_id === "string" && draft.event_id.startsWith(PREFIX))
+    || (typeof draft?.event_id === "string" && draft.event_id.startsWith(NINO12_EVENT_PREFIX))
     || bundle?.raw_signal_dump?.evidence?.source_product === NINO12_PRODUCT
 }
 
@@ -34,7 +34,7 @@ export function noaaCaptionMatches(draft, bundle = draft?.review_context?.two_bo
   const source = bundle?.raw_signal_dump?.evidence, month = bundle?.when?.slice?.(0, 7)
   const c = bundle?.headline_metric?.value
   if (draft?.type !== NINO12_SIGNAL || bundle?.signal_kind !== NINO12_SIGNAL
-      || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month ?? "") || draft.event_id !== PREFIX + month
+      || !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(month ?? "") || draft.event_id !== NINO12_EVENT_PREFIX + month
       || bundle.event_id !== draft.event_id || source?.source_product !== NINO12_PRODUCT
       || source.report_sha256 !== null || source.climatology_period !== "1991–2020"
       || !Number.isFinite(c) || c <= 0 || c > 15 || Number(c.toFixed(2)) !== c) return false

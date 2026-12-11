@@ -21,6 +21,13 @@ _AWC_CREDIT = " (NOAA METAR observations)"
 _AWC_TERMINAL_CREDIT = re.compile(re.escape(_AWC_CREDIT) + r"(?P<punctuation>[.!?]?)\Z")
 
 
+_REPORT_LINK_KINDS = {"monthly_climate_report", "coastal_observed_report", "observed_metar_contrast",
+                      "observed_metar_gust", "satellite_precipitation_report", "observed_river_stage",
+                      "nws_lox_daily_rainfall_record", "c3s_daily_archive_record", "hko_autumn_temperature_record",
+                      "hko_daily_minimum_record", "hko_daily_warm_low", "hko_observed_december_thunder",
+                      "fews_observed_seasonal_rainfall_record"}
+
+
 def _without_duplicate_airport_credit(text: str, bundle: StoryBundle) -> str:
     """Remove one optional duplicate credit; never a measurement qualifier.
 
@@ -52,7 +59,7 @@ def _source_url(bundle: StoryBundle) -> str | None:
     facts = bundle.current_facts
     if not isinstance(facts, list):
         return None
-    label = "public_source_url" if bundle.signal_kind in {"monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "observed_metar_gust", "satellite_precipitation_report"} else "public_advisory_url"
+    label = "public_source_url" if bundle.signal_kind in _REPORT_LINK_KINDS else "public_advisory_url"
     values = [f.get("value") for f in facts
               if isinstance(f, dict) and f.get("label") == label]
     if not values:
@@ -90,7 +97,11 @@ def _source_url(bundle: StoryBundle) -> str | None:
 
 def source_citation(bundle: StoryBundle) -> str | None:
     """The exact validated citation this formatter can attach; no claim authority."""
-    if bundle.signal_kind not in (CYCLONE_LINK_KINDS | {"monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "observed_metar_gust", "satellite_precipitation_report"}):
+    if bundle.signal_kind == "nws_lox_daily_rainfall_record":
+        from src.data.nws_daily_climate import source_citation as daily_citation
+
+        return daily_citation(bundle)
+    if bundle.signal_kind not in (CYCLONE_LINK_KINDS | _REPORT_LINK_KINDS):
         return None
     return _source_url(bundle)
 
@@ -104,7 +115,7 @@ def format_source_link(tweet_text: str, bundle: StoryBundle) -> str:
     An uncertain abbreviation stays intact. If replacement cannot fit, preserve
     the original text, including its whitespace. The caller checks this final text.
     """
-    if bundle.signal_kind not in (CYCLONE_LINK_KINDS | {"monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "observed_metar_gust", "satellite_precipitation_report"}) or not tweet_text.strip():
+    if bundle.signal_kind not in (CYCLONE_LINK_KINDS | _REPORT_LINK_KINDS) or not tweet_text.strip():
         return tweet_text
     url = source_citation(bundle)
     if url is None or url in tweet_text.split():

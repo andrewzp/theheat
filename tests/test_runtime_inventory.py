@@ -194,7 +194,7 @@ def test_cli_captures_inventory_before_dispatch_and_preserves_it_in_history(monk
         return True
 
     monkeypatch.setattr(cli.sys, "argv", ["theheat", "alerts"])
-    monkeypatch.setattr(cli.state, "read_state", lambda: bot_state)
+    monkeypatch.setattr(cli.state, "read_state", lambda *, gist_writer: bot_state)
     monkeypatch.setattr(cli.state, "write_state", save)
     monkeypatch.setattr(cli.runtime_inventory, "collect_runtime_inventory", collect)
     monkeypatch.setattr(cli.credentials, "collect_credential_expiry", lambda: {})

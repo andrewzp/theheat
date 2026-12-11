@@ -21,7 +21,7 @@ from src.two_bot.google_output import CHECK_OUTPUT_TOKENS
 from src.two_bot.scientific_claims import scientific_claim_failures
 from src.two_bot.strict_contract import CLAIM_KINDS, bundle_schema_issues, material_span_failures, review_snapshot
 from src.two_bot.types import ExtractedClaim, FactCheckResult, StoryBundle
-from src.two_bot.json_utils import json_default as _json_default, loads_model_json, model_response_diagnostic, ModelJSONIntegrityError, ModelOutputContractError
+from src.two_bot.json_utils import json_default as _json_default, loads_model_json, model_bundle_view, model_response_diagnostic, ModelJSONIntegrityError, ModelOutputContractError
 
 FACT_CHECKER_MODEL = os.environ.get("THEHEAT_FACT_CHECK_MODEL", CHEAP_MODEL)
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
@@ -146,10 +146,14 @@ def prepare_request(
         raise ValueError("invalid_fact_check_verification_date")
     user_prompt = FACT_CHECK_USER_PROMPT_TEMPLATE.format(
         tweet=tweet,
-        bundle_json=json.dumps(bundle.to_dict(), sort_keys=True, default=_json_default, allow_nan=False),
+        bundle_json=json.dumps(model_bundle_view(bundle), sort_keys=True, default=_json_default, allow_nan=False),
     )
     if bundle.signal_kind == "coastal_observed_report":
+        from src.editorial.coastal_copy import copy_location
+
         user_prompt += f"\n{COASTAL_CHECK_GUIDANCE}"
+        if location := copy_location(bundle.where):
+            user_prompt += f"Check that the copy clearly identifies the gauge location as {location}.\n"
     return dict(
         model=FACT_CHECKER_MODEL,
         contents=(
@@ -270,6 +274,44 @@ def local_rejection(
 
             if is_nino12(bundle) and expected_copy(bundle) != tweet:
                 failures.append(COPY_HOLD)
+            if bundle.signal_kind == "nws_lox_daily_rainfall_record":
+                from src.data.nws_daily_climate import copy_hold
+
+                if daily_hold := copy_hold(tweet, bundle):
+                    failures.append(daily_hold)
+            if bundle.signal_kind == "c3s_daily_archive_record":
+                from src.data import c3s_daily_record
+
+                try:
+                    if c3s_hold := c3s_daily_record.copy_hold(tweet, bundle, now=datetime.now(UTC)):
+                        failures.append(c3s_hold)
+                except c3s_daily_record.ReportHeld as exc:
+                    failures.append(str(exc))
+            if bundle.signal_kind == "hko_autumn_temperature_record":
+                from src.commands.hko_autumn_generation import copy_hold as hko_copy_hold
+
+                if hko_hold := hko_copy_hold(tweet, bundle):
+                    failures.append(hko_hold)
+            if bundle.signal_kind == "hko_daily_minimum_record":
+                from src.commands.hko_daily_generation import copy_hold as hko_daily_copy_hold
+
+                if hko_daily_hold := hko_daily_copy_hold(tweet, bundle):
+                    failures.append(hko_daily_hold)
+            if bundle.signal_kind == "hko_daily_warm_low":
+                from src.commands.hko_comparison_generation import copy_hold as hko_comparison_copy_hold
+
+                if comparison_hold := hko_comparison_copy_hold(tweet, bundle):
+                    failures.append(comparison_hold)
+            if bundle.signal_kind == "hko_observed_december_thunder":
+                from src.commands.hko_thunder_generation import copy_hold as thunder_copy_hold
+
+                if thunder_hold := thunder_copy_hold(tweet, bundle):
+                    failures.append(thunder_hold)
+            if bundle.signal_kind == "fews_observed_seasonal_rainfall_record":
+                from src.commands.fews_seasonal_generation import copy_hold as fews_copy_hold
+
+                if fews_hold := fews_copy_hold(tweet, bundle):
+                    failures.append(fews_hold)
             from src.data.rainfall_supply import rainfall_claim_failures
             from src.two_bot.intern.nwps_forecast import forecast_text_hold, is_nwps_forecast
             failures.extend(rainfall_claim_failures(tweet, bundle))

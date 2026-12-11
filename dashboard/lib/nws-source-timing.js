@@ -28,14 +28,10 @@ function instant(value) {
 }
 
 export function nwsSourceTiming(draft, now = Date.now()) {
-  const bundle = draft?.review_context?.two_bot?.bundle
-  const raw = bundle?.raw_signal_dump, saved = raw?.source_evidence
-  const nwsId = value => typeof value === "string" && value.startsWith("nws_")
-  const isNws = draft?.type === "severe_weather" || nwsId(draft?.event_id) || nwsId(bundle?.event_id)
-    || bundle?.signal_kind === "severe_weather" || saved?.source_url === "https://api.weather.gov/alerts/active"
-  if (!isNws) return { status: "not_applicable", blocked: false }
   const display = nwsWarningForDisplay(draft)
+  if (display.status === "unsupported") return { status: "not_applicable", blocked: false }
   if (display.status !== "present") return needsSource("Source update needed: the saved NWS warning is missing or unreadable. Review and approval are held.")
+  const saved = draft.review_context.two_bot.bundle.raw_signal_dump.source_evidence
   try {
     if (!Number.isSafeInteger(now)) throw new Error("Invalid clock")
     const props = saved.feature.properties

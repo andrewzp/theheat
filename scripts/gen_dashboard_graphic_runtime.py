@@ -53,6 +53,8 @@ SOURCES = (
     'src/editorial/approval.py',
     'src/editorial/observed_scope.py',
     'src/data/coastal_observed.py',
+    'src/editorial/coastal_copy.py',
+    'src/editorial/sample_date.py',
     'src/data/awc_observed.py',
     'src/data/awc_gust.py',
     'src/data/rainfall_observed.py',
@@ -61,6 +63,8 @@ SOURCES = (
     'src/data/water_levels.py',
     'src/data/c3s_monthly.py',
     'src/data/nino12_monthly_contract.py',
+    'src/data/c3s_daily_record.py',
+    'src/media/c3s_daily_graphic_adapter.py',
     'src/editorial/candidates.py',
     'src/editorial/hot10_contract.py',
     'src/editorial/marine_evidence.py',
@@ -68,20 +72,6 @@ SOURCES = (
     'src/editorial/policy.py',
     'src/editorial/revisions.py',
     'src/editorial/operator_claim_references.py',
-    'src/editorial/scoring/__init__.py',
-    'src/editorial/scoring/_shared.py',
-    'src/editorial/scoring/air_quality.py',
-    'src/editorial/scoring/atmospheric.py',
-    'src/editorial/scoring/disasters.py',
-    'src/editorial/scoring/drought.py',
-    'src/editorial/scoring/fire.py',
-    'src/editorial/scoring/hot10.py',
-    'src/editorial/scoring/marine.py',
-    'src/editorial/scoring/precipitation.py',
-    'src/editorial/scoring/synthesis.py',
-    'src/editorial/scoring/temperature.py',
-    'src/editorial/scoring/wetbulb.py',
-    'src/editorial/thresholds.py',
     'src/media/__init__.py',
     'src/media/air_quality_graphic_adapter.py',
     'src/media/evidence_graphic.py',
@@ -103,6 +93,8 @@ SOURCES = (
     'src/media/gist_media.py',
     'src/media/gist_hazard_media.py',
     'src/media/awc_graphic_adapter.py',
+    'src/media/coastal_graphic_adapter.py',
+    'src/media/imerg_graphic_adapter.py',
     'src/media/hot10_graphic_adapter.py',
     'src/media/canonical_png.py',
     'src/media/crw_graphic_adapter.py',
@@ -125,8 +117,9 @@ SOURCES = (
     'src/two_bot/strict_contract.py',
     'src/two_bot/types.py',
 )
+DELIVERED_RENDERER_PROFILES = "src/dashboard_preview/delivered-renderer-profiles.json"
 RESOURCES = (
-    ("src/dashboard_preview/delivered-renderer-profiles.json", "dashboard/lib/delivered-renderer-profiles.json"),
+    (DELIVERED_RENDERER_PROFILES, "dashboard/lib/delivered-renderer-profiles.json"),
     ("src/data/registry/cities.csv", "data/cities.csv"),
     ("src/data/registry/place_registry.json", "data/place_registry.json"),
     ("src/data/registry/country_codes.json", "data/country_codes.json"),
@@ -176,6 +169,12 @@ def generate(root=ROOT):
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16
             archive.writestr(entry, data)
+        # Inspection can reuse an older receipt only when its comparison starts
+        # from the actual packaged renderer, not stale current dependency pins.
+        current_pins = json.loads(archive.read(DELIVERED_RENDERER_PROFILES))["current"]
+        for path, expected in current_pins.items():
+            if path not in files or files[path] != expected:
+                raise ValueError(f"Stale delivered renderer pin: {path}")
     packaged = output.getvalue()
     if len(packaged) > MAX_RUNTIME_BYTES:
         raise ValueError("Graphic runtime exceeds the sealed archive byte bound")

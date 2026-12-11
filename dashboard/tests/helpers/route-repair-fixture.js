@@ -19,7 +19,10 @@ export const ADMISSION_KIDS = { THEHEAT_COMMAND_SEAL_KID: "k-test", THEHEAT_ROUT
 export const sha = text => createHash("sha256").update(text, "utf8").digest("hex")
 export const auth = { authorization: `Basic ${Buffer.from("reviewer:invented-pass").toString("base64")}` }
 export const identity = draft => ({ ...draftIdentity(draft), decision_revision: draft.decision_revision ?? 0 })
-export const entry = (raw, extra = {}) => ({ raw, admission: { command_id: JSON.parse(raw).command_id, digest: sha(raw) }, source: "test", ...extra })
+export const entry = (raw, extra = {}) => {
+  const { command_id, action } = JSON.parse(raw)
+  return { raw, admission: { command_id, action, digest: sha(raw) }, source: "test", ...extra }
+}
 
 export function seed(count = 2, mutate = () => {}) {
   // These fixtures exercise current commands. Keep creation and runtime clocks

@@ -295,7 +295,7 @@ class PreviewHandler(BaseHTTPRequestHandler):
                 self.reply(200, self.server.authority.coverage_projection(now=datetime.now(UTC)))
                 return
             if self.command == "GET" and self.path == "/reports":
-                self.reply(200, self.server.authority.report_projection(now=datetime.now(UTC)))
+                self.reply(200, self.server.authority.report_projection())
                 return
             if self.command == "GET" and self.path == "/generation":
                 self.reply(200, self.server.authority.generation_projection(now=datetime.now(UTC)))

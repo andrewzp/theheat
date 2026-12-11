@@ -102,6 +102,14 @@ def _document(value):
         refuse(isinstance(value[key], str) and re.fullmatch(r"[a-f0-9]{64}", value[key]), "invalid_admission_identity")
     utc_datetime(value["captured_at"])
     _save(value["save"], value["bundle"])
+    from src.commands.hko_comparison_generation import REFERENCE_KEY, comparison_family
+    from src.commands import hko_thunder_generation as thunder
+
+    refuse(not thunder.names_reviewed_report(value["bundle"])
+           and thunder.REFERENCE_KEY not in (value["save"]["review_context"] or {}),
+           "hko_thunder_sync_enrollment_required")
+    refuse(not comparison_family(value["bundle"]) and REFERENCE_KEY not in (value["save"]["review_context"] or {}),
+           "hko_comparison_sync_enrollment_required")
     raw = p._canonical(value)
     refuse(len(raw) <= MAX_INPUT_BYTES, "admission_input_bound")
     return raw
@@ -276,11 +284,20 @@ def prepare(authority, c, state, version, command, actor, *, now, policy, editor
     _current(value, version, state, editorial_policy, now)
     owner = owner_for(prior[0] if prior else command, c=c)
     sync = value.get("origin_kind") == "synchronous_writer_v1"
+    from src.commands import postgres_sourced_generation as generation
+    report_expiry = generation.retained_report_expiry(kind=value["bundle"].get("signal_kind")) if sync else None
     if sync:
         from src.commands import postgres_synchronous_generation as synchronous, postgres_revision_checks as revisions
         synchronous.current_candidate(authority, c, value, state, editorial_policy, now, resolve_principal, resolved=resolved)
-        fence = revisions.acquire(c, prior[1]["check_set_id"], owner, 300, now=utc_text(now), environment=authority.environment,
-            origin_kind="synchronous_writer_v1")["lease"]["fence"] if prior else None
+        if report_expiry and clock_now is not None:
+            fresh = clock_now()
+            refuse(now <= fresh < utc_datetime(command.expires_at),
+                   report_expiry)
+            _current(value, version, state, editorial_policy, fresh)
+            now = fresh
+        lease = revisions.acquire(c, prior[1]["check_set_id"], owner, 300, now=utc_text(now), environment=authority.environment,
+            origin_kind="synchronous_writer_v1")["lease"] if prior else None
+        fence = lease["fence"] if lease is not None else None
     elif important:
         fence = group.shared_lease(c, value, owner, now=now, environment=authority.environment, acquire=True)["fence"]
     else:
@@ -346,9 +363,14 @@ def prepare(authority, c, state, version, command, actor, *, now, policy, editor
     _record_verified_checks_review(plan.draft, policy=editorial_policy, at=utc_text(now))
     from src.commands.postgres_revision_checks import retain_source
     retain_source(c, plan.draft, command, refs, value, environment=authority.environment)
+    window = None
+    if report_expiry:
+        assert lease is not None
+        window = (min(utc_datetime(command.expires_at), utc_datetime(packet["useful_until"]),
+                      utc_datetime(lease["expires_at"])), packet["check_date"])
     return Transition(Reduction(plan.state, plan.changed_ids, (_identity(plan.draft),)), dict(common, outcome="candidate_admitted",
         check_set_id=refs["check_set_id"], completion_sha256=proof["completion_sha256"], draft_id=draft_id,
-        suppressions=list(plan.suppressions)))
+        suppressions=list(plan.suppressions)), final_window=window)
 
 
 def _source_summary(value):

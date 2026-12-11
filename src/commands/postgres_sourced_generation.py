@@ -27,6 +27,7 @@ JOB = "sourced-generation-job-v1"
 CAPTURE = "sourced-generation-capture-v1"
 RESOLUTION = "sourced-generation-resolution-v1"
 MAX_INPUT = 131072
+REVISION_INPUT_LOOKUP_LIMIT = 64
 FIELDS = {"schema_version", "source_key", "source_revision", "captured_at", "useful_until", "urgent", "bundle", "save"}
 RESERVATION_FIELDS = {"schema_version", "basis", "provider", "role", "model", "policy_sha256",
     "brief_ids", "reserve_micro_usd", "valid_from", "valid_until"}
@@ -93,9 +94,30 @@ def document(value):
     refuse(len(p._canonical(value)) <= MAX_INPUT, "generation_input_bound")
     for k in ("source_key", "source_revision"):
         refuse(isinstance(value[k], str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}", value[k]), "generation_source_invalid")
-    refuse(value["schema_version"] == 2 and value["source_key"] == "ghcn" or value["schema_version"] == 1 and value["source_key"] != "__init__" and
-        (Path(__file__).resolve().parents[1]/"orchestrator"/"sources"/(value["source_key"]+".py")).is_file(),
-        "generation_source_unknown")
+    from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
+    from src.commands import hko_comparison_generation as comparison
+    from src.commands import hko_daily_generation as warm_low
+    from src.commands import hko_thunder_generation as thunder
+    from src.commands.nws_rainfall_generation import KIND as NWS_KIND, SOURCE_KEY as NWS_KEY, validate_reference
+    nws = value["source_key"] == NWS_KEY
+    observatory = value["source_key"] == hko.SOURCE_KEY
+    daily_minimum = value["source_key"] == warm_low.SOURCE_KEY
+    daily_comparison = value["source_key"] == comparison.SOURCE_KEY
+    seasonal = value["source_key"] == fews.SOURCE_KEY
+    bundle = value["bundle"]
+    retained_kinds = {NWS_KEY: NWS_KIND, hko.SOURCE_KEY: hko.KIND, fews.SOURCE_KEY: fews.KIND,
+                      warm_low.SOURCE_KEY: warm_low.KIND, comparison.SOURCE_KEY: comparison.KIND,
+                      thunder.SOURCE_KEY: thunder.KIND}
+    retained_kind = retained_kinds.get(value["source_key"])
+    if retained_kind is not None or isinstance(bundle, dict) and bundle.get("signal_kind") in retained_kinds.values():
+        refuse(retained_kind is not None and value["schema_version"] == 1 and value["urgent"] is True
+               and isinstance(bundle, dict) and bundle.get("signal_kind") == retained_kind, "generation_source_unknown")
+    else:
+        refuse(value["schema_version"] == 2 and value["source_key"] == "ghcn"
+            or value["schema_version"] == 1 and value["source_key"] != "__init__" and
+            (Path(__file__).resolve().parents[1]/"orchestrator"/"sources"/(value["source_key"]+".py")).is_file(),
+            "generation_source_unknown")
+        refuse(not isinstance(bundle, dict) or not comparison.comparison_family(bundle), "generation_source_unknown")
     refuse(type(value["urgent"]) is bool, "generation_input_invalid")
     refuse(utc_datetime(value["captured_at"]) < utc_datetime(value["useful_until"]), "generation_window_invalid")
     if value["schema_version"] == 2:
@@ -106,6 +128,38 @@ def document(value):
         refuse(not has_ghcn_reference(value["bundle"]), "generation_input_invalid")
         source_bundle(value["bundle"])
     admission._save(value["save"], value["bundle"])
+    context = value["save"]["review_context"]
+    if nws:
+        refuse(isinstance(context, dict) and set(context) == {"nws_retained_reports"}, "nws_generation_reference")
+        validate_reference(context["nws_retained_reports"])
+    elif observatory:
+        refuse(isinstance(context, dict) and set(context) == {hko.REFERENCE_KEY}, "hko_report_reference")
+        hko.validate_reference(context[hko.REFERENCE_KEY])
+    elif daily_minimum:
+        refuse(isinstance(context, dict) and set(context) == {warm_low.REFERENCE_KEY}, "hko_daily_report_reference")
+        warm_low.validate_reference(context[warm_low.REFERENCE_KEY])
+    elif daily_comparison:
+        refuse(isinstance(context, dict) and set(context) == {comparison.REFERENCE_KEY}, "hko_comparison_reference")
+        comparison.validate_reference(context[comparison.REFERENCE_KEY])
+    elif value["source_key"] == thunder.SOURCE_KEY:
+        refuse(isinstance(context, dict) and set(context) == {thunder.REFERENCE_KEY}, "hko_thunder_report_reference")
+        thunder.validate_reference(context[thunder.REFERENCE_KEY])
+    elif seasonal:
+        refuse(isinstance(context, dict) and set(context) == {fews.REFERENCE_KEY}, "fews_report_reference")
+        fews.validate_reference(context[fews.REFERENCE_KEY])
+    else:
+        dump = bundle.get("raw_signal_dump")
+        evidence = dump.get("evidence") if isinstance(dump, dict) else None
+        refuse(not (context and any(key in context for key in (
+                    hko.REFERENCE_KEY, fews.REFERENCE_KEY, warm_low.REFERENCE_KEY,
+                    comparison.REFERENCE_KEY, thunder.REFERENCE_KEY)))
+               and not value["save"]["event_id"].startswith("hko-hq-autumn:")
+               and value["save"]["event_id"] not in {fews.EVENT_ID, warm_low.EVENT_ID, thunder.EVENT_ID}
+               and not fews.names_reviewed_report(bundle, value["source_revision"])
+               and not warm_low.names_reviewed_report(bundle, value["source_revision"])
+               and not thunder.names_reviewed_report(bundle, value["source_revision"])
+               and not (isinstance(evidence, dict) and evidence.get("source_product") in (hko.SOURCE_KEY, fews.SOURCE_KEY, warm_low.SOURCE_KEY)),
+               "generation_source_unknown")
     return value
 
 
@@ -165,12 +219,52 @@ def current(authority, c, identity, policy, now, *, resolved=None, require_reser
     refuse(valid_policy(policy) and policy["flags"]["writer_samples"] == 1
         and policy["flags"]["critic_enabled"] and policy["flags"]["safety_llm_enabled"], "generation_policy_unavailable")
     refuse(os.environ.get("THEHEAT_PRODUCTION_PAUSED") != "1", "production_paused")
+    from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
+    from src.commands import hko_comparison_generation as comparison
+    from src.commands import hko_daily_generation as warm_low
+    from src.commands import hko_thunder_generation as thunder
+    from src.commands.nws_rainfall_generation import SOURCE_KEY as NWS_KEY, assert_current
+    if value["source_key"] == NWS_KEY:
+        assert_current(authority, c, value, now)
+    elif value["source_key"] == hko.SOURCE_KEY:
+        hko.assert_current(authority, c, value, now)
+    elif value["source_key"] == fews.SOURCE_KEY:
+        fews.assert_current(authority, c, value, now)
+    elif value["source_key"] == warm_low.SOURCE_KEY:
+        warm_low.assert_current(authority, c, value, now)
+    elif value["source_key"] == comparison.SOURCE_KEY:
+        comparison.assert_current(authority, c, value, now)
+    elif value["source_key"] == thunder.SOURCE_KEY:
+        thunder.assert_current(authority, c, value, now)
     reserve = config["reservations"]["synchronous" if value["urgent"] else "batch"] if "reservations" in config else config["reservation"]
     if require_reservation:
         current_reservation(c, reserve, identity, policy, now, synchronous=value["urgent"])
     if not value["urgent"] and "reservations" in config:
         config = dict(current_inputs=config["current_inputs"], reservation=reserve)
     return value, config
+
+
+def retained_report_expiry(*, kind=None, source=None):
+    """Named clock fence for retained, server-enrolled writer inputs."""
+    from src.commands import fews_seasonal_generation as fews, hko_autumn_generation as hko
+    from src.commands import hko_comparison_generation as comparison
+    from src.commands import hko_daily_generation as warm_low
+    from src.commands import hko_thunder_generation as thunder
+    from src.commands.nws_rainfall_generation import KIND as NWS_KIND, SOURCE_KEY as NWS_KEY
+
+    if kind == fews.KIND or source == fews.SOURCE_KEY:
+        return fews.EXPIRY
+    if kind == hko.KIND or source == hko.SOURCE_KEY:
+        return "hko_report_review_expired"
+    if kind == warm_low.KIND or source == warm_low.SOURCE_KEY:
+        return warm_low.EXPIRY
+    if kind == comparison.KIND or source == comparison.SOURCE_KEY:
+        return comparison.EXPIRY
+    if kind == thunder.KIND or source == thunder.SOURCE_KEY:
+        return thunder.EXPIRY
+    if kind == NWS_KIND or source == NWS_KEY:
+        return "nws_generation_window_changed"
+    return None
 
 
 def prepare(authority, c, state, version, command, actor, *, now, policy, editorial_policy, resolved=None):
@@ -434,6 +528,32 @@ def jobs_for(c, identity, namespace):
     return [row[0] for row in rows]
 
 
+def retained_revision_input_ids(c, value):
+    """Find existing inputs for the exact source revision under the shared lookup bound."""
+    rows = c.execute("""SELECT k.snapshot_id FROM theheat_projection.fields k
+        JOIN theheat_projection.artifacts ka ON ka.sha=k.artifact_sha
+        JOIN theheat_projection.fields r ON r.namespace=k.namespace AND r.snapshot_id=k.snapshot_id
+        JOIN theheat_projection.artifacts ra ON ra.sha=r.artifact_sha
+        WHERE k.namespace=%s AND k.name_json=%s AND ka.payload=%s
+          AND r.name_json=%s AND ra.payload=%s ORDER BY k.snapshot_id LIMIT %s""",
+        (INPUT, b'"source_key"', p._canonical(value["source_key"]), b'"source_revision"',
+         p._canonical(value["source_revision"]), REVISION_INPUT_LOOKUP_LIMIT + 1)).fetchall()
+    refuse(len(rows) <= REVISION_INPUT_LOOKUP_LIMIT, "generation_purchase_lookup_bound")
+    return [row[0] for row in rows]
+
+
+def hold_retained_deadline(c, value, *, code):
+    """New evidence retrieval cannot extend a retained issue's useful window."""
+    deadline = utc_datetime(value["useful_until"])
+    event_id = value["save"]["event_id"]
+    retained_ids = retained_revision_input_ids(c, value)
+    for identity in retained_ids:
+        retained = document(read(c, INPUT, identity))
+        if retained["save"]["event_id"] == event_id:
+            refuse(deadline <= utc_datetime(retained["useful_until"]), code)
+    return retained_ids
+
+
 def retained_purchase_guard(c, value, brief_id, namespace, job_id):
     """Check both durable engines while holding the caller's state-row lock.
 
@@ -446,16 +566,8 @@ def retained_purchase_guard(c, value, brief_id, namespace, job_id):
     from src.commands import postgres_synchronous_generation as sync
     from src.two_bot.engine_boundary import purchase_identity
 
-    rows = c.execute("""SELECT k.snapshot_id FROM theheat_projection.fields k
-        JOIN theheat_projection.artifacts ka ON ka.sha=k.artifact_sha
-        JOIN theheat_projection.fields r ON r.namespace=k.namespace AND r.snapshot_id=k.snapshot_id
-        JOIN theheat_projection.artifacts ra ON ra.sha=r.artifact_sha
-        WHERE k.namespace=%s AND k.name_json=%s AND ka.payload=%s
-          AND r.name_json=%s AND ra.payload=%s ORDER BY k.snapshot_id LIMIT 65""",
-        (INPUT, b'"source_key"', p._canonical(value["source_key"]), b'"source_revision"', p._canonical(value["source_revision"]))).fetchall()
-    refuse(len(rows) <= 64, "generation_purchase_lookup_bound")
     identity = purchase_identity(value)
-    for (retained_id,) in rows:
+    for retained_id in retained_revision_input_ids(c, value):
         if purchase_identity(read(c, INPUT, retained_id)) != identity:
             continue
         for retained_namespace in (JOB, sync.JOB):

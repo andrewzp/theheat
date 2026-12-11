@@ -50,6 +50,18 @@ def identifier(value):
     return value
 
 
+def _head_lock_id(lineage_id: str) -> int:
+    lock = int(digest(identifier(lineage_id))[:16], 16)
+    return lock if lock < 2**63 else lock - 2**64
+
+
+def hold_current_report_heads(connection, *lineage_ids: str) -> None:
+    """Fence current-source use in the caller's transaction without waiting behind a correction."""
+    for lock in sorted({_head_lock_id(lineage_id) for lineage_id in lineage_ids}):
+        acquired = connection.execute("SELECT pg_try_advisory_xact_lock_shared(%s)", (lock,)).fetchone()
+        require(acquired == (True,), "report_head_busy")
+
+
 def fixed(value, keys):
     require(type(value) is dict and set(value) == set(keys.split()))
     return value
@@ -90,13 +102,22 @@ def timestamp(value):
         require((value["precision"] == "calendar") == (value["date"] is not None))
 
 
+JMA_DAILY_CSV_MEDIA = "text/csv; charset=windows-31j"
+
+
 def artifact_metadata(value):
     fixed(value, "media_type source_url retrieved_at original_artifact_id extraction")
-    require(value["media_type"] in {"text/plain", "text/html", "application/pdf", "application/json"})
+    require(value["media_type"] in {"text/plain", "text/html", "text/csv", "application/pdf", "application/json",
+                                   JMA_DAILY_CSV_MEDIA})
     if value["source_url"] is not None:
         url(value["source_url"])
     if value["retrieved_at"] is not None:
         utc_datetime(value["retrieved_at"])
+    if value["media_type"] == JMA_DAILY_CSV_MEDIA:
+        require(isinstance(value["source_url"], str) and re.fullmatch(
+            r"https://www\.data\.jma\.go\.jp/stats/data/mdrr/tem_rct/alltable/mxtemsadext[0-9]{4}\.csv",
+            value["source_url"],
+        ) is not None, "report_artifact_jma_source")
     if value["original_artifact_id"] is not None:
         sha(value["original_artifact_id"])
         fixed(value["extraction"], "method version section")
@@ -137,7 +158,7 @@ class RetainedReportSession:
             self.read_artifact(metadata["original_artifact_id"])
         if metadata["media_type"] != "application/pdf":
             try:
-                raw.decode("utf-8")
+                raw.decode("cp932" if metadata["media_type"] == JMA_DAILY_CSV_MEDIA else "utf-8")
             except UnicodeError:
                 raise ReportError("report_artifact_encoding") from None
         value = dict(schema_version=1, sha256=declared_sha256, byte_count=len(raw),
@@ -146,9 +167,13 @@ class RetainedReportSession:
         p._snapshot(value)
         return self.repository.record(ARTIFACT, digest(value), value)
 
-    def read_artifact(self, artifact_id):
+    def read_artifact(self, artifact_id, *, _connection=None):
         self._validate()
-        receipt, value = self.repository.read(ARTIFACT, sha(artifact_id))
+        sha(artifact_id)
+        if _connection is None:
+            receipt, value = self.repository.read(ARTIFACT, artifact_id)
+        else:
+            receipt, value = self.repository._read(_connection, ARTIFACT, artifact_id)
         fixed(value, "schema_version sha256 byte_count content_base64 metadata")
         require(type(value["schema_version"]) is int and value["schema_version"] == 1)
         require(receipt.canonical_sha256 == artifact_id == digest(value), "report_artifact_changed")
@@ -184,6 +209,10 @@ class RetainedReportSession:
         # This records review occurrence, never independent truth or eligibility.
 
     def document(self, value):
+        document, _ = self._validated_document(value)
+        return document
+
+    def _validated_document(self, value):
         self._validate()
         fixed(value, "schema_version lineage_id previous_report_sha256 publisher source_url hazards original_language artifact_refs upstream_lineage_refs claims limits captured_at reference_review legacy_metadata")
         require(type(value["schema_version"]) is int and value["schema_version"] == 1)
@@ -276,7 +305,7 @@ class RetainedReportSession:
                 self._review(dict(status="pending" if translation["status"] == "unreviewed" else "human_reviewed",
                                   decision_ref=translation["decision_ref"]), claim, "translation")
             self._review(claim["source_review"], claim, "source")
-        return frozen(value)
+        return frozen(value), artifacts
 
     @staticmethod
     def _prefix(lineage_id):
@@ -294,6 +323,28 @@ class RetainedReportSession:
         return receipt, wrapper
 
     def read_current(self, lineage_id, expected_sha=None):
+        receipt, document, _ = self._read_current(lineage_id, expected_sha)
+        return receipt, document
+
+    def read_current_with_excerpt_sources(self, lineage_id, expected_sha=None):
+        """Project source links from the same checked artifacts as the excerpts."""
+        receipt, document, artifacts = self._read_current(lineage_id, expected_sha)
+        anchor_ids = {anchor["artifact_id"] for claim in document["claims"] for anchor in claim["anchors"]}
+        sources: dict[str, str] = {}
+        for artifact_id in sorted(anchor_ids):
+            metadata = artifacts[artifact_id][1]["metadata"]
+            source = metadata["source_url"]
+            if not isinstance(source, str) or not source.startswith("https://"):
+                continue
+            original_id = metadata["original_artifact_id"]
+            if original_id is not None:
+                original = artifacts.get(original_id)
+                if original is None or original[1]["metadata"]["source_url"] != source:
+                    continue
+            sources[artifact_id] = source
+        return receipt, document, sources
+
+    def _read_current(self, lineage_id, expected_sha):
         self._validate()
         with self.repository._connection() as c:
             self.repository._validate(c)
@@ -301,9 +352,11 @@ class RetainedReportSession:
         require(head is not None, "report_not_found")
         receipt, wrapper = head
         require(expected_sha is None or receipt.canonical_sha256 == sha(expected_sha), "report_head_changed")
-        return receipt, self.document(wrapper["document"])
+        document, artifacts = self._validated_document(wrapper["document"])
+        return receipt, document, artifacts
 
-    def retain_revision(self, value, *, expected_head, operation_id):
+    def retain_revision(self, value, *, expected_head, operation_id, require_newer_capture=False,
+                        _connection=None, _before_append=None):
         self._validate()
         from uuid import UUID
         require(type(operation_id) is str and str(UUID(operation_id)) == operation_id)
@@ -322,24 +375,36 @@ class RetainedReportSession:
             _, stored = self.repository._read(c, OPERATION, key)
             require(stored["payload"] == payload, "report_operation_conflict")
             return stored["result"]
+
+        def record(c):
+            self.repository._validate(c)
+            c.execute("SELECT pg_advisory_xact_lock(%s)", (_head_lock_id(lineage),))
+            result = prior(c)
+            if result is not None:
+                return result
+            head = self._head(c, lineage)
+            require((head[0].canonical_sha256 if head else None) == expected_head, "report_head_changed")
+            if require_newer_capture and head:
+                require(utc_datetime(head[1]["document"]["captured_at"]) < utc_datetime(document["captured_at"]),
+                        "report_capture_not_newer")
+            sequence = head[1]["sequence"]+1 if head else 1
+            require(sequence <= MAX_REVISIONS, "report_revision_bound")
+            encoded, fields = p._snapshot(dict(sequence=sequence, document=document))
+            if _before_append is not None:
+                _before_append()
+            receipt = self.repository._record(c, REVISION, self._prefix(lineage)+f'{sequence:010d}', encoded, fields)
+            result = dict(lineage_id=lineage, report_sha256=receipt.canonical_sha256, sequence=sequence)
+            encoded, fields = p._snapshot(dict(payload=payload, result=result))
+            self.repository._record(c, OPERATION, key, encoded, fields)
+            return result
+
+        if _connection is not None:
+            # The trusted intake caller owns commit and recovery for its
+            # report revision and related index entries together.
+            return record(_connection)
         try:
             with self.repository._connection(writing=True) as c:
-                self.repository._validate(c)
-                lock = int(digest(lineage)[:16], 16)
-                c.execute("SELECT pg_advisory_xact_lock(%s)", (lock if lock < 2**63 else lock-2**64,))
-                result = prior(c)
-                if result is not None:
-                    return result
-                head = self._head(c, lineage)
-                require((head[0].canonical_sha256 if head else None) == expected_head, "report_head_changed")
-                sequence = head[1]["sequence"]+1 if head else 1
-                require(sequence <= MAX_REVISIONS, "report_revision_bound")
-                encoded, fields = p._snapshot(dict(sequence=sequence, document=document))
-                receipt = self.repository._record(c, REVISION, self._prefix(lineage)+f'{sequence:010d}', encoded, fields)
-                result = dict(lineage_id=lineage, report_sha256=receipt.canonical_sha256, sequence=sequence)
-                encoded, fields = p._snapshot(dict(payload=payload, result=result))
-                self.repository._record(c, OPERATION, key, encoded, fields)
-            return result
+                return record(c)
         except p.ProjectionError as exc:
             if str(exc) != "write_outcome_unknown":
                 raise

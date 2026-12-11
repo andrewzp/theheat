@@ -29,7 +29,7 @@ import os
 import json
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from src.data._http import fetch_with_retry
@@ -65,7 +65,7 @@ class NewsRetrievalResult:
     """What the runner records to state + source-health."""
 
     events: list[dict] = field(default_factory=list)
-    dropped_unwarranted: int = 0  # impact entries missing source/url/as_of
+    dropped_unwarranted: int = 0  # impact entries missing an explicit window or citation
     dropped_unverified: int = 0   # grounded events that failed verification
     notes: list[str] = field(default_factory=list)
     verify_calls: int = 0
@@ -97,6 +97,10 @@ def news_discovery_allowance() -> OperationAllowance:
                                                  "news_verification_page": MAX_VERIFY_FETCHES})
 
 
+class _MalformedGroundedSearch(ValueError):
+    """A returned search response without a usable list structure."""
+
+
 def _counted(allowance: OperationAllowance, stage: str, call, *args):
     """Run one reserved model call; join physical attempts and keep its outcome.
 
@@ -107,6 +111,9 @@ def _counted(allowance: OperationAllowance, stage: str, call, *args):
     try:
         with allowance.attempts(stage):
             raw = call(*args)
+    except _MalformedGroundedSearch:
+        allowance.settle(stage, "malformed")
+        raise
     except Exception:
         # Egress started: unknown (possibly billed). Otherwise refused before egress.
         allowance.settle(stage, "unknown" if allowance.physical_attempts[stage] > before else "unavailable")
@@ -128,13 +135,30 @@ def _valid_impact(entry: Any) -> bool:
     ) and entry.get("value") not in (None, "")
 
 
+def report_window(event: dict) -> tuple[date, date] | None:
+    """Accept only a complete ordered pair of declared calendar dates."""
+    start, end = event.get("window_start"), event.get("window_end")
+    if not isinstance(start, str) or not isinstance(end, str) or len(start) != 10 or len(end) != 10:
+        return None
+    try:
+        first, last = date.fromisoformat(start), date.fromisoformat(end)
+    except ValueError:
+        return None
+    if first.isoformat() != start or last.isoformat() != end or first > last:
+        return None
+    return first, last
+
+
 def _floor_events(raw_events: list[dict], result: NewsRetrievalResult) -> list[dict]:
-    """Drop impact entries missing their warrant; drop events left with none."""
+    """Hold incompatible report dates and entries missing their warrant before verification."""
     floored: list[dict] = []
     for ev in raw_events:
-        impacts = [e for e in (ev.get("impact") or []) if _valid_impact(e)]
-        dropped = len(ev.get("impact") or []) - len(impacts)
-        result.dropped_unwarranted += dropped
+        supplied = ev.get("impact") or []
+        if report_window(ev) is None:
+            result.dropped_unwarranted += len(supplied)
+            continue
+        impacts = [e for e in supplied if _valid_impact(e)]
+        result.dropped_unwarranted += len(supplied) - len(impacts)
         if not impacts:
             continue
         floored.append({**ev, "impact": impacts})
@@ -186,7 +210,7 @@ def _fetch_nifc_events(now: datetime) -> list[dict]:
         size = attrs.get("IncidentSize")
         if isinstance(size, (int, float)) and size >= NIFC_MIN_SIZE_ACRES:
             impact.append({
-                "claim": f"the {name} fire has burned {int(size):,} acres",
+                "claim": f"NIFC reported an incident size of {int(size):,} acres for {name}",
                 "value": int(size),
                 "source_name": "NIFC",
                 "url": NIFC_QUERY_URL,
@@ -262,20 +286,24 @@ def _call_grounded_search(now: datetime) -> str:
     return completed_google_text(response)
 
 
-def _parse_grounded(raw: str, now: datetime) -> list[dict]:
+def _parse_grounded(raw: str) -> list[dict]:
     from src.two_bot.json_utils import loads_model_json
 
     try:
         parsed = loads_model_json(raw)
     except ValueError:
-        return []
+        raise _MalformedGroundedSearch("malformed_grounded_search_response") from None
     if not isinstance(parsed, list):
-        return []
+        raise _MalformedGroundedSearch("malformed_grounded_search_response")
+    # An explicit empty list is valid. A nonempty prefix with no typed item
+    # is malformed. Recognized structure and eligible story kinds are separate.
+    items = [item for item in parsed[:6] if isinstance(item, dict)
+             and isinstance(item.get("kind"), str) and item["kind"].strip()]
+    if parsed and not items:
+        raise _MalformedGroundedSearch("malformed_grounded_search_response")
     events: list[dict] = []
-    for item in parsed[:6]:
-        if not isinstance(item, dict):
-            continue
-        if item.get("kind") not in NEWS_KINDS:
+    for item in items:
+        if item["kind"] not in NEWS_KINDS:
             continue
         raw_place = item.get("place")
         place = raw_place if isinstance(raw_place, dict) else {}
@@ -287,8 +315,8 @@ def _parse_grounded(raw: str, now: datetime) -> list[dict]:
                 "admin1": place.get("admin1"),
                 "name": place.get("name"),
             },
-            "window_start": str(item.get("window_start") or now.date().isoformat())[:10],
-            "window_end": str(item.get("window_end") or now.date().isoformat())[:10],
+            "window_start": item.get("window_start"),
+            "window_end": item.get("window_end"),
             "impact": item.get("impact") if isinstance(item.get("impact"), list) else [],
             "retrieved_via": "grounded_search",
             "confidence": "unverified",
@@ -487,4 +515,4 @@ def fetch_news_events(
 
 
 def _grounded_leg(now: datetime) -> list[dict]:
-    return _parse_grounded(_call_grounded_search(now), now)
+    return _parse_grounded(_call_grounded_search(now))

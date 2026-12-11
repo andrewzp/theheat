@@ -26,8 +26,13 @@ function validTimestamp(value) {
 }
 
 export function validUsageAttribution(raw) {
-  if (!sameKeys(raw, ATTRIBUTION_KEYS) || raw.schema_version !== 1 || !ATTRIBUTION_STATUSES.includes(raw.status)) return false
+  const publication = object(raw) && Object.hasOwn(raw, "publication_sha256")
+  if (!sameKeys(raw, publication ? [...ATTRIBUTION_KEYS, "publication_sha256"] : ATTRIBUTION_KEYS)
+      || raw.schema_version !== 1 || !ATTRIBUTION_STATUSES.includes(raw.status)) return false
   const {status, operation, path, attempt, event_id: eventId} = raw
+  if (publication && (status !== "joined_operation" || operation !== "publish" || !["ordinary", "manual"].includes(path)
+      || typeof raw.publication_sha256 !== "string" || raw.publication_sha256.length !== 64
+      || !/^[a-f0-9]{64}$/.test(raw.publication_sha256))) return false
   if (status === "late_after_close" || status === "unjoined") return operation === null && path === null && attempt === null && eventId === null
   if (operation !== null && (!ATTRIBUTION_OPERATIONS.includes(operation) || !ATTRIBUTION_PATHS.includes(path))) return false
   if (operation === null && path !== null) return false
@@ -39,6 +44,7 @@ export function validUsageAttribution(raw) {
 export function validUsageObservation(row) {
   const attributed = object(row) && Object.hasOwn(row, "attribution")
   if (attributed && !validUsageAttribution(row.attribution)) return false
+  if (attributed && Object.hasOwn(row.attribution, "publication_sha256") && row.stage !== "safety") return false
   if (!sameKeys(row, attributed ? [...recordKeys, "attribution"] : recordKeys) || row.schema_version !== 1
       || typeof row.id !== "string" || !/^[a-f0-9]{32}$/.test(row.id) || row.id.length !== 32
       || !validTimestamp(row.observed_at)

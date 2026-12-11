@@ -105,6 +105,33 @@ def test_bot_state_refusal_codes(gist, monkeypatch, capsys, files, env, code):
     assert f"write refused: {code}" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("defect", ["null", "filename", "size", "truncation"])
+def test_present_invalid_route_metadata_never_allows_any_python_write(gist, monkeypatch, capsys, defect):
+    fake = gist(_state_files())
+    content = ROUTE_ON.replace('"serialized"', '"legacy"')
+    meta = {"filename": gist_route.ROUTE_FILENAME, "content": content, "truncated": False,
+            "size": len(content.encode("utf-8"))}
+    if defect == "filename":
+        meta["filename"] = "other.json"
+    elif defect == "size":
+        meta["size"] += 1
+    elif defect == "truncation":
+        meta["truncated"] = None
+
+    def get(*args, **kwargs):
+        response = fake.get(*args, **kwargs)
+        data = response.json()
+        data["files"][gist_route.ROUTE_FILENAME] = None if defect == "null" else meta
+        response._content = json.dumps(data).encode()
+        return response
+
+    monkeypatch.setattr(requests, "get", get)
+    assert state.write_state({"drafts": []}) is False
+    assert world_cache.write_cache({}) is False
+    assert fake.gets == 2 and fake.patches == []
+    assert capsys.readouterr().out.count("write refused: gist_write_route_unreadable") == 2
+
+
 # ---- bot_run_final_save / draft_save / metrics / publish_intent -------------------------------
 
 def test_bot_run_refuses_outside_the_group_before_dispatch_read_or_patch(gist, monkeypatch, capsys):
@@ -121,6 +148,59 @@ def test_bot_run_refuses_outside_the_group_before_dispatch_read_or_patch(gist, m
         cli.main({"auto_publish_due": lambda value, *, current_run: calls.append("dispatcher")})
     assert stop.value.code == 1 and fake.patches == [] and fake.gets == 0 and calls == []
     assert "direct_write_disabled_by_route" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("mode,saved_route,config,marker,reason", [
+    ("alerts", ROUTE_ON, "legacy", "", "direct_write_disabled_by_route"),
+    ("auto_publish_due", ROUTE_ON, "", "", "direct_write_disabled_by_route"),
+    ("observed_report", ROUTE_ON.replace('"generation": 1', '"generation": 2'), "serialized",
+     "77:run", "stale_writer_generation"),
+    ("leaderboard", "{malformed", "legacy", "", "gist_write_route_unreadable"),
+])
+def test_saved_route_refuses_before_dispatch_using_only_the_startup_read(
+    gist, monkeypatch, capsys, mode, saved_route, config, marker, reason,
+):
+    fake = gist(_state_files(saved_route))
+    monkeypatch.setenv(gist_route.ROUTE_ENV, config)
+    monkeypatch.setenv(gist_route.MARKER_ENV, marker)
+    monkeypatch.setenv("GITHUB_RUN_ID", "77")
+    monkeypatch.setattr("sys.argv", ["theheat", mode])
+    monkeypatch.setattr(cli.runtime_inventory, "collect_runtime_inventory", lambda *a, **k: {})
+    monkeypatch.setattr(cli.credentials, "collect_credential_expiry", lambda: {})
+    calls = []
+
+    def dispatch(value, *, current_run):
+        calls.append(current_run["mode"])
+        return value
+
+    with pytest.raises(SystemExit) as stop:
+        cli.main({mode: dispatch})
+
+    assert stop.value.code == 1 and calls == []
+    assert fake.gets == 1 and fake.patches == []
+    assert f"bot_run_final_save write refused: {reason}" in capsys.readouterr().out
+
+
+def test_current_saved_route_allows_normal_dispatch_and_a_state_only_save(gist, monkeypatch, capsys):
+    fake = gist(_state_files(ROUTE_ON))
+    monkeypatch.setenv(gist_route.ROUTE_ENV, "legacy")
+    monkeypatch.setenv(gist_route.MARKER_ENV, "77:run")
+    monkeypatch.setenv("GITHUB_RUN_ID", "77")
+    monkeypatch.setattr("sys.argv", ["theheat", "auto_publish_due"])
+    monkeypatch.setattr(cli.runtime_inventory, "collect_runtime_inventory", lambda *a, **k: {})
+    monkeypatch.setattr(cli.credentials, "collect_credential_expiry", lambda: {})
+    calls = []
+
+    def dispatch(value, *, current_run):
+        assert fake.gets == 1 and value["drafts"][0]["id"] == "d1"
+        calls.append(current_run["mode"])
+        return value
+
+    cli.main({"auto_publish_due": dispatch})
+    assert calls == ["auto_publish_due"]
+    assert fake.gets == 2 and fake.patches == [["state.json"]]
+    assert fake.files[gist_route.ROUTE_FILENAME] == ROUTE_ON
+    assert "State and run report saved" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("module", ["src/orchestrator/draft_save.py", "src/orchestrator/hot10.py",
@@ -159,28 +239,25 @@ def test_world_threshold_cache_route_mode_refuses_and_legacy_unchanged(gist, mon
 
 def test_runtime_report_route_mode_refuses_without_marker_and_legacy_makes_no_extra_request():
     from scripts import runtime_report as report
-    calls = []
-
-    def api(method, payload):
-        calls.append(method)
-        return {"content": ROUTE_ON, "truncated": False}
-
-    report.route_guard(api, {})
-    assert calls == [], "legacy: the existing GET/PATCH/GET sequence is untouched"
+    files = {gist_route.ROUTE_FILENAME: {"content": ROUTE_ON, "truncated": False}}
+    report.route_guard({}, {})
     with pytest.raises(report.ReportError, match="direct_write_disabled_by_route"):
-        report.route_guard(api, {gist_route.ROUTE_ENV: "serialized"})
-    report.route_guard(api, {gist_route.ROUTE_ENV: "serialized", "GITHUB_RUN_ID": "9", gist_route.MARKER_ENV: "9:run"})
-    assert calls == ["ROUTE"]
+        report.route_guard(None, {gist_route.ROUTE_ENV: "serialized"})
+    with pytest.raises(report.ReportError, match="direct_write_disabled_by_route"):
+        report.route_guard(files, {})
+    report.route_guard(files, {gist_route.ROUTE_ENV: "serialized", "GITHUB_RUN_ID": "9", gist_route.MARKER_ENV: "9:run"})
 
 
 def test_runtime_report_route_read_is_one_fixed_jq_query(monkeypatch):
     from scripts import runtime_report as report
 
     def command(args, **kwargs):
-        assert args[args.index("--jq") + 1] == '{gist_write_route_file:(.files["gist-write-route.json"] // null)}'
-        return subprocess.CompletedProcess(args, 0, stdout='{"gist_write_route_file":null}\n', stderr="")
+        assert args[args.index("--jq") + 1] == ('{truncated:(if has("truncated") then .truncated else false end),'
+            'files:(.files | with_entries('
+            'select(.key == "runtime-inventory.json" or .key == "gist-write-route.json")))}')
+        return subprocess.CompletedProcess(args, 0, stdout='{"truncated":false,"files":{"gist-write-route.json":null}}\n', stderr="")
     monkeypatch.setattr(report.subprocess, "run", command)
-    assert report.github_api("b" * 32, {"GITHUB_TOKEN": "invented"})("ROUTE", None) is None
+    assert report.github_api("b" * 32, {"GITHUB_TOKEN": "invented"})("GET", None) == {gist_route.ROUTE_FILENAME: None}
 
 
 # ---- reject_all_drafts ------------------------------------------------------------------------

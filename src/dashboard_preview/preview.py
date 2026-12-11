@@ -84,7 +84,8 @@ def _retained_bundle_json(bundle, *, code="graphic_unavailable"):
 
 
 def qualified_spec(bundle, *, synthetic=False, include_viirs=False, include_temperature=False,
-                   include_awc=False, nwps_source_capture=None):
+                   include_awc=False, include_c3s_daily=False, include_coastal=False, include_imerg=False,
+                   nwps_source_capture=None):
     """Shared Python qualification; callers own authentication/currentness.
 
     VIIRS and temperature comparisons are separately opt-in. The saved-draft
@@ -94,6 +95,19 @@ def qualified_spec(bundle, *, synthetic=False, include_viirs=False, include_temp
     product; the selected adapter then validates every row, so a mixed set holds.
     """
     _retained_bundle_json(bundle)
+    if include_imerg and bundle["signal_kind"] == "satellite_precipitation_report":
+        from src.media import imerg_graphic_adapter
+        spec = imerg_graphic_adapter.graphic_spec(bundle, synthetic=synthetic)
+        return spec, imerg_graphic_adapter.SOURCE, spec["evidence"]["context"]
+    if include_coastal and bundle["signal_kind"] == "coastal_observed_report":
+        from src.media import coastal_graphic_adapter
+        spec = coastal_graphic_adapter.graphic_spec(bundle, synthetic=synthetic)
+        return spec, coastal_graphic_adapter.SOURCE, spec["evidence"]["context"]
+    if include_c3s_daily and bundle["signal_kind"] == "c3s_daily_archive_record":
+        from src.media import c3s_daily_graphic_adapter
+
+        spec = c3s_daily_graphic_adapter.graphic_spec(bundle, synthetic=synthetic)
+        return spec, c3s_daily_graphic_adapter.SOURCE, c3s_daily_graphic_adapter.source_context(spec["evidence"])
     if include_awc and bundle["signal_kind"] == "observed_metar_contrast":
         from src.media import awc_graphic_adapter
         spec = awc_graphic_adapter.awc_graphic_spec(bundle, expected_bundle_sha256=fingerprint(bundle),
@@ -313,10 +327,15 @@ def _delivered_preview(request, *, policy_sha, runtime_sha, read_state, budget, 
         spec = nino12.direct_graphic_spec(bundle)
         source, context = nino12.SOURCE_LABEL, nino12.source_context(spec["evidence"])
     else:
-        spec, source, context = qualified_spec(bundle, include_viirs=True, include_temperature=True, include_awc=True)
+        spec, source, context = qualified_spec(bundle, include_viirs=True, include_temperature=True, include_awc=True,
+                                               include_c3s_daily=True, include_coastal=True, include_imerg=True)
     budget.remaining()
-    prepared = gist_media.prepare_media(bundle)
-    if not matches_delivered_descriptor(attachment, prepared["descriptor"]):
+    from src.media import c3s_daily_graphic_adapter as c3s, gist_hazard_media as hazard
+
+    prior_c3s = attachment["kind"] == hazard.C3S_DAILY and attachment.get("template_version") == c3s.PRIOR_TEMPLATE_VERSION
+    prepared = hazard.prepare_prior_c3s_media(bundle) if prior_c3s else gist_media.prepare_media(bundle)
+    if not matches_delivered_descriptor(attachment, prepared["descriptor"],
+                                        required_profile=c3s.PRIOR_PROFILE if prior_c3s else None):
         raise PreviewError("media_hold", "media_renderer_changed")
     descriptor = attachment
     assert receipt is not None and spec is not None
@@ -365,7 +384,7 @@ def build_preview(request, *, policy_sha, runtime_sha, read_state, budget, synth
         if nino12_chart and (request.get("format") != "png" or "retained_input_sha256" in request
                              or draft.get("type") != nino12.KIND or bundle.get("signal_kind") != nino12.KIND):
             raise PreviewError("graphic_unavailable")
-        if bundle.get("signal_kind") == "observed_metar_contrast" and request.get("format") != "png":
+        if bundle.get("signal_kind") in ("observed_metar_contrast", "c3s_daily_archive_record") and request.get("format") != "png":
             raise PreviewError("graphic_unavailable")
         # Bound the full retained story before canonical hashing and validation.
         retained_bundle = _retained_bundle_json(bundle)
@@ -394,7 +413,9 @@ def build_preview(request, *, policy_sha, runtime_sha, read_state, budget, synth
                 source, context = nino12.SOURCE_LABEL, nino12.source_context(spec["evidence"])
             else:
                 spec, source, context = qualified_spec(bundle, synthetic=synthetic, include_viirs=True,
-                                                      include_temperature=True, include_awc=True,
+                                                      include_temperature=True, include_awc=True, include_c3s_daily=True,
+                                                      include_coastal=request.get("format") == "png",
+                                                      include_imerg=request.get("format") == "png",
                                                       nwps_source_capture=nwps_source_capture)
         budget.remaining()
         if river_attachment:

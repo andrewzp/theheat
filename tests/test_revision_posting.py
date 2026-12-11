@@ -1,6 +1,7 @@
 """P02: exact revision authorization at the Python publication boundary."""
 
 from copy import deepcopy
+from datetime import UTC, datetime, timedelta
 import importlib
 from unittest.mock import MagicMock
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ pytestmark = pytest.mark.usefixtures("automatic_publication_release")
 from src.editorial.revisions import (
     authorize_draft,
     draft_identity,
+    fingerprint,
     initialize_revision,
     has_unresolved_publish,
     invalidate_text,
@@ -24,15 +26,15 @@ from tests.revision_helpers import bind_reviewed_draft, model_review_context
 from tests.test_publication_uncertainty import MALFORMED
 
 
-def _draft(mode="manual"):
+def _draft(mode="manual", *, suffix="revision", temperature=40):
     draft = {
-        "id": "draft_revision", "event_id": "event_revision", "type": "monthly_high",
-        "text": "A measured temperature was 40 C.",
+        "id": f"draft_{suffix}", "event_id": f"event_{suffix}", "type": "monthly_high",
+        "text": f"A measured temperature was {temperature} C.",
         "created_at": posting._utc_now_iso(), "updated_at": posting._utc_now_iso(),
         "approval_policy": {"mode": "armed_auto", "can_auto_approve": True},
         "review_context": {"two_bot": {"bundle": {
-            "event_id": "event_revision", "signal_kind": "monthly_high",
-            "current_facts": [{"label": "temperature", "value": 40}],
+            "event_id": f"event_{suffix}", "signal_kind": "monthly_high",
+            "current_facts": [{"label": "temperature", "value": temperature}],
         }}},
     }
     if mode == "auto":
@@ -72,6 +74,113 @@ def _automatic_outcome(capsys):
     return dict(field.split("=", 1) for field in line.split())
 
 
+def _legacy_receipt(state, *, conflicting=""):
+    event_id = "legacy-event"
+    posted = {
+        "id": "legacy-draft", "event_id": event_id, "status": "posted",
+        "publish_outcome": "confirmed", "tweet_id": "0006",
+        "posted_at": "2026-12-08T00:01:00.600Z", "last_publish_attempt_at": "2026-12-08T00:01:00.500Z",
+    }
+    row = {"intent_id": "legacy-intent", "tweet_id": "0006", "at": "2026-12-07T23:59:59Z"}
+    if conflicting == "intent_clock":
+        posted["posted_at"] = posted["last_publish_attempt_at"] = row["at"]
+    elif conflicting == "crossed_after_return":
+        posted["last_publish_attempt_at"] = "2026-12-07T23:59:59.800Z"
+    elif conflicting == "future_post_clock":
+        posted["posted_at"] = "2026-12-08T15:00:00Z"
+    elif conflicting == "no_post_clock":
+        posted.pop("posted_at")
+    elif conflicting == "draft_only":
+        state["drafts"].append(posted)
+        return
+    elif conflicting == "receipt_mismatch":
+        posted["tweet_id"] = "600"
+    elif conflicting == "missing_utc_offset":
+        posted["posted_at"] = posted["posted_at"].removesuffix("Z")
+    elif conflicting == "contradictory_schema":
+        row["phase"] = "not_sent"
+    elif conflicting == "repeated_x_id":
+        row["tweet_id"] = posted["tweet_id"] = "0005"
+    elif conflicting == "foreign_event":
+        posted["event_id"] = "different-event"
+    elif conflicting == "conflicting_post_day":
+        state["drafts"].append({**posted, "posted_at": "2026-12-07T23:59:59.500Z",
+                                "last_publish_attempt_at": "2026-12-07T23:59:59.400Z"})
+    state["publish_ledger"][event_id] = row
+    state["drafts"].append(posted)
+
+
+@pytest.mark.parametrize("conflicting", [
+    "", "intent_clock", "crossed_after_return", "future_post_clock", "no_post_clock", "draft_only", "receipt_mismatch", "missing_utc_offset",
+    "contradictory_schema", "repeated_x_id", "foreign_event", "conflicting_post_day",
+])
+def test_legacy_receipt_with_separate_posted_clock_reserves_existing_cap(external, monkeypatch, capsys, conflicting):
+    now = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    draft = _draft("auto")
+    bot_state = _state(draft)
+    bot_state["daily_tweet_count"] = {now.date().isoformat(): 1}
+    bot_state["publish_ledger"] = {
+        f"confirmed-{index}": {"phase": "confirmed", "tweet_id": str(index), "confirmed_at": "2026-12-08T07:00:00Z"}
+        for index in range(1, 6)
+    }
+    _legacy_receipt(bot_state, conflicting=conflicting)
+    before = deepcopy(bot_state)
+    assert posting._automatic_confirmed_slots_remaining(bot_state, now) == int(bool(conflicting))
+    assert posting._automatic_confirmed_cap_outlasts(bot_state, now, now + timedelta(hours=1)) is (not conflicting)
+    assert not posting._automatic_confirmed_cap_outlasts(bot_state, now, now + timedelta(days=1))
+    posting.process_due_drafts(bot_state)
+    expected_sends = int(bool(conflicting) and conflicting != "future_post_clock")
+    assert posting.run_safety_pipeline.call_count == external[1].call_count == expected_sends
+    if not conflicting:
+        assert bot_state["drafts"] == before["drafts"] and bot_state["publish_ledger"] == before["publish_ledger"]
+        assert _automatic_outcome(capsys)["daily_cap_deferred"] == "1"
+    if conflicting == "future_post_clock":
+        assert _automatic_outcome(capsys)["spacing_deferred"] == "1"
+
+
+@pytest.mark.parametrize("mode", ["direct_manual", "direct_auto", "queued_manual", "due_auto"])
+@pytest.mark.parametrize("family", ["hko_daily_minimum_record", "hko_daily_warm_low", "hko_observed_december_thunder"])
+@pytest.mark.parametrize("marker", ["kind", "event", "reference", "bundle", "bundle_event", "source_product"])
+def test_review_only_hong_kong_drafts_hold_before_the_sender(external, monkeypatch, mode, family, marker):
+    from src.commands import hko_comparison_generation as comparison, hko_daily_generation as daily
+    from src.commands import hko_thunder_generation as thunder
+
+    binding = "auto" if mode.endswith("auto") else "manual"
+    draft = _draft(binding)
+    source = next(module for module in (daily, comparison, thunder) if module.KIND == family)
+    event = comparison.EVENT_PREFIX + "2026-12-08" if source is comparison else source.EVENT_ID
+    bundle = draft["review_context"]["two_bot"]["bundle"]
+    if marker == "kind":
+        draft["type"] = family
+    elif marker == "event":
+        draft["event_id"] = event
+    elif marker == "reference":
+        draft["review_context"][source.REFERENCE_KEY] = {"report_sha256": "1" * 64}
+    elif marker == "bundle_event":
+        bundle["event_id"] = event
+    elif marker == "source_product":
+        bundle["raw_signal_dump"] = {"evidence": {"source_product": source.SOURCE_KEY}}
+    else:
+        bundle["signal_kind"] = family
+    draft = bind_reviewed_draft(draft, binding, "intent_current" if binding == "manual" else None)
+    state = _state(draft)
+    if mode == "due_auto":
+        posting.process_due_drafts(state)
+    elif mode == "queued_manual":
+        monkeypatch.setenv("DRAFT_ID", draft["id"])
+        monkeypatch.setenv("TWEET_TEXT", draft["text"])
+        monkeypatch.setenv("PUBLISH_INTENT_ID", "intent_current")
+        posting.run_manual_tweet(state)
+    else:
+        assert posting.post_approved(draft, state) == "failed"
+    assert draft["post_error"] == "This Hong Kong Observatory report is available for local review only."
+    assert state["publish_ledger"] == {}
+    posting.run_safety_pipeline.assert_not_called()
+    external[0].write_state.assert_not_called()
+    external[1].assert_not_called()
+
+
 def test_automatic_outcome_separates_waiting_and_unscheduled_drafts(external, capsys):
     future = _draft("auto")
     future["auto_approve_at"] = "2100-01-01T00:00:00Z"
@@ -98,7 +207,7 @@ def test_automatic_outcome_reports_policy_hold_without_draft_details(external, m
     ("safety_hold", "safety_hold"),
     ("approval_hold", "approval_hold"),
     ("spacing", "spacing_deferred"),
-    ("cap", "send_stopped"),
+    ("cap", "daily_cap_deferred"),
     ("unknown", "delivery_unresolved"),
     ("rate_limited", "rate_limited"),
     ("confirmed", "confirmed_current_revision"),
@@ -131,6 +240,182 @@ def test_automatic_outcome_reports_fixed_disposition(external, monkeypatch, caps
     posting.process_due_drafts(bot_state)
     assert _automatic_outcome(capsys) == {"due": "1", "waiting": "0", "unscheduled": "0", expected: "1"}
     assert external[1].call_count == int(outcome in {"unknown", "rate_limited", "confirmed", "changed_revision"})
+
+
+@pytest.mark.parametrize("prior_receipts", [0, 5])
+def test_lost_create_reply_reserves_spacing_across_sender_runs(external, monkeypatch, prior_receipts):
+    from src.posting import outbox_outcome
+    from src.state import _merge_publish_ledger
+
+    now = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    monkeypatch.delenv("THEHEAT_MIN_TWEET_SPACING_MIN", raising=False)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setattr(posting, "_utc_now_iso", lambda: now.isoformat())
+    first = _draft("auto")
+    second = _draft("auto", suffix="second", temperature=41)
+    expected_second = deepcopy(second)
+    bot_state = _state(first)
+    bot_state["drafts"].append(second)
+    bot_state["publish_ledger"] = {
+        f"prior-{index}": {"phase": "confirmed", "tweet_id": str(index), "confirmed_at": (
+            now - timedelta(hours=index * 2)
+        ).isoformat()}
+        for index in range(1, prior_receipts + 1)
+    }
+
+    def lost_reply(_text, **_attachments):
+        nonlocal now
+        outbox_outcome.begin("create")
+        now += timedelta(minutes=1)
+        raise TimeoutError("Invented lost Create response")
+
+    storage, send = external
+    saved_intent = {}
+
+    def save(state, **_expected):
+        saved_intent.update(deepcopy(state["publish_ledger"]))
+        return True
+
+    storage.write_state.side_effect = save
+    send.side_effect = lost_reply
+    posting.process_due_drafts(bot_state)
+    assert send.call_count == 1
+    assert posting.run_safety_pipeline.call_count == 1
+    assert second == expected_second
+    assert first["publish_outcome"] == "unknown"
+    assert bot_state["publish_ledger"][first["event_id"]]["tweet_id"] is None
+    assert saved_intent[first["event_id"]]["phase"] == "submitted"
+    storage.increment_daily_count.assert_not_called()
+
+    returned_at = now
+    bot_state["publish_ledger"] = _merge_publish_ledger(saved_intent, bot_state["publish_ledger"])
+    send.side_effect = None
+    send.return_value = {"id": "54321"}
+    now = returned_at + timedelta(minutes=119)
+    posting.process_due_drafts(bot_state)
+    assert send.call_count == 1
+    assert posting.run_safety_pipeline.call_count == 1
+    assert second == expected_second
+
+    now = returned_at + timedelta(minutes=120)
+    posting.process_due_drafts(bot_state)
+    if prior_receipts == 5:
+        assert send.call_count == posting.run_safety_pipeline.call_count == 1
+        assert second == expected_second
+        assert has_unresolved_publish(first, bot_state)
+        storage.increment_daily_count.assert_not_called()
+        now = datetime(2026, 12, 9, 0, 1, tzinfo=UTC)
+        # Refresh only time-dependent approved fixture evidence. The real draft
+        # remains unresolved and this fixture uses a distinct new-day candidate.
+        second = _draft("auto", suffix="day-two", temperature=42)
+        bot_state["drafts"] = [first, second]
+        posting.process_due_drafts(bot_state)
+    assert send.call_count == posting.run_safety_pipeline.call_count == 2
+    assert second["tweet_id"] == "54321"
+    assert has_unresolved_publish(first, bot_state)
+    storage.increment_daily_count.assert_called_once()
+
+
+@pytest.mark.parametrize("phase,stage,seconds_ago,expected_sends", [
+    ("submitted", None, 1800, 0),
+    ("submitted", None, -1, 0),
+    ("unknown", "create", 1800, 0),
+    ("unknown", "upload", 1800, 1),
+    ("unknown", "alt", 1800, 1),
+    ("not_sent", "create", 1800, 1),
+])
+def test_retained_possible_create_paces_other_stories_only_if_create_could_have_run(
+    external, monkeypatch, phase, stage, seconds_ago, expected_sends,
+):
+    now = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    monkeypatch.delenv("THEHEAT_MIN_TWEET_SPACING_MIN", raising=False)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    bot_state = _state(_draft("auto"))
+    bot_state["publish_ledger"]["other_event"] = {
+        "phase": "not_sent",
+        "attempt_conflicts": [{
+            "phase": phase, "at": (now - timedelta(seconds=seconds_ago)).isoformat(),
+            "delivery_outcome": {"stage": stage},
+        }],
+    }
+    posting.process_due_drafts(bot_state)
+    assert external[1].call_count == expected_sends
+    assert posting.run_safety_pipeline.call_count == expected_sends
+
+
+@pytest.mark.parametrize("case,confirmed,aggregate,expected_sends", [
+    ("lost-create", 5, 1, 0),
+    ("lost-create", 3, 5, 0),
+    ("lost-create", 4, 4, 1),
+    ("duplicate", 4, 4, 1),
+    ("not-sent", 5, 5, 1),
+    ("earlier-day", 5, 5, 1),
+    ("across-midnight", 5, 5, 0),
+    ("submitted-across-midnight", 5, 5, 0),
+    ("submitted-before-crossing-window", 5, 5, 1),
+    ("pre-create", 5, 5, 1),
+    ("submitted", 5, 5, 0),
+    ("resolved-to-receipt", 4, 4, 1),
+    ("distinct-revision", 4, 4, 0),
+])
+def test_possible_create_reserves_daily_capacity_without_becoming_a_receipt(
+    external, monkeypatch, case, confirmed, aggregate, expected_sends,
+):
+    now = datetime(2026, 12, 8, 14, tzinfo=UTC)
+    monkeypatch.delenv("THEHEAT_MIN_TWEET_SPACING_MIN", raising=False)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    bot_state = _state(_draft("auto"))
+    bot_state["daily_tweet_count"] = {now.date().isoformat(): aggregate}
+    receipt_time = "2026-12-08T07:00:00Z"
+    bot_state["publish_ledger"] = {
+        f"confirmed-{index}": {"phase": "confirmed", "tweet_id": str(index), "confirmed_at": receipt_time}
+        for index in range(1, confirmed + 1)
+    }
+    possible = {
+        "phase": "unknown", "tweet_id": None, "at": receipt_time,
+        "intent_id": "fixture-intent", "content_revision": 1,
+        "text": "Invented approved text", "text_sha256": "a" * 64, "evidence_sha256": "b" * 64,
+        "delivery_outcome": {"status": "unknown", "stage": "create"},
+    }
+    if case in {"earlier-day", "across-midnight"}:
+        possible["at"] = "2026-12-07T23:59:00Z"
+    if case == "earlier-day":
+        possible["outcome_unknown_at"] = "2026-12-07T23:59:30Z"
+    if case == "across-midnight":
+        possible["outcome_unknown_at"] = "2026-12-08T00:01:00Z"
+    if case == "pre-create":
+        possible["delivery_outcome"]["stage"] = "upload"
+    if case.startswith("submitted"):
+        possible["phase"] = "submitted"
+        del possible["delivery_outcome"]
+    if case == "submitted-across-midnight":
+        possible["at"] = "2026-12-07T23:40:00Z"
+    if case == "submitted-before-crossing-window":
+        possible["at"] = "2026-12-07T23:39:59Z"
+    row = possible
+    if case == "duplicate":
+        row = possible | {"attempt_conflicts": [deepcopy(possible)]}
+    elif case == "not-sent":
+        row = possible | {"phase": "not_sent", "attempt_conflicts": [deepcopy(possible)],
+                          "delivery_outcome": {"status": "not_sent", "stage": "create",
+                                               "proof": "complete_create_rate_limit_response"}}
+    elif case in {"resolved-to-receipt", "distinct-revision"}:
+        row = possible | {"phase": "confirmed", "tweet_id": "11111", "confirmed_at": receipt_time,
+                          "attempt_conflicts": [deepcopy(possible)]}
+        if case == "distinct-revision":
+            row["content_revision"] = 2
+    bot_state["publish_ledger"]["earlier-event"] = row
+    before = deepcopy(row)
+    approval = deepcopy(bot_state["drafts"][0])
+
+    posting.process_due_drafts(bot_state)
+
+    storage, transport = external
+    assert transport.call_count == posting.run_safety_pipeline.call_count == expected_sends
+    assert storage.increment_daily_count.call_count == expected_sends
+    assert bot_state["publish_ledger"]["earlier-event"] == before
+    if not expected_sends:
+        assert bot_state["drafts"] == [approval]
 
 
 @pytest.mark.parametrize("outcome", ["confirmed", "unknown", "exception", "rate_limited"])
@@ -206,6 +491,53 @@ def test_unavailable_required_safety_blocks_real_posting_paths(external, monkeyp
     assert "safety_" in draft["post_error"] and "auto_approve_at" not in draft
 
 
+@pytest.mark.parametrize("mode", ["manual", "auto"])
+def test_final_safety_usage_joins_exact_revision_and_receipt(external, monkeypatch, mode):
+    from google import genai
+    from src.two_bot import usage_ledger
+    from src.voice import safety
+
+    monkeypatch.setattr(usage_ledger, "_BUFFER", [])
+    monkeypatch.setattr(safety, "_SAFETY_CACHE", safety.OrderedDict())
+    monkeypatch.setattr(safety, "GEMINI_API_KEY", "synthetic-key")
+    generate = MagicMock(return_value=SimpleNamespace(
+        text="NO", candidates=[SimpleNamespace(finish_reason="STOP")],
+        usage_metadata=SimpleNamespace(prompt_token_count=10, candidates_token_count=1),
+    ))
+    monkeypatch.setattr(genai, "Client", MagicMock(return_value=SimpleNamespace(
+        models=SimpleNamespace(generate_content=generate))))
+    monkeypatch.setattr(posting, "run_safety_pipeline", safety.run_safety_pipeline)
+    external[1].return_value = {"id": "900"}
+    draft = _draft(mode)
+    state = _state(draft)
+    if mode == "manual":
+        monkeypatch.setenv("DRAFT_ID", draft["id"])
+        monkeypatch.setenv("TWEET_TEXT", draft["text"])
+        monkeypatch.setenv("PUBLISH_INTENT_ID", draft["publish_intent_id"])
+        posting.run_manual_tweet(state)
+    else:
+        posting.process_due_drafts(state)
+    external[1].assert_called_once()
+    receipt = state["publish_ledger"][draft["event_id"]]
+    assert receipt["phase"] == "confirmed" and receipt["tweet_id"] == "900"
+    assert usage_ledger.drain_into_state(state) == 1
+    [row] = state["llm_usage_observations"]["observations"]
+    assert row["stage"] == "safety"
+    assert row["attribution"] == {
+        "schema_version": 1, "status": "joined_operation", "operation": "publish",
+        "path": "manual" if mode == "manual" else "ordinary", "attempt": None, "event_id": None,
+        "publication_sha256": fingerprint([
+            draft["event_id"], receipt["intent_id"], receipt["content_revision"],
+            receipt["text_sha256"], receipt["evidence_sha256"],
+        ]),
+    }
+    assert generate.call_count == 1
+    # Subsequent safety work on this process cannot inherit the publishing identity.
+    assert safety.check_llm("A separate ground observer reported a reading.") == (True, None)
+    [next_row] = usage_ledger._BUFFER
+    assert "publication_sha256" not in next_row["usage_observation"]["attribution"]
+
+
 @pytest.mark.parametrize("change", ["text", "evidence", "fact_check", "approval", "conflict", "revision"])
 def test_final_send_rejects_stale_or_conflicting_binding(external, change):
     draft = _draft()
@@ -251,9 +583,10 @@ def test_current_auto_revision_is_marked_before_durable_write_and_network(extern
     original = deepcopy(draft)
     state = _state(draft)
 
-    def write(submitted_state, *, expected_draft, expected_publish_ledger):
+    def write(submitted_state, *, expected_draft, expected_publish_ledger, before_write):
         assert expected_draft == original
         assert expected_publish_ledger is None
+        assert before_write(_state(expected_draft))
         assert draft["autoship_attempted"] is True
         assert draft["publish_outcome"] == "submitted"
         row = submitted_state["publish_ledger"][draft["event_id"]]
@@ -342,7 +675,8 @@ def test_attempt_conflict_blocks_even_when_top_receipt_matches(external):
 
 
 @pytest.mark.parametrize("path", ["manual", "auto", "queued_manual", "due"])
-@pytest.mark.parametrize("evidence", ["nested", "draft_only", "draft_with_not_sent", "alias_unknown", "alias_confirmed"])
+@pytest.mark.parametrize("evidence", ["nested", "draft_only", "draft_with_not_sent", "alias_unknown", "alias_confirmed",
+                                      "clock_conflict", "alias_clock_conflict"])
 def test_retained_receipt_blocks_real_sender(external, monkeypatch, path, evidence):
     draft = _draft("auto" if path in ("auto", "due") else "manual")
     state = _state(draft)
@@ -354,6 +688,9 @@ def test_retained_receipt_blocks_real_sender(external, monkeypatch, path, eviden
         ledger[draft["id"]] = {"phase": "unknown", "intent_id": "prior_attempt"}
     elif evidence == "alias_confirmed":
         ledger[draft["id"]] = receipt
+    elif evidence in ("clock_conflict", "alias_clock_conflict"):
+        key = draft["event_id"] if evidence == "clock_conflict" else f" {draft['event_id']} "
+        ledger[key] = {"phase": "not_sent", "confirmed_at": "2026-12-08T02:02:00Z"}
     else:
         draft["tweet_id"] = receipt["tweet_id"]
         if evidence == "draft_with_not_sent":
@@ -489,6 +826,142 @@ def test_matching_receipt_repairs_interrupted_submitted_state(external):
     assert draft["last_publish_attempt_at"] == attempt_at
     assert draft["posted_at"] == confirmed_at
     external[1].assert_not_called()
+
+
+@pytest.mark.parametrize("evidence", ["no_clock", "modern_attempt", "legacy_clock"])
+def test_receipt_recovery_does_not_turn_an_attempt_or_the_repair_time_into_a_post_time(
+    external, monkeypatch, evidence,
+):
+    now = datetime(2026, 12, 9, 2, tzinfo=UTC)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setattr(posting, "_utc_now_iso", lambda: now.isoformat())
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    recovered = _draft("auto")
+    recovered.update(publish_outcome="submitted", autoship_attempted=True)
+    stale_snapshot = deepcopy(recovered)
+    stale_snapshot["updated_at"] = "2099-01-01T00:00:00+00:00"
+    alternate = _draft("auto", suffix="alternate")
+    state = _state(recovered)
+    state["drafts"].append(alternate)
+    at = (now - timedelta(minutes=3)).isoformat()
+    receipt = {**draft_identity(recovered), "tweet_id": "12345"}
+    if evidence != "legacy_clock":
+        receipt["phase"] = "confirmed"
+        receipt["intent_id"] = "invented-attempt"
+    if evidence != "no_clock":
+        receipt["at"] = at
+    state["publish_ledger"][recovered["event_id"]] = deepcopy(receipt)
+
+    posting.process_due_drafts(state)
+
+    assert recovered["status"] == "posted"
+    assert recovered["tweet_id"] == "12345"
+    assert recovered["publish_outcome"] == "confirmed"
+    assert state["publish_ledger"][recovered["event_id"]] == receipt
+    assert "auto_approve_at" not in recovered
+    if evidence == "legacy_clock":
+        assert recovered["posted_at"] == at
+    else:
+        assert "posted_at" not in recovered
+        assert recovered["undated_receipt_spacing_at"] == (now.isoformat() if evidence == "no_clock" else at)
+        from src.state import _merge_draft_pair
+
+        merged = _merge_draft_pair(recovered, stale_snapshot)
+        assert "posted_at" not in merged
+        assert merged["status"] == "posted" and merged["publish_outcome"] == "confirmed"
+        assert merged["undated_receipt_spacing_at"] == recovered["undated_receipt_spacing_at"]
+        guard_state = _state(merged)
+        spacing_at = datetime.fromisoformat(merged["undated_receipt_spacing_at"])
+        spacing = timedelta(hours=2)
+        assert posting._automatic_spacing_hold(guard_state, spacing_at + spacing - timedelta(seconds=1), spacing)
+        assert not posting._automatic_spacing_hold(guard_state, spacing_at + spacing, spacing)
+        later = {**recovered, "undated_receipt_spacing_at": (spacing_at + timedelta(microseconds=1)).isoformat()}
+        for first, second in ((recovered, later), (later, recovered)):
+            assert _merge_draft_pair(first, second)["undated_receipt_spacing_at"] == later["undated_receipt_spacing_at"]
+    assert alternate["status"] == "pending"
+    posting.run_safety_pipeline.assert_not_called()
+    external[0].write_state.assert_not_called()
+    external[1].assert_not_called()
+
+
+@pytest.mark.parametrize("retain_draft,receipt_id", [(False, "12345"), (True, "12345"), (False, 12345)])
+def test_inverted_confirmation_preserves_receipt_and_spacing(external, monkeypatch, retain_draft, receipt_id):
+    from freezegun import freeze_time
+
+    attempt = datetime(2026, 12, 9, 2, tzinfo=UTC)
+    now = attempt + timedelta(minutes=1)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setattr(posting, "_utc_now_iso", lambda: now.isoformat())
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    recovered = _draft("auto", suffix="previous")
+    recovered.update(publish_outcome="submitted", autoship_attempted=True)
+    next_draft = _draft("auto", suffix="next", temperature=41)
+    bot_state = _state(next_draft)
+    if retain_draft:
+        bot_state["drafts"].insert(0, recovered)
+    receipt = {**draft_identity(recovered), "intent_id": "retained-invented-id",
+        "phase": "confirmed", "tweet_id": receipt_id, "at": attempt.isoformat(),
+        "confirmed_at": (attempt - timedelta(hours=5)).isoformat()}
+    bot_state["publish_ledger"][recovered["event_id"]] = deepcopy(receipt)
+    next_before = deepcopy(next_draft)
+
+    with freeze_time(now):
+        posting.process_due_drafts(bot_state)
+
+    assert next_draft == next_before
+    assert bot_state["publish_ledger"][recovered["event_id"]] == receipt
+    posting.run_safety_pipeline.assert_not_called()
+    external[0].write_state.assert_not_called()
+    external[1].assert_not_called()
+    upper_bound = attempt + posting._SEND_JOB_TIMEOUT
+    if retain_draft:
+        assert recovered["status"] == "posted" and recovered["tweet_id"] == "12345"
+        assert "posted_at" not in recovered
+        assert recovered["undated_receipt_spacing_at"] == attempt.isoformat()
+    spacing = timedelta(hours=2)
+    assert posting._automatic_spacing_hold(bot_state, upper_bound + spacing - timedelta(microseconds=1), spacing)
+    assert not posting._automatic_spacing_hold(bot_state, upper_bound + spacing, spacing)
+
+    now = upper_bound + spacing
+    with freeze_time(now):
+        posting.process_due_drafts(bot_state)
+    external[1].assert_called_once()
+    assert next_draft["status"] == "posted"
+    assert bot_state["publish_ledger"][recovered["event_id"]] == receipt
+
+
+def test_inverted_confirmation_reserves_capacity_once_without_crediting_the_wrong_day(external, monkeypatch):
+    now = datetime(2026, 12, 9, 14, tzinfo=UTC)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    next_draft = _draft("auto")
+    bot_state = _state(next_draft)
+    known = {f"confirmed-{index}": {"phase": "confirmed", "tweet_id": str(index),
+        "confirmed_at": (now - timedelta(hours=7)).isoformat()} for index in range(1, 6)}
+    bad = {"phase": "confirmed", "intent_id": "invented-confirmed-id", "tweet_id": "721",
+           "at": "2026-12-09T00:00:01Z", "confirmed_at": "2026-12-08T23:59:59Z"}
+    duplicate = {**bad, "tweet_id": "0721"}
+    bot_state["publish_ledger"] = {**known, "earlier": {**bad, "attempt_conflicts": [duplicate]}}
+    assert posting._automatic_confirmed_slots_remaining(bot_state, now) == 1
+    wrong_day = datetime(2026, 12, 8, 23, 59, 59, tzinfo=UTC)
+    assert posting._automatic_confirmed_slots_remaining(bot_state, wrong_day) == 6
+    posting.process_due_drafts(bot_state)
+    assert next_draft["status"] == "pending"
+    posting.run_safety_pipeline.assert_not_called()
+    external[1].assert_not_called()
+    external[0].write_state.assert_not_called()
+
+    # Aliases and a valid copy each describe the same receipt.
+    bot_state["publish_ledger"].pop("confirmed-5")
+    assert not posting._automatic_daily_cap_reached(bot_state, now)
+    bot_state["publish_ledger"]["confirmed-5"] = known["confirmed-5"]
+    # The same receipt already accounted for by a valid copy uses one slot.
+    bot_state["publish_ledger"].pop("confirmed-5")
+    bot_state["publish_ledger"]["valid-counterpart"] = {
+        **bad, "confirmed_at": "2026-12-09T03:00:01Z",
+    }
+    assert not posting._automatic_daily_cap_reached(bot_state, now)
+    assert not posting._automatic_daily_cap_reached(bot_state, now + timedelta(days=1))
 
 
 def test_sender_memory_uses_frozen_submitted_text_even_if_object_changes(external):
@@ -642,3 +1115,105 @@ def test_delegated_manual_review_keeps_required_final_safety_and_x_receipt(exter
     else:
         assert draft["status"] == "pending" and not draft.get("approval_binding")
         assert not state["publish_ledger"]
+
+
+@pytest.mark.parametrize(("pacing", "expected"), [
+    ("spacing", "spacing_deferred"), ("possible_create", "spacing_deferred"),
+    ("daily_cap", "daily_cap_deferred"), ("split_cap", "daily_cap_deferred"), ("legacy_cap", "daily_cap_deferred"),
+    ("legacy_cap_primary", "daily_cap_deferred"), ("legacy_cap_nested", "daily_cap_deferred"),
+    ("legacy_cap_midnight_return", None),
+    ("counter_hold", "daily_cap_deferred"), ("counter_send", None), ("clear", None),
+])
+def test_newly_retained_delivery_rechecks_pacing_before_intent(external, monkeypatch, capsys, pacing, expected):
+    from freezegun import freeze_time
+    from src import state as storage
+
+    now = datetime(2026, 12, 9, 14, tzinfo=UTC)
+    monkeypatch.setattr(posting, "_utc_now", lambda: now)
+    monkeypatch.setattr(posting, "_utc_now_iso", lambda: now.isoformat())
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    monkeypatch.setattr(posting, "state", storage)
+    monkeypatch.setattr(storage, "_configured_backend", lambda: "gist")
+    draft = _draft("auto")
+    queue = _state(draft)
+    other = _draft("auto", suffix="later", temperature=41)
+    queue["drafts"].append(other)
+    # A previously resolved attempt is kept if eligibility changes at re-read.
+    prior = {"phase": "not_sent", "intent_id": "previous-attempt", "tweet_id": None}
+    queue["publish_ledger"][draft["event_id"]] = prior
+    loaded = deepcopy(queue)
+    count = {"daily_cap": 6, "split_cap": 5, "legacy_cap": 5, "legacy_cap_primary": 4, "legacy_cap_nested": 4,
+             "legacy_cap_midnight_return": 5, "counter_hold": 0, "counter_send": 0}.get(pacing, 1)
+    for index in range(1, count + 1):
+        clock = now - (timedelta(minutes=1) if pacing == "spacing" else timedelta(hours=3))
+        loaded["publish_ledger"][f"other-{index}"] = {
+            "phase": "confirmed", "tweet_id": str(index), "confirmed_at": clock.isoformat(),
+        }
+    if pacing == "possible_create":
+        loaded["publish_ledger"]["possible"] = {"phase": "submitted", "at": (now - timedelta(minutes=1)).isoformat()}
+    if pacing == "split_cap":
+        queue["publish_ledger"]["other-6"] = {
+            "phase": "confirmed", "tweet_id": "6", "confirmed_at": (now - timedelta(hours=3)).isoformat(),
+        }
+    if pacing.startswith("legacy_cap"):
+        _legacy_receipt(loaded)
+        posted = loaded["drafts"][-1]
+        posted["posted_at"] = "2026-12-09T01:00:00.010Z"
+        posted["last_publish_attempt_at"] = "2026-12-09T01:00:00Z"
+        event = posted["event_id"]
+        loaded["publish_ledger"][event]["at"] = "2026-12-09T00:59:59Z"
+        if pacing == "legacy_cap_midnight_return":
+            loaded["publish_ledger"][event]["at"] = "2026-12-08T23:59:50Z"
+            posted["last_publish_attempt_at"] = "2026-12-08T23:59:59Z"
+            posted["posted_at"] = "2026-12-09T00:00:00Z"
+        if pacing in ("legacy_cap_primary", "legacy_cap_nested"):
+            clock = "2026-12-09T00:30:00Z" if pacing == "legacy_cap_primary" else "2026-12-09T02:30:00Z"
+            queue["publish_ledger"][event] = {"phase": "confirmed", "tweet_id": "5", "intent_id": "different-intent",
+                                             "at": clock, "confirmed_at": clock}
+            merged = storage._merge_publish_ledger(loaded["publish_ledger"], queue["publish_ledger"])[event]
+            assert "attempt_conflicts" in merged
+            assert (merged["tweet_id"] == "0006") is (pacing == "legacy_cap_primary")
+    day = now.date().isoformat()
+    if pacing in ("counter_hold", "counter_send"):
+        value = 6 if pacing == "counter_hold" else 5
+        loaded["daily_tweet_count"] = {day: value}
+        queue["daily_tweet_count"] = {day: value - 1}
+    before = deepcopy(queue)
+    read = MagicMock(return_value=loaded)
+    patch = MagicMock(return_value=True)
+    monkeypatch.setattr(storage, "_read_gist_state", read)
+    monkeypatch.setattr(storage, "_write_gist_state", patch)
+    _, transport = external
+
+    if expected is None:
+        # Keep only the original draft due for the positive case.
+        other["auto_approve_at"] = (now + timedelta(hours=4)).isoformat()
+        loaded["drafts"][1]["auto_approve_at"] = other["auto_approve_at"]
+
+    with freeze_time(now):
+        posting.process_due_drafts(queue)
+
+    read.assert_called_once()
+    posting.run_safety_pipeline.assert_called_once()
+    if expected is None:
+        patch.assert_called_once()
+        assert patch.call_args.args[0]["publish_ledger"][draft["event_id"]]["phase"] == "submitted"
+        transport.assert_called_once()
+        assert _automatic_outcome(capsys)["confirmed_current_revision"] == "1"
+    else:
+        patch.assert_not_called()
+        transport.assert_not_called()
+        assert queue["drafts"] == before["drafts"] and queue["publish_ledger"] == before["publish_ledger"]
+        assert _automatic_outcome(capsys)[expected] == "2"
+
+    if pacing in ("counter_hold", "counter_send"):
+        if pacing == "counter_send":
+            intent_snapshot = patch.call_args.args[0]
+            assert intent_snapshot["daily_tweet_count"] == {day: 5}
+            read.return_value = intent_snapshot
+        # The ordinary CLI saves the outcome using the caller's state.
+        assert storage.write_state(queue)
+        saved = patch.call_args.args[0]
+        assert saved["daily_tweet_count"] == {day: 6}
+        with freeze_time(now):
+            assert posting._automatic_daily_cap_reached(saved, now)

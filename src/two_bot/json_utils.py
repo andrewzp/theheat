@@ -9,7 +9,25 @@ import hashlib
 import json
 import math
 import re
-from typing import Any
+from typing import Any, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from src.two_bot.types import StoryBundle
+
+
+def model_bundle_view(bundle: StoryBundle) -> dict:
+    """Project staffing through qualified context and retain the full source packet."""
+    data = bundle.to_dict()
+    if bundle.signal_kind != "reported_fire_incident_size" or not isinstance(bundle.raw_signal_dump, dict):
+        return data
+    evidence = bundle.raw_signal_dump.get("evidence")
+    if not isinstance(evidence, dict):
+        return data
+    record = evidence.get("source_record")
+    if isinstance(record, dict) and "TotalIncidentPersonnel" in record:
+        visible = {key: value for key, value in record.items() if key != "TotalIncidentPersonnel"}
+        data["raw_signal_dump"] = {**bundle.raw_signal_dump, "evidence": {**evidence, "source_record": visible}}
+    return data
 
 
 def model_response_diagnostic(raw: Any) -> str:

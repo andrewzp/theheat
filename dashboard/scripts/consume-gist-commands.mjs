@@ -33,11 +33,12 @@ if (existsSync(inbox)) {
     const artifact_id = match ? Number(match[2]) : null
     const origin = manifest[name] && manifest[name].artifact_id === artifact_id ? manifest[name] : {}
     const run_id = Number.isSafeInteger(origin.run_id) ? origin.run_id : null, run_created_at = origin.run_created_at ?? null
+    const run_attempt = origin.run_attempt ?? null, run_completed = origin.run_completed === true
     try {
       const raw = readFileSync(path.join(dir, "command.json"), "utf8")
       const admission = JSON.parse(readFileSync(path.join(dir, "admission.json"), "utf8"))
-      entries.push({ raw, admission, source: name, artifact_id, run_id, run_created_at })
-    } catch { entries.push({ raw: "", admission: null, source: name, artifact_id, run_id, run_created_at }) }
+      entries.push({ raw, admission, source: name, artifact_id, run_id, run_attempt, run_completed, run_created_at })
+    } catch { entries.push({ raw: "", admission: null, source: name, artifact_id, run_id, run_attempt, run_completed, run_created_at }) }
   }
 }
 // The inbox scan's own report (scripts/gist_command_inbox.py): an incomplete scan is made visible.
@@ -45,18 +46,21 @@ let scan = null
 try { scan = JSON.parse(readFileSync(path.join(inbox, "scan.json"), "utf8")) } catch { scan = null }
 const repo = process.env.GITHUB_REPOSITORY || "andrewzp/theheat"
 const token = process.env.GH_DISPATCH_TOKEN
-let report
+let report, consumptionFailure
 try {
   report = await consumeGistCommands(entries)
 } catch (error) {
-  writeFileSync(reportPath, JSON.stringify({ status: "failed", code: codeOf(error) }) + "\n")
-  console.error(`[gist-consumer] failed: ${codeOf(error)}`)
-  process.exit(2)
+  consumptionFailure = codeOf(error)
+  if (consumptionFailure !== "state_evidence_limit") {
+    writeFileSync(reportPath, JSON.stringify({ status: "failed", code: consumptionFailure }) + "\n")
+    console.error(`[gist-consumer] failed: ${consumptionFailure}`)
+    process.exit(2)
+  }
 }
 let exit = 0
 // Only when the results file holds a non-terminal sender entry (read in the consume step above).
 let outbox = { status: "idle", changes: [], dispatches: [] }
-if (report.outbox_active > 0) {
+if (report?.outbox_active > 0) {
   try { outbox = await runSenderOutbox({ token, repo }) } catch (error) { outbox = { status: "failed", code: codeOf(error) }; exit = 3 }
 }
 if ((outbox.dispatches || []).some(row => row.state !== "dispatched")) exit = 3
@@ -70,10 +74,18 @@ let settled = { recorded: 0 }
 try {
   const incompleteRuns = new Set(scan?.incomplete_artifact_runs ?? [])
   const examined = entries.filter(entry => !incompleteRuns.has(entry.run_id))
-  settled = await recordSettledRuns(settledRunsFrom(examined, acknowledged.deleted, scan?.empty_completed_runs ?? []),
+  const completeEmpty = (scan?.empty_completed_runs ?? []).filter(row => !incompleteRuns.has(row?.run_id))
+  settled = await recordSettledRuns(settledRunsFrom(examined, acknowledged.deleted, completeEmpty),
     { discovery: scan?.discovery_cursor })
 }
 catch (error) { settled = { status: "failed", code: codeOf(error) }; exit = 3 }
+if (consumptionFailure) {
+  // A capacity hold leaves new work queued even when older receipts can
+  // be acknowledged. Sender work requires a full editor-sized snapshot.
+  writeFileSync(reportPath, JSON.stringify({ status: "failed", code: consumptionFailure, acknowledged, settled, scan }) + "\n")
+  console.error(`[gist-consumer] failed: ${consumptionFailure}`)
+  process.exit(2)
+}
 // Configuration that leaves commands pending (no/other seal key, legacy writer credential) is visible.
 // Every skip leaves a command unconsumed (configuration, capacity): always visible, never silent.
 const VISIBLE_SKIPS = ["command_seal_key_missing", "command_seal_key_invalid", "command_seal_key_unknown", "route_writer_credential_legacy",

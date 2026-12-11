@@ -193,6 +193,47 @@ def test_missing_or_malformed_usage_metadata_records_one_unpriced_response():
         ledger._BUFFER.clear()
 
 
+@pytest.mark.parametrize(("resolved", "overrides", "priced"), [
+    ("claude-sonnet-4-6", {}, True),
+    ("claude-sonnet-4-6-20260909", {"service_tier": "standard", "inference_geo": "global"}, True),
+    ("claude-haiku-4-5", {}, False),
+    ("new-unpriced-model", {}, False),
+    ("-20260909", {}, False),
+    ("claude-sonnet-4-6-unknown-tariff", {}, False),
+    ("claude-sonnet-4-6", {"service_tier": "batch"}, False),
+    ("claude-sonnet-4-6", {"inference_geo": "us"}, False),
+    ("claude-sonnet-4-6", {"server_tool_use": SimpleNamespace(web_search_requests=1, web_fetch_requests=0)}, False),
+    ("claude-sonnet-4-6", {"cache_creation": SimpleNamespace(ephemeral_5m_input_tokens=0, ephemeral_1h_input_tokens=100)}, False),
+    ("claude-sonnet-4-6", {"server_tool_use": SimpleNamespace(web_search_requests=True)}, False),
+    ("claude-sonnet-4-6", {"unrecognized_billing_dimension": "fixture"}, False),
+    ("claude-sonnet-4-6", {"cache_creation": SimpleNamespace(ephemeral_5m_input_tokens=100, ephemeral_1h_input_tokens=0)}, True),
+    ("claude-sonnet-4-6", {"cache_creation": SimpleNamespace(ephemeral_5m_input_tokens=True)}, False),
+    ("claude-sonnet-4-6", {"cache_creation": SimpleNamespace(ephemeral_5m_input_tokens=200)}, False),
+    ("claude-sonnet-4-6", {"cache_creation_input_tokens": None,
+                          "cache_creation": SimpleNamespace(ephemeral_5m_input_tokens=100)}, False),
+])
+def test_writer_tariff_must_match_retained_response_metadata(resolved, overrides, priced):
+    usage = {"input_tokens": 1000, "output_tokens": 200, "cache_creation_input_tokens": 100, **overrides}
+    response = SimpleNamespace(model=resolved, usage=SimpleNamespace(**usage))
+    ledger._BUFFER.clear()
+    try:
+        ledger.record_writer_response(response, "claude-sonnet-4-6", "anthropic")
+        snapshot = {}
+        assert ledger.drain_into_state(snapshot) == 1
+        day = next(iter(snapshot["llm_usage"]))
+        aggregate = snapshot["llm_usage"][day]["writer|claude-sonnet-4-6"]
+        observation, = snapshot["llm_usage_observations"]["observations"]
+        assert observation["resolved_model"] == resolved
+        assert aggregate["in"] == 1000 and aggregate["out"] == 200
+        assert aggregate["priced_calls"] == int(priced)
+        assert aggregate["unpriced_calls"] == int(not priced)
+        assert aggregate["missing_usage_calls"] == 0
+        summary = summarize_usage(snapshot)
+        assert summary["known_cost_usd"] == (0.006375 if priced else None)
+    finally:
+        ledger._BUFFER.clear()
+
+
 def test_legacy_zero_is_retained_but_cannot_establish_free_accounting():
     snapshot = state({"calls": 2, "usd": 0})
     before = deepcopy(snapshot)

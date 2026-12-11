@@ -170,6 +170,30 @@ def test_identical_ids_in_other_accounts_periods_or_duplicates_never_match():
         "identifier_matches_multiple_responses"
 
 
+def test_overlapping_statements_cannot_attribute_the_same_response_twice():
+    ids = {"request_id_header": "req_invented_d2_accepted_writer", "response_body_id": "invented-shared-response"}
+    usage = _usage([_row(1, ids), _row(2, {"response_body_id": "msg_invented_d2_rejected_writer"})])
+    overlapping = edited(lambda raw: raw.update(
+        document={"id": "INVENTED-narrow-statement"},
+        period={"start": "2026-10-01T00:00:00+00:00", "end": "2026-11-01T00:00:00+00:00"},
+        items=[{"item_id": "other-writer-charge", "kind": "charge", "amount": "0.025",
+                "provider_response_id": "invented-shared-response"}],
+    ))
+    documents = [parsed(ITEMIZED), parsed(overlapping)]
+    for supplied in (documents, list(reversed(documents))):
+        result = evidence.reconcile(usage, evidence.collect_documents(supplied), [BINDING])
+        assert [match["call"] for match in result["matches"]] == [2]
+        assert {item["item_id"] for item in result["conflicting_matches"]} == {
+            "inv-item-accepted-writer", "other-writer-charge"}
+        assert all(item["reason"] == "response_matches_multiple_billing_items"
+                   and item["attempts"] == [["scope-x", 1, 1]] for item in result["conflicting_matches"])
+        [unresolved] = result["attempts_without_billing_item"]
+        assert unresolved["call"] == 1 and unresolved["interpretation"] == "supplied_billing_items_conflict"
+        assert len(result["billed_totals_by_scope"]) == 2
+        assert all(row["incomplete"] and row["net"] is None and row["quarantined_item_count"] == 1
+                   for row in result["billed_totals_by_scope"])
+
+
 def test_aggregate_money_is_compared_never_allocated_and_currencies_never_convert():
     aggregate = parsed((FIXTURES / "billing-google-aggregate-invented.json").read_bytes())
     euro = parsed(edited(lambda r: r.update(currency="EUR", document={"id": "INVENTED-eur-0001"})))

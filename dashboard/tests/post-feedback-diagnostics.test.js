@@ -5,6 +5,8 @@ import { FeedbackError, feedbackDiagnostic } from "../lib/post-feedback.js"
 import { GET, POST } from "../app/api/post-feedback/route.js"
 
 const SECRET = "invented-upstream-secret-must-never-appear"
+const STATE_GIST = "a".repeat(32)
+const RAW_STATE = `https://gist.githubusercontent.com/invented/${STATE_GIST}/raw/${"b".repeat(40)}/state.json`
 const auth = {authorization:`Basic ${btoa("editor:invented-test-only")}`}
 function fixture() {
   const draft = {id:"invented-post",event_id:"invented-event",status:"posted",publish_outcome:"confirmed",tweet_id:"1234567890",text:"Invented example: floodwater closes the island’s road.",content_revision:1,posted_at:"2026-10-18T08:00:00Z",review_context:{source:"invented fixture"}}
@@ -12,12 +14,14 @@ function fixture() {
 }
 const archive = () => Response.json({public:false,files:{}})
 const state = () => Response.json({public:true,files:{"state.json":{content:JSON.stringify(fixture())}}})
-const raw = (url = "https://gist.githubusercontent.com/invented/raw/state.json") => Response.json({files:{"state.json":{truncated:true,raw_url:url}}})
+const raw = (url = RAW_STATE, size = 1) => Response.json({id:STATE_GIST,owner:{login:"Invented"},files:{
+  "state.json":{filename:"state.json",truncated:true,raw_url:url,size},
+}})
 
 async function run(responses, {configure, loggerThrows = false, request, expected = 503} = {}) {
   const priorEnv = {...process.env}, priorFetch = globalThis.fetch, priorWarn = console.warn
   const calls = [], logs = []
-  Object.assign(process.env,{NODE_ENV:"production",DASHBOARD_AUTH_DISABLED:"0",DASHBOARD_USERNAME:"editor",DASHBOARD_PASSWORD:"invented-test-only",THEHEAT_STATE_BACKEND:"gist",THEHEAT_DB_PATH:"",GIST_ID:"fixture_state",THEHEAT_FEEDBACK_GIST_ID:"fixture_feedback",GITHUB_TOKEN:SECRET})
+  Object.assign(process.env,{NODE_ENV:"production",DASHBOARD_AUTH_DISABLED:"0",DASHBOARD_USERNAME:"editor",DASHBOARD_PASSWORD:"invented-test-only",THEHEAT_STATE_BACKEND:"gist",THEHEAT_DB_PATH:"",GIST_ID:STATE_GIST,THEHEAT_FEEDBACK_GIST_ID:"fixture_feedback",GITHUB_TOKEN:SECRET})
   delete process.env.THEHEAT_LOCAL_COMMAND_URL
   configure?.()
   globalThis.fetch = async (url, options = {}) => {

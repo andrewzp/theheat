@@ -214,6 +214,345 @@ def test_one_region_hold_does_not_stop_others_and_denominators_are_explicit(offl
     assert "not national" in details["regional_observed"]["scope"]
 
 
+@pytest.mark.parametrize("conflict", [
+    "changed-value", "inside-other-packet", "changed-station-metadata", "overlapping-metadata",
+    "outside-product-country",
+])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_same_adapter_packet_conflict_cannot_spend_a_writer_on_that_station_day(offline, conflict, reverse):
+    first = aemet_packet(requested=["9X01"])
+    competing = deepcopy(first)
+    row = json.loads(first["payload"])[0]
+    if conflict == "outside-product-country":
+        competing["stations"][0].update(name="Paris", country="France", lat=48.86, lon=2.35)
+    elif conflict in ("changed-station-metadata", "overlapping-metadata"):
+        changed = {**competing["stations"][0], "name": "Madrid distinto", "lat": 40.5}
+        if conflict == "overlapping-metadata":
+            competing["stations"].append(changed)
+        else:
+            competing["stations"][0] = changed
+    else:
+        contrary = {**row, "tmax": "35,1"}
+        competing["payload"] = json.dumps([row, contrary] if conflict == "inside-other-packet" else [contrary])
+        competing["payload_sha256"] = hashlib.sha256(competing["payload"].encode()).hexdigest()
+    # An unrelated reporting day remains eligible even for the same station.
+    peer = deepcopy(first)
+    peer_day = "2026-10-29"
+    peer["requested"]["date"] = peer_day
+    peer["payload"] = peer["payload"].replace(DAY, peer_day)
+    peer["payload_sha256"] = hashlib.sha256(peer["payload"].encode()).hexdigest()
+    packets = [first, competing, peer]
+    if reverse:
+        packets.reverse()
+    offline.setenv("THEHEAT_MAX_DRAFTS_PER_CYCLE", "1")
+    state, run, details, sent = _produce(offline, packets, copy=VALUE_COPY.replace("28 October", "29 October"))
+    [draft] = state["drafts"]
+    assert draft["tweet_date"] == peer_day
+    assert sent == ["writer", "safety", "fact_check", "critic"]
+    region = details["regional_observed"]["regions"]["aemet"]
+    assert (region["requested_stations"], region["returned_stations"]) == (1, 1)
+    assert (region["requested_station_days"], region["returned_station_days"]) == (2, 2)
+    assert (region["qualified_station_days"], region["candidates_admitted"]) == (1, 1)
+    assert region["exclusions"]["conflicting_station_day_across_packets"] == 1
+    assert run["sources"][0]["promoted"] == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_same_raw_row_with_disputed_quality_mapping_never_reaches_the_writer(offline, reverse):
+    flagged = imd_packet(contract=deepcopy(IMD_CONTRACT), requested=["IN-F2"])
+    unmapped = deepcopy(flagged)
+    del unmapped["schema_contract"]["field_map"]["qc_flag"]
+    packets = [flagged, unmapped, aemet_packet(requested=["9X01"])]
+    if reverse:
+        packets.reverse()
+    offline.setenv("THEHEAT_MAX_DRAFTS_PER_CYCLE", "1")
+    state, run, details, sent = _produce(offline, packets)
+    [draft] = state["drafts"]
+    evidence = draft["review_context"]["two_bot"]["bundle"]["raw_signal_dump"]["evidence"]
+    assert evidence["adapter"] == "aemet"
+    assert sent == ["writer", "safety", "fact_check", "critic"]
+    imd = details["regional_observed"]["regions"]["imd"]
+    assert imd["returned_station_days"] == 1
+    assert imd["qualified_station_days"] == imd["candidates_admitted"] == 0
+    assert imd["exclusions"]["qc_flagged"] == 1
+    assert imd["exclusions"]["conflicting_station_day_across_packets"] == 1
+    assert run["sources"][0]["promoted"] == 1
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_overlapping_identical_station_row_and_held_packet_preserve_qualified_evidence(offline, reverse):
+    first = aemet_packet(requested=["9X01"])
+    second = deepcopy(first)
+    second["access"]["arrangement"] = "invented alternative permitted access"
+    rows = json.loads(first["payload"])
+    second["payload"] = json.dumps(rows[:1])
+    second["payload_sha256"] = hashlib.sha256(second["payload"].encode()).hexdigest()
+    held = aemet_packet(requested=["9X01"], access=False)
+    packets = [first, second, held]
+    if reverse:
+        packets.reverse()
+    state, run, details, sent = _produce(offline, packets)
+    [draft] = state["drafts"]
+    assert sent == ["writer", "safety", "fact_check", "critic"]
+    region = details["regional_observed"]["regions"]["aemet"]
+    assert region["status"] == "processed" and region["packet_holds"] == {"access_unavailable": 1}
+    assert region["requested_station_days"] == region["returned_station_days"] == 1
+    assert region["qualified_station_days"] == region["candidates_admitted"] == 1
+    assert region["exclusions"]["duplicate_station_day_across_packets"] == 1
+    assert run["sources"][0]["observed"] == run["sources"][0]["promoted"] == 1
+    # Keep the complete chosen observation, including its original packet SHA.
+    retained = draft["review_context"]["two_bot"]["bundle"]["raw_signal_dump"]["evidence"]
+    eligible = [ro.parse_packet(packet)["observations"][0]["evidence"] for packet in (first, second)]
+    chosen = min(eligible, key=lambda evidence: evidence["revision_id"])
+    assert retained["source_payload_sha256"] == chosen["source_payload_sha256"]
+    assert retained["access_arrangement"] == chosen["access_arrangement"]
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_future_capture_does_not_conflict_with_current_station_day(offline, reverse):
+    first = aemet_packet(requested=["9X01"])
+    future = deepcopy(first)
+    future["retrieved_at"] = "2026-10-29T08:00:01Z"
+    future["payload"] = future["payload"].replace("47,3", "35,1")
+    future["payload_sha256"] = hashlib.sha256(future["payload"].encode()).hexdigest()
+    packets = [future, first] if reverse else [first, future]
+    state, run, details, sent = _produce(offline, packets)
+    assert len(state["drafts"]) == 1
+    assert sent == ["writer", "safety", "fact_check", "critic"]
+    region = details["regional_observed"]["regions"]["aemet"]
+    assert region["exclusions"]["time_support_future_capture"] == 1
+    assert not region["exclusions"].get("conflicting_station_day_across_packets")
+    assert region["returned_station_days"] == region["qualified_station_days"] == 1
+    assert run["sources"][0]["promoted"] == 1
+
+
+def test_held_only_packet_summary_is_stable(offline):
+    unavailable = aemet_packet(access=False)
+    tampered = aemet_packet()
+    tampered["payload_sha256"] = "0" * 64
+    _, _, first, _ = _produce(offline, [tampered, unavailable])
+    _, _, second, _ = _produce(offline, [unavailable, tampered])
+    first_region = first["regional_observed"]["regions"]["aemet"]
+    second_region = second["regional_observed"]["regions"]["aemet"]
+    assert first_region == second_region
+    assert first_region["packet_holds"] == {"access_unavailable": 1, "payload_digest_mismatch": 1}
+
+
+def test_only_the_requested_station_and_day_reach_the_real_runner(offline):
+    packet = aemet_packet(requested=["9X01", "9X03"])
+    rows = json.loads(packet["payload"])
+    rows[2].update(fecha="2026-10-27", tmax="51,0")
+    packet["payload"] = json.dumps(rows)
+    packet["payload_sha256"] = hashlib.sha256(packet["payload"].encode()).hexdigest()
+    state, run, details, sent = _produce(offline, [packet])
+    region = details["regional_observed"]["regions"]["aemet"]
+    assert (region["requested_stations"], region["returned_stations"], region["qualified_station_days"]) == (2, 1, 1)
+    assert region["exclusions"] == {"station_not_requested": 1, "reporting_day_not_requested": 1}
+    assert run["sources"][0]["promoted"] == 1 and "writer" in sent, state.get("suppressions")
+    [draft] = state["drafts"]
+    assert {fact["label"]: fact["value"] for fact in draft["review_context"]["facts"]}["Source station"] == "Madrid (9X01)"
+
+
+@pytest.mark.parametrize("crossing", ["selection", "writer", "save"])
+def test_regional_daily_window_is_current_at_the_actual_use_boundary(offline, crossing):
+    from src.editorial import draft_admission
+    from src.orchestrator.candidate_budget import CandidateBudget
+    from src.orchestrator.suppression import _suppression_context
+    from src.two_bot import memory
+
+    state = deepcopy(DEFAULT_STATE)
+    run = {"id": "invented-regional-window", "mode": "alerts", "sources": []}
+    early, late = "2026-11-01T23:59:59Z", "2026-11-02T00:00:00Z"
+    current_packet = aemet_packet(requested=["9X01"])
+    next_packet = deepcopy(current_packet)
+    next_packet["requested"]["date"] = "2026-10-29"
+    next_packet["payload"] = next_packet["payload"].replace(DAY, "2026-10-29")
+    next_packet["payload_sha256"] = hashlib.sha256(next_packet["payload"].encode()).hexdigest()
+    offline.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0")
+    offline.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "0")
+    called: list[str] = []
+    write_old, safety, fact, critic = stage_fakes(called, copy=VALUE_COPY)
+    write_new, _, _, _ = stage_fakes(called, copy=VALUE_COPY.replace("28 October", "29 October"))
+    seen = []
+
+    def write(bundle, *args, **kwargs):
+        seen.append(bundle.when)
+        writer = write_old if bundle.when == DAY else write_new
+        return writer(bundle, *args, **kwargs)
+
+    for obj, name, fun in [(pipeline.writer, "write_tweet", write),
+                            (pipeline, "run_safety_pipeline", safety),
+                            (pipeline.fact_check, "fact_check", fact),
+                            (pipeline.critic, "critic_review", critic)]:
+        offline.setattr(obj, name, fun)
+    with freeze_time(early) as clock, _suppression_context(state, source="alerts", run_id=run["id"]):
+        runner.run_regional_observed(state, run, [current_packet, next_packet] if crossing == "selection" else [current_packet])
+        assert len(state["_triage_queue"]) == (2 if crossing == "selection" else 1)
+        if crossing == "selection":
+            clock.move_to(late)
+        elif crossing == "writer":
+            original = memory.build_memory_slice
+
+            def move_for_writer(*args, **kwargs):
+                clock.move_to(late)
+                return original(*args, **kwargs)
+
+            offline.setattr(memory, "build_memory_slice", move_for_writer)
+        else:
+            original = draft_admission.plan_draft_admission
+
+            def move_for_save(*args, **kwargs):
+                clock.move_to(late)
+                return original(*args, **kwargs)
+
+            offline.setattr(draft_admission, "plan_draft_admission", move_for_save)
+        budget = CandidateBudget(operation="alerts", limit=1)
+        _drain_and_write_triage_queue(state, run, candidate_budget=budget)
+    if crossing == "selection":
+        [draft] = state["drafts"]
+        assert seen == ["2026-10-29"] and draft["status"] == "pending"
+        assert called == ["writer", "safety", "fact_check", "critic"] and budget.attempts == 1
+    elif crossing == "writer":
+        assert not called and budget.attempts == 0 and not state["drafts"]
+    else:
+        assert called == ["writer", "safety", "fact_check", "critic"] and budget.attempts == 1
+        assert state["drafts"] == []
+    assert any("time_support_stale" in " ".join(row["reasons"]) for row in state["suppressions"])
+
+
+def test_manual_sender_refuses_a_regional_observation_outside_its_source_window(offline):
+    from src.orchestrator import posting
+
+    state, _, _, _ = _produce(offline, [aemet_packet(requested=["9X01"])])
+    [draft] = state["drafts"]
+    revisions.record_human_review(draft)
+    revisions.authorize_draft(draft, "manual", intent_id="invented-regional-intent")
+    draft["status"] = "approved"
+    offline.setenv("DRAFT_ID", draft["id"])
+    offline.setenv("PUBLISH_INTENT_ID", "invented-regional-intent")
+    offline.setenv("THEHEAT_SENDER_TEXT_SOURCE", "state")
+    safety_calls = []
+    offline.setattr(posting, "run_safety_pipeline", lambda *a: (safety_calls.append(a) is None, None))
+    with freeze_time("2026-11-02T00:00:00Z"):
+        posting.run_manual_tweet(state, {"sources": []})
+    assert safety_calls == [] and state["publish_ledger"] == {}
+    assert draft["status"] == "pending" and "time_support_stale" in draft["post_error"]
+
+
+@pytest.mark.parametrize("replace_raw_kind", [False, True])
+def test_regional_time_guard_refuses_hot_observation_relabelled_as_cold(offline, replace_raw_kind):
+    state, _, _, _ = _produce(offline, [aemet_packet(requested=["9X01"])])
+    [draft] = state["drafts"]
+    assert ro.draft_time_hold(draft) is None
+    bundle = draft["review_context"]["two_bot"]["bundle"]
+    draft["type"] = bundle["signal_kind"] = "absolute_extreme_cold"
+    if replace_raw_kind:
+        bundle["raw_signal_dump"]["kind"] = "cold"
+    assert ro.draft_time_hold(draft) == "time_support_unverified"
+
+
+def test_regional_time_guard_accepts_the_producers_cold_identity(offline):
+    packet = aemet_packet(requested=["9X01"])
+    [row, *_] = json.loads(packet["payload"])
+    row.update(tmax="", tmin="-35,1")
+    packet["payload"] = json.dumps([row])
+    packet["payload_sha256"] = hashlib.sha256(packet["payload"].encode()).hexdigest()
+    [observation] = ro.parse_packet(packet)["observations"]
+    bundle, reason = ro.build_candidate(observation)
+    assert reason is None and bundle.signal_kind == "absolute_extreme_cold"
+    assert ro.bundle_time_hold(bundle) is None
+
+
+def test_a_foreign_station_cannot_use_the_aemet_product_label(offline):
+    packet = aemet_packet(requested=["9X01"])
+    packet["stations"][0].update(name="Paris", country="France", lat=48.86, lon=2.35)
+    state, run, details, sent = _produce(offline, [packet])
+    region = details["regional_observed"]["regions"]["aemet"]
+    assert region["exclusions"]["station_outside_product_country"] == 1
+    assert region["qualified_station_days"] == run["sources"][0]["promoted"] == 0
+    assert not sent and not state["drafts"]
+
+
+@pytest.mark.parametrize(("field", "bad_value"), [
+    ("lon", None), ("lat", False), ("lat", {}), ("lat", 10**400),
+    ("name", None), ("aliases", ["Madrid", {}]), ("effective_from", {}),
+    ("effective_to", "invented invalid date"),
+], ids=["missing-longitude", "boolean-latitude", "object-latitude", "coordinate-overflow",
+        "missing-name", "malformed-alias", "malformed-start", "malformed-end"])
+def test_invalid_station_metadata_holds_only_that_station_in_the_real_runner(offline, field, bad_value):
+    packet = aemet_packet(requested=["9X01", "9X02"])
+    bad = packet["stations"][1]
+    if field == "lon" and bad_value is None:
+        bad.pop(field)
+    else:
+        bad[field] = bad_value
+    # Encounter the bad station before its valid peer.
+    rows = json.loads(packet["payload"])
+    packet["payload"] = json.dumps([rows[1], rows[0]])
+    packet["payload_sha256"] = hashlib.sha256(packet["payload"].encode()).hexdigest()
+    state, run, details, sent = _produce(offline, [packet])
+    region = details["regional_observed"]["regions"]["aemet"]
+    assert region["status"] == "processed"
+    assert region["requested_stations"] == region["returned_stations"] == 2
+    assert region["qualified_station_days"] == run["sources"][0]["promoted"] == 1
+    assert region["exclusions"] == {"station_metadata_invalid": 1}
+    assert sent == ["writer", "safety", "fact_check", "critic"]
+    [draft] = state["drafts"]
+    assert {fact["label"]: fact["value"] for fact in draft["review_context"]["facts"]}["Source station"] == "Madrid (9X01)"
+
+
+def test_unindexable_station_metadata_does_not_suppress_a_valid_peer(offline):
+    packet = aemet_packet(requested=["9X01", "9X02"])
+    packet["stations"][1]["station_id"] = None
+    state, run, details, sent = _produce(offline, [packet])
+    region = details["regional_observed"]["regions"]["aemet"]
+    assert region["status"] == "processed"
+    assert region["qualified_station_days"] == run["sources"][0]["promoted"] == 1
+    assert region["exclusions"] == {
+        "station_metadata_invalid": 1, "station_metadata_missing": 1, "station_not_requested": 1,
+    }
+    assert sent == ["writer", "safety", "fact_check", "critic"]
+    assert len(state["drafts"]) == 1
+
+    packet["stations"] = [{"station_id": None}]
+    state, run, details, sent = _produce(offline, [packet])
+    region = details["regional_observed"]["regions"]["aemet"]
+    assert (region["status"], region["hold"]) == ("held", "packet_shape")
+    assert run["sources"][0]["promoted"] == 0 and not sent and not state["drafts"]
+
+
+@pytest.mark.parametrize("daily_highs", [
+    ("47,3", "47,3"), ("47,3", "50,1"), ("50,1", "47,3"), ("47,3", "50,1", "47,3"),
+])
+def test_duplicate_station_day_counts_once_and_conflicting_values_are_held(offline, daily_highs):
+    packet = aemet_packet(requested=["9X01"])
+    first = json.loads(packet["payload"])[0]
+    packet["payload"] = json.dumps([{**first, "tmax": high} for high in daily_highs])
+    packet["payload_sha256"] = hashlib.sha256(packet["payload"].encode()).hexdigest()
+    state, run, details, sent = _produce(offline, [packet])
+    region = details["regional_observed"]["regions"]["aemet"]
+    identical = len(set(daily_highs)) == 1
+    assert region["requested_stations"] == region["returned_stations"] == 1
+    assert region["qualified_station_days"] == run["sources"][0]["promoted"] == int(identical)
+    assert region["exclusions"] == {("duplicate_station_day" if identical else "conflicting_station_day"): 1}
+    assert bool(sent) is identical and bool(state["drafts"]) is identical
+
+
+@pytest.mark.parametrize("requested", [
+    {"stations": ["9X01"]},
+    {"date": "2026-10-32", "stations": ["9X01"]},
+    {"date": "20261028", "stations": ["9X01"]},
+    {"date": DAY, "stations": ["9X01", False]},
+    {"date": DAY, "stations": []},
+])
+def test_unusable_request_scope_is_held(requested):
+    packet = aemet_packet()
+    packet["requested"] = requested
+    with pytest.raises(ro.RegionalHold) as hold:
+        ro.parse_packet(packet)
+    assert hold.value.code == "packet_shape"
+
+
 def test_flag_off_runner_does_nothing(offline):
     offline.delenv(runner.FLAG, raising=False)
     state = deepcopy(DEFAULT_STATE)

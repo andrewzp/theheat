@@ -197,6 +197,86 @@ class TestSelectSurvivors:
             f"expected per_category_cap=... reason, got {supps[0]['reasons']}"
         )
 
+    def test_single_slot_retains_review_for_the_visited_cyclone_only(self, monkeypatch):
+        from dataclasses import replace
+
+        from src.data.cyclones import CycloneAdvisory, detect_tier_crossings
+        from src.orchestrator import triage
+        from src.two_bot.intern.disasters import build_cyclone_tier_crossing_bundle
+
+        monkeypatch.setattr(triage, "_utc_now_iso", lambda: "2026-05-17T19:00:00Z")
+        monkeypatch.setenv("THEHEAT_PER_CATEGORY_CAP", "2")
+        storms = [
+            CycloneAdvisory("jtwc", "05S", "First", "Southern Hemisphere", "013",
+                            "2026-05-17T18:00:00Z", 125,
+                            public_advisory_url="https://www.metoc.navy.mil/jtwc/products/sh0526web.txt"),
+            CycloneAdvisory("jtwc", "06S", "Second", "Southern Hemisphere", "014",
+                            "2026-05-17T18:00:00Z", 125,
+                            public_advisory_url="https://www.metoc.navy.mil/jtwc/products/sh0626web.txt"),
+        ]
+        events = detect_tier_crossings(storms, {advisory.tracking_key: 3 for advisory in storms})
+        candidates = [
+            replace(_candidate(signal_kind=event.kind, total=90 - index, source="jtwc", event_id=event.event_id),
+                    bundle=build_cyclone_tier_crossing_bundle(event), observed_jtwc_warning=True)
+            for index, event in enumerate(events)
+        ]
+        state = _fresh_state()
+        winner = _candidate(total=100, event_id="winner")
+        assert triage.select_survivors(state, [winner, *candidates], global_cap=1) == [winner]
+        first, tail = state["suppressions"]
+        assert first["cyclone_cap_review"]["advisory_number"] == "013"
+        assert "cyclone_cap_review" not in tail
+        assert first["reasons"] == tail["reasons"] == ["global_cap=1"]
+        state = _fresh_state()
+        no_source_proof = replace(candidates[0], observed_jtwc_warning=False)
+        assert triage.select_survivors(state, [winner, no_source_proof], global_cap=1) == [winner]
+        assert "cyclone_cap_review" not in state["suppressions"][0]
+
+    @pytest.mark.parametrize("proof", [True, False])
+    def test_scheduled_manual_cyclone_keeps_reviewable_warning_without_spending(self, monkeypatch, proof):
+        from dataclasses import replace
+
+        from freezegun import freeze_time
+
+        from src.data.cyclones import CycloneAdvisory, detect_tier_crossings
+        from src.orchestrator import triage_queue
+        from src.orchestrator.candidate_budget import CandidateBudget
+        from src.two_bot.intern.disasters import build_cyclone_tier_crossing_bundle
+
+        settings = {
+            "GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+            "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED": "1", "THEHEAT_AUTOSHIP_ON_CRITIC_PASS": "1",
+            "THEHEAT_AUTOMATIC_PUBLICATION_EPOCH": "invented-ordinary-warning",
+            "THEHEAT_AUTOMATIC_SELECTION_ONLY": "0", "THEHEAT_OBSERVED_WEATHER_ONLY": "1",
+        }
+        for key, value in settings.items():
+            monkeypatch.setenv(key, value)
+        warning = CycloneAdvisory("jtwc", "05S", "Test storm", "Southern Hemisphere", "013",
+            "2026-05-17T18:00:00Z", 125,
+            public_advisory_url="https://www.metoc.navy.mil/jtwc/products/sh0526web.txt")
+        [event] = detect_tier_crossings([warning], {warning.tracking_key: 3})
+        state = _fresh_state()
+        state["_triage_queue"] = [replace(
+            _candidate(signal_kind=event.kind, source="jtwc", event_id=event.event_id),
+            bundle=build_cyclone_tier_crossing_bundle(event), observed_jtwc_warning=proof,
+        )]
+        monkeypatch.setattr("src.orchestrator.common._try_two_bot_draft",
+                            lambda *a, **kw: pytest.fail("editorial review must not buy a draft"))
+        budget = CandidateBudget("invented-ordinary-warning", 1)
+        with freeze_time("2026-05-17T19:00:00Z"):
+            assert triage_queue._drain_and_write_triage_queue(state, {"mode": "alerts", "sources": []},
+                candidate_budget=budget) == 0
+        [row] = state["suppressions"]
+        assert row["stage"] == "automatic_policy" and not state["drafts"]
+        assert budget.attempts == 0 and "cyclone_cap_review" not in row
+        if proof:
+            assert row["cyclone_warning_review"] == {
+                "advisory_number": "013", "issued_at": "2026-05-17T18:00:00Z", "from_category": 3,
+                "to_category": 4, "wind_kt": 125, "url": warning.public_advisory_url,
+            }
+        else:
+            assert "cyclone_warning_review" not in row
+
     def test_spill_reason_distinguishes_global_cap(self, monkeypatch):
         """A1: global-capped spills emit reasons=['global_cap=N']."""
         monkeypatch.delenv("THEHEAT_PER_CATEGORY_CAP", raising=False)
@@ -1516,6 +1596,72 @@ class TestPendingTtlSweep:
 
         assert n == 0  # 25d < 30d override → kept
         assert bot_state["drafts"][0]["status"] == "pending"
+
+
+@pytest.mark.parametrize("kind", ["ttl", "forecast"])
+def test_pending_cleanup_preserves_possible_delivery_and_expires_known_unsent(monkeypatch, kind):
+    from datetime import UTC, datetime
+    from src.orchestrator.triage import apply_forecast_elapsed_sweep, apply_pending_ttl_sweep
+
+    monkeypatch.setenv("THEHEAT_PENDING_TTL_DAYS", "7")
+    monkeypatch.setenv("THEHEAT_FORECAST_ELAPSED_GRACE_DAYS", "1")
+    clock = datetime(2026, 12, 2, 16, tzinfo=UTC)
+    sweep = apply_pending_ttl_sweep if kind == "ttl" else apply_forecast_elapsed_sweep
+    state = _fresh_state()
+    old = {"type": "wet_bulb_extreme", "status": "pending", "created_at": "2026-11-16T09:00:00Z",
+           "tweet_date": "2026-11-17", "text": "Invented saved copy."}
+    state["drafts"] = [dict(old, id=key, event_id=f"event-{key}", **fields) for key, fields in (
+        ("unknown", {"publish_outcome": "unknown"}),
+        ("intent", {"publish_intent_id": "invented-intent"}),
+        ("legacy-ledger", {}),
+        ("receipt", {}),
+        ("trimmed-ledger", {}),
+        ("conflicting-ledger", {}),
+        ("conflict", {"revision_conflicts": [{"reason": "invented"}]}),
+        ("known-unsent", {"publish_outcome": "not_sent"}),
+        ("no-attempt", {}),
+    )]
+    state["publish_ledger"] = {
+        "legacy-ledger": {"phase": "submitted"},
+        "event-receipt": {"phase": "confirmed", "tweet_id": "123456789", "text": old["text"]},
+        "event-trimmed-ledger": {"phase": "submitted"},
+        "event-conflicting-ledger": {"phase": "not_sent", "confirmed_at": old["created_at"]},
+        "event-known-unsent": {"phase": "not_sent"},
+    }
+    state["drafts"][4]["event_id"] = " event-trimmed-ledger "
+    original = deepcopy(state)
+    assert sweep(state, now=clock) == 2
+    assert state["drafts"][:-2] == original["drafts"][:-2]
+    assert state["publish_ledger"] == original["publish_ledger"]
+    assert [row["status"] for row in state["drafts"][-2:]] == ["rejected", "rejected"]
+    assert sweep(state, now=clock) == 0
+
+
+def test_pending_ttl_compares_aware_instants_instead_of_strings(monkeypatch):
+    from datetime import UTC, datetime
+    from src.orchestrator.triage import apply_pending_ttl_sweep
+
+    monkeypatch.setenv("THEHEAT_PENDING_TTL_DAYS", "7")
+    clock = datetime(2026, 12, 2, 16, tzinfo=UTC)
+    stamps = ["2026-11-25T11:00:00-05:00", "2026-11-25T16:00:00+00:00",
+              "2026-11-25T20:59:59.999999+05:00", "2026-11-25T11:00:01-05:00",
+              "2026-11-25T15:59:59", "2026-02-30T16:00:00Z"]
+    state = {"drafts": [{"id": f"draft-{i}", "status": "pending", "created_at": stamp}
+                        for i, stamp in enumerate(stamps)]}
+    assert apply_pending_ttl_sweep(state, now=clock) == 1
+    assert [row["id"] for row in state["drafts"] if row["status"] == "rejected"] == ["draft-2"]
+
+
+def test_forecast_cleanup_requires_a_real_day_and_tracks_utc(monkeypatch):
+    from datetime import datetime
+    from src.orchestrator.triage import apply_forecast_elapsed_sweep
+
+    monkeypatch.setenv("THEHEAT_FORECAST_ELAPSED_GRACE_DAYS", "1")
+    clock = datetime.fromisoformat("2026-12-01T20:00:00-05:00")  # December 2 UTC
+    state = {"drafts": [{"id": f"draft-{i}", "status": "pending", "type": "wet_bulb_extreme", "tweet_date": day}
+                        for i, day in enumerate(("2026-11-30", "2026-12-01", "2026-02-30"))]}
+    assert apply_forecast_elapsed_sweep(state, now=clock) == 1
+    assert [row["id"] for row in state["drafts"] if row["status"] == "rejected"] == ["draft-0"]
 
 
 class TestForecastElapsedSweep:

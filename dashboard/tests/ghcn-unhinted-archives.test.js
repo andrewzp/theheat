@@ -78,6 +78,14 @@ test("sample scope cannot be lent to missing, inconsistent, stale or relabelled 
   })
 })
 
+test("the clarified sweep scope also reads the earlier retained scope", () => {
+  const retained = structuredClone(fixtures.ghcn)
+  assert.match(metrics(retained).archive_selection.coverage_bound_scope, /unchanged rotation order/)
+  metrics(retained).archive_selection.coverage_bound_scope =
+    "Selection only; stable lane membership and limit, with a run in every consecutive four-hour bucket. Source failures and news freshness are not covered."
+  assert.deepEqual(outcome(retained), outcome(fixtures.ghcn))
+})
+
 test("the real one-slot candidate turn keeps its nonempty unselected tracked pool", () => {
   const m = metrics(fixtures.one), out = outcome(fixtures.one)
   assert.equal(m.archive_selection.tracked.pool_stations, 1)

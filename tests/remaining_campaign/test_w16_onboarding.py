@@ -46,10 +46,63 @@ def test_generator_checks_report_stale_and_missing_scripts_from_their_own_check_
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts/gen_source_registry.py").write_text("import sys\nsys.exit(1 if '--check' in sys.argv else 0)\n")
     (tmp_path / "scripts/gen_editorial_policy.py").write_text("import sys\nsys.exit(0)\n")
+    (tmp_path / "scripts/gen_imerg_country_tiles.py").write_text(
+        "import sys\nsys.exit(1 if '--check' in sys.argv else 0)\n"
+    )
     report = onboarding.generator_report(tmp_path)
     assert report["gen_source_registry"] == {"status": "stale_or_failed", "returncode": 1}
     assert report["gen_editorial_policy"] == {"status": "current", "returncode": 0}
     assert report["gen_dashboard_graphic_runtime"] == {"status": "missing"}
+    assert report["gen_imerg_country_tiles"] == {"status": "stale_or_failed", "returncode": 1}
+
+
+@pytest.mark.parametrize(("installed", "expected"), [
+    ("15.5.15", "mismatch"),
+    (None, "missing"),
+    ("15.5.28", "match"),
+])
+def test_dashboard_readiness_checks_installed_metadata_even_when_the_lock_matches(tmp_path, installed, expected):
+    dashboard = tmp_path / "dashboard"
+    next_dir = dashboard / "node_modules/next"
+    next_dir.mkdir(parents=True)
+    (dashboard / "package.json").write_text(json.dumps({"dependencies": {"next": "15.5.28"}}))
+    (dashboard / "package-lock.json").write_text(json.dumps({
+        "packages": {"node_modules/next": {"version": "15.5.28"}},
+    }))
+    if installed is not None:
+        (next_dir / "package.json").write_text(json.dumps({"name": "next", "version": installed}))
+    report = onboarding.preflight(tmp_path, run_generators=False)
+    assert report["node"]["cache_matches_checkout"] is True
+    if expected == "match":
+        assert report["features"]["dashboard_build"] == "available"
+    else:
+        assert report["features"]["dashboard_build"] == "unavailable: installed dashboard packages differ from lock"
+    assert report["node"]["installed_dependencies"] == [
+        {"name": "next", "locked": "15.5.28", "installed": installed, "status": expected},
+    ]
+
+
+def test_matching_linked_cache_does_not_read_a_package_manifest_outside_it(tmp_path):
+    dashboard = tmp_path / "dashboard"
+    cache = tmp_path / "cache"
+    resolved_modules = cache / "node_modules"
+    next_dir = resolved_modules / "next"
+    dashboard.mkdir()
+    next_dir.mkdir(parents=True)
+    (dashboard / "node_modules").symlink_to(resolved_modules)
+    (dashboard / "package.json").write_text(json.dumps({"dependencies": {"next": "15.5.28"}}))
+    package_lock = json.dumps({"packages": {"node_modules/next": {"version": "15.5.28"}}})
+    for directory in (dashboard, cache):
+        (directory / "package-lock.json").write_text(package_lock)
+    package_manifest = json.dumps({"name": "next", "version": "15.5.28"})
+    outside = tmp_path / "different-package.json"
+    outside.write_text(package_manifest)
+    candidate = next_dir / "package.json"
+    candidate.symlink_to(outside)
+    assert onboarding.node_report(tmp_path)["installed_dependencies"][0]["status"] == "missing"
+    candidate.unlink()
+    candidate.write_text(package_manifest)
+    assert onboarding.node_report(tmp_path)["installed_dependencies"][0]["status"] == "match"
 
 
 def _state(tmp_path, *, text, ledger=None):

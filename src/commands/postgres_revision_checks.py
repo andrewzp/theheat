@@ -219,7 +219,11 @@ def source(c, draft):
 
 
 def enroll(c, state, version, draft, *, now, policy, profile, environment):
+    from src.commands.hko_comparison_generation import review_target
+    from src.commands.hko_thunder_generation import review_target as thunder_review_target
     from src.commands import postgres_checks as pg
+
+    checks._require(not (review_target(draft) or thunder_review_target(draft)), "hko_daily_native_media_unavailable")
     pg.validate(c, environment)
     checks._require(upgraded(c), "revision_check_migration_required")
     ref, retained, captured = source(c, draft)

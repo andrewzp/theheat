@@ -37,7 +37,7 @@ import re
 from typing import Any
 
 from src.commands.schema import canonical_json
-from src.editorial.revisions import decision_revision, draft_identity, fingerprint, revoke_approval
+from src.editorial.revisions import decision_revision, draft_identity, fingerprint, recorded_no_send, revoke_approval
 from src.posting.outbox_outcome import retry_permitted
 
 ACTIONS = ("confirm", "cancel")
@@ -125,12 +125,13 @@ def inspect(state: dict) -> dict:
         confirmed = bool(row.get("tweet_id"))
         cancelled = bool(row.get("operator_cancellation"))
         conflicts = bool(row.get("attempt_conflicts"))
+        phase_conflict = row.get("phase") == "not_sent" and (conflicts or not recorded_no_send(row))
         open_attempt = not (confirmed or conflicts or draft is None)
         actions = (([] if row.get("phase") == "not_sent" else ["confirm"])
                    + ([] if cancelled else ["cancel"])) if open_attempt else []
         rows.append({
             "event_id": event_id, "draft_id": draft.get("id") if draft else None,
-            "phase": "confirmed" if confirmed else str(row.get("phase") or "legacy_unknown"),
+            "phase": "unknown" if phase_conflict else "confirmed" if confirmed else str(row.get("phase") or "legacy_unknown"),
             "intent_id": row.get("intent_id"), "tweet_id": row.get("tweet_id"), "at": row.get("at"),
             "text_sha256": row.get("text_sha256"), "evidence_sha256": row.get("evidence_sha256"),
             "delivery_identity": deepcopy(row.get("delivery_identity")), "delivery_outcome": deepcopy(row.get("delivery_outcome")),
@@ -139,7 +140,8 @@ def inspect(state: dict) -> dict:
             "retry_permitted": retry_permitted(row), "cancelled": cancelled, "conflicts": conflicts,
             "reconciliation": deepcopy(row.get("reconciliation") or row.get("operator_cancellation")),
             "actions": actions,
-            "hold": ("attempt_conflicts_require_review" if conflicts else "draft_missing_or_ambiguous" if draft is None
+            "hold": ("attempt_conflicts_require_review" if conflicts else "delivery_phase_conflict" if phase_conflict
+                     else "draft_missing_or_ambiguous" if draft is None
                      else "receipt_required_unknown_stays_unknown" if not confirmed and row.get("phase") != "not_sent" else None),
         })
     return {"rows": rows, "mutation": "none"}

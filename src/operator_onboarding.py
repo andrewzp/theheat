@@ -21,9 +21,10 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 REQUIREMENT_FILES = {"core": "requirements.txt", "graphics": "requirements-graphics.txt",
                      "postgres": "requirements-postgres.txt"}
-GENERATOR_CHECKS = ("gen_source_registry", "gen_editorial_policy", "gen_dashboard_graphic_runtime",
+GENERATOR_CHECKS = ("gen_source_registry", "gen_imerg_country_tiles", "gen_editorial_policy", "gen_dashboard_graphic_runtime",
                     "gen_state_contract", "gen_usage_cost_contract", "gen_runtime_report_workflow")
 _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(==|>=)\s*([A-Za-z0-9.+_-]+)\s*$")
+_NPM_NAME = re.compile(r"(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*")
 MAX_STATE_BYTES = 8 * 1024 * 1024
 
 
@@ -110,15 +111,54 @@ def repository_report(root: Path = ROOT) -> dict:
     }
 
 
+def _package_manifest(path: Path) -> dict:
+    try:
+        if not path.is_file():
+            return {}
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _dashboard_package_versions(dashboard: Path, modules: Path) -> list[dict]:
+    dependencies = _package_manifest(dashboard / "package.json").get("dependencies")
+    locked = _package_manifest(dashboard / "package-lock.json").get("packages")
+    if not isinstance(dependencies, dict) or not isinstance(locked, dict):
+        return []
+    if any(not _NPM_NAME.fullmatch(name) for name in dependencies):
+        return []
+
+    versions = []
+    for name in sorted(dependencies):
+        entry = locked.get(f"node_modules/{name}")
+        version = entry.get("version") if isinstance(entry, dict) else None
+        try:
+            path = (modules / name / "package.json").resolve(strict=True)
+            installed = _package_manifest(path) if path.is_relative_to(modules) else {}
+        except (OSError, RuntimeError):
+            installed = {}
+        actual = installed.get("version") if installed.get("name") == name else None
+        if not isinstance(actual, str) or not actual:
+            actual, status = None, "missing"
+        else:
+            status = "match" if actual == version else "mismatch"
+        versions.append({"name": name, "locked": version if isinstance(version, str) else None,
+                         "installed": actual, "status": status})
+    return versions
+
+
 def node_report(root: Path = ROOT) -> dict:
-    lock = _sha(root / "dashboard/package-lock.json")
-    modules = root / "dashboard/node_modules"
+    dashboard = root / "dashboard"
+    lock = _sha(dashboard / "package-lock.json")
+    modules = dashboard / "node_modules"
     resolved = modules.resolve() if modules.exists() else None
     cache_lock = _sha(resolved.parent / "package-lock.json") if resolved is not None else None
     return {"package_lock_sha256": lock, "node_modules": "absent" if resolved is None else "present",
             "node_modules_lock_sha256": cache_lock,
             "cache_matches_checkout": None if resolved is None or cache_lock is None else cache_lock == lock,
-            "note": "Reuse an installed dependency cache only when its package-lock bytes equal the checkout's."}
+            "installed_dependencies": _dashboard_package_versions(dashboard, resolved) if resolved is not None else [],
+            "note": "Checks matching lock bytes and installed direct package versions. Build verification is separate."}
 
 
 def generator_report(root: Path = ROOT, *, timeout: float = 300.0, run: bool = True) -> dict:
@@ -167,13 +207,21 @@ def preflight(root: Path = ROOT, *, run_generators: bool = True) -> dict:
 def _features(report: dict) -> dict:
     deps = report["dependencies"]["groups"]
     stale = sorted(name for name, row in report["generated"].items() if row["status"] not in ("current", "not_run"))
+    node = report["node"]
+    installed = node["installed_dependencies"]
+    if not node["cache_matches_checkout"]:
+        dashboard_build = "unavailable: no matching cache"
+    elif not installed or any(package["status"] != "match" for package in installed):
+        dashboard_build = "unavailable: installed dashboard packages differ from lock"
+    else:
+        dashboard_build = "available"
     return {
         "offline_fixtures": "available" if deps["core"]["status"] == "available" else "unavailable: core pins differ",
         "native_graphics": "available" if deps["graphics"]["status"] == "available"
         else "unavailable: install requirements-graphics.txt pins in an isolated environment (owner action)",
         "postgres_media_store": "available_offline_code_only" if deps["postgres"]["status"] == "available"
         else "unavailable: requirements-postgres.txt pins absent; Gist remains production authority",
-        "dashboard_build": "available" if report["node"]["cache_matches_checkout"] else "unavailable: no matching cache",
+        "dashboard_build": dashboard_build,
         "hot10": "holds: qualified normals not installed" if report["repository"]["normals"]["status"] != "qualified"
         else "inputs present",
         "generated_artifacts": ("not_checked" if all(row["status"] == "not_run" for row in report["generated"].values())

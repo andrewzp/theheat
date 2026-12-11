@@ -3,6 +3,7 @@
 // color/banner logic without a JSX loader.
 
 import { reportTimestamp } from "./runtime-report.js"
+import { collectionMarker, retainedCollectionInstant, ALERT_RUN_MODES, SAVED_RUN_MODES } from "./collection-history.js"
 
 export function postingStatePresentation(summary) {
   const unavailable = { status: "unavailable" }
@@ -110,20 +111,87 @@ export function isBotWorkflow(wf) {
   return wf?.name === "theheat-bot" && wf?.file === "bot.yml"
 }
 
+// These modes and the age threshold mirror scripts/alerts_lane_catchup.py.
+const ALERTS_HISTORY_MAX_AGE_MS = 285 * 60_000
+const RECOVERY_SNAPSHOT_MAX_AGE_MS = 60_000
+
 export function recordedBotLaneStarts(runHistory, now = Date.now()) {
   let alerts = -Infinity
   let dueSender = -Infinity
+  let alertsConflict = false
   for (const run of Array.isArray(runHistory) ? runHistory : []) {
-    if (run?.configuration_only === true || run?.collection_paused === true) continue
-    const started = reportTimestamp(run?.started_at)
+    if (!SAVED_RUN_MODES.has(run?.mode)) {
+      alertsConflict = true
+      continue
+    }
+    const alertMode = ALERT_RUN_MODES.has(run.mode)
+    const started = reportTimestamp(run.started_at)
+    if (alertMode) {
+      const marker = collectionMarker(run)
+      if (marker === "conflict" || !Number.isFinite(now)
+          || retainedCollectionInstant(run.started_at, BigInt(Math.floor(now * 1000))) === null) alertsConflict = true
+      if (marker !== "actual") continue
+    } else if (run?.configuration_only === true || run?.collection_paused === true) {
+      continue
+    }
     if (!Number.isFinite(started) || started > now) continue
-    if (run.mode === "alerts" || run.mode === "both") alerts = Math.max(alerts, started)
+    if (alertMode) alerts = Math.max(alerts, started)
     if (run.mode === "auto_publish_due") dueSender = Math.max(dueSender, started)
   }
   return {
-    alerts: Number.isFinite(alerts) ? new Date(alerts).toISOString() : null,
+    alerts: Number.isFinite(alerts) && !alertsConflict ? new Date(alerts).toISOString() : null,
     dueSender: Number.isFinite(dueSender) ? new Date(dueSender).toISOString() : null,
   }
+}
+
+export function recoveryRegistrationWindow(runs, options, activity) {
+  const view = activity ?? botWorkflowActivity(runs, options)
+  if (view.status === "unavailable" || !runs.length) return null
+  // Even a skipped or cancelled run supplies registration evidence. Validate
+  // its identity and clock as strictly as the active runs.
+  let last = -Infinity
+  for (const run of runs) {
+    const at = reportTimestamp(run.created_at)
+    if (run.head_branch !== options.branch || !["schedule", "workflow_dispatch"].includes(run.event)
+        || typeof run.head_sha !== "string" || !/^[a-f0-9]{40}$/.test(run.head_sha)
+        || !Number.isFinite(at) || at > options.now) return null
+    last = Math.max(last, at)
+  }
+  return { last_at: last, activity_reported: view.runs.length > 0 }
+}
+
+export function collectionRecoverySummary(collection, pause, workflows, now) {
+  const last = reportTimestamp(collection?.last_at)
+  if (!Number.isFinite(last) || !Number.isFinite(now) || pause?.status === "configured") return null
+  const overdue = last + ALERTS_HISTORY_MAX_AGE_MS
+  // A read started before the cutoff cannot age into evidence of a gap.
+  const fresh = at => Number.isFinite(at) && at > overdue && at >= now - RECOVERY_SNAPSHOT_MAX_AGE_MS && at <= now
+  if (!fresh(collection.checked_at)) return null
+  const windows = ["bot.yml", "source-health-sentinel.yml"].map(file => {
+    const workflow = workflows.find(row => row.file === file)
+    return workflow?.state === "active" && !workflow.error ? workflow.recovery_window : null
+  })
+  let status = "activity_unavailable"
+  if (pause?.status === "not_configured" && windows.every(window => fresh(window?.checked_at))) {
+    if (windows.some(window => window.activity_reported)) status = "reported_activity"
+    else if (windows.some(window => window.last_at > overdue)) status = "registered_since_overdue"
+    else status = "registration_gap"
+  }
+  return { status, last_collection_at: collection.last_at, overdue_since: new Date(overdue).toISOString(),
+    checked_at: new Date(now).toISOString() }
+}
+
+const RECOVERY_MESSAGES = Object.freeze({
+  registration_gap: "Weather collection is overdue. The latest bot and recovery runs reported by GitHub registered before it became overdue.",
+  registered_since_overdue: "Weather collection is overdue. GitHub reports newer workflow runs. The saved collection time has yet to advance.",
+  reported_activity: "Weather collection is overdue. GitHub reports bot or recovery workflow activity.",
+  activity_unavailable: "Weather collection is overdue in saved history. Current recovery activity could not be verified.",
+})
+
+export function collectionRecoveryMessage(summary, displayedStart) {
+  const basis = reportTimestamp(summary?.last_collection_at)
+  if (!Number.isFinite(basis) || reportTimestamp(displayedStart) > basis) return null
+  return Object.hasOwn(RECOVERY_MESSAGES, summary?.status) ? RECOVERY_MESSAGES[summary.status] : null
 }
 
 export function collectionPauseSummary(status) {

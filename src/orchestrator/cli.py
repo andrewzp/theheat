@@ -17,6 +17,7 @@ from src.two_bot import usage_ledger
 RunMode = Callable[..., BotState]
 
 
+@state.gist_write_evidence()
 def main(dispatchers: dict[str, RunMode]) -> None:
     parser = argparse.ArgumentParser(description="@theheat climate bot")
     parser.add_argument(
@@ -28,14 +29,14 @@ def main(dispatchers: dict[str, RunMode]) -> None:
 
     print(f"[main] Starting @theheat in {args.mode} mode")
 
-    # Contain partial route provisioning before state/source/provider work. This
-    # checks configuration and the existing group marker, not token authority or
-    # historical-ref credential delivery; the final live writer guard still runs.
+    # Refuse incomplete configuration before any state read, and validate the
+    # saved route before dispatch. Each later write still checks the current route.
     try:
         if state._configured_backend() == "gist" and gist_route.configured_mode() == "serialized":
             if not state.GIST_ID or not state.GITHUB_TOKEN:
                 raise gist_route.RouteRefused("serialized_gist_configuration_missing")
             gist_route.check_writer(None, writer="bot_run_final_save")
+        bot_state = state.read_state(gist_writer="bot_run_final_save")
     except gist_route.RouteRefused as exc:
         print(gist_route.refusal_line("bot_run_final_save", exc.code))
         sys.exit(1)
@@ -43,11 +44,6 @@ def main(dispatchers: dict[str, RunMode]) -> None:
         print(f"[main] ERROR: {exc}")
         sys.exit(1)
 
-    try:
-        bot_state = state.read_state()
-    except state.StateReadError as exc:
-        print(f"[main] ERROR: {exc}")
-        sys.exit(1)
     observe_publication_policy(bot_state)
     current_run = state.init_run(args.mode)
     current_run["runtime_inventory"] = runtime_inventory.collect_runtime_inventory(args.mode, bot_state=bot_state)

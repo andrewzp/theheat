@@ -240,6 +240,7 @@ class TestCycloneAlerts:
             event_id="nhc_tier_al012026_12_cat4",
             review_context=ANY,
             cooldown_exempt=True,
+            candidate_source="nhc",
             # The drain always requests result_out now (billing circuit breaker).
             result_out=ANY,
         )
@@ -1139,6 +1140,7 @@ class TestCH4Alerts:
             legacy_type="ch4_milestone",
             event_id="ch4_milestone_1940ppb",
             review_context=ANY,
+            candidate_source="ch4_milestone",
             # The drain always requests result_out now (billing circuit breaker).
             result_out=ANY,
         )
@@ -2035,6 +2037,7 @@ class TestProcessDueDrafts:
                 "intent_id": "intent_1",
                 "tweet_id": "tweet_123",
                 "at": "2026-06-12T12:00:00Z",
+                "confirmed_at": "2026-06-12T12:01:00Z",
             }
         }
         state["drafts"] = [{
@@ -2059,7 +2062,7 @@ class TestProcessDueDrafts:
         mock_post.assert_not_called()
         assert result["drafts"][0]["status"] == "posted"
         assert result["drafts"][0]["tweet_id"] == "tweet_123"
-        assert result["drafts"][0]["posted_at"] == "2026-06-12T12:00:00Z"
+        assert result["drafts"][0]["posted_at"] == "2026-06-12T12:01:00Z"
 
     @patch("src.main.post_approved")
     def test_unknown_legacy_intent_preserved_after_2h(self, mock_post):
@@ -2152,6 +2155,92 @@ class TestProcessDueDrafts:
 
         mock_post.assert_called_once_with(state["drafts"][1], state)
         assert result["drafts"][1]["status"] == "posted"
+
+    @pytest.mark.parametrize("elapsed_minutes,can_send", [(119, False), (120, True)])
+    @patch("src.main.post_approved", return_value="posted")
+    @patch("src.main.run_safety_pipeline", return_value=(True, None))
+    def test_default_spacing_uses_confirmation_without_a_retained_draft(
+        self, mock_safety, mock_post, elapsed_minutes, can_send, monkeypatch,
+    ):
+        monkeypatch.delenv("THEHEAT_MIN_TWEET_SPACING_MIN", raising=False)
+        now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+        bot_state = _fresh_state()
+        draft = self._due_auto_draft("draft_1", "Queued draft 1")
+        bind_reviewed_draft(draft)
+        bot_state["drafts"] = [draft]
+        bot_state["publish_ledger"] = {
+            "earlier": {
+                "phase": "confirmed", "tweet_id": "122", "confirmed_at": (now - timedelta(hours=4)).isoformat(),
+                "attempt_conflicts": [{"phase": "confirmed", "tweet_id": "123", "confirmed_at": (
+                    now - timedelta(minutes=elapsed_minutes)
+                ).isoformat()}],
+            },
+            "unknown": {"phase": "unknown", "confirmed_at": now.isoformat()},
+        }
+        with patch("src.main._utc_now", return_value=now):
+            process_due_drafts(bot_state)
+
+        assert mock_post.call_count == mock_safety.call_count == int(can_send)
+        assert draft["status"] == ("posted" if can_send else "pending")
+
+    @patch("src.main.post_approved")
+    @patch("src.main.run_safety_pipeline")
+    def test_automatic_daily_cap_defers_due_draft_before_safety(self, mock_safety, mock_post, capsys):
+        bot_state = _fresh_state()
+        bot_state["daily_tweet_count"] = {date.today().isoformat(): 6}
+        draft = self._due_auto_draft("draft_1", "Queued draft 1")
+        bind_reviewed_draft(draft)
+        bot_state["drafts"] = [draft]
+        before = deepcopy(draft)
+
+        process_due_drafts(bot_state)
+
+        mock_safety.assert_not_called()
+        mock_post.assert_not_called()
+        assert draft == before
+        assert "daily_cap_deferred=1" in capsys.readouterr().out
+
+    def test_automatic_sender_also_honors_the_existing_local_counter(self):
+        from src.orchestrator.posting import _automatic_confirmed_cap_outlasts, _automatic_daily_cap_reached
+
+        now = datetime(2026, 12, 9, 0, 1, tzinfo=timezone.utc)
+        bot_state = _fresh_state()
+        bot_state["daily_tweet_count"] = {"2026-12-08": 6}
+        with patch("src.state.date") as local_date:
+            local_date.today.return_value = date(2026, 12, 8)
+            assert _automatic_daily_cap_reached(bot_state, now)
+            assert not _automatic_confirmed_cap_outlasts(bot_state, now, now + timedelta(hours=3))
+
+    @pytest.mark.parametrize("confirmed_today", [5, 6])
+    @patch("src.main.post_approved", return_value="posted")
+    @patch("src.main.run_safety_pipeline", return_value=(True, None))
+    def test_automatic_cap_uses_distinct_receipts_after_counter_loss(self, mock_safety, mock_post, confirmed_today):
+        now = datetime(2026, 12, 8, 12, tzinfo=timezone.utc)
+        bot_state = _fresh_state()
+        draft = self._due_auto_draft("draft_1", "Queued draft 1")
+        bind_reviewed_draft(draft)
+        bot_state["drafts"] = [draft]
+        bot_state["daily_tweet_count"] = {date.today().isoformat(): 1}
+        receipt_time = "2026-12-08T07:00:00Z"
+        ledger = {
+            f"event_{index}": {"phase": "confirmed", "tweet_id": str(index), "confirmed_at": receipt_time}
+            for index in range(1, confirmed_today)
+        }
+        ledger.update({
+            "older_event": {"phase": "confirmed", "tweet_id": "101", "confirmed_at": "2026-12-07T07:00:00Z",
+                "attempt_conflicts": [{"phase": "confirmed", "tweet_id": str(confirmed_today), "confirmed_at": receipt_time}]},
+            "same_receipt": {"phase": "confirmed", "tweet_id": "001", "confirmed_at": receipt_time},
+            "uncertain": {"phase": "unknown", "tweet_id": "102", "confirmed_at": receipt_time},
+            "invalid": {"phase": "confirmed", "tweet_id": "placeholder", "confirmed_at": receipt_time},
+        })
+        bot_state["publish_ledger"] = ledger
+
+        with patch("src.main._utc_now", return_value=now):
+            process_due_drafts(bot_state)
+
+        can_send = confirmed_today < 6
+        assert mock_post.call_count == mock_safety.call_count == int(can_send)
+        assert draft["status"] == ("posted" if can_send else "pending")
 
     @patch.dict("os.environ", {"THEHEAT_MIN_TWEET_SPACING_MIN": "60"})
     @patch("src.main.post_approved")
@@ -2734,7 +2823,7 @@ class TestPerCycleCapCleanup:
 
 
 class TestSynthesisRecording:
-    def test_fire_in_us_records_component(self, monkeypatch):
+    def test_thermal_point_is_collected_without_a_state_synthesis_component(self, monkeypatch):
         from copy import deepcopy
         from src.state import DEFAULT_STATE
         from src import main
@@ -2751,10 +2840,13 @@ class TestSynthesisRecording:
         monkeypatch.setattr(main.open_meteo, "check_extreme_signals_for_cities",
                             lambda cities: ([], []))
 
-        main.run_alerts(bot_state)
+        run = {"id": "invented-thermal-collection", "sources": []}
+        main.run_alerts(bot_state, run)
 
-        fires = bot_state["synthesis_components"]["fires"].get("California", [])
-        assert any(f["event_id"] == fake_fire.event_id for f in fires)
+        source = next(row for row in run["sources"] if row["source"] == "firms")
+        assert source["status"] == "success"
+        assert source["observed"] == source["promoted"] == 1
+        assert bot_state["synthesis_components"]["fires"] == {}
 
 
 class TestSynthesisStage:

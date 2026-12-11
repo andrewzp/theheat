@@ -156,6 +156,8 @@ def test_firms_runner_incident_journey_reaches_run_history_and_projection(offlin
 
 
 def test_alternate_product_serves_but_is_not_corroboration_or_primary_recovery(offline):
+    from scripts.source_health_sentinel import plan_health_issue_actions, run_sentinel
+
     bot_state = state_mod._fresh_state()
     now = datetime.now(UTC)
     entry, _ = _run(bot_state, 1, offline, {"VIIRS_NOAA21_NRT": (503, "busy"),
@@ -165,9 +167,44 @@ def test_alternate_product_serves_but_is_not_corroboration_or_primary_recovery(o
     assert incident["product_state"] == "alternate_served"
     assert incident["served_product_ids"] == ["firms.viirs_noaa20_nrt"]
     assert incident["independent_source_upper_bound"] == 1
+    report = run_sentinel(bot_state["source_health"])
+    assert plan_health_issue_actions(report, {"firms": 42}) == []
     assert si.run_incident("firms", [*incident["attempts"], si.attempt(
         "firms.noaa_hms", "qualified", window="current_utc_day_file", region="north_america",
         parser_contract="fire_source_contract.hms_text")])["independent_source_upper_bound"] == 1
+
+
+@pytest.mark.parametrize("first_has_small_detections", [False, True])
+def test_partial_firms_coverage_cannot_close_existing_source_incident(offline, first_has_small_detections):
+    from scripts.source_health_sentinel import plan_health_issue_actions, run_sentinel
+
+    bot_state = state_mod._fresh_state()
+    body = _rows("VIIRS_NOAA21_NRT", datetime.now(UTC)) if first_has_small_detections else HEADER + "\n"
+    entry, world = _run(bot_state, 1, offline, {
+        "VIIRS_NOAA21_NRT": (200, body),
+        "VIIRS_NOAA20_NRT": (503, "busy"),
+        "MODIS_NRT": (503, "busy"),
+    })
+    incident = entry["details"]["incident"]
+    assert [a["outcome"] for a in incident["attempts"]] == [
+        "qualified" if first_has_small_detections else "empty_success", "provider_error", "provider_error",
+    ]
+    assert len(world.calls) == 7 and not any("nesdis.noaa.gov" in url for url in world.calls)
+    assert entry["observed"] == entry["promoted"] == entry["drafted"] == 0
+    assert entry["status"] == "degraded"
+    health = bot_state["source_health"]
+    assert health["firms"]["runs"][-1]["error_class"] == "firms_partial_coverage"
+    report = run_sentinel(health)
+    assert plan_health_issue_actions(report, {"firms": 42}) == []
+
+    products = ("VIIRS_NOAA21_NRT", "VIIRS_NOAA20_NRT", "MODIS_NRT")
+    recovered, clean_world = _run(bot_state, 2, offline, {product: (200, HEADER + "\n") for product in products})
+    assert len(clean_world.calls) == 3
+    assert recovered["status"] == "success" and recovered["observed"] == 0
+    report = run_sentinel(bot_state["source_health"])
+    assert plan_health_issue_actions(report, {"firms": 42}) == [
+        {"action": "close", "source": "firms", "number": 42},
+    ]
 
 
 def test_html_and_refusal_bodies_fail_as_malformed_and_access(offline):

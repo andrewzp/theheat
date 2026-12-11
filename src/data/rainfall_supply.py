@@ -309,28 +309,56 @@ _CLAIM_EVIDENCE = {
 def corroboration(claim: Mapping[str, Any], observation: Mapping[str, Any]) -> dict[str, Any]:
     """Can this physical observation corroborate this claim? Only same place, window and type."""
     kind, evidence_type = claim.get("claim_kind"), observation.get("evidence_type")
-    if evidence_type not in EVIDENCE_TYPES:
+    if not isinstance(evidence_type, str) or evidence_type not in EVIDENCE_TYPES:
         return {"corroborates": False, "reason": "evidence_type_unknown"}
     allowed = _CLAIM_EVIDENCE.get(str(kind), set())
     if evidence_type not in allowed:
         reason = ("detection_confidence_is_not_vegetation_classification" if kind == "vegetation_fire"
                   else "co_reporting_is_not_causation" if kind == "smoke_cause" else "evidence_type_does_not_support_claim")
         return {"corroborates": False, "reason": reason}
-    if claim.get("place_id") != observation.get("place_id"):
+    claim_place, observed_place = claim.get("place_id"), observation.get("place_id")
+    if not all(isinstance(place, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}", place)
+               for place in (claim_place, observed_place)):
+        return {"corroborates": False, "reason": "place_unverified"}
+    if claim_place != observed_place:
         return {"corroborates": False, "reason": "place_mismatch"}
     if not _overlaps(claim.get("window"), observation.get("window")):
         return {"corroborates": False, "reason": "window_mismatch"}
-    conflict = claim.get("value") is not None and observation.get("value") is not None \
-        and claim.get("direction") == "at_least" and float(observation["value"]) < float(claim["value"])
+    conflict = False
+    if claim.get("direction") == "at_least":
+        required, measured = claim.get("value"), observation.get("value")
+        if ((type(required) is not int and type(required) is not float)
+                or (type(measured) is not int and type(measured) is not float)
+                or not -float("inf") < required < float("inf")
+                or not -float("inf") < measured < float("inf")):
+            return {"corroborates": False, "reason": "value_unverified"}
+        conflict = measured < required
     return {"corroborates": not conflict, "reason": "conflict_visible" if conflict else "matched",
             "evidence_type": evidence_type}
 
 
-def _overlaps(a: Any, b: Any) -> bool:
+def _report_window(value: Any) -> tuple[date, date] | tuple[datetime, datetime] | None:
+    if (type(value) not in (list, tuple) or len(value) != 2
+            or not all(isinstance(endpoint, str) for endpoint in value)):
+        return None
+    start, end = value
     try:
-        return str(a[0]) < str(b[1]) and str(b[0]) < str(a[1])
-    except (TypeError, IndexError, KeyError):
-        return False
+        if all(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", endpoint) for endpoint in value):
+            return date.fromisoformat(start), date.fromisoformat(end)
+        if all(re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", endpoint)
+               for endpoint in value):
+            return datetime.fromisoformat(start), datetime.fromisoformat(end)
+    except ValueError:
+        return None
+    return None
+
+
+def _overlaps(a: Any, b: Any) -> bool:
+    first, second = _report_window(a), _report_window(b)
+    # A calendar label gives no basis for placing it on a UTC clock.
+    return bool(first and second and type(first[0]) is type(second[0])
+                and first[0] < first[1] and second[0] < second[1]
+                and first[0] < second[1] and second[0] < first[1])
 
 
 # --- 06.6 readiness and packet completeness ----------------------------------------------

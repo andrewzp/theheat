@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from hashlib import sha256
-import os
 import re
 
 from src.commands.schema import utc_datetime, utc_text
@@ -19,12 +16,12 @@ from src.data.nino12_monthly_contract import (
     PUBLISHER as PUBLISHER, SERIES_START, SOURCE as SOURCE, _current_facts, _last_complete_month, _month_end,
     expected_copy as expected_copy, is_nino12 as is_nino12,
 )
+from src.editorial.observed_scope import explicit_report_matches, report_invocation as report_invocation
 from src.storage.retained_reports import ReportError, require
 from src.two_bot.types import StoryBundle
 
 SOURCE_KEY = "nino12_monthly_record"
 NOMINATION_PREFIX = "nino12:"
-_REPORT_INVOCATION: ContextVar[str | None] = ContextVar("nino12_report_invocation", default=None)
 HEADER = "YR MON NINO1+2 ANOM NINO3 ANOM NINO4 ANOM NINO3.4 ANOM".split()
 _NUMBER = re.compile(rb"-?[0-9]{1,2}\.[0-9]{2}")
 
@@ -98,25 +95,17 @@ def nominate_current_report(nomination: str, *, clock: Callable[[], datetime]) -
     return _bundle_from_table(capture.raw, lineage, captured_at=capture.captured_at, month=month)
 
 
-@contextmanager
-def report_invocation(nomination: str, mode: str | None) -> Iterator[None]:
-    """Bind the shared writer and save step to this actual report invocation."""
-    token = _REPORT_INVOCATION.set(nomination if mode == "observed_report" else None)
-    try:
-        yield
-    finally:
-        _REPORT_INVOCATION.reset(token)
-
-
 def nomination_context_matches(month: str) -> bool:
     """Only the existing explicitly requested report execution buys a direct draft."""
-    return (_REPORT_INVOCATION.get() == f"{NOMINATION_PREFIX}{month}"
-            and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-            and os.environ.get("GITHUB_REF") == "refs/heads/main"
-            and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
-            and os.environ.get("THEHEAT_PRODUCTION_PAUSED") != "1"
-            and os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0") == "0"
-            and os.environ.get("THEHEAT_OBSERVED_REPORT_MONTH") == f"{NOMINATION_PREFIX}{month}")
+    return explicit_report_matches(f"{NOMINATION_PREFIX}{month}")
+
+
+def operation_hold(event_id: str, state: Mapping[str, object]) -> str | None:
+    from src.editorial.revisions import has_pending_delivery_evidence
+
+    if has_pending_delivery_evidence({"event_id": event_id}, state):
+        return "nino12_event_retained_or_unresolved"
+    return None
 
 
 def is_direct(bundle: StoryBundle) -> bool:
@@ -158,7 +147,7 @@ def current_bundle_hold(bundle: StoryBundle, *, live: bool, clock: Callable[[], 
     return None
 
 
-def direct_draft_hold(draft: dict, *, clock: Callable[[], datetime]) -> str | None:
+def direct_draft_hold(draft: dict, state: Mapping[str, object], *, clock: Callable[[], datetime]) -> str | None:
     """Recheck a directly nominated report when the draft is about to be saved."""
     if draft.get("type") != KIND and not str(draft.get("event_id", "")).startswith(LINEAGE_PREFIX):
         return None
@@ -176,7 +165,9 @@ def direct_draft_hold(draft: dict, *, clock: Callable[[], datetime]) -> str | No
         return "nino12_direct_report_required"
     if not nomination_context_matches(bundle.when[:7]):
         return "nino12_explicit_report_run_required"
-    return current_bundle_hold(bundle, live=True, clock=clock)
+    return (operation_hold(bundle.event_id, state)
+            or current_bundle_hold(bundle, live=True, clock=clock)
+            or operation_hold(bundle.event_id, state))
 
 
 def current_draft_hold(draft: dict, *, live: bool, clock: Callable[[], datetime]) -> str | None:

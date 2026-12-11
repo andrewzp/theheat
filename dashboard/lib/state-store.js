@@ -1,15 +1,18 @@
 import { decodeRuntimeReportFile, RUNTIME_REPORT_FILE } from "./runtime-report.js"
+import { collectionMarker, retainedCollectionInstant, ALERT_RUN_MODES, SAVED_RUN_MODES } from "./collection-history.js"
 import { localCommandRequest, previewConfigured } from "./draft-command-client.js"
 import { mergeUsageObservations } from "./usage-observations.js"
 import { mergePublicationControl } from "./publication-control.js"
 import { mergeUsageLedgers } from "./usage-ledger.js"
 import { DatabaseSync } from "node:sqlite"
 import { createHash } from "node:crypto"
-import { parseGistDocument, stringifyGistDocument, assertGistEvidenceUnchanged, gistDraftNumericIdentity } from "./lossless-gist.js"
+import { inflateSync } from "node:zlib"
+import { GIST_EDIT_MAX_BYTES, assertGistEditByteLimit, parseGistDocument, stringifyGistDocument, assertGistEvidenceUnchanged, gistDraftNumericIdentity } from "./lossless-gist.js"
+import { completeGistInventory, inlineGistFileText, rawGistStateReference } from "./gist-state-inventory.js"
 import { STATE_DEFAULTS, METADATA_JSON_KEYS, DRAFT_RETENTION } from "./state-contract.js"
 import { decisionRevision, draftIdentity, fingerprint, mergePassiveMaps, passiveComparisonValue, normalizePassiveSnapshots } from "./draft-revisions.js"
 import { decideReconciliation } from "./delivery-reconciliation.js"
-import { activeRouteActivation, assertDirectGistWrite, resultsDocumentFromFiles, routeEffective, routeRecordFromFiles, RouteError } from "./gist-write-route.js"
+import { activeRouteActivation, assertDirectGistWrite, CODE_GENERATION, resultsDocumentFromFiles, routeEffective, routeRecordFromFiles, RouteError } from "./gist-write-route.js"
 
 // Durable fields are generated from Python; this legacy dashboard-only queue
 // remains readable for older local fixtures, but the Python bot no longer uses it.
@@ -264,6 +267,12 @@ function mergeDraftPair(current, incoming) {
     for (const key of ["tweet_id", "posted_at", "last_publish_attempt_at"]) {
       if (loser[key]) out[key] = structuredClone(loser[key])
     }
+    if (winner.tweet_id != null && winner.tweet_id !== "" && winner.tweet_id !== loser.tweet_id) delete out.undated_receipt_spacing_at
+    const losingClock = retainedCollectionInstant(loser.undated_receipt_spacing_at)?.microseconds ?? null
+    const winningClock = retainedCollectionInstant(out.undated_receipt_spacing_at)?.microseconds ?? null
+    if (losingClock !== null && (winningClock === null || losingClock > winningClock)) {
+      out.undated_receipt_spacing_at = loser.undated_receipt_spacing_at
+    }
     out.status = "posted"
     out.publish_outcome = "confirmed"
   } else if (!sameIdentity && (loser.tweet_id || draftAttemptProtected(loser))) {
@@ -297,7 +306,8 @@ function attemptRows(row) {
       continue
     }
     const conflicts = Object.hasOwn(attempt, "attempt_conflicts") ? attempt.attempt_conflicts : []
-    if (!Array.isArray(conflicts) || conflicts.some((child) => !isObject(child))) {
+    if (!Array.isArray(conflicts) || conflicts.some((child) => !isObject(child))
+        || (attempt.phase === "not_sent" && attempt.confirmed_at != null && attempt.confirmed_at !== "")) {
       malformed.push(structuredClone(attempt))
       continue
     }
@@ -415,6 +425,34 @@ export function mergeDrafts(current = [], incoming = [], maxItems = DRAFT_RETENT
   return retainDrafts(ordered, maxItems, { now })
 }
 
+function runRetentionConflict(current, incoming) {
+  // Match the Python writer's rule so a dashboard save retains the conflict
+  // even when its normally selected run carries only one of the two outcomes.
+  const flagged = (run, key) => Object.hasOwn(run, key) && run[key] !== false
+  const excluded = run => flagged(run, "configuration_only") || flagged(run, "collection_paused")
+  const completed = run => ["success", "partial_failure", "failed"].includes(run.status)
+  if (flagged(current, "retention_conflict") || flagged(incoming, "retention_conflict")) return true
+  const exclusionsDiffer = excluded(current) !== excluded(incoming)
+  if (ALERT_RUN_MODES.has(current.mode) || ALERT_RUN_MODES.has(incoming.mode)) {
+    if (current.mode !== incoming.mode || exclusionsDiffer) return true
+    if (current.started_at !== incoming.started_at) {
+      const previousStart = retainedCollectionInstant(current.started_at)
+      const incomingStart = retainedCollectionInstant(incoming.started_at)
+      if (!previousStart || !incomingStart || previousStart.microseconds !== incomingStart.microseconds) return true
+    }
+  }
+  if (!completed(current) || !completed(incoming)) return false
+  if (exclusionsDiffer) return true
+  const outcome = run => {
+    if (!Array.isArray(run.sources)) return null
+    const stages = run.sources.filter(stage => stage?.source === "synthesis_fire_drought_heat")
+    return stages.length === 0 ? null
+      : stages.length === 1 && stages[0].status === "success" && run.status !== "failed"
+  }
+  const earlier = outcome(current), later = outcome(incoming)
+  return earlier !== null && later !== null && earlier !== later
+}
+
 function mergeRunHistory(current = [], incoming = [], maxItems = 20) {
   const merged = new Map()
   const anonymous = []
@@ -438,14 +476,44 @@ function mergeRunHistory(current = [], incoming = [], maxItems = 20) {
       parseTimestamp(copy.ended_at || copy.started_at),
       copy.sources?.length || 0,
     ]
-    if (compareTuple(candidateKey, existingKey) >= 0) {
-      merged.set(copy.id, copy)
+    let selected = compareTuple(candidateKey, existingKey) >= 0 ? copy : existing
+    if (runRetentionConflict(existing, copy)) {
+      const existingCollector = ALERT_RUN_MODES.has(existing.mode)
+      const incomingCollector = ALERT_RUN_MODES.has(copy.mode)
+      if (existingCollector !== incomingCollector) selected = existingCollector ? existing : copy
+      selected.retention_conflict = true
     }
+    merged.set(copy.id, selected)
   })
 
-  return [...merged.values(), ...anonymous]
+  const ordered = [...merged.values(), ...anonymous]
     .sort((a, b) => parseTimestamp(b.started_at || b.ended_at) - parseTimestamp(a.started_at || a.ended_at))
-    .slice(0, maxItems)
+  const recent = ordered.slice(0, maxItems)
+  if (ordered.length <= maxItems || maxItems < 2) return recent
+  const now = BigInt(Date.now()) * 1000n
+  let newest = null
+  let uncertain = null
+  let futureSkip = null
+  for (const [index, run] of ordered.entries()) {
+    const isAlerts = ALERT_RUN_MODES.has(run.mode)
+    const start = isAlerts ? (retainedCollectionInstant(run.started_at)?.microseconds ?? null) : null
+    const marker = isAlerts ? collectionMarker(run) : "skipped"
+    if (!SAVED_RUN_MODES.has(run.mode) || marker === "conflict" || (isAlerts && start === null)) {
+      uncertain ??= index
+      continue
+    }
+    if (marker === "actual" && (newest === null || start > newest.start)) newest = { index, start }
+    if (marker === "skipped" && start !== null && start > now
+        && (futureSkip === null || start > futureSkip.start)) futureSkip = { index, start }
+  }
+  // Match the catch-up reader's two distinct witnesses across dashboard saves.
+  const required = new Set()
+  if (uncertain !== null) required.add(uncertain)
+  else if (futureSkip !== null) required.add(futureSkip.index)
+  if (newest !== null) required.add(newest.index)
+  if ([...required].every(index => index < maxItems)) return recent
+  for (let index = 0; required.size < maxItems; index++) required.add(index)
+  return [...required].sort((a, b) => a - b).map(index => ordered[index])
 }
 
 function mergeErrors(current = [], incoming = [], maxItems = 50) {
@@ -457,8 +525,24 @@ function mergeErrors(current = [], incoming = [], maxItems = 50) {
     seen.add(key)
     merged.push(structuredClone(error))
   })
-  merged.sort((a, b) => parseTimestamp(a.ts) - parseTimestamp(b.ts))
-  return merged.slice(-maxItems)
+  // The Python writer retains microseconds. Sort the full list at that
+  // precision before the cap discards the oldest diagnostic records.
+  const errorTime = (error) => {
+    const fraction = typeof error.ts === "string" ? error.ts.match(/\.(\d+)/)?.[1] : undefined
+    return [parseTimestamp(error.ts), Number((fraction || "").padEnd(6, "0").slice(3, 6))]
+  }
+  merged.sort((a, b) => compareTuple(errorTime(a), errorTime(b)))
+  let newestSizeWarning = null
+  let newestSizeTime = null
+  for (const error of merged) {
+    if (error.source !== "state_size") continue
+    const time = errorTime(error)
+    if (newestSizeTime === null || compareTuple(time, newestSizeTime) > 0) {
+      newestSizeWarning = error
+      newestSizeTime = time
+    }
+  }
+  return merged.filter((error) => error.source !== "state_size" || error === newestSizeWarning).slice(-maxItems)
 }
 
 function mergeSuppressions(current = [], incoming = [], maxItems = 200) {
@@ -480,30 +564,95 @@ function mergeSuppressions(current = [], incoming = [], maxItems = 200) {
   return ordered.length > maxItems ? ordered.slice(-maxItems) : ordered
 }
 
+const PACKED_BASELINE = "era5-baseline-deflate-v1"
+const MAX_BASELINE_ROW_BYTES = 256 * 1024
+
+function readBaselineRevision(row, remaining, decodedRows) {
+  if (typeof row?.encoding !== "string" || !row.encoding.startsWith("era5-baseline-deflate-")) {
+    return { semantic: row, bytes: 0 }
+  }
+  const { kind, encoding, bytes, sha256, data } = row
+  if (encoding !== PACKED_BASELINE || kind !== "baseline_revision"
+      || Object.keys(row).length !== 5 || !["kind", "encoding", "bytes", "sha256", "data"].every(k => Object.hasOwn(row, k))
+      || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX_BASELINE_ROW_BYTES
+      || typeof sha256 !== "string" || !/^[a-f0-9]{64}$/.test(sha256) || sha256.length !== 64
+      || typeof data !== "string" || !data || data.length > 2 * MAX_BASELINE_ROW_BYTES) {
+    throw new Error("Invalid packed temperature baseline envelope")
+  }
+  const identity = `${bytes}:${sha256}:${data}`
+  if (decodedRows.has(identity)) return { semantic: decodedRows.get(identity), bytes: 0 }
+  if (bytes > remaining) throw new Error("Packed temperature baseline exceeds merge budget")
+  try {
+    const compressed = Buffer.from(data, "base64")
+    if (compressed.toString("base64") !== data) throw new Error("noncanonical encoding")
+    const { buffer, engine } = inflateSync(compressed, { info: true, maxOutputLength: bytes + 1 })
+    if (buffer.length !== bytes || engine.bytesWritten !== compressed.length
+        || createHash("sha256").update(buffer).digest("hex") !== sha256) throw new Error("invalid compressed bytes or digest")
+    const { value } = parseGistDocument(new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer))
+    if (value.kind !== "baseline_revision" || Object.hasOwn(value, "encoding")) throw new Error("invalid revision shape")
+    JSON.stringify(value, (key, item) => {
+      if (!key.isWellFormed() || (typeof item === "string" && !item.isWellFormed())) throw new Error("invalid unicode")
+      return item
+    })
+    decodedRows.set(identity, value)
+    return { semantic: value, bytes }
+  } catch {
+    throw new Error("Invalid packed temperature baseline payload")
+  }
+}
+
 function mergeTemperatureHistory(base, incoming) {
   // Conflict suffixes are reserved reducer IDs. Canonicalize them first so
   // a generated ID never overwrites an earlier conflicting payload.
   const groups = new Map()
-  for (const source of [base ?? {}, incoming ?? {}]) {
+  const decodedRows = new Map()
+  const savedRevisions = new Set()
+  let remaining = GIST_EDIT_MAX_BYTES
+  for (const [isSaved, source] of [[true, base ?? {}], [false, incoming ?? {}]]) {
     if (!source || typeof source !== "object" || Array.isArray(source)) {
       throw new Error("Malformed temperature revision history")
     }
     for (const [key, value] of Object.entries(source)) {
       const root = key.replace(/(?::conflict:[0-9a-f]{64})+$/, "")
       if (!groups.has(root)) groups.set(root, new Map())
-      groups.get(root).set(fingerprint(value), value)
+      const { semantic, bytes } = readBaselineRevision(value, remaining, decodedRows)
+      remaining -= bytes
+      const rows = groups.get(root), id = fingerprint(semantic), existing = rows.get(id)
+      // The saved representation can reflect a compaction or rollback the editor has not seen.
+      const identity = `${root}:${id}`
+      if (isSaved) savedRevisions.add(identity)
+      else if (savedRevisions.has(identity)) continue
+      if (existing?.encoding === PACKED_BASELINE && (value?.encoding !== PACKED_BASELINE || existing.data <= value.data)) continue
+      rows.set(id, value)
     }
   }
   const result = {}
+  // Count retained copies under distinct IDs as separate output rows.
+  let outputRemaining = GIST_EDIT_MAX_BYTES
   for (const [key, rows] of groups) {
     Array.from(rows.keys()).sort().forEach((revisionId, index) => {
       const target = index === 0 ? key : `${key}:conflict:${revisionId}`
+      const row = rows.get(revisionId)
+      if (row?.encoding === PACKED_BASELINE) {
+        outputRemaining -= row.bytes
+        if (outputRemaining < 0) throw new Error("Packed temperature baseline exceeds merge budget")
+      }
       Object.defineProperty(result, target, {
-        value: structuredClone(rows.get(revisionId)), enumerable: true, configurable: true, writable: true,
+        value: structuredClone(row), enumerable: true, configurable: true, writable: true,
       })
     })
   }
   return result
+}
+
+function mergeDailyTweetCounts(base = {}, next = {}) {
+  const merged = { ...base, ...next }
+  for (const [day, previous] of Object.entries(base || {})) {
+    const incoming = merged[day]
+    if (Number.isSafeInteger(previous) && previous >= 0 &&
+        (!Number.isSafeInteger(incoming) || incoming < previous)) merged[day] = previous
+  }
+  return merged
 }
 
 function mergeState(current, incoming) {
@@ -538,10 +687,7 @@ function mergeState(current, incoming) {
     last_hot10: incomingOrBase("last_hot10", DEFAULT_STATE.last_hot10),
     streaks: incomingOrBase("streaks", DEFAULT_STATE.streaks),
     posted_events: mergeOrderedUnique(base.posted_events, next.posted_events, 500),
-    daily_tweet_count: {
-      ...(base.daily_tweet_count || {}),
-      ...(next.daily_tweet_count || {}),
-    },
+    daily_tweet_count: mergeDailyTweetCounts(base.daily_tweet_count, next.daily_tweet_count),
     pending_confirmations: incomingOrBase("pending_confirmations", DEFAULT_STATE.pending_confirmations),
     drafts: mergeDrafts(base.drafts, next.drafts),
     run_history: mergeRunHistory(base.run_history, next.run_history),
@@ -556,7 +702,37 @@ function mergeState(current, incoming) {
   })
 }
 
-async function readGistState({ preserveNumbers = false, includeRuntimeReport = false, includeRoute = false, includeResults = false } = {}) {
+async function readRawGistState(gist, file, gistId, { signal, forEdit }) {
+  const raw = rawGistStateReference(gist, file, gistId)
+  if (!raw) {
+    throw new Error("Gist raw state metadata does not match the configured state file")
+  }
+  if (forEdit) assertGistEditByteLimit(raw.bytes)
+  try {
+    const rawDeadline = AbortSignal.timeout(30000)
+    const response = await fetch(raw.url, {
+      cache: "no-store", credentials: "omit", redirect: "error",
+      signal: signal ? AbortSignal.any([signal, rawDeadline]) : rawDeadline,
+    })
+    if (response.status !== 200 || !response.body) throw new Error("Unavailable file")
+    const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+    let size = 0
+    const parts = []
+    for await (const chunk of response.body) {
+      size += chunk.byteLength
+      if (size > raw.bytes) throw new Error("Unexpected file length")
+      parts.push(decoder.decode(chunk, { stream: true }))
+    }
+    if (size !== raw.bytes) throw new Error("Unexpected file length")
+    parts.push(decoder.decode())
+    return parts.join("")
+  } catch {
+    throw new Error("Gist raw state could not be read as complete UTF-8")
+  }
+}
+
+async function readGistState({ preserveNumbers = false, forEdit = false, includeRuntimeReport = false, includeRoute = false,
+  includeResults = false, resultsWhenOversized = false, signal } = {}) {
   const gistId = configuredGistId()
   if (!gistId) {
     const state = structuredClone(DEFAULT_STATE)
@@ -566,25 +742,35 @@ async function readGistState({ preserveNumbers = false, includeRuntimeReport = f
   const res = await fetch(`https://api.github.com/gists/${gistId}`, {
     headers: gistHeaders(),
     cache: "no-store",
+    ...(signal ? { signal } : {}),
   })
   if (!res.ok) {
     const errorText = await res.text()
     throw new Error(`Failed to read state: ${res.status} ${errorText}`)
   }
   const gist = await res.json()
-  const stateFile = gist?.files?.["state.json"]
-  let content = stateFile?.content
-  if (stateFile?.truncated && stateFile?.raw_url) {
-    const rawRes = await fetch(stateFile.raw_url, {
-      headers: gistHeaders(),
-      cache: "no-store",
-    })
-    if (!rawRes.ok) {
-      const errorText = await rawRes.text()
-      throw new Error(`Failed to read raw state: ${rawRes.status} ${errorText}`)
-    }
-    content = await rawRes.text()
+  if (!completeGistInventory(gist, gistId)) {
+    throw new Error("Gist state file inventory is incomplete or does not match")
   }
+  const stateFile = gist?.files?.["state.json"]
+  if (stateFile && Object.hasOwn(stateFile, "truncated") && typeof stateFile.truncated !== "boolean") {
+    throw new Error("Gist state truncation flag is invalid")
+  }
+  if (!stateFile) throw new Error("state.json not found in Gist")
+  let content = stateFile.truncated ? null : inlineGistFileText(stateFile, "state.json")
+  if (resultsWhenOversized) {
+    const size = stateFile.truncated ? rawGistStateReference(gist, stateFile, gistId)?.bytes
+      : content !== null ? Buffer.byteLength(content, "utf8") : 0
+    if (size > GIST_EDIT_MAX_BYTES) {
+      // Durable receipts share this Gist revision. Their cleanup needs no
+      // state decode and cannot authorize a state edit or sender dispatch.
+      return { route: routeRecordFromFiles(gist.files), resultsDocument: resultsDocumentFromFiles(gist.files) }
+    }
+  }
+  if (stateFile.truncated) {
+    content = await readRawGistState(gist, stateFile, gistId, { signal, forEdit: preserveNumbers || forEdit })
+  }
+  if (content === null) throw new Error("Gist inline state does not match its metadata")
   if (!content) {
     throw new Error("state.json not found in Gist")
   }
@@ -596,8 +782,13 @@ async function readGistState({ preserveNumbers = false, includeRuntimeReport = f
       ...(includeRoute ? { route: routeRecordFromFiles(gist?.files) } : {}),
       ...(includeResults ? (() => { const resultsDocument = resultsDocumentFromFiles(gist?.files); return { results: resultsDocument.results, resultsDocument } })() : {}) }
   }
+  if (forEdit && !stateFile.truncated) assertGistEditByteLimit(Buffer.byteLength(content, "utf8"))
   const raw = JSON.parse(content), state = normalizeState(raw)
-  return includeRuntimeReport ? { state, runtimeReport: decodeRuntimeReportFile(gist?.files?.[RUNTIME_REPORT_FILE]), publicationInventoryKnown: publicationInventoryKnown(raw) } : state
+  return includeRuntimeReport ? {
+    state, runtimeReport: decodeRuntimeReportFile(gist?.files?.[RUNTIME_REPORT_FILE]),
+    publicationInventoryKnown: publicationInventoryKnown(raw),
+    editCapacity: { bytes: Buffer.byteLength(content, "utf8"), limit_bytes: GIST_EDIT_MAX_BYTES },
+  } : state
 }
 
 async function writeGistState(state, document) {
@@ -622,6 +813,13 @@ export async function patchStateGistFiles(files) {
 // P00c consumer read: one GET with exact numbers, runtime report, route record and results.
 export async function readStateGistSnapshot() {
   return readGistState({ preserveNumbers: true, includeRuntimeReport: true, includeRoute: true, includeResults: true })
+}
+
+export async function readStateGistResults() {
+  const { route, resultsDocument } = await readGistState({ preserveNumbers: true, includeRoute: true, includeResults: true,
+    resultsWhenOversized: true })
+  if (route && CODE_GENERATION < route.generation) throw new RouteError("stale_writer_generation")
+  return resultsDocument
 }
 
 // Model a persisted write followed by a re-read, so each queued command sees exactly the
@@ -924,7 +1122,7 @@ export function getStateBackend() {
   return configuredBackend()
 }
 
-export async function readStateStore(request) {
+export async function readStateStore(request, { forEdit = false } = {}) {
   if (previewConfigured()) return (await localCommandRequest(request, "/state")).payload.state
   if (configuredBackend() === "sqlite") {
     const db = connectDb()
@@ -935,14 +1133,14 @@ export async function readStateStore(request) {
       db.close()
     }
   }
-  return readGistState()
+  return readGistState({ forEdit })
 }
 
-export async function readStateWithRuntimeReport(request) {
+export async function readStateWithRuntimeReport(request, { signal } = {}) {
   if (previewConfigured() || configuredBackend() !== "gist") {
     return { state: await readStateStore(request), runtimeReport: null, publicationInventoryKnown: false }
   }
-  return readGistState({ includeRuntimeReport: true })
+  return readGistState({ includeRuntimeReport: true, signal })
 }
 
 export async function writeStateStore(state) {

@@ -23,6 +23,7 @@ class Transport(h.Transport):
         self.row = row
         self.rows = [row]
         self.amount = 180.5
+        self.amounts_by_city = {}
         self.failure = None
         self.on_request = None
         self.calls = []
@@ -40,7 +41,8 @@ class Transport(h.Transport):
             self.on_request(len(self.calls))
         if self.failure:
             return h._reply(request, self.failure, b"invented unavailable NASA file")
-        cells = {(0, gpm._lon_index(float(row["lon"])), gpm._lat_index(float(row["lat"]))): self.amount
+        cells = {(0, gpm._lon_index(float(row["lon"])), gpm._lat_index(float(row["lat"]))):
+                 self.amounts_by_city.get(row["city"], self.amount)
                  for row in self.rows}
         return h._reply(request, 200, _make_grid_bytes(cells))
 
@@ -122,15 +124,279 @@ def test_real_ordinary_modes_check_save_and_send_once(monkeypatch, world, concur
     assert transport.x_posts == [TEXT]
 
 
-@pytest.mark.parametrize(("automatic_only", "disabled"), [
-    (False, None), (False, "THEHEAT_AUTOSHIP_ON_CRITIC_PASS"), (False, "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED"),
-    (True, None),
+@pytest.mark.parametrize("delivery,seconds_past_boundary,expected_writes", [
+    ("confirmed", 1, 0), ("confirmed", 0, 1), ("confirmed_during_reread", 1, 0),
+    ("unknown_create", 1, 0), ("unknown_upload", 1, 1),
 ])
+def test_ordinary_rainfall_writes_only_if_spacing_fits_source_window(
+    monkeypatch, world, delivery, seconds_past_boundary, expected_writes,
+):
+    from src.orchestrator import triage
+
+    transport, state, run, called, stages, module = world
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_MIN_TWEET_SPACING_MIN", "120")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    ranked = []
+    select = triage.select_survivors
+
+    def observe_selection(bot_state, candidates, **kwargs):
+        ranked.extend(candidate.legacy_type for candidate in candidates)
+        return select(bot_state, candidates, **kwargs)
+
+    monkeypatch.setattr(triage, "select_survivors", observe_selection)
+    # Before the next IMERG daily file is due, the previous file expires at 12 UTC.
+    cutoff = NOW.replace(hour=0) + report.MAX_AGE
+    seen = (cutoff - timedelta(hours=2) + timedelta(seconds=seconds_past_boundary)).isoformat()
+    if delivery.startswith("confirmed"):
+        attempt = {"phase": "confirmed", "tweet_id": "123", "confirmed_at": seen}
+    else:
+        attempt = {"phase": "unknown", "at": seen,
+                   "delivery_outcome": {"stage": delivery.split("_", 1)[1]}}
+
+    def retain_delivery():
+        state["publish_ledger"]["invented-unrelated-recent-delivery"] = attempt
+
+    if delivery == "confirmed_during_reread":
+        def after_request(number):
+            if number == 2:
+                retain_delivery()
+
+        transport.on_request = after_request
+    else:
+        retain_delivery()
+
+    with freeze_time(cutoff - timedelta(minutes=30), tick=True):
+        assert module.run_alerts(state, run) is state
+
+    assert stages[0].call_count == expected_writes
+    assert not transport.x_posts
+    assert len(state["drafts"]) == expected_writes
+    assert ranked == ([report.KIND] if expected_writes or delivery == "confirmed_during_reread" else [])
+    assert state["publish_ledger"] == {"invented-unrelated-recent-delivery": attempt}
+    assert called == (["writer", "safety", "fact_check", "critic"] if expected_writes else [])
+    if not expected_writes:
+        assert len(transport.calls) == (2 if delivery == "confirmed_during_reread" else 1)
+        assert any("rainfall_spacing_exceeds_source_window" in reason
+                   for row in state["suppressions"] for reason in row["reasons"])
+
+
+@pytest.mark.parametrize("route", ["ranked", "refill", "unranked"])
+@pytest.mark.parametrize("reverse_input", [False, True])
+def test_imerg_nomination_order_reaches_the_only_writer_slot(monkeypatch, world, route, reverse_input):
+    from itertools import count
+
+    transport, state, run, called, _, _ = world
+    second = next(row for row in gpm.load_cities() if row["city"] == "Lyon" and row["country"] == "France")
+    transport.rows = [transport.row, second]
+    if reverse_input:
+        transport.rows.reverse()
+    transport.amounts_by_city = {"Paris": 305.2, "Lyon": 180.5}
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "0" if route == "unranked" else "1")
+    monkeypatch.setenv("THEHEAT_REFILL_ENABLED", "1" if route == "refill" else "0")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    # Distinct enqueue clocks reproduce the inversion without timing dependence.
+    ticks = count(1)
+    monkeypatch.setattr("src.orchestrator.triage_queue._utc_now_iso",
+                        lambda: (NOW + timedelta(microseconds=next(ticks))).isoformat())
+    text = TEXT.replace("180.5", "305.2")
+    writer = stage_fakes(called, copy=text.split("\n")[0])[0]
+    monkeypatch.setattr(pipeline.writer, "write_tweet", writer)
+
+    assert collect(world) is state
+
+    nomination = next(row for row in run["sources"] if row["source"] == "gpm_imerg")
+    details = nomination["details"]["rainfall_observed_report"]
+    if route == "refill":
+        assert details["reason"] == "rainfall_report_one_sample_required"
+        assert details["queued"] == 0
+        writer.assert_not_called()
+        assert called == [] and state["drafts"] == [] and transport.x_posts == []
+        return
+    assert details["queued"] == 2
+    writer.assert_called_once()
+    selected = writer.call_args.args[0]
+    assert selected.headline_metric["value"] == 305.2
+    assert called == ["writer", "safety", "fact_check", "critic"]
+    draft, = state["drafts"]
+    assert draft["text"] == text and draft["approval_binding"]["mode"] == "auto"
+    assert transport.x_posts == []
+
+
+@pytest.mark.parametrize("arrival", ["before_nomination", "before_ranking", "during_reread"])
+@pytest.mark.parametrize("recorded_day", ["current", "previous"])
+@pytest.mark.parametrize("history_kind", ["legacy_point", "archived_grid"])
+def test_imerg_point_day_history_survives_nomination_and_source_reread(
+    monkeypatch, world, arrival, recorded_day, history_kind,
+):
+    from src.data import places, rainfall_grid
+
+    transport, state, run, called, _, module = world
+    paris = transport.row
+    lyon = next(row for row in gpm.load_cities() if row["city"] == "Lyon" and row["country"] == "France")
+    transport.rows = [paris, lyon]
+    transport.amounts_by_city = {"Paris": 305.2, "Lyon": 180.5}
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    key = places.event_location_key(paris["city"], paris["country"], paris["lat"], paris["lon"])
+    report_day = NOW.date() - timedelta(days=1)
+    history_day = report_day - timedelta(days=int(recorded_day == "previous"))
+    if history_kind == "archived_grid":
+        column, row = gpm._lon_index(float(paris["lon"])), gpm._lat_index(float(paris["lat"]))
+        alias = f" {rainfall_grid.EVENT_PREFIX}{column}_{row}_{history_day.isoformat()} "
+        reason = "rainfall_same_cell_day_held"
+    else:
+        alias = f" gpm_precip_record_{key}_{history_day.isoformat()} "
+        reason = "rainfall_legacy_point_day_held"
+    record = {"phase": "unknown"}
+
+    def retain_history():
+        assert alias not in state["publish_ledger"]
+        state["publish_ledger"][alias] = record.copy()
+
+    if arrival == "before_nomination":
+        retain_history()
+    elif arrival == "before_ranking":
+        run_source = module.run_gpm_imerg
+
+        def collect_with_late_history(*args, **kwargs):
+            run_source(*args, **kwargs)
+            retain_history()
+
+        monkeypatch.setattr(module, "run_gpm_imerg", collect_with_late_history)
+    else:
+        def after_request(number):
+            if number == 2:
+                retain_history()
+
+        transport.on_request = after_request
+
+    held = recorded_day == "current"
+    peer_selected = held and arrival != "during_reread"
+    text = TEXT.replace("Paris", "Lyon") if peer_selected else TEXT.replace("180.5", "305.2")
+    writer = stage_fakes(called, copy=text.split("\n")[0])[0]
+    monkeypatch.setattr(pipeline.writer, "write_tweet", writer)
+
+    assert collect(world) is state
+    nomination = next(row for row in run["sources"] if row["source"] == "gpm_imerg")
+    early = held and arrival == "before_nomination"
+    assert nomination["details"]["rainfall_observed_report"]["queued"] == (1 if early else 2)
+    assert state["publish_ledger"] == {alias: record}
+    assert transport.x_posts == []
+    if held and arrival == "during_reread":
+        writer.assert_not_called()
+        assert len(transport.calls) == 2 and state["drafts"] == [] and called == []
+    else:
+        writer.assert_called_once()
+        assert called == ["writer", "safety", "fact_check", "critic"]
+        assert [draft["text"] for draft in state["drafts"]] == [text]
+    matching_holds = [
+        row for row in state["suppressions"]
+        if any(reason in note for note in row["reasons"])
+    ]
+    assert len(matching_holds) == int(held and not early)
+
+
+@pytest.mark.parametrize("same_day", [True, False])
+def test_due_point_report_checks_later_grid_delivery_history(monkeypatch, world, same_day):
+    from src.data import rainfall_grid
+
+    transport, state, _, called, _, _ = world
+    collect(world)
+    draft, = state["drafts"]
+    reading = transport.row
+    column, row = gpm._lon_index(float(reading["lon"])), gpm._lat_index(float(reading["lat"]))
+    report_day = NOW.date() - timedelta(days=1 if same_day else 2)
+    prior_grid_id = f"{rainfall_grid.EVENT_PREFIX}{column}_{row}_{report_day.isoformat()}"
+    state["posted_events"].append(prior_grid_id)
+    calls_before_send = list(called)
+
+    send(monkeypatch, world)
+
+    if same_day:
+        assert transport.x_posts == []
+        assert draft.get("tweet_id") is None
+        assert prior_grid_id in state["posted_events"]
+        assert called == calls_before_send
+    else:
+        assert transport.x_posts == [TEXT]
+        assert draft["status"] == "posted"
+
+
+@pytest.mark.parametrize("outcome", ["not_sent", "unknown"])
+def test_ordinary_rainfall_reuses_only_a_definitely_unsent_pending_slot(monkeypatch, world, outcome):
+    transport, state, _, called, _, _ = world
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_PENDING_TYPE_CAP", "1")
+    monkeypatch.setenv("THEHEAT_PENDING_TTL_DAYS", "7")
+    old = {
+        "id": "invented-older-rainfall",
+        "event_id": "invented-older-cell",
+        "type": report.KIND,
+        "status": "pending",
+        "created_at": (NOW - timedelta(days=8)).isoformat(),
+        "publish_outcome": outcome,
+    }
+    state["drafts"] = [deepcopy(old)]
+    assert collect(world) is state
+    if outcome == "unknown":
+        assert state["drafts"] == [old]
+        assert called == [] and transport.x_posts == []
+        return
+    retired, draft = state["drafts"]
+    assert retired["id"] == old["id"] and retired["status"] == "rejected"
+    assert called == ["writer", "safety", "fact_check", "critic"]
+    assert draft["type"] == report.KIND and draft["approval_binding"]["mode"] == "auto"
+    send(monkeypatch, world)
+    assert draft["status"] == "posted" and transport.x_posts == [TEXT]
+
+
+@pytest.mark.parametrize("history", [None, "ledger", "ledger-alias", "posted-alias", "draft-alias"])
+def test_point_report_expiry_preserves_all_source_evidence(world, history):
+    from src.orchestrator.triage import apply_rainfall_expired_auto_pending_sweep
+
+    transport, state, _run, called, _stages, _module = world
+    collect(world)
+    [draft] = state["drafts"]
+    bundle = draft["review_context"]["two_bot"]["bundle"]
+    reading = bundle["raw_signal_dump"]["evidence"]["reading"]
+    legacy = reading["event_id"]
+    if history == "ledger":
+        state["publish_ledger"][legacy] = {"phase": "unknown"}
+    elif history == "ledger-alias":
+        state["publish_ledger"][f" {legacy} "] = {"phase": "unknown"}
+    elif history == "posted-alias":
+        state["posted_events"].append(f" {legacy.replace('gpm_imerg_', 'gpm_precip_record_', 1)} ")
+    elif history == "draft-alias":
+        state["drafts"].append({"id": "legacy-point", "event_id": f" {legacy} ", "status": "pending"})
+    before, calls = deepcopy(state), list(transport.calls)
+    checks = list(called)
+    assert apply_rainfall_expired_auto_pending_sweep(state, now=NOW + timedelta(days=1)) == int(history is None)
+    if history is not None:
+        assert state == before
+    else:
+        original, = before["drafts"]
+        assert draft["status"] == "rejected"
+        assert draft["rejected_reason"] == "rainfall_source_window_elapsed"
+        assert draft["review_context"] == original["review_context"] and draft["text"] == original["text"]
+        assert draft["review_binding"] == original["review_binding"] and "approval_binding" not in draft
+        assert draft["decision_revision"] == original["decision_revision"] + 1
+    assert transport.calls == calls and called == checks and transport.x_posts == []
+
+
+@pytest.mark.parametrize("trigger", ["scheduled", "verified-catchup", "automatic-only"])
+@pytest.mark.parametrize("disabled", [None, "THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED"])
 @pytest.mark.parametrize("profile", ["gust", "contrast"])
-def test_bare_airport_report_leaves_the_writer_attempt_for_observed_rainfall(
-        monkeypatch, world, automatic_only, disabled, profile):
+def test_bare_airport_report_leaves_the_automatic_writer_attempt_for_observed_rainfall(
+    monkeypatch, world, trigger, disabled, profile,
+):
     from src.data import awc_gust as gust, awc_observed as awc
     from src.orchestrator.sources.awc_observed import run_awc_observed
+    from src.two_bot import multisignal
     from tests import test_awc_gust as gust_fixture
     from tests import test_awc_observed_automatic as contrast_fixture
 
@@ -153,9 +419,19 @@ def test_bare_airport_report_leaves_the_writer_attempt_for_observed_rainfall(
     monkeypatch.setenv(awc.ENABLE_FLAG, "1" if profile == "contrast" else "0")
     monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
-    if automatic_only:
+    monkeypatch.setenv("THEHEAT_MULTISIGNAL_CONTEXT", "1")
+    enrichment_batches = []
+    attach = multisignal.attach_related_signals
+
+    def capture_enrichment(queue):
+        enrichment_batches.append([candidate.legacy_type for candidate in queue])
+        return attach(queue)
+
+    monkeypatch.setattr(multisignal, "attach_related_signals", capture_enrichment)
+    if trigger != "scheduled":
         monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
         monkeypatch.setenv("THEHEAT_AUTOMATIC_SELECTION_ONLY", "1")
+    monkeypatch.setenv("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP", "true" if trigger == "verified-catchup" else "false")
     if disabled:
         monkeypatch.setenv(disabled, "0")
     assert collect(world) is state
@@ -165,9 +441,13 @@ def test_bare_airport_report_leaves_the_writer_attempt_for_observed_rainfall(
     holds = airport["details"].get("editorial_holds", [airport["details"].get("editorial_hold")])
     assert holds == [f"awc_{profile}_reader_context_unavailable"]
     assert len(airport_transport.awc_calls) == 2
+    kind = gust.KIND if profile == "gust" else awc.KIND
+    assert all(kind not in batch for batch in enrichment_batches)
     if disabled:
         assert called == [] and state["drafts"] == [] and transport.x_posts == []
         return
+    # Point rainfall has its own source-bound context and never enters this pass.
+    assert enrichment_batches == [[]]
     assert called == ["writer", "safety", "fact_check", "critic"]
     draft, = state["drafts"]
     assert draft["type"] == report.KIND and draft["approval_binding"]["mode"] == "auto"

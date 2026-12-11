@@ -69,7 +69,7 @@ def fetch_with_retry(
     url: str,
     *,
     headers: Mapping[str, str] | None = None,
-    timeout: float = 30,
+    timeout: float | tuple[float, float] = 30,
     attempts: int = 3,
     backoff_base: float = 1.0,
     call_stage: str = "source_http_get",
@@ -169,9 +169,9 @@ def fetch_with_cache_revalidation(
         cache[url] = (validator, body)
         return cached_response
 
-    validator = response.headers.get("ETag") or response.headers.get("Last-Modified")
-    if validator:
-        cache[url] = (validator, response.text)
+    new_validator = response.headers.get("ETag") or response.headers.get("Last-Modified")
+    if new_validator:
+        cache[url] = (new_validator, response.text)
     return response
 
 
