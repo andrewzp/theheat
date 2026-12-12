@@ -11,6 +11,120 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-12 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 12 11:02Z, `_state_rev` 3794,
+`publication_control.enabled=true`). 3 pending, the same three as Dec 11, all `satellite_precipitation_report`,
+all score 81 against 72, all `approval_mode: manual`, none touched since Dec 11 02:37Z. Graded Dec 10 and
+Dec 11 and not re-graded: Macau `draft_20261209_175346_79` (B-, ~69h), Tuen Mun `draft_20261210_200159_82`
+(B-, ~43h), Bolivia `draft_20261211_023537_83` (B-, ~36.5h, still `publish_outcome: unknown`).
+
+**Why there's nothing fresh:** four alert runs since the Dec 11 pull (Dec 11 15:48Z; Dec 12 01:27Z, 05:52Z,
+10:59Z). Two writer attempts, both Boston `coastal_observed_report`, both passed fact-check and were killed by
+the critic. Nothing drafted. Nothing posted: the last post is still Shepherd Bay (Dec 10 08:19Z), ~55h ago.
+The three pending rain drafts are the type cap, so no satellite-rain candidate can reach the writer.
+
+Killed before pending, with writer text (both `coastal_observed_report`, score 62 against 60, stage `critic`,
+reason `weak_signal`):
+- Dec 11 15:50Z: "Boston, MA gauge (NOAA preliminary): about 2 ft above the predicted tide at 15:42 UTC,
+  11 Dec."
+- Dec 12 01:28Z: "Boston, MA gauge (NOAA preliminary): about 2 ft above the predicted tide at 01:18 UTC,
+  12 Dec."
+
+Held without writer text:
+- METAR pairs and gusts, `awc_contrast_reader_context_unavailable` in all four runs and
+  `awc_gust_reader_context_unavailable` at 10:59Z. Five nominations, none reached the writer. Eleven in eight
+  runs since the hold began.
+- `satellite_precipitation_report`, `triage_cap` (`pending_type_cap=3`): a Madagascar cell for 10 Dec
+  (score 81, "satellite grid cell (-17.05, 47.95)"), once in each of the four runs.
+- `cyclone_rapid_intensification`, `evidence_contract`: Bertrand again (Dec 11 15:49Z, score 79 against 70),
+  now 125 kt, up 45 kt in 24 hours from category 1. Same fault as the six holds before it: the advisory
+  timestamp arrives as RFC-822 ("Fri, 11 Dec 26 15:48:02 +0000") and the contract wants ISO. 7th hold.
+- `precipitation_extreme`, `type_has_no_automatic_arming_route`: 13 rows in every run. Macau's 7-day total
+  (76) and Hong Kong's 3-day total are among them.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 78, 81, 84, 73 rows a run. One more on
+  `bundle_capture_too_large` (Clayton Springs, 85 against 78).
+- `fire`, `type_has_no_automatic_arming_route`: 5, 0, 1, 10 FIRMS rows; a Brazil row scored 81.
+  `fire_footprint` ran Dec 12 01:27Z without the stale-data error, three complexes all under the score gate.
+- Under the score gate: two warm anomalies (+8.6°C, +10.5°C), an M5.2 earthquake.
+- The suppression log holds 100 rows and each run fills it, so the three earlier runs were read from gist
+  history.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the first coastal text since #906 has the new lead. Both Boston texts open on the
+difference from the predicted tide, give one amount, and carry no gauge height and no "MLLW". That is the
+P_coastal_lead fix working, 2/2. The critic killed both as a weak signal, and it has a point: half a metre
+over the tide table with no cause attached is a reading, not a story. So the fix is confirmed in text and
+unconfirmed on the timeline. Meanwhile the account has not posted in 55 hours and the queue is three B-
+rain drafts that nobody has approved or rejected.
+
+### Observed (not graded)
+**Boston, MA ×2 (killed)** — 94 characters before the link, the shortest coastal text on record here; the
+Battery and Baltimore texts ran past 150.
+- Lead: the difference, first and alone. The 10/10 datum leads before #906 are 0/2 after it.
+- "about 2 ft": the bundle has `difference_m` 0.505 and 0.523 and `difference_ft_rounded` 2. 0.505 m is
+  1.66 ft and 0.523 m is 1.72 ft, so "about 2 ft" rounds up by roughly a sixth both times, and the exact
+  metric figure was on hand. The prompt line allows either; the writer took the looser one twice. Approximation
+  where exact is available. The whole-foot rounding is the bundle's.
+- No metric at all. Every posted coastal text before this led metric. A US gauge in feet is defensible; no
+  second unit is a change.
+- "gauge (NOAA preliminary)": source and quality in one parenthesis, once. "NOAA" passed fact-check both
+  times; that span killed 4 of 5 coastal texts Dec 2–7.
+- The two texts are one sentence with the clock changed. Same gauge, ~9.5 hours apart, the difference moved
+  from 0.505 to 0.523 m and the copy did not move at all. Event ids are dated, so each UTC day is a new event.
+- Label opener, timestamp close, no verb. The METAR card's shape on a third source.
+
+### Carry-overs (not re-graded)
+- Macau — B- (Dec 10). ~69h (created Dec 9 17:53Z), reports "8 Dec UTC", a day now four days back. Strict
+  stale, 1st cycle past the line. Bot TTL would clear it ~Dec 16 17:53Z.
+- Tuen Mun — B- (Dec 11). ~43h (created Dec 10 20:01Z), reports "9 Dec UTC". Crosses 48h at Dec 12 20:01Z,
+  five hours after this run. Not a strict candidate yet.
+- Bolivia — B- (Dec 11). ~36.5h. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`,
+  "reconcile before another attempt". Not reconciled. `twitter_metrics` ran clean at Dec 12 01:27Z (10 samples
+  stored), so the 403 logged beside the failed send did not persist.
+
+### Patterns
+1. **P_coastal_lead: fix confirmed in text, 1st cycle (2/2).** Difference lead, one amount, no gauge height,
+   no "MLLW". Both killed at the critic, so nothing on the timeline yet. Residue, logged and not a proposal:
+   "about 2 ft" for 1.66 and 1.72 ft.
+2. **P_event_sat +1 (22 cycles, observational, weak).** Boston took the single writer slot twice in ~9.5 hours
+   and produced the same sentence twice. Macau is pending as a daily cell and logged as a 7-day
+   `precipitation_extreme` row in every run. The Madagascar cell was nominated and capped four times. Nothing
+   posted, so no repeat in copy.
+3. **P_sat_rain not seen.** No new satellite-rain text; the type is capped by its own three pending drafts.
+   Last Dec 11. 1st cycle unseen, no opportunity.
+4. **P_metar_card not seen, 2nd cycle.** Held before the writer in all four runs. Last text Dec 10.
+5. **P_close not counted.** No graded draft. Last Dec 11.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No stranded mechanic.
+   No A-grade mechanic to log.
+
+### Followups
+- Operator: nothing has posted since Dec 10 08:19Z. The four types that were posting are each stopped for a
+  different reason: pairs and gusts held before the writer, rain capped behind three manual drafts, coastal
+  killed at the critic.
+- Operator: reject Macau from the dashboard unless it is going out as written. It is 69h old and describes
+  8 Dec. Tuen Mun crosses 48h at 20:01Z today, Bolivia at Dec 13 02:35Z.
+- Operator: reconcile Bolivia. Check the timeline for the Dec 11 02:37Z text. The metrics call works again,
+  so X read access is fine.
+- Operator: `pending_type_cap=3` has blocked the Madagascar cell four runs running. Clearing Macau reopens
+  the slot.
+- Operator: Bertrand is a category 4 that gained 45 kt in a day and has been held seven times on a timestamp
+  format. The storm will not wait for the parser.
+- Operator: coastal clears the 60 threshold at 62 and then dies at the critic on `weak_signal`, twice on one
+  gauge. If a 0.5 m difference is not worth a post, the score floor is the cheaper place to say so than a
+  writer call and a critic call per run.
+- Operator: confirm the airport hold is meant to be total (second ask). If it is, P_metar_card can be parked.
+- Operator: `absolute_extreme` (73–84 rows a run) and `precipitation_extreme` (13 a run) still have no arming
+  route, and they fill the 100-row log on every run.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped for
+  Macau. State gist 8.06 MB at HEAD and touched 8.09 MB at Dec 12 01:28Z, the highest logged, with the size
+  warning on every run. `EARTHDATA_TOKEN` expires Dec 29. `ROUTINE_BEACON` write blocked again (403 on the
+  Actions variables path), 6th cycle.
+
+---
+
 ## 2026-12-11 — Daily corpus grading (2 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 11 08:10Z, `_state_rev` 3780,
