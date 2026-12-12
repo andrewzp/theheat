@@ -74,6 +74,44 @@ We grade drafts on an A through F rubric in `docs/DRAFT_CORPUS.md` (the longitud
 | 2026-07-04 | 10 | 2 | 4 | 0 | 0 | **20%** | ✗ | **Complete queue turnover** — all 20 of Jul 3's pending drafts (including the 4 stale reject-candidates) are gone; 10 fresh drafts, zero carry-overs; cause unconfirmed (bulk-reject/publish/TTL — operator should verify). Largest statistically-meaningful sample since Jun 29 (n=5). 2 A-: Typhoon Bavi (2nd `cyclone_rapid_intensification` draft — avoids the P_tier violation that capped Jul 3's 1st instance at C+, lands the type's first P_close-positive close: "storms... can intensify faster than forecasters or ships can react"); Loxahatchee FL all_time_high ("the column runs free" overcomes a P_compound double-qualifier opener). 2 B+: Island Pond VT all_time_high (P_compound, P_close failing/hedged); Antwerpen precip — **value-identical re-issue of the Jun 30 B+ draft under a new draft_id**, graded on precedent not fresh evidence. 6 B: Barrow + Astana precip (**P9 reopened** — both repeat the archived opener-template + restate-math pattern on the very first reappearance, exactly as the Jul 3 archive note predicted; Astana's close is P_close FAILING at a new low — a bare fact with no mechanism or consequence, stranding the batch's best joke: 358mm/week vs ~300mm/year); Basrah + Al Başrah al Qadīmah absolute_extreme (4th/5th Basra-area instances, both repeat the P_tier tier-jargon leak, P_tier caps at B regardless of P_close quality — consistent with [11]/[16] precedent); Rocky Mountains CO fire (mid-latitude drought-mechanism-only class, same as Jun 30's Colorado B-, graded B on slightly better ecosystem specificity); Urumqi dust_event (P_dust confirmed again, no WHO anchor). P_close 15th cycle (3 positive, 6 failing). P_tier 6th cycle / 9 instances / still 4 signal types. P_compound 5th cycle. P9 reopened after 1 cycle archived. `gh` CLI absent, 36th consecutive skip. |
 | 2026-07-05 | 5 | 1 | 3 | 1 | 0 | **20%** | ✗ | 15 pending (10 carry-overs from Jul 4, unchanged; 5 fresh). 1 A-: eastern Siberia fire (556.1 MW; "doesn't just burn the surface — it thaws the ground beneath it" — 4th corpus confirmation that the permafrost-carbon fire mechanic reliably clears P_close, joining Jun 25 Siberia and Jul 3 Canadian Arctic ×2). 1 B+: Johannesburg air_quality_hazard (10.9× WHO stated, richer causal chain than Jun 24's Al Aḥmadī — "Highveld winter" + household-burning source attribution — but P_close failing, accumulation-not-consequence close). 1 B: Doha, Qatar absolute_extreme — **P_tier confirmed outside the Basra-area cluster for the first time** (same tier-jargon phrase on a city 1,500+ km from Basrah), P_close positive (best close of the signal type yet — "closing off the evaporative cooling that makes extreme dry heat survivable") but still capped at B, reconfirming P_tier is a hard ceiling regardless of close quality. 1 B-: 3rd Urumqi dust_event draft — same station, 3rd distinct reading, near-verbatim repeat of the same resolution-form close for a 3rd time (new duplicate-location subtype: frozen mechanism, varying reading). 1 C+: Phalodi, India dust_event (10th dust_event corpus draft, no WHO anchor, resolution-form close, no named mechanic). P_close 16th cycle (2 positive, 3 failing). P_tier 7th cycle / 10 instances / 1st cross-location confirmation. P_dust 9th cycle (11 of 11 dust_event instances without WHO anchor). P9/P_compound not tested this cycle (no precipitation_extreme or record-type draft). `gh` CLI absent, 37th consecutive skip. **Operational note: `main` still unmerged since Jun 8 — 28 consecutive daily cycles stranded on `daily-plan-current`.** |
 | 2026-07-06 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — queue is an exact match to Jul 5's 15 graded drafts (same `draft_id`s, scores, text); no re-grading performed, all grades stand. No active-proposal evidence updates (P_close/P_tier/P_dust/P9/P_compound/P5 all unchanged from Jul 5). **2 strict staleness bulk-reject candidates newly identified:** [4] Basrah and [6] Al Başrah al Qadīmah `absolute_extreme`, both >48h old (56.2h/52.8h) with a forecast date (July 4) now 2 days elapsed — same Basra-area class flagged Jul 1–3. Write skipped: `gh` CLI absent, no gist-write tool available via the GitHub MCP server this session (38th consecutive skip, May 13 → Jul 6) — logged for operator manual reject. [15] Doha's forecast date (July 5) has also elapsed but is under 48h — flagged to watch, not yet a strict candidate. **Operational note: `main` still unmerged since Jun 8 — 29 consecutive daily cycles stranded on `daily-plan-current`, including the Jun 29 bar-clearing (80%) cycle.** |
+| 2026-10-28 | 15 | 0 | 7 | 6 | 2 | **0%** | ✗ | 15 fresh (no graded cycles on main since Jul 6). 2 B (Quetta, Riyadh dust_event — first WHO-anchored dust drafts), 5 B-, 6 C+ (P_tier ×5: cyclone threshold/advisory jargon, VIIRS "top tier"), 2 D (identical Guam/Typhoon Champi NWS paraphrase, stale, panic register). Same-event saturation: Isaias ×3, Klang/Shah Alam, Guam ×2. |
+| 2026-10-29 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — queue is an exact match to Oct 28's 15 graded drafts (oldest 22 days, newest 12); no re-grading, grades stand. No proposal evidence updates. All 15 remain staleness bulk-reject candidates; gist write blocked (invalid `gh` token / 403), skipped. Nothing new has reached pending since Oct 17 — operator should check suppression ledger / source health. |
+| 2026-10-31 | 4 | 0 | 3 | 1 | 0 | **0%** | ✗ | 4 fresh, queue turned over (Oct 28's 15 gone; intake resumed Oct 30). 3 B- (Riyadh dust_event, Riyadh PM2.5 — same city/day duplicate, Brazil MODIS fire 978.7 MW), 1 C+ (Urumqi, disclaimer close). All PM drafts carry WHO multiples (P_dust counter-evidence, cycle 2). P_close 0/4 positive. No bulk-reject needed (oldest 35h); gist write blocked, skipped. |
+| 2026-11-02 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — queue is an exact match to Oct 31's 4 graded drafts; no re-grading, grades stand. No proposal evidence updates. 3 strict staleness candidates (Riyadh ×2, Urumqi; 69–84h, Oct 30 forecasts elapsed); gist write blocked (invalid `gh` token / 403), skipped. Intake quiet since Oct 31 03:28 UTC. |
+| 2026-11-03 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — 1 pending is Oct 31's Brazil fire (B-, graded). Other 3 Nov 2 carry-overs gone from queue (cause unconfirmed). No proposal evidence updates. Intake dry since Oct 31 03:28 UTC. |
+| 2026-11-04 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Verkhoyansk hot10 B (clean exact data, no close/punch; first hot10 graded). Oct 31 Brazil fire carry-over (B-) not re-graded, ~98h old. P_close +1. Gist write skipped (invalid token). |
+| 2026-11-06 | 1 | 0 | 0 | 1 | 0 | **0%** | ✗ | n=1 fresh: Riyadh dust_event B- (WHO 55× stated — P_dust counter-evidence cycle 3; strong peak/mean setup spent on "model forecast, not station-measured" disclaimer close — P_close +1; "near 6,015" hedge). Carry-overs Brazil fire (B-) and Verkhoyansk (B) not re-graded. Verkhoyansk now a strict staleness candidate (109h, Wed forecast elapsed). Gist write skipped (invalid token). |
+| 2026-11-08 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — 2 pending are Verkhoyansk (B) and Riyadh (B-), both graded Nov 4/6. Both now strict staleness candidates (forecast days elapsed, 4.5d/2.5d). Gist write skipped (invalid token). No proposal evidence updates. |
+| 2026-11-09 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Shymkent hot10 B (clean exact data, forecast-labelled; no close, milder violation than Verkhoyansk). P_close +1. hot10 skeleton identical to Verkhoyansk (n=2, watch only). Verkhoyansk + Riyadh are strict staleness candidates; Shymkent forecast day elapsed, crosses 48h Nov 10. Gist write skipped (`gh` token invalid). |
+| 2026-11-10 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — queue identical to Nov 9 (Verkhoyansk B, Riyadh B-, Shymkent B; all previously graded). Verkhoyansk + Riyadh strict staleness candidates; Shymkent ~45h, crosses 48h today. Gist write skipped (invalid token / API path blocked). No proposal evidence updates. |
+| 2026-11-11 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — 2 pending are Riyadh dust (B-) and Shymkent hot10 (B), both previously graded; Verkhoyansk left the queue. Both now strict staleness candidates (6.1d / 69h, forecast days elapsed). Gist write skipped (invalid token). No proposal evidence updates. State gist at 7.79 MB with size warnings. |
+| 2026-11-12 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — queue identical to Nov 11 (Riyadh dust B-, Shymkent hot10 B; previously graded). Intake not dry: 2 Ulan Bator hot10 drafts (Nov 9, Nov 10) auto-published, bypassing pending; both reuse the hot10 skeleton (watch n=4). Both pending are strict staleness candidates (7.1d / 93h). Gist write skipped (invalid token). State gist 7.89 MB. |
+| 2026-11-13 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — 1 pending (Shymkent hot10 B, previously graded). Riyadh dust cleared by bot TTL sweep (`staleness_ttl_7d`, Nov 12 16:52Z). Auto-publish bypassed pending again: Tunis hot10 (Nov 12, same skeleton — watch n=5) + Oct monthly_climate_report (Nov 13, dashboard-approved). Shymkent strict staleness candidate (~118h); gist write skipped (invalid token). No proposal evidence updates. |
+| 2026-11-14 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — 1 pending (Shymkent hot10 B, previously graded). No new drafts entered state at all since the Nov 13 monthly_climate_report (no auto-publishes either; hot10 watch stays n=5). Shymkent strict staleness candidate (~141h); gist write skipped (invalid token); TTL sweep due ~Nov 15 18:03Z. No proposal evidence updates. 5th consecutive no-fresh-draft cycle. |
+| 2026-11-15 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — 1 pending (Shymkent hot10 B, previously graded). Zero intake since the Nov 13 monthly_climate_report (~57h; no auto-publishes; hot10 watch stays n=5). Shymkent strict staleness candidate (~165h); gist write skipped (invalid token); TTL sweep due ~18:03Z today. No proposal evidence updates. 6th consecutive no-fresh-draft cycle. |
+| 2026-11-16 | 0 | — | — | — | — | **N/A** | — | No fresh drafts — queue empty. Shymkent hot10 cleared by bot TTL sweep Nov 15 18:56Z. Zero intake since Nov 13 06:15Z (~81h); selection holding 4–9 fire/absolute_extreme candidates as manual-only, 0 auto-eligible. No proposal evidence updates. 7th consecutive no-fresh-draft cycle. |
+| 2026-11-17 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Saint Louis (Senegal) +39°C / Yakutsk −38°C `observed_metar_contrast` B — first of type in corpus. Clean exact-figure juxtaposition, Wodehouse-clean, no close; telegraphic slash/sign-prefix format. P_close +1. Ends 7-cycle no-fresh-draft run. No stale drafts (observed, ~2h old). Gist write not needed. |
+| 2026-11-18 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Sarh (Chad) 40°C / Yakutsk −38°C `observed_metar_contrast` B. Readings-first order fixes Nov 17's inverted setup; colon-label data-card format, "airport" ×3. 3 more METAR pairs created+rejected between pulls (not graded); 4 skeletons in 5 drafts, Yakutsk cold anchor in all 5. 0/5 METAR pairs posted (4 `awc_source_window_elapsed`, today's `awc_current_source_unavailable`). P_close +1 (weak), P_event_sat +1, P5 archived. |
+| 2026-11-19 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Nouakchott (Mauritania) 37°C / Yakutsk −35°C `observed_metar_contrast` B. Same colon-label card as Sarh — 3rd identical skeleton in a row; "Nouakchott/Oumtounsy" official-name slash. 1 carry-over (Sarh B, not re-graded). **First METAR pair posted** (Kununurra/Yakutsk, auto, 01:56Z; not graded — never pending at a pull). Yakutsk anchor 7/7, 3 in 22h. P_close +1 (weak), P_event_sat +1. No stale drafts. |
+| 2026-11-20 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Shepherd Bay (Canada) −28.2°C / Tete (Mozambique) 40°C `observed_metar_contrast` B. First non-Yakutsk pair (Yakutsk 9/10); same colon-label card, 6 in a row; mixed precision gives a "68.2°C" gap. 1 carry-over (Sarh B, >48h). Kununurra/Yakutsk posted a 2nd time (07:10Z, ~29h after the first; 2/10 posted). San José/Yakutsk created+rejected between pulls (not graded). P_close +1 (weak), P_event_sat +1, new P_metar_card. |
+| 2026-11-21 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Tete (Mozambique) 42°C / Magadan (Russia) −31°C `observed_metar_contrast` B. Card layout 7/7; whole-degree readings (Nov 20 mixed precision gone); "Magadan/Sokol" slash name (2nd). Tete warm half twice in ~23h. 1 carry-over (Sarh B, ~72h, strict stale). Shepherd Bay rejected `awc_source_window_elapsed`; no new posts (2/11). P_close +1 (weak), P_event_sat +1, P_metar_card +1. |
+| 2026-11-22 | 0 | — | — | — | — | **N/A** | — | No fresh drafts. 1 carry-over (Sarh B, ~96.5h, strict stale, 3rd cycle). Tete/Magadan rejected `awc_source_window_elapsed`; Teresina/Yakutsk created 32s later and auto-posted (3/12 posted; ungraded). It uses "Arpt" in place of "airport", the 3rd raw station-name form. Yakutsk on the feed 3× in ~66h. P_metar_card +1, P_event_sat +1 (both observational). |
+| 2026-11-23 | 0 | — | — | — | — | **N/A** | — | No fresh drafts. 1 carry-over (Sarh B, ~120.5h, strict stale, 4th cycle). Tambacounda/Yakutsk auto-posted 11:20Z (4/13 posted; ungraded): "Arpt" on a 2nd consecutive post, card 9/9, 72°C gap same as Teresina. Yakutsk 4/4 posts, ~40h after the last. P_metar_card +1, P_event_sat +1 (both observational). |
+| 2026-11-24 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; nothing drafted, posted or rejected since the Nov 23 pull. 1 carry-over (Sarh B, ~144.5h, strict stale, 5th cycle). 3 METAR candidates killed before pending (Kayes/Yakutsk pair, critic `weak_signal`; 2 `observed_metar_gust`, critic + fact_check). Their bundles carry "Arpt" in the `airport` field, so the label comes from upstream. P_metar_card +1, P_event_sat +1 (both observational). P_close not archived (0 graded cycles since Nov 21). |
+| 2026-11-26 | 1 | 0 | 0 | 1 | 0 | **0%** | ✗ | n=1 fresh: Charleston, SC `coastal_observed_report` C+ (first of the type). Leads with the 0.99 m MLLW gauge height; the 0.65 m residual comes second; "(MLLW)" in copy, "at that moment" padding, disclaimer close, metric-only on a US station. Autoship outcome `unknown`, no tweet_id. Sarh cleared by bot TTL (`staleness_ttl_7d`). Posted since Nov 24: Teresina/Yakutsk (exact pair repeat, ~101h after Nov 21) and the first `observed_metar_gust` (Ushuaia). No Nov 25 cycle on the branch. P_close +1, P_event_sat +1, P_metar_card +1 (obs.), new P_coastal_lead. |
+| 2026-11-28 | 1 | 0 | 0 | 1 | 0 | **0%** | ✗ | n=1 fresh: The Battery, NY `coastal_observed_report` C+. Same shape as Charleston: 2.20 m MLLW gauge height leads, the 1.12 m residual second; "(MLLW)", "at that moment", "(~4 ft)" round-up of 3.7 ft, parenthetical disclaimer close. Held `automatic_text_over_200_scalars` (207 chars). Charleston carry-over still `publish_outcome: unknown` (~81.5h, strict stale). Posted since Nov 26: Baltimore coastal (datum lead, residual close), Magadan/Newman pair (card 12/12), Sørvágur gust (km/h now leads). No Nov 27 cycle on the branch. P_coastal_lead +1 (confirmed, 3/3 coastal texts), P_close +1, P_metar_card +1 (obs.). |
+| 2026-11-30 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; everything new since Nov 28 auto-posted within ~90s (ungraded): Limnos gust (km/h lead, 2nd in a row), SF and Seattle coastal (both datum-first, both 0.50 m residual printed "0.5 m (2 ft)" for 1.6 ft; 5/5 coastal texts datum-first). 2 carry-overs, both strict stale: Charleston C+ (~105.5h, `publish_outcome: unknown`), Battery C+ (~86.5h). Valledupar/Yakutsk critic-killed; Yakutsk/Learmonth capped. No Nov 29 cycle on the branch. P_coastal_lead +1, P_metar_card +1, P_event_sat +1 (all observational). |
+| 2026-12-02 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; the 2 new drafts auto-posted within ~90s (ungraded): Teresina/Yakutsk METAR pair (Nov 30 21:22Z; same pair as Nov 21 and Nov 26, 3rd post, ~117h after the 2nd; card 13/13, "Arpt" ×2) and Îles de la Madeleine gust (Dec 1; km/h lead 3/3, label opener 4/4). Los Angeles coastal killed at fact-check (datum-first, 6/6; checker objected to "0.6 m (2 ft)" for 0.563 m and to "MLLW" as an uncovered span). New type `satellite_precipitation_report` (Madagascar IMERG cell, 167 mm) killed at local precheck ×2; coordinates and "IMERG grid cell" in copy, watch only. 2 carry-overs, both strict stale: Charleston C+ (~153.5h, `publish_outcome: unknown`), Battery C+ (~134.5h). Gist write 403. P_event_sat +1 (13), P_metar_card +1 (11), P_coastal_lead +1 (4), all observational. No Dec 1 cycle on the branch. |
+| 2026-12-03 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Yakutsk (Russia) −35°C / Newman (Australia) 36°C `observed_metar_contrast` B, caught 6s after drafting with auto-approve armed. Card 14/14, "Arpt" ×2, unspaced dash (2nd in a row). Same warm station and same 71°C gap as the Nov 28 Magadan/Newman post; passes both proposed P_event_sat keys. Seattle coastal killed at fact-check (uncovered spans "MLLW"/"NOAA", 2nd coastal kill in two days; "1.906 m" three-decimal gauge height, "0.55 m (2 ft)"; 7/7 coastal texts datum-first). Charleston cleared by bot TTL Dec 3 13:52Z, `publish_outcome: unknown` never reconciled. 1 carry-over: Battery C+ (~158.5h, strict stale, TTL ~Dec 4 00:35Z). Nothing posted between pulls. Gist write 403. P_metar_card +1 (12), P_event_sat +1 (14), P_close +1 (weak), P_coastal_lead +1 (5, obs.). |
+| 2026-12-04 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; the 2 new drafts auto-posted within ~90s (ungraded): Port Elizabeth gust (Dec 4 08:44Z; km/h lead 4/4, label opener 5/5) and Mirny/Kalgoorlie METAR pair (Dec 4 10:19Z; card, "Arpt" ×2, slash name, unspaced dash 4/4; Russian Far East cold half 8/8 posted pairs, Australian warm half 4/8). Taloyoak/San Miguel pair critic-killed `weak_signal` at 63°C. 1 carry-over: Yakutsk/Newman B (~24h, not strict stale); its Dec 3 auto-publish failed `awc_http_502` and it is now manual, so the Dec 3 "almost certainly posted" note was wrong. Battery cleared by bot TTL Dec 4 08:42Z. Cyclone Bertrand rapid-intensification signal held at `evidence_contract` ×2 (`invalid_valid_time`, RFC-822 timestamp), no writer text. No coastal candidates. P_metar_card +1 (13), P_event_sat +1 (15, weak), both observational. |
+| 2026-12-05 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; the 1 new draft auto-posted within ~90s (ungraded): Stanley gust (Dec 4 17:31Z; label opener 6/6, km/h lead 5/5, "Airport" capitalised, a 4th label form; 2nd gust post of Dec 4, six gust posts now 94/96/94/94/98/93 km/h). Nothing drafted since Dec 4 17:30Z. No pair text. 1 carry-over: Yakutsk/Newman B (~48h, strict stale; `not_sent` after `awc_http_502`, manual). Cyclone Bertrand held at `evidence_contract` 3 more times (5 total, advisories 003–005; RFC-822 timestamp), gone from the Dec 5 run; never reached the writer. Anchorage coastal capped (`global_cap=1`), no text. Two cold `absolute_extreme` candidates (scores 86, 88) held `type_has_no_automatic_arming_route`. Gist write 403. P_metar_card +1 (14), observational. |
+| 2026-12-06 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; the 1 new draft auto-posted within ~90s (ungraded): Sarh/Mirny METAR pair (Dec 6 13:22Z; card, "Arpt" ×2, unspaced dash 5/5; 77°C, widest posted; Mirny cold half 2nd time in ~51h; Russian Far East cold half 9/9 posted pairs). Brazil IMERG rain cell (165 mm, 4 Dec) took the single writer slot four runs running and was killed each time (critic `weak_signal`, fact-check `rainfall_point_scope_required`, fact-check uncovered span "NASA IMERG"; one row rolled out of the log); 3 texts, coordinates written three ways incl. "-5.05°N, -56.85°W". Three pairs capped behind it, incl. Yakutsk/Newman again. 1 carry-over: Yakutsk/Newman B (~72h, strict stale 2nd cycle; `not_sent`, manual). Anomalies over the gate held `bundle_capture_too_large` (11 rows Dec 6); `absolute_extreme` 88/85/85 no arming route. No coastal or cyclone candidates. Gist write 403. P_metar_card +1 (15), P_event_sat +1 (16, weak), both observational; new P_sat_rain (2 cycles, 5 killed texts). |
+| 2026-12-07 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; nothing drafted or posted since the Dec 6 pull (last post Sarh/Mirny, Dec 6 13:22Z). Five alert runs, two writer attempts, both The Battery `coastal_observed_report`, both killed at fact-check on uncovered span "NOAA" (4/4 coastal kills since Dec 2 carry it); datum lead 9/9, gauge height "0.95 m" then "1.219 m" four hours apart. No METAR pair promoted. **Arctic sea-ice record low (10.105M km² vs 10.415M, 2016; score 89) held at `evidence_contract` `missing_provenance` in both Dec 7 runs; first sea-ice candidate logged, no text.** 1 carry-over: Yakutsk/Newman B (~96h, strict stale 3rd cycle; `not_sent`, manual). Anomalies over the gate held `bundle_capture_too_large` (12 rows, now incl. Manitoba); `absolute_extreme` 86/85/83 no arming route. No cyclone or satellite-rain candidates. Gist API 403; state gist 7.58 MB. P_coastal_lead +1 (6), P_event_sat +1 (17, weak), both observational; P_metar_card and P_sat_rain not seen (no opportunity). |
+| 2026-12-08 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; 3 new drafts auto-posted within ~90s (ungraded): Baltimore coastal (Dec 7 16:18Z; datum lead 10/10, "0.59 m above MLLW ... 0.64 m above the predicted tide", residual larger than the reading; posted with "NOAA" in copy after 4 kills on that span), Vestmannaeyjar gust (98 km/h, Dec 7 21:51Z), Iqaluit gust (104 km/h, Dec 8 02:02Z; first over 100; label opener 8/8). Lethbridge gust killed at local precheck `awc_gust_scope_missing` ("County Airport", 5th label form). No pair text; 4 pairs capped (`global_cap=1`), one per run. **Arctic sea-ice record low held a 3rd time (10.197M km² vs 10.423M, 2025; score 86; `missing_provenance`); Cyclone Bertrand held a 6th time, now category 4 (120 kt; RFC-822 timestamp).** 1 carry-over: Yakutsk/Newman B (~120h, strict stale 4th cycle; `not_sent`, manual). Anomalies over the gate held `bundle_capture_too_large` (13 rows); `absolute_extreme` 32 rows 83–86 no arming route; Lumber Rvr Sp record held `autoship_source_stale` (new reason). Gist API 403; state gist 7.68 MB. P_coastal_lead +1 (7), P_metar_card +1 (16), P_event_sat +1 (18, weak), all observational; P_sat_rain not seen (2nd cycle, no opportunity). |
+| 2026-12-09 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; 1 new draft auto-posted within ~90s (ungraded): Narssarssuaq gust (94 km/h, Dec 8 23:36Z; label opener 9/9). **3 METAR pair texts killed at fact-check, 3/3 since Dec 8 17:12Z** (Teresina/Mirny 78°C, Mirny/Learmonth 79°C, Kayes/Mirny 75°C; all the card, "Arpt" ×2, Mirny cold half 3/3): checker returned `passed: true` but its quoted spans carried `\u0000` runs or `\u0087` for "°", so `invalid_claim_span` fired. Not a writing fault. 4 gust candidates held `awc_gust_bundle_changed` (new reason); San Luis/Ulan-Ude pair capped. 1 carry-over: Yakutsk/Newman B (~144h, strict stale 5th cycle; `not_sent`, manual; TTL ~Dec 10). Anomalies over the gate held `bundle_capture_too_large` (9 rows, 4th cycle); `absolute_extreme` up to 59 rows a run, no arming route; Lafayette monthly record `autoship_source_stale`; 34 dust/air-quality forecast rows `editorial_forecast_excluded`; `fire_footprint` failed ×2. No sea-ice, cyclone, coastal or satellite-rain candidates. Gist API 403; state gist 7.70 MB. P_metar_card +1 (17), P_event_sat +1 (19, weak), both observational; P_coastal_lead not seen (1st cycle), P_sat_rain not seen (3rd cycle), no opportunity for either. |
+| 2026-12-10 | 1 | 0 | 1 | 0 | 0 | **0%** | ✗ | n=1 fresh: Macau `satellite_precipitation_report` B- ("Near Macau, Macao: NASA IMERG satellite estimates ~263 mm (~10.4 in) of water-equivalent precipitation in the 24 hours of 8 Dec UTC — one grid cell, not a city-wide total."). First satellite-rain text to reach pending after 5 killed; first with a place name, no coordinates. Six hedges on one figure, double tilde, restated scope as a disclaimer close, no scale for the number (bundle has no comparator). Held `automatic_text_over_200_scalars` at 203 scalars, manual. 2 drafts auto-posted within ~90s (ungraded): Yakutsk/Learmonth pair (Dec 10 03:03Z; 80°C, widest posted; card, "Arpt" ×2; first pair through fact-check since the 3 `invalid_claim_span` kills, so that fault is intermittent) and Shepherd Bay gust (Dec 10 08:19Z; 137 km/h, strongest of ten; **mph lead on a Canadian station**, first non-km/h lead since Nov 26; label opener 10/10). Macau also logged as a 3-day `precipitation_extreme` row (75 against 70, no arming route) in four runs. 1 carry-over: Yakutsk/Newman B (~168h, strict stale 6th cycle; TTL due ~15:05Z). `absolute_extreme` up to 95 rows a run, no arming route; Natchitoches anomaly `bundle_capture_too_large` (5th cycle); Eden record `autoship_source_stale`; Kaani cyclone forecast row excluded; `fire_footprint` failed every run. No sea-ice or coastal candidates. Gist API 403; state gist 7.85 MB. P_sat_rain +1 (3, first graded), P_close +1 (disclaimer), P_event_sat +1 (20, weak), P_metar_card +1 (18, obs.); P_coastal_lead not seen (2nd cycle, 1st graded, no opportunity). |
+| 2026-12-11 | 2 | 0 | 2 | 0 | 0 | **0%** | ✗ | n=2 fresh, both `satellite_precipitation_report`, both B-: Tuen Mun, Hong Kong ("Near Tuen Mun, Hong Kong: NASA IMERG satellite estimates ~176 mm (~6.9 in) of water-equivalent precipitation in 24 hours on 9 Dec UTC — one grid cell, not a city-wide total."; the Macau sentence with the nouns changed, held `automatic_text_over_200_scalars` at 205) and Bolivia ("Bolivia (one IMERG grid cell, ~17°S/65°W): NASA satellite estimates ~159 mm (~6.3 in) water-equivalent precipitation in 24 hours on 9 Dec UTC."; cell-only bundle, scope once, no close, three tildes, 174 scalars). **Bolivia auto-send attempted Dec 11 02:37Z and failed: `publish_outcome: unknown`, no tweet_id, back to manual; `twitter_metrics` 403 Forbidden in the same run; first send after #906/#908/#909 reached main.** Nothing posted since Shepherd Bay (Dec 10 08:19Z). 1 carry-over: Macau B- (~45h, crosses 48h Dec 11 17:53Z). Yakutsk/Newman cleared by bot TTL (Dec 10 20:01Z). METAR pairs and gusts now held before the writer (`awc_format_spacing`, then `awc_*_reader_context_unavailable`; 6 nominations, 0 writer attempts). Coastal lead fix merged (#906), no coastal text yet. A second Hong Kong rain cell capped (`pending_type_cap=3`); `absolute_extreme` 83 rows, no arming route. State gist touched 8.01 MB. P_sat_rain +1 (4, 3 graded), P_close +1 (disclaimer), P_event_sat +1 (21: Macau and Tuen Mun, one region, consecutive days, one sentence shape); P_metar_card not seen (type held upstream); P_coastal_lead shipped, unconfirmed. |
+| 2026-12-12 | 0 | — | — | — | — | **N/A** | — | No fresh drafts; nothing drafted or posted since the Dec 11 pull (last post Shepherd Bay, Dec 10 08:19Z, ~55h). Four alert runs, two writer attempts, both Boston `coastal_observed_report`, both killed at the critic (`weak_signal`, 62 against 60): "Boston, MA gauge (NOAA preliminary): about 2 ft above the predicted tide at 15:42 UTC, 11 Dec." and the same sentence at 01:18 UTC, 12 Dec. **First coastal text since #906: difference lead, one amount, no gauge height, no "MLLW", 2/2; P_coastal_lead fix confirmed in text.** "about 2 ft" stands for 0.505 m and 0.523 m (1.66, 1.72 ft); "NOAA" passed fact-check both times. 3 carry-overs, all satellite_precipitation_report B-, all manual: Macau (~69h, strict stale 1st cycle), Tuen Mun (~43h, crosses 48h Dec 12 20:01Z), Bolivia (~36.5h, `publish_outcome: unknown` unreconciled; `twitter_metrics` clean again Dec 12 01:27Z). METAR pairs and gusts held before the writer in all four runs (5 nominations; 11 in 8 runs). Madagascar rain cell capped ×4 (`pending_type_cap=3`). Cyclone Bertrand held a 7th time (125 kt, +45 kt/24h; RFC-822 timestamp). `absolute_extreme` 73–84 rows a run and `precipitation_extreme` 13 a run, no arming route. Gist API 403; state gist touched 8.09 MB. P_event_sat +1 (22, weak, obs.); P_sat_rain not seen (1st cycle, type capped); P_metar_card not seen (2nd cycle, held upstream); P_close not counted. |
 
 **Trend interpretation:**
 The Apr 25 jump to 43% was real but came from a small cohort (7 drafts) and didn't sustain into Apr 27. The Apr 27 regression has named causes (Sonnet rewrite path, verb-list gap in opener regex, era-anchor over-deployment, political anchor curation error). All four have proposed fixes documented in `docs/DRAFT_CORPUS.md` Apr 27 implications section. Next data point: tomorrow's scheduled grader (fires 2026-04-27 06:00 UTC) on the Apr 26-27 cycle output under v2.5 + post-humor-lens fixes.
@@ -83,6 +121,205 @@ We've been in the 9-43% band for three cycles. Need to clear 50% sustained.
 ## Rejection events
 
 Drafts that got rejected, with dates.
+
+### 2026-12-12 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Macau `draft_20261209_175346_79` (~69h, "8 Dec UTC", created Dec 9 17:53Z; 1st cycle past the line). Write
+skipped: the gist API returns 403 ("sessions are bound to their configured repositories"). It is manual-only
+(`automatic_text_over_200_scalars`), so it will not post on its own; the bot's 7d TTL clears it ~Dec 16 17:53Z.
+Operator should reject it from the dashboard. Tuen Mun `draft_20261210_200159_82` (~43h, "9 Dec UTC") crosses
+48h at Dec 12 20:01Z, after this run. Bolivia `draft_20261211_023537_83` (~36.5h) is under the line and still
+`publish_outcome: unknown`. Nothing rejected since the Dec 11 pull.
+
+### 2026-12-11 — Staleness bulk-reject: 0 strict candidates; bot TTL cleared Yakutsk/Newman
+
+Yakutsk/Newman `draft_20261203_150516_73` was rejected by the bot (`staleness_ttl_7d`, Dec 10 20:01Z) after
+seven cycles flagged here. Macau `draft_20261209_175346_79` is ~45h old at this pull and reports "8 Dec UTC";
+it crosses 48h at Dec 11 17:53Z, after this run, so it is flagged for the operator and not a candidate. Tuen
+Mun (~19h) and Bolivia (~12.5h) are under the line. No gist write attempted. Not a rejection, logged here for
+the record: Bolivia `draft_20261211_023537_83` failed to send at Dec 11 02:37Z with `publish_outcome: unknown`
+and needs reconciling before any retry.
+
+### 2026-12-10 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Yakutsk/Newman `draft_20261203_150516_73` (~168h, "14:30 UTC, 3 Dec", created Dec 3 15:05Z; 7th cycle flagged,
+6th past the line). Write skipped: the gist API returns 403 ("sessions are bound to their configured
+repositories"). Still pending at gist HEAD 08:52Z; the bot's 7d TTL was due ~15:05Z, about when this pull ran.
+Macau `draft_20261209_175346_79` is ~21h old and not a candidate; it reports "8 Dec UTC" and crosses 48h at
+Dec 11 17:53Z. Nothing else rejected since the Dec 9 pull.
+
+### 2026-12-09 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Yakutsk/Newman `draft_20261203_150516_73` (~144h, "14:30 UTC, 3 Dec", created Dec 3 15:05Z; 6th cycle flagged,
+5th past the line). Write skipped: `gh api -X PATCH gists/...` returns 403 ("Gist writes are not permitted
+through this proxy"). It is `not_sent` and manual-only, so it will not post on its own; the bot's 7d TTL clears
+it ~Dec 10 15:05Z. Operator should reject it from the dashboard. Nothing else rejected since the Dec 8 pull.
+
+### 2026-12-08 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Yakutsk/Newman `draft_20261203_150516_73` (~120h, "14:30 UTC, 3 Dec", created Dec 3 15:05Z; 5th cycle flagged,
+4th past the line). Write skipped: `gh api gists/...` returns 403 ("sessions are bound to their configured
+repositories"). It is `not_sent` and manual-only, so it will not post on its own; the bot's 7d TTL clears it
+~Dec 10. Operator should reject it from the dashboard. Nothing else rejected since the Dec 7 pull.
+
+### 2026-12-07 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Yakutsk/Newman `draft_20261203_150516_73` (~96h, "14:30 UTC, 3 Dec", created Dec 3 15:05Z; 4th cycle flagged,
+3rd past the line). Write skipped: `gh api gists/...` returns 403 ("sessions are bound to their configured
+repositories"). It is `not_sent` and manual-only, so it will not post on its own; the bot's 7d TTL clears it
+~Dec 10. Operator should reject it from the dashboard. Nothing else rejected since the Dec 6 pull.
+
+### 2026-12-06 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Yakutsk/Newman `draft_20261203_150516_73` (~72h, "14:30 UTC, 3 Dec", created Dec 3 15:05Z; 3rd cycle flagged,
+2nd past the line). Write skipped: `gh api -X PATCH gists/...` returns 403 ("Gist writes are not permitted
+through this proxy"). It is `not_sent` and manual-only, so it will not post on its own; the bot's 7d TTL clears
+it ~Dec 10. Operator should reject it from the dashboard. Nothing else rejected since the Dec 5 pull.
+
+### 2026-12-05 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Yakutsk/Newman `draft_20261203_150516_73` (~48h, "14:30 UTC, 3 Dec", created Dec 3 15:05Z; 2nd cycle flagged,
+1st past the line). Write skipped: `gh api gists/...` returns 403 ("sessions are bound to their configured
+repositories"). It is `not_sent` after `awc_http_502` and manual-only, so it will not post on its own; the
+bot's 7d TTL clears it ~Dec 10. Operator should reject it from the dashboard. Nothing else rejected since the
+Dec 4 pull.
+
+### 2026-12-04 — Staleness bulk-reject: 0 strict candidates
+
+The only pending draft, Yakutsk/Newman `draft_20261203_150516_73`, is ~24h old ("14:30 UTC, 3 Dec"), under the
+48h line. No write attempted. It is `not_sent` after `awc_http_502` and manual-only; it crosses 48h before the
+next cycle and should be rejected from the dashboard. The Battery `draft_20261127_003535_68` was cleared by the
+bot's 7d TTL at Dec 4 08:42Z (`rejected_reason: staleness_ttl_7d`).
+
+### 2026-12-03 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+The Battery `draft_20261127_003535_68` (~158.5h, "00:24 UTC 27 Nov", 3rd cycle flagged). Write skipped:
+`gh api gists/...` returns 403 ("sessions are bound to their configured repositories"). The bot's 7d TTL clears
+it ~Dec 4 00:35Z. Charleston `draft_20261126_053109_66` was cleared by that TTL at Dec 3 13:52Z
+(`rejected_reason: staleness_ttl_7d`), still `publish_outcome: unknown`. The fresh Yakutsk/Newman draft is
+minutes old, not a candidate.
+
+### 2026-12-02 — Staleness bulk-reject: 2 strict candidates; write skipped
+
+Charleston `draft_20261126_053109_66` (~153.5h, "05:24 UTC 26 Nov", 3rd cycle flagged; `publish_outcome:
+unknown`, check the timeline first) and The Battery `draft_20261127_003535_68` (~134.5h, "00:24 UTC 27 Nov",
+2nd cycle flagged). Write skipped: `gh api gists/...` returns 403 ("sessions are bound to their configured
+repositories"). Operator should reject both from the dashboard; otherwise the bot's 7d TTL clears them
+~Dec 3 05:31Z and ~Dec 4 00:35Z.
+
+### 2026-11-30 — Staleness bulk-reject: 2 strict candidates; write skipped
+
+Charleston `draft_20261126_053109_66` (~105.5h, "05:24 UTC 26 Nov", 2nd cycle flagged; `publish_outcome:
+unknown`, check the timeline first) and The Battery `draft_20261127_003535_68` (~86.5h, "00:24 UTC 27 Nov",
+1st cycle over 48h). Write skipped: `gh api gists/...` returns 403 ("sessions are bound to their configured
+repositories"). Operator should reject both from the dashboard.
+
+### 2026-11-28 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Charleston `draft_20261126_053109_66` (~81.5h, dated observation "05:24 UTC 26 Nov") crosses 48h. It also has
+`publish_outcome: unknown` with no tweet_id, so the operator should check the timeline before rejecting. Write
+skipped: `gh api gists/...` returns 403 ("sessions are bound to their configured repositories"). Battery
+`draft_20261127_003535_68` (~38.5h) is under 48h; it crosses before the next cycle.
+
+### 2026-11-26 — Staleness bulk-reject: 0 candidates
+
+1 pending: Charleston `draft_20261126_053109_66` (~10h, under 48h). No gist write attempted. Sarh/Yakutsk
+`draft_20261118_143656_56`, the strict candidate flagged Nov 20–24, was rejected by the bot's own sweep
+(`staleness_ttl_7d`) between the Nov 24 and Nov 26 pulls. Charleston is not stale but has `publish_outcome:
+unknown`; operator should reconcile it (check for a live tweet) before any retry or reject.
+
+### 2026-11-24 — Staleness bulk-reject: 1 strict candidate (5th cycle); write skipped
+
+Sarh/Yakutsk `draft_20261118_143656_56` is ~144.5h old with a dated observation ("14:00 UTC, 18 Nov"). Gist PATCH returned 403 ("Gist writes are not permitted through this proxy"); reject skipped. Operator should reject it via the dashboard. No other pending drafts.
+
+### 2026-11-23 — Staleness bulk-reject: 1 strict candidate (4th cycle); write skipped
+
+Sarh/Yakutsk `draft_20261118_143656_56` is ~120.5h old with a dated observation ("14:00 UTC, 18 Nov"). Gist PATCH returned 403 ("Gist writes are not permitted through this proxy"); reject skipped. Operator should reject it via the dashboard. No other pending drafts.
+
+### 2026-11-22 — Staleness bulk-reject: 1 strict candidate (3rd cycle); write skipped
+
+Sarh/Yakutsk `draft_20261118_143656_56` is ~96.5h old with a dated observation ("14:00 UTC, 18 Nov"). Gist PATCH returned 403 ("Gist writes are not permitted through this proxy"); reject skipped. Operator should reject it via the dashboard. The bot's sweep rejected Tete/Magadan `awc_source_window_elapsed` (Nov 21 19:16Z) but still hasn't cleared Sarh, the only METAR draft with `publish_outcome: not_sent`. No other pending drafts.
+
+### 2026-11-21 — Staleness bulk-reject: 1 strict candidate (2nd cycle); write skipped
+
+Sarh/Yakutsk `draft_20261118_143656_56` is ~72.5h old with a dated observation ("14:00 UTC, 18 Nov"). Gist PATCH returned 403 ("Gist writes are not permitted through this proxy"); reject skipped. Operator should reject it via the dashboard. The bot's sweep rejected Shepherd Bay/Tete `awc_source_window_elapsed` since the last pull but still hasn't cleared Sarh, the only METAR draft with `publish_outcome: not_sent`. Fresh Tete/Magadan (~2.5h) is not a candidate.
+
+### 2026-11-20 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Sarh/Yakutsk `draft_20261118_143656_56` is ~48.5h old with a dated observation ("14:00 UTC, 18 Nov"), so it's a strict candidate. Gist PATCH returned 403 ("Gist writes are not permitted through this proxy"), and the `gh` token is also invalid, so the reject was skipped. Operator should reject it via the dashboard. The bot's sweep rejected Nouakchott (Nov 19 20:36Z) and San José de Chiquitos (Nov 19 23:04Z) `awc_source_window_elapsed` but not Sarh, the only METAR draft with a failed publish attempt (`not_sent`). Fresh Shepherd Bay/Tete (~1.5h) is not a candidate.
+
+### 2026-11-19 — Staleness bulk-reject: 0 candidates
+
+2 pending: Sarh/Yakutsk `draft_20261118_143656_56` (~24h, dated observation, under 48h) and Nouakchott/Yakutsk `draft_20261119_125829_58` (~2h). Nothing to reject; no gist write attempted (`gh` token still invalid). Sarh crosses 48h ~2026-11-20 14:37Z if the bot's AWC window sweep doesn't clear it first.
+
+### 2026-11-18 — Staleness bulk-reject: 0 candidates
+
+1 pending (`draft_20261118_143656_56`, observed METAR pair, <1h old, no forecast date). Nothing to reject; no gist write attempted (`gh` token still invalid). Bot itself rejected 4 METAR pairs `awc_source_window_elapsed` since Nov 17 (Saint Louis, Neiva, Mount Isa, Kununurra).
+
+### 2026-11-17 — Staleness bulk-reject: 0 candidates
+
+1 pending (`draft_20261117_131754_52`, observed METAR pair, ~2h old, no forecast date). Nothing to reject; no gist write attempted (`gh` token still invalid — "The token in GH_TOKEN is invalid").
+
+### 2026-11-16 — Staleness bulk-reject: 0 candidates (queue empty)
+
+No pending drafts. Shymkent hot10 `draft_20261108_180324_55` was rejected by the bot's `staleness_ttl_7d` sweep at 2026-11-15 18:56Z. No gist write attempted (nothing to reject; `gh` token still invalid).
+
+### 2026-11-15 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Shymkent hot10 `draft_20261108_180324_55` (~165h, "Sunday" elapsed). Gist write skipped (`gh` token invalid — "Failed to log in to github.com using token (GH_TOKEN)"); bot's `staleness_ttl_7d` sweep should clear it ~2026-11-15 18:03Z.
+
+### 2026-11-14 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Shymkent hot10 `draft_20261108_180324_55` (~141h, "Sunday" elapsed). Gist write skipped (`gh` token invalid — "The token in GH_TOKEN is invalid"); operator should reject via dashboard, else bot's `staleness_ttl_7d` sweep clears it ~2026-11-15 18:03Z.
+
+### 2026-11-13 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Shymkent hot10 `draft_20261108_180324_55` (~118h, "Sunday" elapsed). Gist write skipped (`gh` token invalid — "Failed to log in to github.com using token (GH_TOKEN)"); operator should reject via dashboard. Riyadh dust_event `draft_20261105_121936_65` already rejected by the bot's own TTL sweep (`staleness_ttl_7d`, 2026-11-12 16:52Z).
+
+### 2026-11-12 — Staleness bulk-reject: 2 strict candidates; write skipped
+
+Riyadh dust_event `draft_20261105_121936_65` (~7.1d, "Thursday" elapsed) and Shymkent hot10 `draft_20261108_180324_55` (~93h, "Sunday" elapsed). Gist write skipped (`gh` token invalid — "Failed to log in to github.com using token (GH_TOKEN)"); operator should bulk-reject via dashboard.
+
+### 2026-11-11 — Staleness bulk-reject: 2 strict candidates; write skipped
+
+Riyadh dust_event `draft_20261105_121936_65` (~6.1d, "Thursday" elapsed) and Shymkent hot10 `draft_20261108_180324_55` (~69h, "Sunday" elapsed). Gist write skipped (`gh` token invalid); operator should bulk-reject via dashboard.
+
+### 2026-11-10 — Staleness bulk-reject: 2 strict candidates; write skipped
+
+Verkhoyansk hot10 (~6.5d) and Riyadh dust_event (~5.1d), forecast days elapsed. Shymkent (~45h) under threshold. Gist write blocked (invalid `gh` token / API path blocked); operator should bulk-reject via dashboard.
+
+### 2026-11-06 — Staleness bulk-reject: 1 strict candidate; write skipped
+
+Verkhoyansk hot10 (~109h, "Wednesday" forecast elapsed) is a strict candidate. Brazil fire (~132h) past-tense, not mechanical. Riyadh dust (~27h) under threshold. `gh auth` invalid / gist API blocked; operator should reject via dashboard.
+
+### 2026-11-03 — Staleness bulk-reject: 0 strict candidates; write skipped
+
+1 pending (Brazil fire, ~83.5h, past-tense, no forecast language). Not a strict candidate; operator may reject as low-value. Gist write not available (token invalid).
+
+### 2026-11-02 — Staleness bulk-reject: 3 of 4 candidates; write skipped (token invalid / gist API blocked)
+
+Riyadh dust_event (83.6h), Riyadh air_quality_hazard (76.7h), Urumqi dust_event (69.5h): all >48h with
+elapsed Oct 30 forecast dates. Brazil MODIS fire (59.9h) is past-tense, not a mechanical candidate.
+`gh auth` invalid; gist API returns 403. Operator should reject via dashboard.
+
+### 2026-10-31 — Staleness check: no candidates; write path still blocked
+
+Queue turned over (4 fresh drafts, oldest 35h). Nothing >48h, so no bulk-reject needed. `gh auth` token still invalid; gist writes would be skipped regardless.
+
+### 2026-10-29 — Staleness bulk-reject: 15 of 15 candidates; write skipped (token invalid / gist API blocked)
+
+Same 15 drafts as the Oct 28 event below (now 12–22 days old, all time-baked). `gh auth status`
+reports an invalid token; gist PATCH not attempted beyond that check. Operator should bulk-reject via
+the dashboard.
+
+### 2026-10-28 — Staleness bulk-reject: 15 of 15 candidates; write skipped (token invalid / gist API blocked)
+
+**Status:** All 15 pending drafts are 11–21 days old with time-baked content (forecasts for Oct 8,
+"on Oct 7/9" readings, live NHC advisories, Guam "tonight"). All qualify for bulk-reject. `gh auth`
+reports an invalid token and `gh api gists/...` returns 403 (sessions bound to the repo), so the PATCH
+was skipped. Operator should bulk-reject all 15 via the dashboard. Draft ids: `draft_20261007_104813_49`
+… `draft_20261009_202923_61` (13 generated) + `draft_trial_38966547699_manual_proposal`,
+`draft_manual_nws_4ecc5e85a2a7b583bf77e834`.
 
 ### 2026-07-06 — Staleness bulk-reject: 2 strict candidates identified; write skipped (38th consecutive skip)
 
