@@ -11,6 +11,83 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-13 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 13 13:55Z, `_state_rev` 3810,
+`publication_control.enabled=true`). 3 pending, the same three as Dec 11 and Dec 12, all
+`satellite_precipitation_report`, all score 81 against 72, all `approval_mode: manual`, none touched since
+Dec 11 02:37Z. Not re-graded: Macau `draft_20261209_175346_79` (B-, ~93h), Tuen Mun `draft_20261210_200159_82`
+(B-, ~67h), Bolivia `draft_20261211_023537_83` (B-, ~60.5h, still `publish_outcome: unknown`).
+
+**Why there's nothing fresh:** five alert runs since the Dec 12 pull (Dec 12 19:30Z; Dec 13 00:32Z, 04:23Z,
+08:31Z, 13:52Z). Zero writer attempts in all five. On Dec 12 the writer at least ran twice (Boston); since
+then nothing has reached it. Nothing drafted, nothing killed, nothing posted: the last post is still Shepherd
+Bay (Dec 10 08:19Z), ~79h ago. No writer text exists for this cycle, so there is nothing to quote or observe.
+
+Held without writer text:
+- `satellite_precipitation_report`, `triage_cap` (`pending_type_cap=3`): a Peru cell for 11 Dec (score 81,
+  "satellite grid cell (-11.05, -74.85)"), once in each of the first four runs. Gone from the 13:52Z run; the
+  preflight note there reads "0 potential; 13 held". The Madagascar cell capped four times on Dec 12 is gone
+  too. Two score-81 rain cells have now aged out behind the three pending drafts without a writer attempt.
+- `precipitation_extreme`, `type_has_no_automatic_arming_route`: 12 rows in every run, and all 12 are the
+  Pearl River estuary: 3-day and 7-day totals for Hong Kong, Hong Kong Island, Kowloon, Victoria, New
+  Territories, Tuen Mun and Macau (75–76 against 70). Tuen Mun and Macau are also the two pending daily cells.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 73, 32, 39, 26, 39 rows a run.
+- `fire`, `type_has_no_automatic_arming_route`: 14, 0, 0, 1, 1 FIRMS rows (Queensland, 67–71 against 64).
+  `fire_footprint` ran Dec 13 00:32Z: three complexes (24,839 / 27,142 / 41,280 ha), all 63 against 72.
+- `anomaly`, `bundle_capture_too_large`: three rows at 08:31Z (Assiniboia Airport ×2, one at 80 against 74;
+  Merritt). 7th cycle of this hold. Five more warm anomalies (+8.4 to +10.6°C) fell one or two points under
+  the score gate.
+- METAR pairs and gusts: no nominations at all. `awc_observed` reports one profile observed and none promoted
+  in each run, and there is no `awc_*_reader_context_unavailable` row. The hold that stopped eleven
+  nominations Dec 10–12 had nothing to stop.
+- Coastal: no candidate. Boston did not recur.
+- Cyclone: no Bertrand row. The RFC-822 hold was not exercised.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** nothing to grade and nothing to read. Second cycle in a row with no fresh draft and the
+first since the Dec 10 release with no writer attempt at all. The whole queue is now past 48h: three B- rain
+drafts describing 8 and 9 Dec, all manual, none approved or rejected. They are also the reason the only armed
+type that still nominates can't draft: the cap is three and they are the three.
+
+### Carry-overs (not re-graded)
+- Macau — B- (Dec 10). ~93h (created Dec 9 17:53Z), reports "8 Dec UTC", five days back. Strict stale, 2nd
+  cycle past the line. Bot TTL would clear it ~Dec 16 17:53Z.
+- Tuen Mun — B- (Dec 11). ~67h (created Dec 10 20:01Z), reports "9 Dec UTC". Strict stale, 1st cycle past the
+  line. Bot TTL ~Dec 17 20:01Z.
+- Bolivia — B- (Dec 11). ~60.5h (created Dec 11 02:35Z), reports "9 Dec UTC". Strict stale, 1st cycle past
+  the line. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, "reconcile before another
+  attempt". Not reconciled, third cycle.
+
+### Patterns
+1. **P_metar_card: 3rd unseen cycle, archived.** No pair or gust text since Dec 10. Dec 11–12 the nominations
+   were held before the writer; today there were none. The card was never fixed. It is parked because the two
+   types stopped drafting, and the archive note says so.
+2. **P_sat_rain not seen, 2nd cycle.** No new satellite-rain text; the type is capped by its own three
+   pending drafts. Last Dec 11. A third capped cycle would archive it on a technicality while its three
+   graded examples sit in the queue; the plan notes it should stay open in that case.
+3. **P_event_sat not counted.** No writer text, so no repeat in copy. The log-side overlap is larger than on
+   Dec 12: the one Pearl River wet spell is two pending daily cells plus twelve multi-day rows a run. Recorded
+   under the proposal, not added to its cycle count. Last Dec 12.
+4. **P_close not counted.** No graded draft. Last Dec 11.
+5. **P_coastal_lead:** no coastal candidate. Confirmed in text Dec 12 (2/2) stands; no second cycle yet.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No Wodehouse violation
+   and no stranded mechanic, because no text. No A-grade mechanic to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~79h) and the writer has not run since Dec 12
+  01:27Z (~38h).
+- Operator: reject or approve the three rain drafts from the dashboard. All three are past 48h and describe
+  8–9 Dec. Until one clears, `pending_type_cap=3` blocks every new rain cell; Madagascar (10 Dec) and Peru
+  (11 Dec) have already aged out behind them.
+- Operator: reconcile Bolivia before doing anything else with it. Check the timeline for the Dec 11 02:37Z
+  text.
+- Operator: state gist is 8.13 MB and warning "approaching gist inline cliff" on every write.
+- Infra: gist write 403 (sessions bound to the repo), so the staleness reject was skipped again.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
+
 ## 2026-12-12 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 12 11:02Z, `_state_rev` 3794,
