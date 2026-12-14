@@ -1,3 +1,7 @@
+## 0.9.109.204 — 2026-12-14
+
+- Record documented X access errors from HTTP 403 without logging provider prose. Unresolved deliveries stay held.
+
 ## 0.9.109.203 — 2026-12-14
 
 - Retire expired, unapproved satellite rainfall drafts before counting pending queue slots. Retain the text and source evidence for review.

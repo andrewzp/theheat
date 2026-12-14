@@ -169,6 +169,37 @@ def test_ambiguous_phases_stay_unknown_and_are_never_resent(world, stage, error,
     assert len(world.fake.x.calls) == sent and world.state["publish_ledger"]["w14-outbox-event"] == row
 
 
+@pytest.mark.parametrize("text_source", ["", "state"])
+@pytest.mark.parametrize("body,problem", [
+    (b'{"type":"https://api.x.com/2/problems/client-forbidden"}', "client-forbidden"),
+    (b'{"type":"https://api.twitter.com/2/problems/missing-scopes"}', "missing-scopes"),
+    (b'{"type":"https://example.com/2/problems/client-forbidden"}', None),
+    (b'{"type":"https://api.x.com/2/problems/client-forbidden","type":"about:blank"}', None),
+    (b'{"type":["https://api.x.com/2/problems/client-forbidden"]}', None),
+    (b'{"type":"https://api.x.com/2/problems/client-forbidden"}' + b" " * 16384, None),
+    (b"broken response", None),
+], ids=["known", "legacy-host", "other-host", "duplicate-type", "type-array", "oversized", "invalid-json"])
+def test_x_forbidden_logs_safe_problem_type_and_keeps_attempt_unresolved(world, monkeypatch, capsys, text_source, body, problem):
+    monkeypatch.setenv("THEHEAT_SENDER_TEXT_SOURCE", text_source)
+    response = requests.Response()
+    response.status_code, response.reason = 403, "Forbidden"
+    response._content = body
+    # The SDK exception may contain arbitrary provider text, including submitted copy.
+    message = "invented private provider detail"
+    world.fake.x.fail = {"create": tweepy.Forbidden(response, response_json={"detail": message})}
+    assert posting.post_approved(world.draft, world.state) == "failed"
+    row = world.state["publish_ledger"]["w14-outbox-event"]
+    assert row["phase"] == "unknown"
+    assert row["delivery_outcome"]["reason"] == "create_rejected_unproven"
+    assert not outbox_outcome.retry_permitted(row)
+
+    log = capsys.readouterr().out
+    suffix = f", {problem}" if problem else ""
+    assert f"[twitter] X publish request failed (HTTP 403{suffix})\n" in log
+    assert message not in log and body.decode().strip() not in log
+    assert [call[0] for call in world.fake.x.calls] == ["upload", "alt", "create"]
+
+
 def test_missing_credentials_refuse_before_any_egress(world, monkeypatch):
     monkeypatch.setattr(twitter, "_get_client", lambda: None)
     assert posting.post_approved(world.draft, world.state) == "failed"
