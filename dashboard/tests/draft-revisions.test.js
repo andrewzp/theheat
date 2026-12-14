@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs"
 import { authorizeDraft, approvalIsCurrent, draftIdentity, fingerprint, hasUnresolvedPublish,
   initializeRevision, invalidateText, projectDraft, recordHumanReview, recordModelReview, reviewIsCurrent, revokeApproval, textHash,
 } from "./helpers/review-policy.js"
+import { retryPermitted } from "../lib/delivery-reconciliation.js"
 
 function reviewed() {
   const draft = { id: "d", event_id: "event", text: "40°C forecast", status: "pending", review_context: {
@@ -86,6 +87,20 @@ test("unknown attempts remain blockers regardless of age or newer failed attempt
   assert.equal(hasUnresolvedPublish(draft, { publish_ledger: { event: clean } }), false)
   clean.attempt_conflicts = [row]
   assert.equal(hasUnresolvedPublish(draft, { publish_ledger: { event: clean } }), true)
+})
+
+test("dashboard holds a no-send phase contradicted by transport or reconciliation evidence", () => {
+  const draft = reviewed()
+  const transport = { status: "unknown", stage: "create", reason: "create_response_missing",
+    media_state: null, proof: null }
+  for (const key of [draft.event_id, ` ${draft.id} `]) {
+    for (const evidence of [{ delivery_outcome: transport }, { reconciliation: { evidence: "operator_supplied_receipt" } }]) {
+      const row = { phase: "not_sent", ...evidence }
+      const state = { publish_ledger: { [key]: row } }
+      assert.equal(hasUnresolvedPublish(draft, state), true)
+      assert.equal(retryPermitted(row), false)
+    }
+  }
 })
 
 test("no-op edit preserves reviewed and approved identity", () => {

@@ -122,6 +122,106 @@ def test_real_ordinary_modes_check_save_and_send_once(monkeypatch, world, concur
     assert transport.x_posts == [TEXT]
 
 
+def _old_manual_rainfall(world, days):
+    transport, _, _, _, _, _ = world
+    point = transport.row
+    created = NOW - timedelta(days=days)
+    day = (created.date() - timedelta(days=1)).isoformat()
+    from src.data.places import event_location_key
+
+    key = event_location_key(point["city"], point["country"], point["lat"], point["lon"])
+    reading = gpm.CityPrecipReading(
+        point["city"], point["country"], point["lat"], point["lon"], day,
+        180.5, "late", f"gpm_imerg_{key}_{day}",
+    )
+    bundle = report.build_bundle(report.evidence_for(reading, now=created), now=created)
+    return {"id": f"invented-old-{days}", "event_id": bundle.event_id, "type": report.KIND,
+            "created_at": created.isoformat(), "status": "pending", "approval_mode": "manual",
+            "text": TEXT, "review_context": {"two_bot": {"bundle": bundle.to_dict()}}}
+
+
+@pytest.mark.parametrize("attempt_age_days", [4, 8])
+def test_expired_manual_rainfall_frees_the_ordinary_slot_without_retiring_an_attempt(
+    monkeypatch, world, attempt_age_days,
+):
+    transport, state, _, called, _, _ = world
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_PENDING_TYPE_CAP", "3")
+    first, second, unresolved = [_old_manual_rainfall(world, days) for days in (2, 3, attempt_age_days)]
+    unresolved["publish_outcome"] = "unknown"
+    ledger = {unresolved["event_id"]: {"phase": "submitted"}}
+    state["drafts"] = [first, second, unresolved]
+    state["publish_ledger"] = deepcopy(ledger)
+    snapshots = deepcopy(state["drafts"])
+
+    collect(world)
+
+    assert called == ["writer", "safety", "fact_check", "critic"]
+    for expired, saved in zip((first, second), snapshots[:2], strict=True):
+        assert expired["status"] == "rejected"
+        assert expired["rejected_reason"] == "rainfall_source_window_elapsed"
+        assert expired["text"] == saved["text"]
+        assert expired["review_context"] == saved["review_context"]
+    assert unresolved == snapshots[2]
+    assert state["publish_ledger"] == ledger
+    new_draft = state["drafts"][-1]
+    assert new_draft["text"] == TEXT and new_draft["approval_binding"]["mode"] == "auto"
+
+    send(monkeypatch, world)
+
+    assert transport.x_posts == [TEXT]
+    assert new_draft["status"] == "posted"
+    assert state["publish_ledger"][unresolved["event_id"]] == ledger[unresolved["event_id"]]
+
+
+@pytest.mark.parametrize("case", ["alias_receipt", "wrong_source", "exact_cutoff", "draft_approval"])
+def test_expired_rainfall_sweep_requires_an_unambiguous_unsent_expiry(world, case):
+    from src.orchestrator.triage import apply_expired_manual_rainfall_sweep
+
+    _, state, _, _, _, _ = world
+    draft = _old_manual_rainfall(world, 2)
+    state["drafts"] = [draft]
+    state["publish_ledger"] = {}
+    clock = NOW
+    if case == "alias_receipt":
+        state["publish_ledger"][f" {draft['id']} "] = {
+            "phase": "not_sent", "confirmed_at": NOW.isoformat(),
+        }
+    elif case == "wrong_source":
+        draft["review_context"]["two_bot"]["bundle"]["event_id"] = "invented-other-source"
+    elif case == "exact_cutoff":
+        clock = report._time(draft["review_context"]["two_bot"]["bundle"]["when"]) + report.MAX_AGE
+    elif case == "draft_approval":
+        draft["approval_binding"] = {"mode": "manual"}
+    before = deepcopy(state)
+
+    assert apply_expired_manual_rainfall_sweep(state, now=clock) == 0
+    assert state == before
+
+
+@pytest.mark.parametrize("field", ["delivery_outcome", "reconciliation"])
+@pytest.mark.parametrize("aliased", [False, True])
+def test_contradictory_no_send_evidence_blocks_age_cleanup_and_retry(world, field, aliased):
+    from src.editorial.revisions import has_unresolved_publish
+    from src.orchestrator.triage import apply_pending_ttl_sweep
+    from src.posting.outbox_outcome import retry_permitted
+
+    _, state, _, _, _, _ = world
+    draft = _old_manual_rainfall(world, 8)
+    key = f" {draft['id']} " if aliased else draft["event_id"]
+    outcome = {"status": "unknown", "stage": "create", "reason": "create_rejected_unproven",
+               "media_state": None, "proof": None}
+    evidence = outcome if field == "delivery_outcome" else {"evidence": "operator_supplied_receipt"}
+    state["drafts"] = [draft]
+    state["publish_ledger"] = {key: {"phase": "not_sent", field: evidence}}
+    before = deepcopy(state)
+
+    assert has_unresolved_publish(draft, state)
+    assert not retry_permitted(state["publish_ledger"][key])
+    assert apply_pending_ttl_sweep(state, now=NOW) == 0
+    assert state == before
+
+
 @pytest.mark.parametrize(("automatic_only", "disabled"), [
     (False, None), (False, "THEHEAT_AUTOSHIP_ON_CRITIC_PASS"), (False, "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED"),
     (True, None),

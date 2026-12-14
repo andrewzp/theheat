@@ -328,6 +328,26 @@ def approval_is_current(draft: dict, mode: str | None = None, *, policy=_CURRENT
     return True
 
 
+def recorded_no_send(row: Any) -> bool:
+    """A saved no-send phase has no competing receipt fields on that row."""
+    if (not isinstance(row, dict) or row.get("phase") != "not_sent"
+            or row.get("tweet_id") not in (None, "") or row.get("confirmed_at") not in (None, "")
+            or row.get("reconciliation") is not None or row.get("operator_cancellation") is not None):
+        return False
+    if "delivery_outcome" not in row:
+        return True  # Older provable no-send rows preceded stage receipts.
+    outcome = row["delivery_outcome"]
+    return (isinstance(outcome, dict) and set(outcome) == {"status", "stage", "reason", "media_state", "proof"}
+            and outcome["status"] == "not_sent"
+            and isinstance(outcome["reason"], str) and bool(outcome["reason"].strip())
+            and outcome["media_state"] in (None, "uploaded_unattached", "upload_rejected", "uploaded")
+            and (outcome["stage"], outcome["proof"]) in (
+                (None, "no_egress"), (None, "legacy_rate_limited_contract"),
+                ("upload", "complete_pre_create_rejection"), ("alt", "complete_pre_create_rejection"),
+                ("create", "complete_create_rate_limit_response"),
+            ))
+
+
 def has_unresolved_publish(draft: dict, state: Mapping[str, Any]) -> bool:
     """Unknown attempts and receipts for other content cannot be cleared by edits."""
     ledger = state.get("publish_ledger") or {}
@@ -364,7 +384,7 @@ def has_unresolved_publish(draft: dict, state: Mapping[str, Any]) -> bool:
                 return not binding_matches(draft, attempt)
             return isinstance(attempt.get("text"), str) and attempt["text"] != draft.get("text")
         # A missing phase is legacy evidence of a possible send, not proof of expiry.
-        return attempt.get("phase") != "not_sent"
+        return not recorded_no_send(attempt)
 
     # Missing evidence and an explicitly malformed retained row are different.
     # Never treat null/scalar conflict members as proof that nothing was sent.
@@ -394,6 +414,39 @@ def has_unresolved_publish(draft: dict, state: Mapping[str, Any]) -> bool:
     if draft.get("status") == "posted" or draft.get("publish_outcome") in ("not_sent", "confirmed"):
         return False
     return bool(draft.get("autoship_attempted") or draft.get("last_publish_attempt_at"))
+
+
+def has_pending_delivery_evidence(draft: dict, state: Mapping[str, Any]) -> bool:
+    """Preserve evidence that an existing pending draft may have been sent."""
+    ledger, posted = state.get("publish_ledger", {}), state.get("posted_events", [])
+    if not isinstance(ledger, dict) or not isinstance(posted, list):
+        return True
+    if (draft.get("publish_outcome") not in (None, "not_sent")
+            or draft.get("tweet_id") not in (None, "")
+            or any(draft.get(field) for field in (
+                "posted_at", "published_revision", "publication_observations",
+                "publish_intent_id", "publish_requested_at", "approved_at",
+                "attempt_conflicts", "revision_conflicts",
+            ))):
+        return True
+    binding = draft.get("approval_binding")
+    if isinstance(binding, dict) and binding.get("publish_intent_id"):
+        return True
+    raw_ids = (draft.get("event_id"), draft.get("id"))
+    if any(key is not None and not isinstance(key, str) for key in raw_ids):
+        return True
+    # Legacy receipts can use either draft or event ID. The sender trims IDs.
+    identities = {key for raw in raw_ids if isinstance(raw, str) for key in (raw, raw.strip()) if key}
+
+    def matches(key: Any) -> bool:
+        return isinstance(key, str) and (key in identities or key.strip() in identities)
+
+    if any(matches(key) for key in posted):
+        return True
+    for key, row in ledger.items():
+        if matches(key) and (not recorded_no_send(row) or row.get("attempt_conflicts", []) != []):
+            return True
+    return has_unresolved_publish(draft, state)
 
 
 def _now() -> str:

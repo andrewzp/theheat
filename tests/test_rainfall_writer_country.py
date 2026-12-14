@@ -46,6 +46,12 @@ def test_required_country_instruction_reaches_writer_without_bypassing_checks(
     assert "use the source_date_utc value in current_facts" in prompt
     assert "The when and accumulation_end values mark midnight after that day" in prompt
     assert "Leave that next-day date out of the copy" in prompt
+    reference_line = next(line for line in request["messages"][0]["content"].splitlines()
+                          if line.startswith("observed_rainfall_compact_reference: "))
+    reference = json.loads(reference_line.split(": ", 1)[1])
+    assert f"over one grid cell near {city}, {country} in 24 hours on 15 Nov UTC" in reference["body"]
+    assert reference["body_scalars"] == len(reference["body"])
+    assert len(reference["body"] + "\n" + gpm_public_url()) <= 200
     if not country_named:
         assert models.stages() == ["writer"]
         assert state["drafts"] == []

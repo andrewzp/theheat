@@ -959,6 +959,12 @@ def _drain_and_write_triage_queue(
         except Exception:
             # Failed cleanup leaves capacity occupied; it never expands a cap.
             print("[triage] airport source-window sweep unavailable (continuing)")
+        try:
+            expired = _triage.apply_expired_manual_rainfall_sweep(bot_state)
+            if expired:
+                print(f"[triage] rainfall source-window sweep rejected {expired} draft(s)")
+        except Exception:
+            print("[triage] rainfall source-window sweep unavailable (continuing)")
         # Pending-queue TTL sweep — auto-reject stale drafts BEFORE triage so the
         # freshly-opened slots are immediately available to incoming candidates
         # via the pending-type cap. Errors here must NOT block the cycle: a

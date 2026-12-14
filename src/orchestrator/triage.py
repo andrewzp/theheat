@@ -20,6 +20,7 @@ from __future__ import annotations
 import csv
 import os
 import secrets
+from collections import Counter
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -370,12 +371,63 @@ def apply_awc_expired_pending_sweep(bot_state: Any, *, now: datetime | None = No
     return retired
 
 
+def apply_expired_manual_rainfall_sweep(bot_state: Any, *, now: datetime | None = None) -> int:
+    """Retain expired rainfall copy in review history and release its pending slot."""
+    from src.data import rainfall_observed as rain
+    from src.editorial.revisions import has_pending_delivery_evidence, revoke_approval
+
+    if rain.settings_hold() is not None:
+        return 0
+    clock = rain._clock(now)
+    drafts = bot_state.get("drafts", [])
+    ledger = bot_state.get("publish_ledger", {})
+    if not isinstance(drafts, list) or not isinstance(ledger, dict):
+        return 0
+    attempted = {key.strip() for key in ledger if isinstance(key, str)}
+    identities = Counter(
+        value for row in drafts if isinstance(row, dict)
+        for value in {key.strip() for key in (row.get("id"), row.get("event_id"))
+                      if isinstance(key, str) and key.strip()}
+    )
+    retired = 0
+    for draft in drafts:
+        if (not isinstance(draft, dict) or draft.get("status") != "pending"
+                or draft.get("type") != rain.KIND or draft.get("approval_mode") != "manual"):
+            continue
+        try:
+            event, draft_id = draft["event_id"], draft["id"]
+            if (not isinstance(event, str) or not isinstance(draft_id, str)
+                    or identities[event.strip()] != 1 or identities[draft_id.strip()] != 1
+                    or event.strip() in attempted or draft_id.strip() in attempted
+                    or any(draft.get(field) is not None for field in (
+                        "approval_binding", "approved_at", "auto_approve_at", "auto_approve_requested_at",
+                        "publish_outcome", "autoship_attempted", "last_publish_attempt_at", "post_error",
+                    )) or has_pending_delivery_evidence(draft, bot_state)):
+                continue
+            bundle = draft["review_context"]["two_bot"]["bundle"]
+            if bundle["signal_kind"] != rain.KIND or bundle["event_id"] != event:
+                continue
+            created, end = rain._time(draft["created_at"]), rain._time(bundle["when"])
+            if not (end <= created <= clock and clock - end > rain.MAX_AGE):
+                continue
+            # Reopen the packet at its original drafting clock. Missing or
+            # inconsistent source records do not establish natural expiry.
+            rain.validate_bundle(bundle, now=created)
+            revoke_approval(draft)
+        except (KeyError, TypeError, ValueError, OverflowError, UnicodeError):
+            continue
+        draft.update(status="rejected", rejected_reason="rainfall_source_window_elapsed",
+                     rejected_at=clock.isoformat().replace("+00:00", "Z"))
+        retired += 1
+    return retired
+
+
 def apply_pending_ttl_sweep(
     bot_state: Any,
     *,
     now: datetime | None = None,
 ) -> int:
-    """Reject pending drafts older than the configured TTL.
+    """Reject unsent pending drafts older than the configured TTL.
 
     Old drafts become structurally stale — their underlying data has drifted,
     the queue stops reflecting current reality, and they crowd out fresh
@@ -386,6 +438,8 @@ def apply_pending_ttl_sweep(
     Mutates ``bot_state["drafts"]`` in place. Returns the count of drafts
     newly rejected this call.
     """
+    from src.editorial.revisions import has_pending_delivery_evidence
+
     if now is None:
         now = datetime.now(UTC)
     now_iso = now.isoformat().replace("+00:00", "Z")
@@ -406,7 +460,7 @@ def apply_pending_ttl_sweep(
         # ISO-8601 strings (with trailing Z) sort lexicographically =
         # chronologically. Safer than datetime parsing — no failure mode
         # if the field has unexpected formatting.
-        if created_at >= cutoff_iso:
+        if created_at >= cutoff_iso or has_pending_delivery_evidence(d, bot_state):
             continue
         d["status"] = "rejected"
         d["rejected_reason"] = f"staleness_ttl_{ttl_days}d"
@@ -472,6 +526,8 @@ def apply_forecast_elapsed_sweep(
     """
     if now is None:
         now = datetime.now(UTC)
+    from src.editorial.revisions import has_pending_delivery_evidence
+
     grace = _forecast_elapsed_grace_days()
     cutoff = (now - timedelta(days=grace)).date().isoformat()
     now_iso = now.isoformat().replace("+00:00", "Z")
@@ -489,7 +545,7 @@ def apply_forecast_elapsed_sweep(
             continue
         # ISO dates compare lexicographically; strictly BEFORE the cutoff
         # date means the grace day has fully passed.
-        if tweet_date >= cutoff:
+        if tweet_date >= cutoff or has_pending_delivery_evidence(d, bot_state):
             continue
         d["status"] = "rejected"
         d["rejected_reason"] = f"forecast_elapsed_{tweet_date}"
