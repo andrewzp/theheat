@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """X/Twitter posting via tweepy."""
 
+import json
 import os
 from io import BytesIO
 
@@ -13,6 +14,11 @@ API_KEY = os.environ.get("TWITTER_API_KEY", "")
 API_SECRET = os.environ.get("TWITTER_API_SECRET", "")
 ACCESS_TOKEN = os.environ.get("TWITTER_ACCESS_TOKEN", "")
 ACCESS_SECRET = os.environ.get("TWITTER_ACCESS_SECRET", "")
+FORBIDDEN_PROBLEM_TYPES = {
+    f"https://{host}/2/problems/{problem}": problem
+    for host in ("api.x.com", "api.twitter.com")
+    for problem in ("client-forbidden", "not-authorized-for-resource", "missing-scopes", "unsupported-authentication")
+}
 
 
 def sender_text_source() -> str:
@@ -88,6 +94,25 @@ def create_post(client, text: str, media_ids=None, **options):
     return _declared(lambda: client.create_tweet(text=text, **options), "create")
 
 
+def _forbidden_problem(error: tweepy.TweepyException) -> str | None:
+    if not isinstance(error, tweepy.Forbidden):
+        return None
+    # Tweepy has already read the create response. Keep only a documented type.
+    raw = getattr(error.response, "content", None)
+    if not isinstance(raw, bytes) or not 0 < len(raw) <= 16384:
+        return None
+    try:
+        fields = json.loads(raw, object_pairs_hook=tuple)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(fields, tuple):
+        return None
+    types = [value for key, value in fields if key == "type"]
+    if len(types) == 1 and isinstance(types[0], str):
+        return FORBIDDEN_PROBLEM_TYPES.get(types[0])
+    return None
+
+
 def post_tweet(
     text: str,
     media_png: bytes | None = None,
@@ -138,8 +163,12 @@ def post_tweet(
         print("[twitter] Auth failure (401)")
         return None
     except tweepy.TweepyException as e:
-        if private_logs:
-            status = getattr(getattr(e, "response", None), "status_code", None)
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if type(status) is int and status == 403:
+            problem = _forbidden_problem(e)
+            detail = f", {problem}" if problem else ""
+            print(f"[twitter] X publish request failed (HTTP 403{detail})")
+        elif private_logs:
             detail = f" (HTTP {status})" if type(status) is int and 400 <= status <= 599 else ""
             print(f"[twitter] X publish request failed{detail}")
         else:

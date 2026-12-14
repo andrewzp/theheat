@@ -244,7 +244,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/posting/delivery_receipts.py": "c944f22458726d02bcdbbf70d274d4831486013dc2eb1e47fd6f2a569abd4147",
     "src/posting/delivery_transport.py": "e50ee85bfe815291f5ec8c75e4c338268e83fc60cc4e919c9cfa70e4d51558e8",
     "src/posting/local_delivery.py": "cb59e1c54d5bfee5f7ad8409d278ebc095fb9ad4a0ebb8484668d82ae7c3a95d",
-    "src/posting/twitter.py": "e4a18de7c968b1f53edf008979c937bcc0d296f8230b2f2ea43c94d8ea4a47e5",
+    "src/posting/twitter.py": "02f124cde6ddef3deebcebcf090e16e40b813a80d30287cff49fbab6e8637d97",
     "src/posting/x_media.py": "bb1eedb176b4508fb261788151a5c823860c99cb804c0820ba6695d6b0754cb4",
     "src/runtime_inventory.py": "05370b7b1812a1a5bb17256bd9a5fbc2c3b58690f07acd8c42a418fb2b59bf4b",
     "src/state.py": "dea3e305fd8385d4d972af9ddd729a8b613bf1551c7340497fa1b2238afe6549",
@@ -326,5 +326,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "68bf66b4b910875788e9180e67956df0c19d2c9fe8983769d52ed254a55a8035"
+  "source_sha256": "d32805bf07c74a2b83d96524099c809e8f5e944abd883766b8cf3db4a0bd23f4"
 }
