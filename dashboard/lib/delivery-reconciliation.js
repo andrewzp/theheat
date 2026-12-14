@@ -4,7 +4,7 @@
 // without a receipt whose text, time and media description match the attempt.
 // Approval withdrawal cannot erase transport evidence or prevent a late receipt.
 import { createHash } from "node:crypto"
-import { decisionRevision, draftIdentity, fingerprint, revokeApproval } from "./draft-revisions.js"
+import { decisionRevision, draftIdentity, fingerprint, recordedNoSend, revokeApproval } from "./draft-revisions.js"
 
 const REQUEST_KEYS = ["reconciliation_id", "action", "event_id", "intent_id", "expected_decision_revision", "expected_evidence_sha256", "reason"]
 const RECEIPT_KEYS = ["tweet_id", "text", "created_at"]
@@ -37,7 +37,7 @@ function boundElsewhere(state, eventId, tweetId) {
 export function retryPermitted(row) {
   if (!object(row) || row.tweet_id || (Array.isArray(row.attempt_conflicts) ? row.attempt_conflicts.length : row.attempt_conflicts)) return false
   if (row.operator_cancellation) return false
-  return row.phase === "not_sent"
+  return recordedNoSend(row)
 }
 
 export function validateRequest(request) {

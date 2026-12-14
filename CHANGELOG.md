@@ -1,3 +1,9 @@
+## 0.9.109.203 — 2026-12-14
+
+- Retire expired, unapproved satellite rainfall drafts before counting pending queue slots. Retain the text and source evidence for review.
+- Preserve uncertain X attempts and receipt evidence during routine expiry checks.
+- Give the rainfall writer a source-checked example that fits the existing automatic copy limit, including the citation.
+
 ## 0.9.109.201 — 2026-12-03
 
 - Open a manual draft for a qualifying NOAA monthly ocean-temperature record. Bind the chart, text and required review to the exact source table.

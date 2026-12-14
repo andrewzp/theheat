@@ -144,6 +144,23 @@ export function publicationIdentity(draft) {
   return { eventId, isAlias }
 }
 
+export function recordedNoSend(row) {
+  if (!row || typeof row !== "object" || Array.isArray(row) || row.phase !== "not_sent"
+      || (row.tweet_id != null && row.tweet_id !== "") || (row.confirmed_at != null && row.confirmed_at !== "")
+      || row.reconciliation != null || row.operator_cancellation != null) return false
+  if (!Object.hasOwn(row, "delivery_outcome")) return true
+  const outcome = row.delivery_outcome
+  const fields = ["status", "stage", "reason", "media_state", "proof"]
+  return !!outcome && typeof outcome === "object" && !Array.isArray(outcome)
+    && Object.keys(outcome).length === fields.length && fields.every(key => Object.hasOwn(outcome, key))
+    && outcome.status === "not_sent" && typeof outcome.reason === "string" && !!outcome.reason.trim()
+    && [null, "uploaded_unattached", "upload_rejected", "uploaded"].includes(outcome.media_state)
+    && [[null, "no_egress"], [null, "legacy_rate_limited_contract"],
+      ["upload", "complete_pre_create_rejection"], ["alt", "complete_pre_create_rejection"],
+      ["create", "complete_create_rate_limit_response"]]
+      .some(([stage, proof]) => outcome.stage === stage && outcome.proof === proof)
+}
+
 export function hasUnresolvedPublish(draft, state) {
   let confirmedId = null
   function unresolved(attempt) {
@@ -159,7 +176,7 @@ export function hasUnresolvedPublish(draft, state) {
       if (Object.hasOwn(attempt, "text_sha256")) return !bindingMatches(draft, attempt)
       return typeof attempt.text === "string" && attempt.text !== draft.text
     }
-    return attempt.phase !== "not_sent"
+    return !recordedNoSend(attempt)
   }
   const ledger = state.publish_ledger || {}
   const { eventId, isAlias } = publicationIdentity(draft)
