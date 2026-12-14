@@ -11,6 +11,98 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-14 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 14 07:45Z, `_state_rev` 3821,
+`publication_control.enabled=true`). 3 pending, the same three as Dec 11, 12 and 13, all
+`satellite_precipitation_report`, all score 81, all `approval_mode: manual`, none touched since Dec 11 02:37Z.
+Not re-graded: Macau `draft_20261209_175346_79` (B-, ~117h), Tuen Mun `draft_20261210_200159_82` (B-, ~91h),
+Bolivia `draft_20261211_023537_83` (B-, ~84.5h, still `publish_outcome: unknown`).
+
+**Why there's nothing fresh:** three alert runs since the Dec 13 pull (Dec 14 01:09Z, 03:46Z, 06:22Z; none
+between Dec 13 13:52Z and Dec 14 01:09Z). The writer ran twice, the first attempts since Dec 12 01:27Z, both
+coastal, both killed before pending. Nothing drafted, nothing posted: the last post is still Shepherd Bay
+(Dec 10 08:19Z), ~103h ago.
+
+Killed pre-pending with text (not graded; logged as voice observations):
+- Galveston `coastal_observed_report`, Dec 14 03:48Z, critic `weak_signal` (62 against 60): "Galveston, TX
+  gauge (NOAA preliminary): about 2 ft above the predicted tide at 03:42 UTC, 14 Dec." Bundle: 0.903 m observed,
+  0.36 m predicted, difference 0.543 m.
+- Charleston `coastal_observed_report`, Dec 14 06:25Z, fact-check (62 against 60): "Charleston, SC gauge (NOAA
+  preliminary): about 2 ft above the predicted tide at 06:18 UTC, 14 Dec." The checker returned `passed: true`
+  with three claims; the local rule failed it on `uncovered material span 'NOAA'`. Same kill as The Battery ×2
+  on Dec 7.
+
+Same sentence as Boston on Dec 11–12 with the station and clock swapped. Difference lead, one amount, no gauge
+height, no "MLLW". Four coastal texts since #906, four kills: critic ×3, fact-check ×1. The fixed sentence
+contains "NOAA", and whether the checker lists it as a claim decides the fact-check outcome; the text can't
+change that.
+
+Held without writer text:
+- `coastal_observed_report`, `triage_cap` (`global_cap=1`): Galveston and Panama City at 06:25Z, behind
+  Charleston. Three Gulf and Atlantic gauges over the score line in one run, one writer slot.
+- `satellite_precipitation_report`: no daily cell nominated in any of the three runs. The cap was not
+  exercised; there was nothing behind it.
+- `precipitation_extreme`, pre-writer automatic-policy hold: 6 rows a run, down from 12, all 7-day totals for
+  12 Dec in the Pearl River estuary (Hong Kong, Hong Kong Island, Kowloon, Victoria, Tuen Mun, Macau; 75–76
+  against 70). The 3-day rows are gone.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 33 rows in each of the last two runs, all cold, all
+  US stations for 10–12 Dec, mostly Colorado SNOTEL sites (83–86 against 78).
+- `fire`: one Brazil FIRMS row at 06:22Z (68 against 64). `fire_footprint` ran 01:09Z, three complexes, none
+  promoted.
+- `dust_event` ×5 and `air_quality_hazard` ×2, `editorial_forecast_excluded` (01:09Z).
+- Anomaly: two Canadian warm anomalies (+8.3°C, +9.5°C) at 71 and 72 against 74. No `bundle_capture_too_large`
+  row in the retained log.
+- Earthquake M5.4, 59 against 70, twice.
+- METAR pairs and gusts: no nominations. `awc_observed` reports one profile observed, none promoted, in every
+  run. Fourth day without a pair or gust text.
+- Cyclone: JTWC read four systems at 01:09Z, none promoted.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** third cycle in a row with nothing to grade. The writer came back for two coastal
+attempts and produced the Boston sentence twice more; neither reached the queue. The queue is three B- rain
+drafts describing 8 and 9 Dec, now 3.5 to 5 days old, untouched.
+
+### Carry-overs (not re-graded)
+- Macau — B- (Dec 10). ~117h (created Dec 9 17:53Z), reports "8 Dec UTC", six days back. Strict stale, 3rd
+  cycle past the line. Bot TTL would clear it ~Dec 16 17:53Z.
+- Tuen Mun — B- (Dec 11). ~91h (created Dec 10 20:01Z), reports "9 Dec UTC". Strict stale, 2nd cycle. Bot TTL
+  ~Dec 17 20:01Z.
+- Bolivia — B- (Dec 11). ~84.5h (created Dec 11 02:35Z), reports "9 Dec UTC". Strict stale, 2nd cycle.
+  `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`. Not reconciled, fourth cycle.
+
+### Patterns
+1. **P_coastal_lead: confirmed in text, 2nd cycle.** Galveston and Charleston both lead with the tide
+   difference. 4/4 since #906 (Boston ×2 Dec 11–12, then these). Still none on the timeline: all four were
+   killed.
+2. **P_sat_rain not seen, 3rd cycle. Kept active, against the 3-cycle rule.** No new satellite-rain text and
+   today no cell was nominated at all. The rule would archive it. It stays because nothing changed about the
+   failure: the fix has not shipped, the type has had no chance to write since Dec 11, and its three graded
+   examples are the whole pending queue. Operator can overrule; the reasoning is under the proposal.
+3. **P_event_sat not counted.** Galveston and Charleston are two gauges, not one event twice, and neither
+   repeats a prior draft. Log side: the Pearl River wet spell is still two pending daily cells plus six 7-day
+   rows a run. Last Dec 12.
+4. **P_close not counted.** No graded draft. Last Dec 11.
+5. **P_metar_card (archived Dec 13):** no pair or gust text. Stays parked.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in the two killed texts.
+   No Wodehouse violation and no stranded mechanic: the coastal sentence is a fixed report line with nothing in
+   it to strand. No A-grade mechanic to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~103h).
+- Operator: reject or approve the three rain drafts from the dashboard. All three are past 48h and describe
+  8–9 Dec.
+- Operator: reconcile Bolivia first. Check the timeline for the Dec 11 02:37Z text.
+- Operator: coastal has written four texts since #906 and posted none. Three died at the critic on
+  `weak_signal` with a score two points over the gate; one died at fact-check on the word "NOAA" in the fixed
+  sentence.
+- Operator: state gist is 8.21 MB (8.13 MB yesterday) and warning "approaching gist inline cliff" on every
+  write.
+- Infra: gist API 403 (sessions bound to the repo), so the staleness reject was skipped again.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
+
 ## 2026-12-13 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 13 13:55Z, `_state_rev` 3810,
