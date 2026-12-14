@@ -11,7 +11,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "dashboard/app/components/DraftWorkbench.js": "0c8945bcb0783096d170d197d3955d7fc8d50fc66629a99701ecf9ccd0711a01",
     "dashboard/app/components/GhcnReadableWarrant.js": "ed3977a83877165e0366ae6496b6283059b84fd93f640e95d32b61c8f5f2914f",
     "dashboard/lib/automatic-text.js": "287fcf2a5976331c0acfd4662ca5aee8231b0a565e7b23ebe10877d4e08bd7fb",
-    "dashboard/lib/delivered-renderer-profiles.json": "d4b0f8a81c850d48cc22b08d0e80374d3ebf20999db05971dd6cbcc906c47b60",
+    "dashboard/lib/delivered-renderer-profiles.json": "25da9dab9164e6e3bbd0c637032deb5294fe1ed92e5d7ffec00246d8d7b9d097",
     "dashboard/lib/delivery-reconciliation.js": "0e104954509423ee26aa2ad924be7c36df8e650fd835e99ff055e89e1ec9ff48",
     "dashboard/lib/draft-operations.js": "29ac9b62885eb2dd8bbfaa0d2a0947c13d645c3c9338ea01619b8c35848d87b1",
     "dashboard/lib/draft-revisions.js": "918a5d20a716d8322157b0bbaed42408f32b05620e97e63958191c7fd2029cf6",
@@ -326,5 +326,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "46f901e046f7702e6968960dc850d2bdbd659f0483698dcfca30e836736dd7bf"
+  "source_sha256": "68bf66b4b910875788e9180e67956df0c19d2c9fe8983769d52ed254a55a8035"
 }

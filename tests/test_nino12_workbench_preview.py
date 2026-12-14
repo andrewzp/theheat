@@ -118,15 +118,17 @@ assert "src.storage.retained_reports" not in sys.modules and "src.two_bot.pipeli
     assert result.returncode == 0, result.stderr
 
 
-def test_previous_noaa_recipe_is_readable_only_with_an_exact_receipt(tmp_path):
+@pytest.mark.parametrize("previous_revision_sha", [
+    "ad1f6c4b45be9573aef270ae06524ea331913ae9d4dcf14f5ecb2201e95615be",  # 83aa7397
+    "5f1bb2b7d94b36d446abb1e012391499f3eaf7c454881078df7df0b2dc287944",  # c7a2623d
+])
+def test_previous_noaa_recipe_is_readable_only_with_an_exact_receipt(tmp_path, previous_revision_sha):
     state = saved_nomination()
     draft = state["drafts"][0]
     draft["created_at"] = utc_text(NOW)
     active = json.loads(preview(state, preview_request(state)))
     previous = deepcopy(active["media_descriptor"])
-    previous["renderer"]["files"]["src/editorial/revisions.py"] = (
-        "ad1f6c4b45be9573aef270ae06524ea331913ae9d4dcf14f5ecb2201e95615be"  # 83aa7397
-    )
+    previous["renderer"]["files"]["src/editorial/revisions.py"] = previous_revision_sha
     with pytest.raises(MediaWithheld, match="render profile changed"):
         gist_media.validate_descriptor(previous, draft["review_context"]["two_bot"]["bundle"])
 
