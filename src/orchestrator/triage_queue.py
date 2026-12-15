@@ -1180,8 +1180,8 @@ def _drain_and_write_triage_queue(
         return _hold_operation(bot_state, current_run, funnel_sink, queue, budget,
                                note=intent_hold, error=intent_hold)
 
-    if queue and (os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1"
-                  or _scheduled_automatic_drain(bot_state, current_run)):
+    scheduled_automatic = bool(queue) and _scheduled_automatic_drain(bot_state, current_run)
+    if queue and (os.environ.get("THEHEAT_AUTOMATIC_SELECTION_ONLY") == "1" or scheduled_automatic):
         try:
             # Classify the whole pool before recording any disposition. A broken
             # policy lookup cannot partially select or fall back to paid writing.
@@ -1376,11 +1376,12 @@ def _drain_and_write_triage_queue(
 
     survivors = live_queue  # default: legacy passthrough
     if not triage_enabled and budget.limit is not None:
-        from src.editorial.format_spacing import is_context_comparison
+        from src.editorial.format_spacing import is_context_comparison, ordinary_format_priority
 
         # The free cache/event/save-intent partitions above still run first.
         # Unlimited legacy order and the portfolio controller stay untouched.
-        survivors = sorted(live_queue, key=is_context_comparison)
+        format_priority = ordinary_format_priority if scheduled_automatic else is_context_comparison
+        survivors = sorted(live_queue, key=format_priority)
     if triage_enabled and live_queue:
         cap = budget.limit if budget.limit is not None else _triage.MAX_DRAFTS_PER_CYCLE
         from src.orchestrator import portfolio_selection as _portfolio
@@ -1388,7 +1389,8 @@ def _drain_and_write_triage_queue(
         try:
             # W08 (THEHEAT_PORTFOLIO_SELECTION, default off): importance-vector portfolio within the same cap.
             selected = (_portfolio.select(bot_state, live_queue, cap=cap) if _portfolio.enabled()
-                        else _triage.select_survivors(bot_state, live_queue, global_cap=cap))
+                        else _triage.select_survivors(bot_state, live_queue, global_cap=cap,
+                                                      scheduled_automatic=scheduled_automatic))
         except _portfolio.PortfolioRankingFailed as exc:
             return _hold_operation(bot_state, current_run, funnel_sink, live_queue, budget,
                                    note="portfolio_ranking_failed", error=exc.code)

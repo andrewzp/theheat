@@ -4,7 +4,7 @@ No live weather, model or platform access. The first counterexample also runs
 unchanged against the accepted base: the peak is outside its city sampling list.
 """
 from copy import deepcopy
-from datetime import timedelta
+from datetime import datetime, timedelta
 from importlib import import_module
 import io
 import json
@@ -116,6 +116,66 @@ def collect(world):
     _transport, state, run, _models, module = world
     with freeze_time(NOW, tick=True):
         return module.run_alerts(state, run)
+
+
+@pytest.mark.parametrize("outcome", ["qualified", "stale", "critic_kill"])
+def test_ordinary_single_slot_prefers_a_current_event_with_context(monkeypatch, ordinary_grid_world, outcome):
+    from src.data import coastal_observed, water_levels
+    from src.orchestrator.sources import co_ops
+    from tests.test_coastal_observed_automatic import COPY as COASTAL_COPY, Transport as CoastalTransport
+    from tests.test_coastal_observed_provenance import NOW as COASTAL_NOW, STATION
+
+    transport, state, run, models, module = ordinary_grid_world
+    gauge = CoastalTransport()
+    gauge.observed["data"][-1]["v"] = "1.700"
+    gauge_clock = NOW - (timedelta(hours=7) if outcome == "stale" else timedelta(0))
+    for rows in (gauge.observed["data"], gauge.predicted["predictions"]):
+        for row in rows:
+            shifted = datetime.fromisoformat(row["t"]) + (gauge_clock - COASTAL_NOW)
+            row["t"] = shifted.strftime("%Y-%m-%d %H:%M")
+    coastal_copy = COASTAL_COPY.replace("2.1 m", "0.7 m").replace(
+        "07:24 UTC on 13 Nov", "16:54 UTC on 16 Nov")
+    models.copies[coastal_observed.KIND] = coastal_copy
+    if outcome == "critic_kill":
+        models.critic.update(verdict="KILL", kill_reason="weak_signal")
+    nasa_send = transport.send
+
+    def send_sources(adapter, request, **options):
+        if request.url.startswith(water_levels.COOPS_URL + "?"):
+            return gauge.send(adapter, request, **options)
+        return nasa_send(adapter, request, **options)
+
+    def collect_gauge(*args, **kwargs):
+        with freeze_time(gauge_clock):
+            return co_ops.run_water_levels(*args, **kwargs)
+
+    monkeypatch.setattr(transport, "send", send_sources)
+    monkeypatch.setattr(module, "run_water_levels", collect_gauge)
+    monkeypatch.setattr(water_levels, "STATIONS", [STATION])
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+
+    assert collect(ordinary_grid_world) is state
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"]
+    assert transport.x_posts == [] and state.get("publish_ledger", {}) == {}
+    if outcome == "stale":
+        [draft] = state["drafts"]
+        assert draft["text"] == COPY + "\n" + gpm_public_url()
+        assert len(transport.nasa_calls) == 3
+        assert not any("standalone_rainfall_cell_fallback" in row["reasons"] for row in state["suppressions"])
+    else:
+        assert len(transport.nasa_calls) == 1
+        [displaced] = [row for row in state["suppressions"]
+                       if "standalone_rainfall_cell_fallback" in row["reasons"]]
+        assert displaced["reasons"] == ["global_cap=1", "standalone_rainfall_cell_fallback"]
+        assert displaced["score_total"] == 81
+        if outcome == "critic_kill":
+            assert state["drafts"] == []
+        else:
+            [draft] = state["drafts"]
+            assert draft["text"] == coastal_copy + "\n" + coastal_observed.citation(STATION[0])
+            assert draft["status"] == "pending" and draft["approval_binding"]["mode"] == "auto"
 
 
 def send(monkeypatch, world, at=NOW + timedelta(minutes=2)):

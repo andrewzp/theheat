@@ -19,6 +19,25 @@ def is_context_comparison(candidate: Any) -> bool:
             and getattr(getattr(candidate, "bundle", None), "signal_kind", None) == KIND)
 
 
+def ordinary_format_priority(candidate: Any) -> int:
+    """Put standalone IMERG cells behind other events in scheduled selection.
+
+    Source preflight decides if any candidate is eligible. This orders already
+    eligible formats without using the critic's verdict on a different draft.
+    """
+    from src.data import rainfall_grid
+
+    if is_context_comparison(candidate):
+        return 2
+    bundle = candidate.bundle
+    raw = getattr(bundle, "raw_signal_dump", None)
+    return int(candidate.legacy_type == rainfall_grid.KIND
+               and bundle.signal_kind == rainfall_grid.KIND
+               and candidate.event_id == bundle.event_id
+               and bundle.event_id.startswith(rainfall_grid.EVENT_PREFIX)
+               and isinstance(raw, dict) and raw.get("report_schema") == rainfall_grid.SCHEMA)
+
+
 def _time(value: Any) -> datetime | None:
     if (type(value) is not str or len(value) > 64
             or re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}"
