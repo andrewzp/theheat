@@ -11,6 +11,101 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-15 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 15 10:08Z, `_state_rev` 3833,
+`publication_control.enabled=true`). 1 pending, down from 3: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~108.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. Macau and Tuen Mun were rejected by the bot at Dec 14 23:25:04Z,
+`rainfall_source_window_elapsed`. That is #923 (release 0.9.109.204, on main Dec 14, first run 23:22Z): it
+retires expired rain drafts that were never sent and keeps the one with an unresolved send. Earlier pulls were
+read from the last retained suppression log only; today the Dec 14 15:58Z, 23:25Z and Dec 15 05:01Z gist
+revisions were read as well, since the log holds one run.
+
+**Why there's nothing fresh:** four alert runs since the Dec 14 pull (Dec 14 15:53Z, 23:23Z; Dec 15 04:58Z,
+10:04Z). The writer ran once in each. All four texts were killed at the critic before pending. Nothing
+drafted, nothing posted: the last post is still Shepherd Bay (Dec 10 08:19Z), ~127h ago.
+
+Killed pre-pending with text (not graded; logged as voice observations):
+- Panama City `coastal_observed_report`, Dec 14 15:58Z, critic `weak_signal` (64 against 60): "Panama City,
+  FL gauge (NOAA preliminary): about 2 ft above the predicted tide at 15:48 UTC, 14 Dec." Bundle: 0.547 m
+  observed, −0.084 m predicted, difference 0.631 m (2.07 ft, so "about 2 ft" is right this time).
+- Peru `satellite_precipitation_report`, three runs, one text, critic `weak_signal` each time (81 against 72;
+  Dec 14 23:25Z, Dec 15 05:01Z, 10:06Z): "150.9 mm of water-equivalent precipitation over one grid cell in
+  Peru in 24 hours on 13 Dec UTC, NASA satellites estimate." Cell-only bundle (-13.45, -70.55), 122
+  characters, 154 with the link. Capped at 15:58Z behind the three pending drafts (`pending_type_cap=3`); it
+  reached the writer in the first run after #923 freed two slots.
+
+The Peru sentence is not the writer's. #923 added `observed_rainfall_compact_reference` to the rain prompt, a
+sentence built in code from the bundle ("{amount} mm of water-equivalent precipitation over one grid cell in
+{region} in 24 hours on {date} UTC, NASA satellites estimate.") with the instruction "Use or improve this
+body". The writer returned it character for character, three times. Against the Dec 10–11 drafts it leads
+with the figure, has no tilde, no place-label opener, no coordinates, scope once, source once at the end, no
+disclaimer close. It also has no inch figure: the prompt line that offered one now says to leave it out if it
+breaks the budget, and the reference omits it at 154 of 200.
+
+So both types that still reach the writer now hand it a finished sentence, and the critic kills the result as
+`weak_signal`: coastal 4 of 5 since #906 (the fifth died at fact-check), rain 3 of 3 since #923. Eight writer
+texts since Bolivia on Dec 11, none pending, none posted.
+
+Held without writer text:
+- `coastal_observed_report`, `triage_cap` (`global_cap=1`): Baltimore at Dec 15 05:01Z and 10:06Z (64, 65
+  against 60), both times behind the Peru cell.
+- METAR pairs and gusts: nominated again after a day of none. One pair in each of the four runs, two gusts at
+  04:58Z; all held before the writer (`awc_contrast_reader_context_unavailable`,
+  `awc_gust_reader_context_unavailable`). Fifth day without a pair or gust text.
+- `precipitation_extreme`, pre-writer automatic-policy hold: 6 rows a run, the same six Pearl River estuary
+  names (75–76 against 70).
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 33, 33, 84, 89 rows a run, US mountain snow
+  stations (Colorado, Utah, Nevada), 83–91 against 78.
+- `fire`: 11, 13, 7, 3 FIRMS rows a run, same hold; the last run's three are New South Wales, Queensland and
+  Western Australia (66–70 against 64). `fire_footprint`: one complex at 04:59Z, 63 against 72.
+- `dust_event` ×16 and `air_quality_hazard` ×4, `editorial_forecast_excluded` (Dec 14 15:57Z).
+- Anomaly: two rows held `bundle_capture_too_large` (76 and 74 against 74); two more at 72 under the gate.
+- Earthquake M5.4, 59 against 70, once more.
+- Cyclone: JTWC read four systems in three runs, none promoted.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** fourth cycle in a row with nothing to grade, and the first where the reason is visible
+in one line: the writer wrote four times and each text was a supplied sentence that the critic then rejected.
+The rain type's qualifier stack is gone because the sentence is no longer written by the model.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~108.5h (created Dec 11 02:35Z), reports "9 Dec UTC", six days back. Strict stale,
+  3rd cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, fifth
+  cycle. #923 left it pending on purpose; bot TTL ~Dec 18 02:35Z.
+
+### Patterns
+1. **P_sat_rain: not seen, with text. Addressed by #923, 1st confirming cycle.** The Peru sentence has none
+   of the stack (figure first, each qualifier once, no tildes, no restated scope). It is the code reference
+   verbatim, so this confirms the reference, not the writer. Cell-only bundle; no named-place text yet (that
+   branch reads "over one grid cell near {location}, {country}", which would print "near Macau, Macao").
+2. **P_coastal_lead: confirmed in text, 3rd cycle. Archived.** Panama City leads with the difference, one
+   amount, no gauge height, no "MLLW". 5/5 since #906. None posted: critic ×4, fact-check ×1.
+3. **P_event_sat +1 (23 cycles), observational, weak, nothing posted.** The Peru cell `(-13.45, -70.55)` for
+   13 Dec took the single writer slot in three consecutive runs over ~11 hours, produced the same sentence
+   and drew the same verdict each time. Same retry shape as Brazil (Dec 6), The Battery (Dec 7) and Boston
+   (Dec 12). Baltimore was capped behind it twice.
+4. **P_close not counted.** No graded draft, 4th cycle. The Peru sentence ends on its attribution; no
+   disclaimer close.
+5. **P_metar_card (archived Dec 13):** pairs and gusts are nominated again but still held before the writer.
+   Stays parked.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in the two killed
+   texts. No Wodehouse violation and no stranded mechanic: neither sentence has a second beat to strand. No
+   A-grade mechanic to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~127h). Every writer text since Dec 11 (8 of 8)
+  was killed before pending, 7 at the critic on `weak_signal`. The texts are the fixed coastal sentence and
+  the #923 rain reference returned unchanged.
+- Operator: the Peru cell cost three writer and three critic calls for one outcome. A text the critic has
+  already killed comes back on the next run unchanged.
+- Operator: reconcile Bolivia. Check the timeline for the Dec 11 02:37Z text, then reject or mark posted.
+- Operator: state gist is 8.28 MB (8.21 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before reconciliation in any case.
+
 ## 2026-12-14 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 14 07:45Z, `_state_rev` 3821,
