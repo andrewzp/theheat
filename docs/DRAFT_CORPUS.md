@@ -105,6 +105,8 @@ The rain type's qualifier stack is gone because the sentence is no longer writte
 - Operator: state gist is 8.28 MB (8.21 MB yesterday), "approaching gist inline cliff" on every write.
 - Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
   before reconciliation in any case.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
 
 ## 2026-12-14 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
 
