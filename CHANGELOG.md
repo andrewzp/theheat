@@ -1,3 +1,7 @@
+## 0.9.109.205 — 2026-12-15
+
+- Give other eligible events the first writing slot ahead of standalone satellite precipitation cells during scheduled collection. A cell can still use the slot when no other event qualifies.
+
 ## 0.9.109.204 — 2026-12-14
 
 - Record documented X access errors from HTTP 403 without logging provider prose. Unresolved deliveries stay held.
