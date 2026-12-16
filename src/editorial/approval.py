@@ -36,6 +36,7 @@ from src.editorial.observed_scope import enabled, FORECAST_KINDS, MESSAGE
 # kill-switches; flag OFF is byte-for-byte the manual behavior.
 AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
     "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "satellite_precipitation_report",
+    "ina_observed_river",
     "hot10", "co2_milestone", "ch4_milestone",
     "all_time_high", "all_time_low",
     "monthly_high", "monthly_low",
@@ -131,6 +132,13 @@ def recommend_approval_policy(
         return ApprovalPolicy(key="coastal_observed_point", mode="armed_auto" if armed else "manual_only",
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
             reason="One attributed observed gauge residual; exact source, preliminary label, critic and current-source rechecks remain required.")
+    if tweet_type == "ina_observed_river":
+        from src.editorial.observed_scope import INA_FLAG
+
+        armed = enabled() and os.environ.get(INA_FLAG) == "1" and autoship_on_critic_pass_enabled()
+        return ApprovalPolicy(key="ina_observed_gauge", mode="armed_auto" if armed else "manual_only",
+            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
+            reason="Same-gauge observed river change with the local evacuation threshold and a current-source reread.")
     if tweet_type == "observed_metar_gust":
         return ApprovalPolicy(key="observed_airport_gust", mode="manual_only",
             recommended_delay_minutes=None, can_auto_approve=False,

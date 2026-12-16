@@ -11,6 +11,11 @@ import os
 from typing import Any
 
 FLAG = "THEHEAT_OBSERVED_WEATHER_ONLY"
+INA_FLAG = "THEHEAT_INA_RIVER_ENABLED"
+INA_KIND = "ina_observed_river"
+INA_SCHEMA = "ina-pna-observed-river-v1"
+INA_EVENT_PREFIX = "ina_river_55_"
+INA_URL = "https://alerta.ina.gob.ar/a5/obs/puntual/series/55"
 HOLD = "editorial_forecast_excluded"
 MESSAGE = "TheHeat reports observed events and factual context; forecast stories are outside the current editorial scope."
 FORECAST_KINDS = frozenset({
@@ -30,6 +35,13 @@ def enabled() -> bool:
 
 def _field(value: Any, key: str) -> Any:
     return value.get(key) if isinstance(value, dict) else getattr(value, key, None)
+
+
+def is_ina_river(value: Any) -> bool:
+    raw = _field(value, "raw_signal_dump")
+    return (_field(value, "signal_kind") == INA_KIND
+            or str(_field(value, "event_id")).startswith(INA_EVENT_PREFIX)
+            or isinstance(raw, dict) and (raw.get("report_schema") == INA_SCHEMA or raw.get("source_url") == INA_URL))
 
 
 def _forecast(value: Any) -> bool:

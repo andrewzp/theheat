@@ -280,6 +280,15 @@ def score_major_river_forecast() -> EditorialScore:
     )
 
 
+def score_observed_river_exceedance(exceedance_m: float, weekly_rise_m: float) -> EditorialScore:
+    return _build_score(
+        "river_flood", severity=65 + 10 * exceedance_m, novelty=58, timeliness=83,
+        confidence=90, shareability=62 + 6 * weekly_rise_m, sensitivity=72,
+        threshold=get_threshold("river_flood"),
+        reasons=["Observed rise over one week", "Exceeded this gauge's local evacuation threshold"],
+    )
+
+
 def score_river_flood(
     above_by_ft: float | None = None,
     *,

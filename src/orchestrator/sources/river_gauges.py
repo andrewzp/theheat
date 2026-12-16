@@ -5,7 +5,7 @@ from __future__ import annotations
 # ruff: noqa: F403,F405
 from src.data import nwps_major_forecasts as nwps
 from src.data._witness import degraded_via
-from src.editorial.scoring.disasters import score_major_river_forecast
+from src.editorial.scoring.disasters import score_major_river_forecast, score_observed_river_exceedance
 from src.orchestrator.common import *
 
 
@@ -83,6 +83,40 @@ def run_river_gauges(bot_state: BotState, current_run: dict | None) -> None:
             status="failed", error=str(e)
         )
     return
+
+
+def run_ina_river(bot_state: BotState, current_run: dict | None) -> None:
+    from src.data import ina_river
+    from src.editorial import ina_river_story as story
+
+    if not story.enabled():
+        return
+    started = time.perf_counter()
+    observed = promoted = 0
+    note = None
+    try:
+        reading = ina_river.fetch_series(_utc_now)
+        observed = len(reading.points)
+        bundle = story.build_bundle(reading)
+        score = score_observed_river_exceedance(float(reading.exceedance_m), float(reading.weekly_change_m))
+        if not state.is_duplicate(bot_state, bundle.event_id) and _should_draft(score, bundle.event_id):
+            context = _review_context(
+                source="INA / Prefectura Naval Argentina", source_key=story.SOURCE,
+                headline=f"Observed Paraguay River rise at {bundle.where}", current_run=current_run,
+                facts=[_fact("Evacuation threshold", f"{reading.evacuation_level_m:g} m"),
+                       _fact("Observed reading", f"{reading.current.gauge_height_m:g} m"),
+                       _fact("Rise in seven days", f"{reading.weekly_change_m:g} m"),
+                       _fact("Gauge observation", reading.current.observed_at.isoformat())],
+            )
+            promoted = int(_enqueue_story_candidate(
+                bot_state, bundle=bundle, score=score, source=story.SOURCE, legacy_type=story.KIND,
+                event_id=bundle.event_id, review_context=context,
+            ))
+    except ina_river.INASourceHeld as exc:
+        note = str(exc)
+    _record_source_run(current_run, bot_state, story.SOURCE, started, observed=observed,
+                       promoted=promoted, drafted=0,
+                       status="degraded" if note and note != "ina_below_editorial_gate" else "success", note=note)
 
 
 def run_nwps_major_forecasts(bot_state: BotState, current_run: dict | None) -> None:

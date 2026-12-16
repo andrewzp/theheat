@@ -212,6 +212,11 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
 
     for reason in coastal_observed.bundle_failures(bundle):
         issues.append(_issue("error", "coastal_source_unqualified", "raw_signal_dump", reason))
+    from src.editorial.observed_scope import is_ina_river
+    if is_ina_river(bundle):
+        from src.editorial.ina_river_story import bundle_failures as ina_failures
+        for reason in ina_failures(bundle):
+            issues.append(_issue("error", "ina_source_unqualified", "raw_signal_dump", reason))
     from src.data.awc_observed import bundle_failures as awc_failures
     for reason in awc_failures(bundle):
         issues.append(_issue("error", "awc_observation_unqualified", "raw_signal_dump", reason))

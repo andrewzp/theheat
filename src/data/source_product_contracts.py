@@ -27,11 +27,12 @@ CRW_CADENCE_SCHEMA = "theheat.source-product-contracts/v6"
 CRW_REUSE_SCHEMA = "theheat.source-product-contracts/v7"
 FIRMS_QUOTA_SCHEMA = "theheat.source-product-contracts/v8"
 GHCN_REUSE_SCHEMA = "theheat.source-product-contracts/v9"
-SCHEMA = "theheat.source-product-contracts/v11"
+NINO12_SCHEMA = "theheat.source-product-contracts/v11"
+SCHEMA = "theheat.source-product-contracts/v12"
 _SCHEMAS = frozenset({LEGACY_SCHEMA, PREVIOUS_SCHEMA, GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA,
-                      CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA})
+                      CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, SCHEMA})
 _EXPANDED_INVENTORY_SCHEMAS = frozenset({NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                                       FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA})
+                                       FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, SCHEMA})
 _DISCOVERY_PRODUCT = "open_meteo_extreme_signals.ghcn_daily_access_hints"
 _ARCHIVE_OBSERVATIONS = "open_meteo_extreme_signals.ghcn_archive_observations"
 _V5_PRODUCTS = frozenset({_DISCOVERY_PRODUCT, _ARCHIVE_OBSERVATIONS})
@@ -132,7 +133,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "No affirmative reuse license for every contributing dataset or base map is established by this metadata.",
             _NIFC_ITEM_DOC)
     elif schema in {GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in {"gpm_imerg.imerg_late_opendap", "gpm_imerg.imerg_late_grid_datapool"}:
+                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, SCHEMA} and product_id in {"gpm_imerg.imerg_late_opendap", "gpm_imerg.imerg_late_grid_datapool"}:
         if (leg.provider, leg.upstream) != ("nasa_gesdisc", "nasa_gesdisc.gpm_3imergdl_07"):
             return fields
         fields["provider_cadence"] = _provider_fact(
@@ -148,7 +149,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "third-party maps, logos or imagery are not cleared here.",
             _GPM_DAILY_DOC, _GPM_POLICY_DOC, checked_at=_GPM_CHECKED_AT)
     elif schema in {GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in {"open_meteo_extreme_signals.ghcn_daily",
+                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, SCHEMA} and product_id in {"open_meteo_extreme_signals.ghcn_daily",
                                              "open_meteo_extreme_signals.ghcn_station_history", _ARCHIVE_OBSERVATIONS}:
         upstream = ("noaa_ncei.ghcn_daily_superghcnd_diff" if product_id.endswith(".ghcn_daily")
                     else "noaa_ncei.ghcn_daily_station_archive")
@@ -159,7 +160,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "Dataset processing, not each station's reporting clock or an availability/freshness guarantee. "
             "Values and QC flags can change after archive-quality inputs arrive; no publication-time certainty.",
             _GHCN_DAILY_DOC, checked_at=_GHCN_CHECKED_AT)
-        if schema in {GHCN_REUSE_SCHEMA, SCHEMA}:
+        if schema in {GHCN_REUSE_SCHEMA, NINO12_SCHEMA, SCHEMA}:
             fields["reuse_rights"] = _provider_fact(
                 "partial", "GHCN-Daily requests citation of the dataset version, subset and access date. "
                 "Its hosted documentation describes non-commercial use alongside international commercial-use/re-export restrictions.",
@@ -168,7 +169,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
                 "or commercial reuse clearance, nor clearance of third-party images. No route access, quota, cost, "
                 "source truth, claim permission or publication activation is established.",
                 _GHCN_USE_DOC, _GHCN_README_DOC, checked_at=_GHCN_USE_CHECKED_AT)
-    elif schema in {CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in {"ocean_sst_anomaly.coastwatch_erddap", "ocean_sst_anomaly.noaa_star_nc"}:
+    elif schema in {CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, SCHEMA} and product_id in {"ocean_sst_anomaly.coastwatch_erddap", "ocean_sst_anomaly.noaa_star_nc"}:
         if (leg.provider, leg.upstream) != ("noaa_crw", "noaa_crw.ssta_daily_v3_1"):
             return fields
         fields["provider_cadence"] = _provider_fact(
@@ -176,7 +177,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "Product production frequency, not a route delivery clock, each cell's observation time "
             "or a freshness, access or uptime guarantee.",
             _CRW_SSTA_DOC, checked_at=_CRW_CHECKED_AT)
-    if (schema in {CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in _CRW_REUSE_PRODUCTS
+    if (schema in {CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, SCHEMA} and product_id in _CRW_REUSE_PRODUCTS
             and (leg.provider, leg.upstream) == ("noaa_crw", _CRW_REUSE_PRODUCTS[product_id])):
         fields["reuse_rights"] = _provider_fact(
             "partial", "CRW internet data are freely available to the public; "
@@ -186,7 +187,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "No independent clearance of third-party layers, logos or linked publications. "
             "No service access, quota, cost, scientific qualification or publication activation is established.",
             _CRW_REUSE_DOC, checked_at=_CRW_REUSE_CHECKED_AT)
-    if (schema in {FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, SCHEMA} and product_id in _FIRMS_AREA_PRODUCTS
+    if (schema in {FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, SCHEMA} and product_id in _FIRMS_AREA_PRODUCTS
             and (leg.provider, leg.upstream) == ("nasa_firms", _FIRMS_AREA_PRODUCTS[product_id])):
         fields["provider_quota"] = _provider_fact(
             "partial", "The FIRMS area API documents a default MAP_KEY allowance of 5000 transactions "
@@ -237,6 +238,7 @@ PROVIDER_KINDS = {
     "noaa_awc": frozenset({"observed_station", "official_reference"}),
     "usgs_nwis": frozenset({"observed_station"}),
     "noaa_nwps": frozenset({"official_reference", "forecast_model"}),
+    "ina_pna": frozenset({"observed_station"}),
     "nasa_gesdisc": frozenset({"satellite_derived"}),
     "nasa_jpl_grace": frozenset({"satellite_derived"}),
     "nasa_ozone_watch": frozenset({"satellite_derived"}),
@@ -260,6 +262,7 @@ PROVIDER_NAMESPACES = {
     "copernicus_ems": "copernicus_ems", "copernicus_c3s": "copernicus_c3s", "nsidc": "nsidc", "osi_saf": "osi_saf", "noaa_cpc": "noaa_cpc",
     "noaa_psl": "noaa_psl", "climate_reanalyzer": "climate_reanalyzer", "noaa_crw": "noaa_crw", "openaq": "openaq",
     "noaa_coops": "noaa_coops", "noaa_awc": "noaa_awc", "usgs_nwis": "usgs_nwis", "noaa_nwps": "noaa_nwps", "nasa_gesdisc": "nasa_gesdisc",
+    "ina_pna": "ina_pna",
     "nasa_jpl_grace": "nasa_jpl", "nasa_ozone_watch": "nasa_ozone_watch", "grounded_search": "grounded_search",
     "reliefweb": "reliefweb", "theheat_retained": "theheat", "nominated_input": "theheat_supplied",
     "aemet": "aemet", "imd": "imd", "saws": "saws",
@@ -796,6 +799,13 @@ LEGS += (
             "GloFAS model discharge", "Explicitly mapped alternate points only.", "m3/s discharge (not stage)",
             "Open-Meteo flood (GloFAS) model.", ("src/data/river_gauges.py:_fetch_open_meteo_flood",),
             chain="river_gauges", role="witness", restrictions=_ALT, runtime="open_meteo_flood"),
+    _single("ina_river", "direct_gauge_stage", "ina_pna", "ina_pna.series_55", "observed_station",
+            "Direct gauge observations", "Puerto Pilcomayo, Argentina only.", "m gauge height",
+            "Prefectura Naval Argentina observations and same-gauge evacuation threshold via INA.",
+            ("src/data/ina_river.py:fetch_series",), restrictions=("region_sample_not_census",),
+            status="conditional", disposition="Default off; current source rereads and the existing checks remain required.",
+            time_limit="At most 36 hours old. Exact same-gauge observed points seven days apart.",
+            bound="One bounded public HTTPS request per source check; no retries or redirects."),
     _single("nwps_major_forecasts", "verified_stage_forecast", "noaa_nwps", "noaa_nwps.official_point_stage",
             "forecast_model", "Official issued point forecast", "At most two verified gauges from the 72-hour shortlist.",
             "ft gauge stage", "NOAA NWPS major-stage point forecast and conditional thresholds.",
@@ -896,16 +906,20 @@ LEGS += (
 )
 
 
+def _schema_source(source_id, schema):
+    if source_id == "ina_river":
+        return schema == SCHEMA
+    if source_id == _NINO12_SOURCE:
+        return schema in {NINO12_SCHEMA, SCHEMA}
+    return True
+
+
 def _schema_registry(registry, schema):
-    if schema == SCHEMA:
-        return registry
-    return tuple(row for row in registry if row.source_id != _NINO12_SOURCE)
+    return tuple(row for row in registry if _schema_source(row.source_id, schema))
 
 
 def _inventory_legs(schema):
-    if schema == SCHEMA:
-        return LEGS
-    return tuple(leg for leg in LEGS if leg.source_id != _NINO12_SOURCE)
+    return tuple(leg for leg in LEGS if _schema_source(leg.source_id, schema))
 
 
 def validate_legs(legs=LEGS, registry=REGISTRY_CONTRACTS, *, schema=SCHEMA) -> None:

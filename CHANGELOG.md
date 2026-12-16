@@ -1,3 +1,8 @@
+## 0.9.109.206 — 2026-12-16
+
+- Add an opt-in observed river story for Puerto Pilcomayo, Argentina. Compare gauge readings one week apart and verify the station's evacuation threshold before writing and sending.
+- Keep the new route off by default. Preserve existing source inventory exports.
+
 ## 0.9.109.205 — 2026-12-15
 
 - Give other eligible events the first writing slot ahead of standalone satellite precipitation cells during scheduled collection. A cell can still use the slot when no other event qualifies.
