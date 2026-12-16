@@ -11,6 +11,97 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-16 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 16 14:17Z, `_state_rev` 3849,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~132.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. Six gist revisions read (Dec 15 17:05Z, Dec 16 02:58Z, 03:44Z,
+05:59Z, 08:09Z, 14:17Z), since the suppression log holds one run.
+
+**Why there's nothing fresh:** five alert runs since the Dec 15 pull (Dec 15 17:02Z; Dec 16 02:55Z, 03:41Z,
+05:56Z, 14:13Z). The writer ran once in each of the first four, on the same event each time, and each text
+was killed at the critic before pending. The fifth run had no writer attempt: the IMERG fetch failed
+(connection refused at the NASA host, three tries) and the run closed `partial_failure`. Nothing drafted,
+nothing posted: the last post is still Shepherd Bay (Dec 10 08:19Z), ~151h ago.
+
+Killed pre-pending with text (not graded; logged as voice observations):
+- Brazil `satellite_precipitation_report`, four runs, one text, critic `weak_signal` each time (81 against
+  72; Dec 15 17:04Z, Dec 16 02:57Z, 03:43Z, 05:58Z): "178.2 mm of water-equivalent precipitation over one
+  grid cell in Brazil in 24 hours on 14 Dec UTC, NASA satellites estimate." Cell-only bundle (-28.55, -53.95),
+  124 characters, 156 with the link. Text hash and bundle hash identical across the four; the critic's
+  response hash is identical too.
+
+This is the Peru sentence with the figure, country and date changed: the #923
+`observed_rainfall_compact_reference`, returned character for character again. Two events, seven attempts,
+one sentence shape, seven `weak_signal` kills. Still no inch figure (44 scalars spare). The figure carries a
+decimal the estimate does not earn: "178.2 mm" from a satellite retrieval at one 0.1° cell. The reference
+prints the bundle value as given.
+
+#925 (release 0.9.109.205, on main Dec 15 20:12Z, first run Dec 16 02:55Z) puts standalone rain cells behind
+other eligible events for the single scheduled writer slot. It has not been exercised: in all three runs on
+.205 where a cell was offered, nothing else was eligible, so the cell took the slot anyway. No
+`standalone_rainfall_cell_fallback` row in any revision.
+
+Held without writer text:
+- `satellite_precipitation_report`, `triage_cap` (`global_cap=1`): a second Brazil cell (-29.15, -54.85),
+  14 Dec, 81 against 72, in each of the four runs, behind the first. The two cells are about 110 km apart.
+- METAR pairs and gusts: one pair nominated in each of the five runs, one gust in three (02:55Z, 03:41Z,
+  05:56Z); all held before the writer (`awc_contrast_reader_context_unavailable`,
+  `awc_gust_reader_context_unavailable`). Sixth day without a pair or gust text.
+- `precipitation_extreme`, pre-writer automatic-policy hold: 6 rows in each of the first four runs, the same
+  six Pearl River estuary names (75–76 against 70); none in the fifth.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 84, 90, 91, 91, 96 rows a run, all cold, US
+  mountain snow stations (Utah, Colorado), up to 89 against 78.
+- `fire`: 8 FIRMS rows at Dec 15 17:02Z (New South Wales, Queensland, Western Australia, East Africa ×2,
+  Chad Basin ×3; 66–70), then 1 a run, same hold. `fire_footprint`: one complex at 02:55Z, 63 against 72.
+- `record_low` Deadman Hill, 77 against 72, `autoship_source_stale` (14:13Z). Anomaly at the same station,
+  72 against 74.
+- `severe_weather`, NWS, Aleutians East Borough, `editorial_forecast_excluded` (14:13Z).
+- No coastal candidate in any run. No cyclone candidate.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** fifth cycle in a row with nothing to grade. The only text the pipeline produced is the
+code-built rain sentence, and it was sent to the critic four more times for the same verdict.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~132.5h (created Dec 11 02:35Z), reports "9 Dec UTC", seven days back. Strict stale,
+  4th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, sixth
+  cycle; the publish ledger records the outcome as `create_rejected_unproven`. Bot TTL ~Dec 18 02:35Z.
+
+### Patterns
+1. **P_sat_rain: not seen, with text. 2nd confirming cycle.** Brazil has none of the stack: figure first,
+   each qualifier once, no tildes, no restated scope. Cell-only bundle again, so the named-place branch
+   ("near {location}, {country}") is still unseen, and the archive condition wants one such text.
+2. **P_event_sat +1 (24 cycles), observational, weak, nothing posted.** The Brazil cell `(-28.55, -53.95)`
+   for 14 Dec took the writer slot in four consecutive runs over ~13 hours, same text hash, same bundle hash,
+   same verdict. Fifth event with this retry shape (Brazil Dec 6, The Battery, Boston, Peru). A neighbouring
+   cell for the same day was capped behind it all four times.
+3. **P_close not counted.** No graded draft, 5th cycle. The Brazil sentence ends on its attribution.
+4. **P_coastal_lead, P_metar_card (archived):** no coastal text; pairs and gusts still held before the
+   writer. Nothing to re-open.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in the killed text. No
+   Wodehouse violation in the strict sense and no stranded mechanic: the sentence has no second beat. The
+   unrounded "178.2 mm" is false precision, but it is the reference's, not the writer's. No A-grade mechanic
+   to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~151h). Every writer text since Dec 11 (12 of 12)
+  was killed before pending, 11 at the critic on `weak_signal`. The last seven are the #923 rain reference
+  returned unchanged.
+- Operator: an unchanged text on an unchanged bundle is still retried every run. Brazil cost four writer and
+  four critic calls for one outcome; Peru cost three. #925 does not address this when the cell is the only
+  eligible candidate.
+- Operator: the rain reference prints one decimal ("178.2 mm", "150.9 mm"). The Dec 10–11 drafts rounded to
+  whole millimetres.
+- Operator: reconcile Bolivia. Check the timeline for the Dec 11 02:37Z text, then reject or mark posted. The
+  bot will expire it ~Dec 18 02:35Z either way.
+- Operator: IMERG fetch failed at Dec 16 14:15Z (connection refused, gesdisc). One run; watch for a second.
+- Operator: state gist is 8.36 MB (8.28 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before reconciliation in any case.
+
 ## 2026-12-15 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 15 10:08Z, `_state_rev` 3833,
