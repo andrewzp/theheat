@@ -155,9 +155,10 @@ def test_bot_drains_only_in_route_mode_and_keeps_every_existing_default():
                                                        "THEHEAT_OBSERVED_REPORT_MONTH", "THEHEAT_AWC_OBSERVED_CONTRAST",
                                                        "THEHEAT_AWC_OBSERVED_GUST",
                                                        "THEHEAT_POST_COLLECTION_SENDER", "THEHEAT_GPM_OBSERVED_REPORT",
-                                                       "THEHEAT_METRICS_MAX_IDS"}
+                                                       "THEHEAT_METRICS_MAX_IDS", "THEHEAT_INA_RIVER_ENABLED"}
     assert step["env"]["THEHEAT_METRICS_MAX_IDS"] == "${{ vars.THEHEAT_METRICS_MAX_IDS || '10' }}"
     assert step["env"]["THEHEAT_GPM_OBSERVED_REPORT"] == "${{ vars.THEHEAT_GPM_OBSERVED_REPORT || '0' }}"
+    assert step["env"]["THEHEAT_INA_RIVER_ENABLED"] == "${{ vars.THEHEAT_INA_RIVER_ENABLED || '0' }}"
     for flag in ("THEHEAT_AWC_OBSERVED_CONTRAST", "THEHEAT_POST_COLLECTION_SENDER"):
         assert step["env"][flag] == "${{ vars." + flag + " || '0' }}"
     assert step["env"]["THEHEAT_SENDER_TEXT_SOURCE"] == "${{ github.event.inputs.text_source }}"
