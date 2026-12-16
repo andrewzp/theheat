@@ -62,7 +62,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/media_journal.py": "286d22f43bf37fb0f4fdf640345c06fcf11def6bd6223dc199b5bcee338312f9",
     "src/commands/postgres_authority.py": "04f6f0f6faa08d59ea0efb2d9bb63d34abf5c1c158e23e42d45021d6e82a01ce",
     "src/commands/postgres_batch_results.py": "3fc0201e0b2f8f1c9a2670d2d6e94f4bcf9d6e0738c8df8cda55e7469dd7a1a5",
-    "src/commands/postgres_candidate_admission.py": "bcce0194bf7de42991209cef9309772a615fcd71459ca7b278a37367f3a4aa85",
+    "src/commands/postgres_candidate_admission.py": "d4f1dcd993bb6a496d94d8f4c333c58f636f3dcb08ddc6b24d2ab67131c3e9c6",
     "src/commands/postgres_check_observations.py": "1bc106b92c74b66fa337e1fda3ac41269fa39fac977610a750e03fd27f34e2b2",
     "src/commands/postgres_checks.py": "d63b34535cf00caa5ceb7dd6562fe1d74fbc1ce84ea2ab9114886be489642e68",
     "src/commands/postgres_cost_projection.py": "d295dfaa19a64627c37170ceb1c6421213ec1ea28fe0e807639214806ff5b4c6",
@@ -328,5 +328,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "94800c021330e692deed5c1236094938bd41c8d739c90849b9f113598fec2f4c"
+  "source_sha256": "af3d4f2cd773a67845ffe64a4482934b506633c74b8a4731d86c2a53bb0940df"
 }
