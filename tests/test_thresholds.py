@@ -61,6 +61,7 @@ EXPECTED_THRESHOLD_KEYS_BY_FUNCTION = {
 # Scoring entry points imported directly by source runners.
 EXPECTED_SOURCE_THRESHOLD_KEYS_BY_FUNCTION = {
     "score_major_river_forecast": {"river_flood"},
+    "score_observed_river_exceedance": {"river_flood"},
 }
 
 
