@@ -15,6 +15,10 @@ NOW = datetime(2026, 11, 16, 16, tzinfo=UTC)
 
 
 def ina_response(observed_at, *, prior=5.31, latest=7.64):
+    observations = [
+        (observed_at - timedelta(days=7 - offset), round(prior + (latest - prior) * offset / 7, 2))
+        for offset in range(8)
+    ]
     return {
         "id": 55, "tipo": "puntual",
         "estacion": {"id": 55, "nombre": "Puerto Pilcomayo", "pais": "Argentina", "rio": "PARAGUAY",
@@ -24,15 +28,14 @@ def ina_response(observed_at, *, prior=5.31, latest=7.64):
         "observaciones": [
             {"id": position, "series_id": 55, "timestart": at.isoformat(), "timeend": at.isoformat(),
              "timeupdate": (at + timedelta(minutes=10)).isoformat(), "tipo": "puntual", "unit_id": None, "valor": value}
-            for position, (at, value) in enumerate(
-                ((observed_at - timedelta(days=7), prior), (observed_at, latest)), start=1)
+            for position, (at, value) in enumerate(observations, start=1)
         ],
     }
 
 
 def parse(payload, *, now=NOW):
     return ina.parse_series(json.dumps(payload).encode(), now=now,
-                            start=now - ina.COMPARISON_SPAN - ina.MAX_AGE, end=now)
+                            start=now - ina.EPISODE_LOOKBACK, end=now)
 
 
 def test_exact_observed_scope_copy_dates_and_link():
@@ -72,17 +75,65 @@ def test_station_metadata_never_borrows_a_different_product(section, key, value,
 
 def test_missing_conflicting_or_out_of_window_rows_hold():
     response = ina_response(NOW - timedelta(hours=1))
-    stamp = response["observaciones"][1]
+    stamp = response["observaciones"][-1]
     response["observaciones"].append({**stamp, "valor": 8.4})
     with pytest.raises(ina.INASourceHeld, match="ina_conflicting_observations"):
         parse(response)
     response["observaciones"] = [stamp]
     with pytest.raises(ina.INASourceHeld, match="ina_weekly_comparison_missing"):
         parse(response)
-    for date, reason in ((NOW - timedelta(hours=37), "ina_observation_outside_query"),
+    for date, reason in ((NOW - timedelta(hours=37), "ina_observation_stale_or_missing"),
                          (NOW + timedelta(minutes=1), "ina_observation_time_invalid")):
         with pytest.raises(ina.INASourceHeld, match=reason):
             parse(ina_response(date))
+
+
+def follow_up(series, *, height_m):
+    observation = series["observaciones"][-1]
+    at = datetime.fromisoformat(observation["timestart"]) + timedelta(days=1)
+    series["observaciones"].append({
+        **observation, "id": observation["id"] + 1, "timestart": at.isoformat(), "timeend": at.isoformat(),
+        "timeupdate": (at + timedelta(minutes=10)).isoformat(), "valor": height_m,
+    })
+
+
+def test_rise_after_a_below_threshold_reading_gets_a_new_episode():
+    response = ina_response(NOW - timedelta(hours=1))
+    first = story.build_bundle(parse(response))
+    posted = {"type": story.KIND, "status": "posted", "event_id": first.event_id,
+              "review_context": {"two_bot": {"bundle": first.to_dict()}}}
+    follow_up(response, height_m=8.2)
+    second = story.build_bundle(parse(response, now=NOW + timedelta(days=1)))
+    assert first.when != second.when and first.event_id == second.event_id
+    follow_up(response, height_m=5.8)
+    follow_up(response, height_m=8.4)
+    third = story.build_bundle(parse(response, now=NOW + timedelta(days=3)))
+    assert third.event_id != first.event_id
+    assert story.episode_history_hold(third, [posted]) is None
+
+
+def test_crossing_revision_does_not_reopen_a_previously_reported_flood():
+    response = ina_response(NOW - timedelta(hours=1))
+    first = story.build_bundle(parse(response))
+    posted = {"type": story.KIND, "status": "posted", "event_id": first.event_id,
+              "review_context": {"two_bot": {"bundle": first.to_dict()}}}
+    follow_up(response, height_m=8.2)
+    data = response["observaciones"]
+    # Provider corrected the gauge point before the previously reported peak.
+    # The corrected boundary gives a different key but lacks a later reset.
+    data[-3]["valor"] = 5.9
+    corrected = story.build_bundle(parse(response, now=NOW + timedelta(days=1)))
+    assert corrected.event_id != first.event_id
+    assert story.episode_history_hold(corrected, [posted]) == "ina_prior_episode_not_reset"
+
+
+@pytest.mark.parametrize("scenario", ["no_observed_reset", "gap_in_above_threshold_sequence"])
+def test_ambiguous_flood_episode_does_not_become_a_new_story(scenario):
+    response = ina_response(NOW - timedelta(hours=1), prior=6.3 if scenario == "no_observed_reset" else 5.31)
+    if scenario == "gap_in_above_threshold_sequence":
+        del response["observaciones"][-2]
+    with pytest.raises(ina.INASourceHeld, match="ina_episode_boundary_unresolved"):
+        story.build_bundle(parse(response))
 
 
 def test_warrants_are_rederived_and_rechecked(monkeypatch):

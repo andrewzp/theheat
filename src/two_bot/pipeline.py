@@ -503,7 +503,8 @@ def generate_draft(
             if not _critic_enabled():
                 _record_kill("ina_source", "ina_critic_required")
                 return None
-            if source_hold := ina_river_story.source_hold(bundle, now=_utc_now, live=True):
+            if source_hold := (ina_river_story.episode_history_hold(bundle, state.get("drafts", []))
+                               or ina_river_story.source_hold(bundle, now=_utc_now, live=True)):
                 _record_kill("ina_source", source_hold)
                 return None
         from src.data.c3s_monthly import KIND as C3S_KIND, current_bundle_hold

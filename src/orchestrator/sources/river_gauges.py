@@ -99,7 +99,8 @@ def run_ina_river(bot_state: BotState, current_run: dict | None) -> None:
         observed = len(reading.points)
         bundle = story.build_bundle(reading)
         score = score_observed_river_exceedance(float(reading.exceedance_m), float(reading.weekly_change_m))
-        if not state.is_duplicate(bot_state, bundle.event_id) and _should_draft(score, bundle.event_id):
+        note = story.episode_history_hold(bundle, bot_state.get("drafts", []))
+        if note is None and not state.is_duplicate(bot_state, bundle.event_id) and _should_draft(score, bundle.event_id):
             context = _review_context(
                 source="INA / Prefectura Naval Argentina", source_key=story.SOURCE,
                 headline=f"Observed Paraguay River rise at {bundle.where}", current_run=current_run,
@@ -116,7 +117,8 @@ def run_ina_river(bot_state: BotState, current_run: dict | None) -> None:
         note = str(exc)
     _record_source_run(current_run, bot_state, story.SOURCE, started, observed=observed,
                        promoted=promoted, drafted=0,
-                       status="degraded" if note and note != "ina_below_editorial_gate" else "success", note=note)
+                       status="degraded" if note and note not in {"ina_below_editorial_gate", "ina_prior_episode_not_reset"}
+                       else "success", note=note)
 
 
 def run_nwps_major_forecasts(bot_state: BotState, current_run: dict | None) -> None:

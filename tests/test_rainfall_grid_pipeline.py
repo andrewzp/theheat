@@ -193,16 +193,17 @@ def send(monkeypatch, world, at=NOW + timedelta(minutes=2)):
 
 
 @pytest.mark.parametrize("scenario", ["clean", "changed_before_send", "disabled"])
-def test_observed_river_competes_and_rechecks_before_fixture_x(monkeypatch, ordinary_grid_world, scenario):
+@pytest.mark.parametrize("concurrent", [False, True])
+def test_observed_river_competes_and_rechecks_before_fixture_x(monkeypatch, ordinary_grid_world, scenario, concurrent):
     from src.data import ina_river as ina
     from src.editorial import ina_river_story as story
     from src.orchestrator.sources.river_gauges import run_ina_river
-    from tests.test_ina_river import ina_response, parse
+    from tests.test_ina_river import follow_up, ina_response, parse
 
     transport, state, _, models, module = ordinary_grid_world
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
     monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
-    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "1" if concurrent else "0")
     monkeypatch.setenv(story.FLAG, "0" if scenario == "disabled" else "1")
     monkeypatch.setattr(module, "run_ina_river", run_ina_river)
     response = ina_response(NOW - timedelta(hours=3))
@@ -242,6 +243,13 @@ def test_observed_river_competes_and_rechecks_before_fixture_x(monkeypatch, ordi
     assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
     send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=4))
     assert transport.x_posts == [draft["text"]]
+    follow_up(response, height_m=8.2)
+    next_run = {"sources": []}
+    with freeze_time(NOW + timedelta(days=1)):
+        run_ina_river(state, next_run)
+    row = next(row for row in next_run["sources"] if row["source"] == story.SOURCE)
+    assert row["promoted"] == 0 and state.get("_triage_queue", []) == []
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"]
 
 
 @pytest.mark.parametrize("concurrent", [False, True])

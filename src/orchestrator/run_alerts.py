@@ -39,6 +39,7 @@ from src.orchestrator.sources.river_gauges import run_ina_river, run_nwps_major_
 from src.orchestrator.sources.sea_ice import run_sea_ice
 from src.orchestrator.sources.synthesis import run_synthesis
 from src.orchestrator.sources.usgs_quakes import run_usgs_quakes
+from src.editorial.ina_river_story import enabled as ina_river_enabled
 
 
 def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_supply=None,
@@ -175,7 +176,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                 SourceRunner("coral_dhw", lambda bs, run: run_coral_dhw(bs, run)),
                 SourceRunner("water_levels", lambda bs, run: run_water_levels(bs, run)),
                 SourceRunner("river_gauges", lambda bs, run: run_river_gauges(bs, run)),
-                SourceRunner("ina_river", lambda bs, run: run_ina_river(bs, run)),
+                *([SourceRunner("ina_river", lambda bs, run: run_ina_river(bs, run))]
+                  if ina_river_enabled() else []),
                 *([SourceRunner("nwps_major_forecasts", lambda bs, run: run_nwps_major_forecasts(bs, run))]
                   if os.environ.get(NWPS_FORECAST_FLAG) == "1" else []),
                 SourceRunner(
@@ -241,7 +243,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
         run_coral_dhw(bot_state, current_run)
         run_water_levels(bot_state, current_run)
         run_river_gauges(bot_state, current_run)
-        run_ina_river(bot_state, current_run)
+        if ina_river_enabled():
+            run_ina_river(bot_state, current_run)
         run_nwps_major_forecasts(bot_state, current_run)
         run_ice_mass(bot_state, current_run)
         run_gpm_imerg(bot_state, current_run, cities)

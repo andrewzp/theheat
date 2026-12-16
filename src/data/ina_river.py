@@ -26,6 +26,8 @@ RIVER = "Paraguay River"
 STATION_CLOCK = timezone(timedelta(hours=-3))
 MAX_AGE = timedelta(hours=36)
 COMPARISON_SPAN = timedelta(days=7)
+EPISODE_LOOKBACK = timedelta(days=14)
+MAX_SAMPLE_GAP = timedelta(hours=36)
 READ_TIMEOUT_SECONDS = 10
 MAX_RESPONSE_BYTES = 256 * 1024
 MAX_ROWS = 96
@@ -48,11 +50,18 @@ class INAPoint:
 
 
 @dataclass(frozen=True)
+class INAThresholdEpisode:
+    last_below: INAPoint
+    first_at_or_above: INAPoint
+
+
+@dataclass(frozen=True)
 class INASeries:
     evacuation_level_m: Decimal
     points: tuple[INAPoint, ...]
     retrieved_at: datetime
     response_sha256: str
+    episode: INAThresholdEpisode | None
 
     @property
     def current(self) -> INAPoint:
@@ -132,13 +141,27 @@ def _point(value: Any, *, now: datetime) -> INAPoint:
     return INAPoint(observation_id, observed, revised, _number(row.get("valor")))
 
 
+def _episode(points: tuple[INAPoint, ...], threshold: Decimal) -> INAThresholdEpisode | None:
+    """Identify one observed above-threshold spell, with no interpolation."""
+    following = points[-1]
+    if following.gauge_height_m < threshold:
+        return None
+    for point in reversed(points[:-1]):
+        if following.observed_at - point.observed_at > MAX_SAMPLE_GAP:
+            return None
+        if point.gauge_height_m < threshold:
+            return INAThresholdEpisode(point, following)
+        following = point
+    return None
+
+
 def parse_series(
     body: bytes, *, now: datetime, start: datetime, end: datetime,
     anchor: datetime | None = None,
 ) -> INASeries:
     """Require exact same-gauge endpoints seven days apart and preserve revisions."""
     now, start, end = _clock(now), _clock(start), _clock(end)
-    if not COMPARISON_SPAN <= end - start <= COMPARISON_SPAN + MAX_AGE or end > now:
+    if not COMPARISON_SPAN <= end - start <= EPISODE_LOOKBACK or end > now:
         raise INASourceHeld("ina_invalid_query_window")
     if not body or len(body) > MAX_RESPONSE_BYTES:
         raise INASourceHeld("ina_response_size_invalid")
@@ -181,8 +204,9 @@ def parse_series(
     comparison = latest - COMPARISON_SPAN
     if comparison not in by_time:
         raise INASourceHeld("ina_weekly_comparison_missing")
-    points = tuple(by_time[at] for at in sorted(by_time) if comparison <= at <= latest)
-    return INASeries(threshold, points, now, sha256(body).hexdigest())
+    series = tuple(by_time[at] for at in sorted(by_time) if at <= latest)
+    points = tuple(point for point in series if point.observed_at >= comparison)
+    return INASeries(threshold, points, now, sha256(body).hexdigest(), _episode(series, threshold))
 
 
 def fetch_series(now: Callable[[], datetime], *, anchor: datetime | None = None) -> INASeries:
@@ -191,9 +215,7 @@ def fetch_series(now: Callable[[], datetime], *, anchor: datetime | None = None)
     end = before if anchor is None else _clock(anchor)
     if not timedelta(0) <= before - end <= MAX_AGE:
         raise INASourceHeld("ina_observation_stale_or_missing")
-    start = end - COMPARISON_SPAN
-    if anchor is None:
-        start -= MAX_AGE
+    start = end - EPISODE_LOOKBACK
     deadline = time.monotonic() + READ_TIMEOUT_SECONDS
     body = bytearray()
     try:

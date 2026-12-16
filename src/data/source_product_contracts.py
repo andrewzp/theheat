@@ -804,7 +804,7 @@ LEGS += (
             "Prefectura Naval Argentina observations and same-gauge evacuation threshold via INA.",
             ("src/data/ina_river.py:fetch_series",), restrictions=("region_sample_not_census",),
             status="conditional", disposition="Default off; current source rereads and the existing checks remain required.",
-            time_limit="At most 36 hours old. Exact same-gauge observed points seven days apart.",
+            time_limit="At most 36 hours old. Same-gauge observed points seven days apart and an observed threshold reset within the 14-day lookback.",
             bound="One bounded public HTTPS request per source check; no retries or redirects."),
     _single("nwps_major_forecasts", "verified_stage_forecast", "noaa_nwps", "noaa_nwps.official_point_stage",
             "forecast_model", "Official issued point forecast", "At most two verified gauges from the 72-hour shortlist.",

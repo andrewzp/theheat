@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime, timedelta
 from decimal import Decimal
 import os
@@ -32,9 +32,12 @@ def _compact_point(point: ina.INAPoint) -> dict:
 
 
 def _evidence(series: ina.INASeries) -> dict:
+    episode = series.episode
     return {"prior": _compact_point(series.prior), "current": _compact_point(series.current),
             "evacuation_level_m": str(series.evacuation_level_m), "retrieved_at": series.retrieved_at.isoformat(),
-            "response_sha256": series.response_sha256}
+            "response_sha256": series.response_sha256,
+            "episode": ({"last_below": _compact_point(episode.last_below),
+                         "first_at_or_above": _compact_point(episode.first_at_or_above)} if episode else None)}
 
 
 def _read_number(value: Any) -> Decimal:
@@ -65,9 +68,28 @@ def _read_evidence(evidence: Any) -> ina.INASeries:
             or captured - latest.observed_at > ina.MAX_AGE
             or prior.observation_id == latest.observation_id):
         raise ina.INASourceHeld("ina_weekly_comparison_invalid")
-    reading = ina.INASeries(threshold, (prior, latest), captured, digest)
-    if threshold <= 0 or reading.exceedance_m < ina.MIN_EXCEEDANCE_M or reading.weekly_change_m <= 0:
+    if (threshold <= 0 or latest.gauge_height_m - threshold < ina.MIN_EXCEEDANCE_M
+            or latest.gauge_height_m <= prior.gauge_height_m):
         raise ina.INASourceHeld("ina_below_editorial_gate")
+    episode = evidence.get("episode")
+    if not isinstance(episode, dict):
+        raise ina.INASourceHeld("ina_episode_boundary_unresolved")
+    below = _read_point(episode.get("last_below"), now=captured)
+    first = _read_point(episode.get("first_at_or_above"), now=captured)
+    if (not timedelta(0) < first.observed_at - below.observed_at <= ina.MAX_SAMPLE_GAP
+            or not latest.observed_at - ina.EPISODE_LOOKBACK <= below.observed_at < first.observed_at <= latest.observed_at
+            or not below.gauge_height_m < threshold <= first.gauge_height_m
+            or below.observation_id == first.observation_id
+            or below.observed_at < prior.observed_at < first.observed_at
+            or (prior.gauge_height_m < threshold and prior.observed_at > below.observed_at)):
+        raise ina.INASourceHeld("ina_episode_boundary_changed")
+    for identified in (below, first):
+        for endpoint in (prior, latest):
+            same_identity = (identified.observed_at == endpoint.observed_at
+                             or identified.observation_id == endpoint.observation_id)
+            if same_identity and identified != endpoint:
+                raise ina.INASourceHeld("ina_conflicting_observations")
+    reading = ina.INASeries(threshold, (prior, latest), captured, digest, ina.INAThresholdEpisode(below, first))
     if _evidence(reading) != evidence:
         raise ina.INASourceHeld("ina_evidence_changed")
     return reading
@@ -86,10 +108,11 @@ def _body(series: ina.INASeries) -> str:
 
 def _bundle(series: ina.INASeries, evidence: dict) -> StoryBundle:
     observed = series.current.observed_at
-    day = observed.astimezone(ina.STATION_CLOCK).date().isoformat()
+    assert series.episode is not None  # _read_evidence qualified the boundary.
+    first = series.episode.first_at_or_above.observed_at
     return StoryBundle(
         signal_kind=KIND, where=f"{ina.STATION}, {ina.COUNTRY}", when=observed.isoformat(),
-        event_id=f"{EVENT_PREFIX}{day}",
+        event_id=f"{EVENT_PREFIX}{first:%Y%m%dT%H%M%S%fZ}",
         headline_metric={"label": "above_evacuation_threshold_m", "value": float(series.exceedance_m), "unit": "m"},
         current_facts=[
             {"label": "river", "value": ina.RIVER},
@@ -100,6 +123,7 @@ def _bundle(series: ina.INASeries, evidence: dict) -> StoryBundle:
             {"label": "one_week_rise_m", "value": float(series.weekly_change_m)},
             {"label": "observation_time", "value": observed.isoformat()},
             {"label": "prior_observation_time", "value": series.prior.observed_at.isoformat()},
+            {"label": "first_observed_at_or_above_threshold", "value": first.isoformat()},
             {"label": "source_name", "value": "Instituto Nacional del Agua / Prefectura Naval Argentina"},
             {"label": "public_source_url", "value": ina.PUBLIC_CITATION},
         ],
@@ -151,6 +175,30 @@ def bundle_failures(bundle: StoryBundle) -> list[str]:
     return []
 
 
+def episode_history_hold(
+    bundle: StoryBundle | dict, drafts: Iterable[dict],
+) -> str | None:
+    """A corrected historical crossing cannot turn last day's flood into a new one."""
+    if not is_family(bundle):
+        return None
+    incoming = bundle if isinstance(bundle, dict) else bundle.to_dict()
+    try:
+        series = validate_bundle(incoming)
+        assert series.episode is not None
+        reset = series.episode.last_below
+        for draft in drafts:
+            if (draft.get("type") != KIND or draft.get("status") not in {"pending", "posted"}
+                    or draft.get("event_id") == incoming.get("event_id")):
+                continue  # The normal draft and publication identity gates own exact repeats.
+            previous = validate_bundle(draft["review_context"]["two_bot"]["bundle"])
+            if (reset.observed_at <= previous.current.observed_at
+                    or reset.gauge_height_m >= previous.evacuation_level_m):
+                return "ina_prior_episode_not_reset"
+    except (KeyError, TypeError, ValueError, AttributeError, OverflowError, RecursionError):
+        return "ina_episode_history_unavailable"
+    return None
+
+
 def source_hold(
     bundle: StoryBundle | dict, *, now: Callable[[], datetime], live: bool = False,
     minimum_delay: timedelta = timedelta(),
@@ -167,8 +215,8 @@ def source_hold(
             return "ina_observation_stale_or_missing"
         if live:
             fresh = ina.fetch_series(now, anchor=at)
-            if (fresh.evacuation_level_m, fresh.prior, fresh.current) != (
-                    series.evacuation_level_m, series.prior, series.current):
+            if (fresh.evacuation_level_m, fresh.prior, fresh.current, fresh.episode) != (
+                    series.evacuation_level_m, series.prior, series.current, series.episode):
                 return "ina_observation_or_threshold_changed"
     except ina.INASourceHeld as exc:
         return str(exc)
@@ -177,7 +225,9 @@ def source_hold(
     return None
 
 
-def draft_hold(draft: dict, *, now: Callable[[], datetime], live: bool = False) -> str | None:
+def draft_hold(
+    draft: dict, *, now: Callable[[], datetime], live: bool = False, prior_drafts: Iterable[dict] = (),
+) -> str | None:
     context = draft.get("review_context")
     checks = context.get("two_bot") if isinstance(context, dict) else None
     bundle = checks.get("bundle") if isinstance(checks, dict) else None
@@ -187,6 +237,8 @@ def draft_hold(draft: dict, *, now: Callable[[], datetime], live: bool = False) 
     if (not isinstance(bundle, dict) or draft.get("type") != KIND or bundle.get("signal_kind") != KIND
             or draft.get("event_id") != bundle.get("event_id") or not isinstance(draft.get("text"), str)):
         return "ina_draft_identity_changed"
+    if reason := episode_history_hold(bundle, prior_drafts):
+        return reason
     if reason := source_hold(bundle, now=now, live=live):
         return reason
     if not draft["text"].strip().endswith((" " + ina.PUBLIC_CITATION, "\n" + ina.PUBLIC_CITATION)):
