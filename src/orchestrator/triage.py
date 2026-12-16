@@ -21,6 +21,7 @@ import csv
 import os
 import secrets
 from collections import Counter
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -56,6 +57,7 @@ PENDING_TTL_DAYS_DEFAULT = 7
 # flat 7d on the (wrong) assumption it matched the DHW window; the grading
 # corpus showed it doesn't.
 SLOW_PENDING_TYPES = frozenset({"coral_bleaching"})
+GRID_REJECTION_WINDOW = timedelta(hours=12)
 PENDING_TTL_DAYS_SLOW_DEFAULT = 21
 
 
@@ -583,7 +585,7 @@ def _record_triage_suppression(
     category = getattr(getattr(candidate, "bundle", None), "signal_kind", None) or ""
     threshold = int(getattr(score, "threshold", 0) or 0)
 
-    if reason in {"context_comparison_fallback", "standalone_rainfall_cell_fallback"}:
+    if reason in {"context_comparison_fallback", "standalone_rainfall_cell_fallback", "unchanged_rainfall_rejection"}:
         reasons_field = [f"global_cap={global_cap}", reason]
     elif reason == "global_cap":
         reasons_field = [f"global_cap={global_cap}"]
@@ -623,6 +625,52 @@ def _record_triage_suppression(
     _funnel.record_kill(bot_state, "triage_cap")
 
 
+def recent_grid_rejections(bot_state: Mapping[str, Any], *, now: datetime) -> dict[str, dict[str, datetime]]:
+    """Take a run-local view before new suppressions can evict earlier reviews."""
+    from src.data import rainfall_grid
+    from src.editorial.revisions import fingerprint, text_hash
+    from src.two_bot.negative_cache import parse_at
+
+    rows = bot_state.get("suppressions")
+    recent: dict[str, dict[str, datetime]] = {}
+    if not isinstance(rows, list):
+        return recent
+    for row in rows[-MAX_SUPPRESSIONS:]:
+        if not isinstance(row, dict) or row.get("stage") != "critic" or row.get("source") != "alerts":
+            continue
+        event_id = row.get("event_id")
+        if (not isinstance(event_id, str) or not event_id.startswith(rainfall_grid.EVENT_PREFIX)
+                or not isinstance(row.get("run_id"), str) or not row["run_id"]):
+            continue
+        recorded = parse_at(row.get("ts"))
+        if recorded is None or not timedelta() <= now - recorded < GRID_REJECTION_WINDOW:
+            continue
+        packet = row.get("rejected_candidate")
+        if (not isinstance(packet, dict) or type(packet.get("schema_version")) is not int
+                or packet["schema_version"] != 2 or packet.get("scope") != "selected_critic_rejection"
+                or packet.get("stage") != "critic" or packet.get("status") != "retained"
+                or packet.get("bundle_phase") != "before_critic" or type(packet.get("attempt")) is not int
+                or packet["attempt"] != 1):
+            continue
+        verdict, bundle, copy = packet.get("verdict"), packet.get("bundle"), packet.get("text")
+        if (not isinstance(verdict, dict) or verdict.get("check_path") != "critic_review"
+                or verdict.get("verdict") != "KILL" or verdict.get("passed") is not False
+                or verdict.get("kill_reason") != "weak_signal"
+                or not isinstance(bundle, dict) or bundle.get("event_id") != event_id
+                or bundle.get("signal_kind") != rainfall_grid.KIND
+                or not rainfall_grid.is_family(bundle) or not isinstance(copy, str) or not copy.strip()):
+            continue
+        try:
+            digest = fingerprint(bundle)
+            if digest != packet.get("bundle_sha256") or text_hash(copy) != packet.get("text_sha256"):
+                continue
+        except (ValueError, TypeError, OverflowError, RecursionError):
+            continue
+        by_digest = recent.setdefault(event_id, {})
+        by_digest[digest] = max(recorded, by_digest.get(digest, recorded))
+    return recent
+
+
 def select_survivors(
     bot_state: Any,
     queue: "list[TriageCandidateBundle]",
@@ -630,6 +678,7 @@ def select_survivors(
     global_cap: int = MAX_DRAFTS_PER_CYCLE,
     refill: bool = False,
     scheduled_automatic: bool = False,
+    grid_rejections: Mapping[str, Mapping[str, datetime]] | None = None,
 ) -> "list[TriageCandidateBundle]":
     """Rank, apply per-category cap, apply global cap. Returns survivors
     in writer-call order. Records spilled candidates as kill_stage=
@@ -637,7 +686,9 @@ def select_survivors(
 
     Eligible event formats precede bare airport comparisons. Scheduled
     automatic selection also puts standalone satellite cells behind other
-    events. Within each class the key remains (score.total DESC, created_at DESC).
+    events. At cap one, a fresh standalone cell gets its first chance ahead
+    of an unchanged cell recently rejected as a weak story. Other candidates
+    preserve their score and time order.
     Tiebreaker on created_at is intentionally DESC (more recent wins).
 
     cooldown_exempt=True is a city-cooldown bypass, NOT a triage-cap bypass.
@@ -663,7 +714,25 @@ def select_survivors(
     # A format preference, not a recalibration of scientific/newsworthiness
     # scores. Stable partition preserves score/time order and exact ties.
     format_priority = ordinary_format_priority if scheduled_automatic else is_context_comparison
-    ranked = sorted(score_ranked, key=format_priority)
+    rank_at = datetime.now(UTC)
+
+    def priority(candidate: TriageCandidateBundle) -> tuple[int, bool]:
+        format_rank = int(format_priority(candidate))
+        if (not scheduled_automatic or refill or global_cap != 1 or format_rank != 1
+                or not grid_rejections or candidate.event_id not in grid_rejections):
+            return format_rank, False
+        from src.editorial.revisions import fingerprint
+        from src.two_bot.bundle_capture import BundleCaptureError, capture_bundle
+
+        try:
+            digest = fingerprint(capture_bundle(candidate.bundle).payload())
+        except (BundleCaptureError, ValueError, TypeError, OverflowError, RecursionError):
+            return format_rank, False
+        recorded = grid_rejections[candidate.event_id].get(digest)
+        return format_rank, recorded is not None and timedelta() <= rank_at - recorded < GRID_REJECTION_WINDOW
+
+    priorities = {id(candidate): priority(candidate) for candidate in score_ranked}
+    ranked = sorted(score_ranked, key=lambda candidate: priorities[id(candidate)])
 
     if refill:
         return ranked
@@ -724,9 +793,11 @@ def select_survivors(
             # cap one: it passed every individual gate above and an event won.
             # Unexamined tail rows or larger-cap cases keep the generic reason.
             displaced = (global_cap == 1 and len(survivors) == 1 and candidate is score_ranked[0]
-                         and format_priority(candidate) > format_priority(survivors[0]))
+                         and priorities[id(candidate)] > priorities[id(survivors[0])])
             fallback_reason = ("context_comparison_fallback" if is_context_comparison(candidate)
                                else "standalone_rainfall_cell_fallback")
+            if displaced and format_priority(candidate) == format_priority(survivors[0]):
+                fallback_reason = "unchanged_rainfall_rejection"
             for offset, remaining in enumerate(ranked[i:]):
                 reason = fallback_reason if displaced and offset == 0 else "global_cap"
                 spilled.append((remaining, reason))

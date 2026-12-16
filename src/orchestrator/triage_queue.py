@@ -11,8 +11,8 @@ import threading
 import time
 import weakref
 from collections import Counter
-from collections.abc import Callable
-from datetime import timedelta
+from collections.abc import Callable, Mapping
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
 
 from src.orchestrator.candidate_budget import CandidateBudget, writer_started
@@ -913,6 +913,7 @@ def _drain_and_write_triage_queue(
     generation_client=None,
     candidate_budget: CandidateBudget | None = None,
     maintain_pending: bool = True,
+    grid_rejections: Mapping[str, Mapping[str, datetime]] | None = None,
 ) -> int:
     """Drain the triage queue and call _try_two_bot_draft() for each survivor.
 
@@ -1398,7 +1399,8 @@ def _drain_and_write_triage_queue(
             # W08 (THEHEAT_PORTFOLIO_SELECTION, default off): importance-vector portfolio within the same cap.
             selected = (_portfolio.select(bot_state, live_queue, cap=cap) if _portfolio.enabled()
                         else _triage.select_survivors(bot_state, live_queue, global_cap=cap,
-                                                      scheduled_automatic=scheduled_automatic))
+                                                      scheduled_automatic=scheduled_automatic,
+                                                      grid_rejections=grid_rejections))
         except _portfolio.PortfolioRankingFailed as exc:
             return _hold_operation(bot_state, current_run, funnel_sink, live_queue, budget,
                                    note="portfolio_ranking_failed", error=exc.code)

@@ -1,3 +1,7 @@
+## 0.9.109.207 — 2026-12-16
+
+- Give a different eligible satellite rainfall story the scheduled writer slot when the previous leading story is an unchanged recent weak-signal rejection. Keep the existing story checks and call limits.
+
 ## 0.9.109.206 — 2026-12-16
 
 - Add an opt-in observed river story for Puerto Pilcomayo, Argentina. Compare gauge readings one week apart and verify the station's evacuation threshold before writing and sending.

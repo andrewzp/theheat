@@ -24,7 +24,7 @@ COPY = ("Brazil: 190.5 mm of water-equivalent precipitation in 24 hours on 15 No
         "in one grid cell, NASA satellites estimate.")
 
 
-def nasa_frame(*, amount=190.5, count=48):
+def nasa_frame(*, amount=190.5, count=48, secondary=None):
     buffer = io.BytesIO()
     shape = (1, gpm.LON_CELLS, gpm.LAT_CELLS)
     with h5py.File(buffer, "w") as handle:
@@ -35,6 +35,8 @@ def nasa_frame(*, amount=190.5, count=48):
                                        chunks=(1, 100, 100), compression="gzip")
         point = (0, gpm._lon_index(PEAK_LON), gpm._lat_index(PEAK_LAT))
         values[point], counts[point] = amount, count
+        if secondary is not None:
+            values[0, gpm._lon_index(-54.05), gpm._lat_index(-12.05)] = secondary
         longitude = handle.create_dataset("lon", data=(-179.95 + np.arange(gpm.LON_CELLS) * .1).astype("f4"))
         latitude = handle.create_dataset("lat", data=(-89.95 + np.arange(gpm.LAT_CELLS) * .1).astype("f4"))
         longitude.attrs["units"], latitude.attrs["units"] = "degrees_east", "degrees_north"
@@ -116,6 +118,68 @@ def collect(world):
     _transport, state, run, _models, module = world
     with freeze_time(NOW, tick=True):
         return module.run_alerts(state, run)
+
+
+@pytest.mark.parametrize("scenario", ["alternate", "changed", "lone", "expired", "unbound", "other_reason", "manual"])
+def test_scheduled_grid_selection_uses_exact_critic_history_as_a_preference(monkeypatch, ordinary_grid_world, scenario):
+    from src.state import MAX_SUPPRESSIONS
+    from src.voice import safety
+
+    transport, state, run, models, module = ordinary_grid_world
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "0")
+    transport.payload = nasa_frame(secondary=None if scenario == "lone" else 186.5)
+    writer_reply = models.writer_json
+
+    def reply(request):
+        reference = next(line.split(": ", 1)[1] for line in request["messages"][0]["content"].splitlines()
+                         if line.startswith("observed_rainfall_compact_reference: "))
+        models.copy = json.loads(reference)["body"]
+        return writer_reply(request)
+
+    monkeypatch.setattr(models, "writer_json", reply)
+    models.critic.update(verdict="KILL", kill_reason="weak_signal")
+    assert collect(ordinary_grid_world) is state
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"]
+    prior_rows = [row for row in state["suppressions"] if row["stage"] == "critic"]
+    assert len(prior_rows) == 1, [(row["stage"], row["reasons"]) for row in state["suppressions"]]
+    [prior] = prior_rows
+    assert prior["run_id"] == run["id"]
+    archived = deepcopy(prior)
+    assert archived["rejected_candidate"]["verdict"]["kill_reason"] == "weak_signal"
+    if scenario == "unbound":
+        prior["rejected_candidate"]["text_sha256"] = "0" * 64
+    if scenario == "other_reason":
+        prior["rejected_candidate"]["verdict"]["kill_reason"] = "unnecessary_prose"
+    if scenario == "changed":
+        transport.payload = nasa_frame(amount=195, secondary=191.5)
+    if scenario == "manual":
+        monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    if scenario == "expired":
+        prior["ts"] = (NOW - timedelta(hours=12)).isoformat()
+
+    def flush_old_suppressions(bot_state, _run):
+        # Source diagnostics can fill the ledger before ranking begins.
+        fillers = [{"stage": "score_gate", "event_id": f"invented-hold-{index}"} for index in range(MAX_SUPPRESSIONS)]
+        bot_state["suppressions"] = fillers
+
+    monkeypatch.setattr(module, "run_newsworthiness", flush_old_suppressions)
+    models.critic.update(verdict="PASS", kill_reason=None)
+    models.requests.clear()
+    transport.nasa_calls.clear()
+    # A scheduled collector starts with a fresh process-local safety cache.
+    safety._SAFETY_CACHE.clear()
+    at = NOW + timedelta(minutes=1)
+    with freeze_time(at, tick=True):
+        second = {"id": "invented-second-collection", "mode": "alerts", "started_at": at.isoformat(), "sources": []}
+        assert module.run_alerts(state, second) is state
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"]
+    [draft] = state["drafts"]
+    assert (draft["event_id"] != archived["event_id"]) == (scenario == "alternate")
+    displaced = [row for row in state["suppressions"] if "unchanged_rainfall_rejection" in row.get("reasons", [])]
+    assert bool(displaced) == (scenario == "alternate")
+    assert transport.x_posts == []
 
 
 @pytest.mark.parametrize("outcome", ["qualified", "stale", "critic_kill"])
