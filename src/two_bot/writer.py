@@ -299,6 +299,12 @@ def build_writer_user_prompt(
                    "sample_date_utc (day plus month), and preserve preliminary status when present. "
                    "Describe the observed reading in one sentence. Do not imply present conditions, a weather "
                    "forecast, flooding, storm cause or a record. The exact NOAA link is appended before checks.")
+    if bundle.signal_kind == "ina_observed_river":
+        from src.editorial.ina_river_story import expected_body
+
+        prompt += ("\n\nUse this exact compact sentence or decline. It describes a dated gauge observation and "
+                   "a same-gauge evacuation threshold. The exact source URL is appended before checks.\n"
+                   + expected_body(bundle))
     if bundle.signal_kind == "observed_metar_gust":
         prompt += ("\n\nLead with the reported gust at the complete named airport and its country. "
                    "Use the word airport explicitly; the catalogue abbreviation Arpt may be expanded "

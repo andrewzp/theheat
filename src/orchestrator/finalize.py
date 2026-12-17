@@ -50,6 +50,7 @@ _PRUNE_SOURCE_KEY_BY_TYPE = {
     "extreme_wave": "ocean",
     "storm_surge": "water_levels",
     "river_flood": "river_gauges",
+    "ina_observed_river": "ina_river",
     "marine_heatwave": "ocean_sst",
     "ice_mass_record": "ice_mass",
     "cyclone_rapid_intensification": "nhc",

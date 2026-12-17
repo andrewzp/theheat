@@ -192,6 +192,66 @@ def send(monkeypatch, world, at=NOW + timedelta(minutes=2)):
         posting.process_due_drafts(state, {"sources": []})
 
 
+@pytest.mark.parametrize("scenario", ["clean", "changed_before_send", "disabled"])
+@pytest.mark.parametrize("concurrent", [False, True])
+def test_observed_river_competes_and_rechecks_before_fixture_x(monkeypatch, ordinary_grid_world, scenario, concurrent):
+    from src.data import ina_river as ina
+    from src.editorial import ina_river_story as story
+    from src.orchestrator.sources.river_gauges import run_ina_river
+    from tests.test_ina_river import follow_up, ina_response, parse
+
+    transport, state, _, models, module = ordinary_grid_world
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "1" if concurrent else "0")
+    monkeypatch.setenv(story.FLAG, "0" if scenario == "disabled" else "1")
+    monkeypatch.setattr(module, "run_ina_river", run_ina_river)
+    response = ina_response(NOW - timedelta(hours=3))
+    body = story.expected_body(story.build_bundle(parse(response, now=NOW)))
+    models.copies[story.KIND] = body
+    requests = []
+    nasa_send = transport.send
+
+    def send_sources(adapter, request, **options):
+        if request.url.startswith(ina.URL + "?"):
+            assert request.method == "GET"
+            requests.append(request.url)
+            return h._reply(request, 200, json.dumps(response).encode())
+        return nasa_send(adapter, request, **options)
+
+    monkeypatch.setattr(transport, "send", send_sources)
+    assert collect(ordinary_grid_world) is state
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"], state.get("suppressions")
+    [draft] = state["drafts"]
+    if scenario == "disabled":
+        assert draft["type"] == "satellite_precipitation_report" and not requests
+        return
+    assert draft["text"] == body + "\n" + ina.PUBLIC_CITATION
+    assert draft["approval_binding"]["mode"] == "auto"
+    assert draft["review_binding"]["kind"] == "model"
+    assert len(requests) == 3  # Collection plus exact prewriter and admission rechecks.
+    assert len(transport.nasa_calls) == 1  # The grid cell never enters the paid path.
+    assert transport.x_posts == []
+    if scenario == "changed_before_send":
+        response["estacion"]["nivel_evacuacion"] = 6.1
+        send(monkeypatch, ordinary_grid_world)
+        assert transport.x_posts == []
+        assert draft["status"] == "pending"
+        return
+    send(monkeypatch, ordinary_grid_world)
+    assert draft["status"] == "posted"
+    assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
+    send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=4))
+    assert transport.x_posts == [draft["text"]]
+    follow_up(response, height_m=8.2)
+    next_run = {"sources": []}
+    with freeze_time(NOW + timedelta(days=1)):
+        run_ina_river(state, next_run)
+    row = next(row for row in next_run["sources"] if row["source"] == story.SOURCE)
+    assert row["promoted"] == 0 and state.get("_triage_queue", []) == []
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"]
+
+
 @pytest.mark.parametrize("concurrent", [False, True])
 @pytest.mark.parametrize("triage", [False, True])
 def test_actual_grid_through_real_writer_checks_save_and_fixture_x(monkeypatch, ordinary_grid_world, concurrent, triage):

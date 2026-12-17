@@ -43,6 +43,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.two_bot.intern.nwps_forecast import current_nwps_forecast
     from src.data.c3s_monthly import current_draft_hold
     from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
+    from src.editorial.ina_river_story import draft_hold as ina_draft_hold
     from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
@@ -56,6 +57,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
             or current_draft_hold(draft, live=live, now=_utc_now())
             or nino12_draft_hold(draft, live=live, clock=_utc_now)
+            or ina_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or coastal_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or coastal_observed.legacy_station_day_hold(draft, bot_state)
             or awc_observed.current_draft_hold(draft, live=live, now=_utc_now)
@@ -163,6 +165,7 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
     source_names: dict[object, str] = {"official_warning": "Official warning", "nhc_advisory": "NHC advisory",
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
+                                       "ina_observed_river": "Observed river level",
                                        "observed_metar_contrast": "Observed airport report",
                                        "observed_metar_gust": "Observed airport gust",
                                        "nino12_monthly_sst_record": "NOAA monthly ocean record"}

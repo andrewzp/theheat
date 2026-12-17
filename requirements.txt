@@ -25,5 +25,6 @@ pytest-mock>=3.12
 freezegun>=1.5
 responses>=0.25
 ruff>=0.7
-mypy>=1.13
+# Keep the release type-check gate reproducible across runs.
+mypy==2.4.1
 types-requests

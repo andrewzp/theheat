@@ -486,6 +486,11 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
     from src.data import coastal_observed
     from src.data import awc_observed
     from src.data import rainfall_observed
+    from src.editorial import ina_river_story
+    if candidate.legacy_type == ina_river_story.KIND or ina_river_story.is_family(bundle):
+        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
+            return "ina_candidate_identity_changed"
+        return ina_river_story.source_hold(bundle, now=_utc_now, minimum_delay=ina_river_story.AUTO_DELAY)
     if candidate.legacy_type == rainfall_observed.KIND or rainfall_observed.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "rainfall_source_identity_changed"
@@ -1024,6 +1029,7 @@ def _drain_and_write_triage_queue(
     # out of both sides of optional enrichment; do not relax their later checks
     # or remove already supplied fields to repair an invalid packet.
     from src.data import rainfall_observed
+    from src.editorial import ina_river_story
 
     # Classify identity without serializing optional context: malformed peer
     # context must still reach the existing hold instead of crashing the drain.
@@ -1042,7 +1048,8 @@ def _drain_and_write_triage_queue(
                  "event_id": candidate.bundle.event_id,
                  "raw_signal_dump": candidate.bundle.raw_signal_dump}
         outer = {"signal_kind": candidate.legacy_type, "event_id": candidate.event_id}
-        if not (rainfall_observed.is_family(inner) or rainfall_observed.is_family(outer)):
+        if not (rainfall_observed.is_family(inner) or rainfall_observed.is_family(outer)
+                or ina_river_story.is_family(inner) or ina_river_story.is_family(outer)):
             continue
         withheld_rows.add(id(candidate))
         withheld_ids.update(identities)
@@ -1217,6 +1224,7 @@ def _drain_and_write_triage_queue(
                 stage = ("air_quality_source" if source_hold.startswith("air_quality_") else
                          "autoship_source" if source_hold.startswith("autoship_") else
                          "awc_source" if source_hold.startswith("awc_") else
+                         "ina_source" if source_hold.startswith("ina_") else
                          "ghcn_source" if source_hold.startswith("ghcn_") else
                          "coastal_source" if source_hold.startswith("coastal_") else "nws_source")
             reason = spacing or source_hold or "type_has_no_automatic_arming_route"

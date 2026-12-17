@@ -422,10 +422,11 @@ def project(authority, c, allowed, *, version, state, policy, now, resolve_princ
             **{k: value[k] for k in reference_fields(value)},
             "expected_state_version": version, "expected_policy_sha256": fingerprint(policy)}
         read_input(c, refs)
+        stage_times: dict[str, dict[str, str | None]] = {}
         row = dict(refs, status="not_checked", stages=dict.fromkeys(checks.STAGES, "pending"),
             required_checks_completed=False, publication_approved=False, accounting_complete=False, cost_usd=None,
             source=_source_summary(value), text=None, captured_at=value["captured_at"],
-            last_observed_at=None, last_completed_at=None, stage_times={},
+            last_observed_at=None, last_completed_at=None, stage_times=stage_times,
             check_set_id=None, expected_completion_sha256=None, saved_draft_id=None)
         resolved = None
         try:
@@ -447,9 +448,9 @@ def project(authority, c, allowed, *, version, state, policy, now, resolve_princ
                                 observed = c.execute("SELECT recorded_at FROM theheat_check_executions.observations WHERE grant_id=%s", (attempt["grant_id"],)).fetchone()[0]
                             terminal = pg._terminal(c, attempt)
                             completed = terminal["recorded_at"] if terminal else None
-                        row["stage_times"][stage] = dict(observed_at=observed, completed_at=completed)
-                    row["last_observed_at"] = max((t["observed_at"] for t in row["stage_times"].values() if t["observed_at"]), default=None)
-                    row["last_completed_at"] = max((t["completed_at"] for t in row["stage_times"].values() if t["completed_at"]), default=None)
+                        stage_times[stage] = dict(observed_at=observed, completed_at=completed)
+                    row["last_observed_at"] = max((t["observed_at"] for t in stage_times.values() if t["observed_at"]), default=None)
+                    row["last_completed_at"] = max((t["completed_at"] for t in stage_times.values() if t["completed_at"]), default=None)
                     row["status"] = "checks_pending" if all(v in ("pending", "passed") for v in stages.values()) else "checks_blocked"
                 _current(value, version, state, policy, now)
                 if has_ghcn_reference(value["bundle"]):
