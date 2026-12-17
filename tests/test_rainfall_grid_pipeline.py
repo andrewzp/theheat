@@ -123,8 +123,54 @@ def collect(world):
         return module.run_alerts(state, run)
 
 
-@pytest.mark.parametrize("scenario", ["alternate", "changed", "lone", "expired", "unbound", "other_reason", "manual"])
-def test_scheduled_grid_selection_uses_exact_critic_history_as_a_preference(monkeypatch, ordinary_grid_world, scenario):
+def verified_sentinel(monkeypatch):
+    for key, value in {
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "GITHUB_REF": "refs/heads/main",
+        "GITHUB_REPOSITORY": "andrewzp/theheat",
+        "GITHUB_WORKFLOW_REF": "andrewzp/theheat/.github/workflows/bot.yml@refs/heads/main",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_ACTOR": "github-actions[bot]",
+        "GITHUB_TRIGGERING_ACTOR": "github-actions[bot]",
+        "GITHUB_RUN_ID": "200",
+        "GITHUB_SHA": "a" * 40,
+        "THEHEAT_AUTOMATIC_CATCHUP_RUN_ID": "100",
+        "THEHEAT_AUTOMATIC_SELECTION_ONLY": "1",
+        "THEHEAT_VERIFIED_AUTOMATIC_CATCHUP": "true",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP", "false"),
+    ("THEHEAT_AUTOMATIC_SELECTION_ONLY", "0"),
+    ("GITHUB_ACTOR", "invented-operator"),
+    ("GITHUB_TRIGGERING_ACTOR", "invented-operator"),
+    ("GITHUB_RUN_ATTEMPT", "2"),
+    ("GITHUB_REF", "refs/heads/not-main"),
+    ("GITHUB_WORKFLOW_REF", "andrewzp/theheat/.github/workflows/other.yml@refs/heads/main"),
+])
+def test_sentinel_story_ranking_requires_verified_runner_context(monkeypatch, key, value):
+    from src.orchestrator.triage_queue import _verified_sentinel_story_ranking
+
+    verified_sentinel(monkeypatch)
+    run = {"mode": "alerts"}
+    assert _verified_sentinel_story_ranking(run)
+    assert not _verified_sentinel_story_ranking({"mode": "both"})
+    monkeypatch.setenv(key, value)
+    assert not _verified_sentinel_story_ranking(run)
+
+
+@pytest.mark.parametrize(("scenario", "runner"), [
+    *((case, "schedule") for case in ("alternate", "changed", "lone", "expired", "unbound", "other_reason", "manual")),
+    ("alternate", "sentinel"),
+])
+def test_scheduled_grid_selection_uses_exact_critic_history_as_a_preference(
+    monkeypatch, ordinary_grid_world, scenario, runner,
+):
+    if runner == "sentinel":
+        verified_sentinel(monkeypatch)
+
     from src.state import MAX_SUPPRESSIONS
     from src.voice import safety
 
@@ -185,8 +231,13 @@ def test_scheduled_grid_selection_uses_exact_critic_history_as_a_preference(monk
     assert transport.x_posts == []
 
 
-@pytest.mark.parametrize("outcome", ["qualified", "stale", "critic_kill"])
-def test_ordinary_single_slot_prefers_a_current_event_with_context(monkeypatch, ordinary_grid_world, outcome):
+@pytest.mark.parametrize(("outcome", "runner"), [
+    ("qualified", "schedule"), ("stale", "schedule"), ("critic_kill", "schedule"),
+    ("qualified", "sentinel"),
+])
+def test_ordinary_single_slot_prefers_a_current_event_with_context(monkeypatch, ordinary_grid_world, outcome, runner):
+    if runner == "sentinel":
+        verified_sentinel(monkeypatch)
     from src.data import coastal_observed, water_levels
     from src.orchestrator.sources import co_ops
     from tests.test_coastal_observed_automatic import COPY as COASTAL_COPY, Transport as CoastalTransport
