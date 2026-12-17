@@ -9,6 +9,7 @@ from typing import Any
 
 import requests
 
+from src.data.admin0_geography import country_at
 from src.data.error_class import classify_error_class
 from src.data.fire_identity import source_event_id
 from src.data.fire_source_contract import (
@@ -18,6 +19,7 @@ from src.data.fire_source_contract import (
 from src.data._http import fetch_with_retry
 from src.data._witness import is_witness_eligible_failure, tag_source_leg, with_witness
 from src.data.open_meteo import load_cities
+from src.data.places import country_key
 from src.data import source_incidents
 from src.data.source_status import SourceFetchError, SourceSkipped
 from src.editorial._regions import _haversine_km
@@ -369,127 +371,6 @@ def _fetch_fires_hms(frp_min: float, *, attempts: list[dict[str, Any]] | None = 
     return []  # unreachable: the previous-day leg returns or raises
 
 
-# Ordered list of bounding boxes used to reverse-geocode a FIRMS fire
-# coordinate into a (region, country) label.
-#
-# Ordering is deliberate: the **first** box to contain the point wins.
-# So most-specific (smaller) regions must appear before larger
-# containers. A "Siberia" box sits above a general "Russia" fallback;
-# "California" sits above any generic US box.
-#
-# Each entry is (lat_min, lat_max, lon_min, lon_max, region, country).
-# The ``region`` string is passed to the Gemini generator as the
-# human-readable location ("Large wildfire detected in {region},
-# {country}..."), so it should read naturally in that slot. Keep it
-# specific enough that Gemini doesn't have to guess — "Asia, Unknown"
-# is what we're replacing.
-_GEO_BOXES: list[tuple[float, float, float, float, str, str]] = [
-    # === North America — specific regions ===
-    (32.5, 42.0, -124.5, -114.0, "California", "US"),
-    (42.0, 49.0, -125.0, -116.5, "the Pacific Northwest", "US"),
-    (31.3, 37.0, -114.8, -103.0, "the US Southwest", "US"),
-    (37.0, 41.0, -111.0, -102.0, "the Rocky Mountains", "US"),
-    (25.0, 37.0, -106.5, -93.5, "Texas", "US"),
-    (29.5, 31.0, -93.5, -81.0, "the US Gulf Coast", "US"),
-    (24.5, 31.0, -82.5, -80.0, "Florida", "US"),
-    (32.0, 37.0, -91.0, -75.0, "the Southeastern US", "US"),
-    (37.0, 45.0, -91.0, -67.0, "the Northeastern US", "US"),
-    (37.0, 49.0, -104.5, -91.0, "the US Midwest", "US"),
-    (54.0, 72.0, -170.0, -130.0, "Alaska", "US"),
-    # Canada — broad provinces. Alberta/BC first (fire-prone west).
-    (48.5, 60.0, -140.0, -113.0, "British Columbia", "Canada"),
-    (48.5, 60.0, -113.0, -90.0, "the Canadian Prairies", "Canada"),
-    (42.0, 56.0, -90.0, -74.0, "Ontario", "Canada"),
-    (45.0, 62.0, -80.0, -57.0, "Quebec", "Canada"),
-    (60.0, 75.0, -140.0, -55.0, "the Canadian Arctic", "Canada"),
-    (14.0, 33.0, -118.0, -86.0, "Mexico", "Mexico"),
-    (7.0, 18.5, -92.0, -77.0, "Central America", "Guatemala"),
-    (17.0, 23.5, -85.0, -65.0, "the Caribbean", "Caribbean"),
-
-    # === South America ===
-    (-10.0, 5.0, -74.0, -50.0, "the Amazon Basin", "Brazil"),
-    (-22.0, -16.0, -60.0, -54.0, "the Pantanal", "Brazil"),
-    (-24.0, -10.0, -52.0, -42.0, "the Cerrado", "Brazil"),
-    (-35.0, 5.0, -74.0, -34.0, "Brazil", "Brazil"),
-    (-55.0, -40.0, -75.0, -60.0, "Patagonia", "Argentina"),
-    (-55.0, -22.0, -74.0, -53.0, "Argentina", "Argentina"),
-    (-55.0, -17.0, -76.0, -66.0, "Chile", "Chile"),
-    (-23.0, -9.0, -70.0, -57.0, "Bolivia", "Bolivia"),
-    (-18.5, 0.0, -82.0, -69.0, "Peru", "Peru"),
-    (-4.0, 13.0, -79.0, -66.0, "Colombia", "Colombia"),
-    (0.0, 13.0, -73.0, -59.0, "Venezuela", "Venezuela"),
-
-    # === Europe ===
-    (54.0, 71.5, 4.0, 32.0, "Scandinavia", "Sweden"),
-    (49.5, 60.5, -11.0, 2.0, "the UK", "UK"),
-    (36.0, 44.0, -10.0, 3.0, "the Iberian Peninsula", "Spain"),
-    (42.0, 51.5, -5.0, 8.5, "France", "France"),
-    (36.5, 47.0, 6.5, 18.5, "Italy", "Italy"),
-    (34.5, 42.0, 19.0, 30.0, "Greece", "Greece"),
-    (47.0, 55.0, 5.0, 17.0, "Central Europe", "Germany"),
-    (44.0, 55.0, 17.0, 32.0, "Eastern Europe", "Ukraine"),
-    (35.5, 42.5, 26.0, 45.0, "Turkey", "Turkey"),
-
-    # === Africa ===
-    (21.0, 37.5, -18.0, 12.0, "North Africa", "Algeria"),
-    (22.0, 37.0, 12.0, 36.0, "Libya", "Libya"),
-    (10.0, 18.0, -18.0, 15.0, "the Western Sahel", "Mali"),
-    (6.0, 16.0, 15.0, 40.0, "the Chad Basin", "Chad"),
-    (4.0, 12.0, -18.0, 5.0, "West Africa", "Ghana"),
-    (-8.0, 6.0, 10.0, 30.0, "the Congo Basin", "DR Congo"),
-    (-5.0, 13.0, 30.0, 52.0, "East Africa", "Kenya"),
-    (-35.0, -16.0, 11.0, 35.0, "Southern Africa", "Zambia"),
-    (-26.0, -12.0, 43.0, 51.0, "Madagascar", "Madagascar"),
-
-    # === Middle East ===
-    (12.0, 32.0, 32.0, 60.0, "the Arabian Peninsula", "Saudi Arabia"),
-    (30.0, 40.0, 35.0, 50.0, "the Levant", "Iraq"),
-    (25.0, 40.0, 44.0, 65.0, "Iran", "Iran"),
-
-    # === Central Asia ===
-    (35.0, 56.0, 45.0, 87.0, "the Kazakhstan steppe", "Kazakhstan"),
-
-    # === Russia (large — split into Siberian regions) ===
-    (50.0, 75.0, 100.0, 180.0, "eastern Siberia", "Russia"),
-    (50.0, 75.0, 60.0, 100.0, "western Siberia", "Russia"),
-    (45.0, 65.0, 20.0, 60.0, "European Russia", "Russia"),
-
-    # === East Asia ===
-    (42.0, 54.0, 88.0, 120.0, "Mongolia", "Mongolia"),
-    (22.0, 45.0, 85.0, 130.0, "China", "China"),
-    (33.0, 43.0, 124.0, 131.0, "Korea", "South Korea"),
-    (30.0, 46.0, 129.0, 146.0, "Japan", "Japan"),
-
-    # === South Asia ===
-    (5.0, 36.0, 68.0, 97.0, "India", "India"),
-    (27.0, 36.0, 61.0, 75.0, "Pakistan", "Pakistan"),
-
-    # === Southeast Asia ===
-    (-11.0, 8.0, 95.0, 141.0, "Indonesia", "Indonesia"),
-    (5.0, 21.0, 97.0, 106.0, "Thailand", "Thailand"),
-    (7.0, 23.5, 104.0, 120.0, "Vietnam", "Vietnam"),
-    (5.0, 20.0, 115.0, 127.0, "the Philippines", "Philippines"),
-    (-11.0, -3.0, 141.0, 156.0, "Papua New Guinea", "Papua New Guinea"),
-
-    # === Oceania ===
-    (-29.0, -10.0, 138.0, 154.0, "Queensland", "Australia"),
-    (-38.0, -28.0, 140.0, 154.0, "New South Wales", "Australia"),
-    (-39.0, -34.0, 140.0, 150.0, "Victoria", "Australia"),
-    (-45.0, -39.0, 143.5, 149.0, "Tasmania", "Australia"),
-    (-26.0, -10.0, 129.0, 138.0, "the Northern Territory", "Australia"),
-    (-35.0, -12.0, 112.0, 129.0, "Western Australia", "Australia"),
-    (-48.0, -34.0, 165.0, 180.0, "New Zealand", "New Zealand"),
-]
-
-
-def _lookup_box(lat: float, lon: float) -> tuple[str, str] | None:
-    """First bounding box containing (lat, lon) wins; None if no match."""
-    for lat_min, lat_max, lon_min, lon_max, region, country in _GEO_BOXES:
-        if lat_min <= lat <= lat_max and lon_min <= lon <= lon_max:
-            return region, country
-    return None
-
-
 # Lazy module-level cache of data/cities.csv rows, keyed only by the process
 # lifetime (the fetch loop calls reverse_geocode_simple once per hotspot, so
 # re-reading the CSV per call would be wasteful). None = not yet loaded.
@@ -500,9 +381,8 @@ def _nearest_city(lat: float, lon: float) -> tuple[str, str] | None:
     """Nearest ``data/cities.csv`` place within ``GEOCODE_NEAR_CITY_MAX_KM``,
     or None if the CSV is unreadable or every city is farther than that.
 
-    Loads and caches the CSV at module level on first use. Any failure to
-    read the CSV degrades to None (the caller falls back to the old
-    coordinate-string label) — geocoding must never break the fire fetch.
+    Load the curated CSV once per process. A city is proximity evidence
+    and supplies no country assignment for the hotspot.
     """
     global _CITIES_CACHE
     if _CITIES_CACHE is None:
@@ -532,37 +412,28 @@ def _nearest_city(lat: float, lon: float) -> tuple[str, str] | None:
 
 
 def reverse_geocode_simple(lat: float, lon: float) -> tuple[str, str]:
-    """Map coordinates to a (region, country) label.
+    """Return a supported locality and the mapped country of the detection.
 
-    Bounding-box lookup first — curated editorial region names (e.g. "the
-    Amazon Basin") always win when they match. On a box miss, fall back to
-    the nearest ``data/cities.csv`` place within ``GEOCODE_NEAR_CITY_MAX_KM``:
-    ``region="near <city>"``, ``country=<city's country>``. Only beyond that
-    distance from every curated city does the old coordinate-string region +
-    "Unknown" country fallback remain — happens mostly for open ocean or
-    Arctic / Antarctic waters, where no fire should fire anyway.
+    A nearby city can locate the satellite point even when the coastline or
+    border makes its country uncertain. The city's country is then part of
+    the proximity label, not the detection's country.
     """
-    match = _lookup_box(lat, lon)
-    if match is not None:
-        return match
     try:
-        near = _nearest_city(lat, lon)
-    except Exception:
-        # Geocoding must never break the fire fetch — any unexpected failure
-        # in the nearest-city lookup degrades to the old fallback.
-        near = None
-    if near is not None:
-        return near
+        mapped = country_at(lat, lon)
+    except (OSError, ValueError, KeyError, TypeError):
+        mapped = None
+    try:
+        nearby = _nearest_city(lat, lon)
+    except (ValueError, OverflowError):
+        nearby = None
+    if mapped:
+        country_code, country_name = mapped
+        label = "US" if country_code == "US" else country_name
+        if nearby and country_key(nearby[1]) == country_code:
+            return nearby[0], label
+        return country_name, label
+    if nearby:
+        city, city_country = nearby
+        return (f"{city}, {city_country}" if city_country != "Unknown" else city), "Unknown"
     region = f"{abs(lat):.1f}{'N' if lat >= 0 else 'S'}, {abs(lon):.1f}{'E' if lon >= 0 else 'W'}"
     return region, "Unknown"
-
-
-def _lat_lon_to_region(lat: float, lon: float) -> str:
-    """Region name from coordinates. Kept as a thin wrapper for call
-    sites and tests that pre-date the unified lookup."""
-    return reverse_geocode_simple(lat, lon)[0]
-
-
-def _lat_lon_to_country(lat: float, lon: float) -> str:
-    """Country name from coordinates. Thin wrapper — see ``_lat_lon_to_region``."""
-    return reverse_geocode_simple(lat, lon)[1]

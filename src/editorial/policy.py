@@ -147,7 +147,7 @@ POLICY_FILES = (
     "src/data/ocean_sst_anomaly.py", "src/data/crw_contract.py", "src/data/crw_regions.py", "src/media/crw_capture.py",
     "src/data/coral_dhw.py", "src/data/coral_evidence.py", "src/data/coral_source_contract.py", "src/data/coral_regional_contract.py",
     "src/data/air_quality.py", "src/data/air_quality_availability.py", "src/data/air_quality_contract.py", "src/data/air_quality_evidence.py",
-    "src/data/firms.py", "src/data/fire_source_contract.py", "src/data/fire_identity.py", "src/data/fire_evidence.py",
+    "src/data/firms.py", "src/data/admin0_geography.py", "src/data/fire_source_contract.py", "src/data/fire_identity.py", "src/data/fire_evidence.py",
     "src/data/fire_footprint.py", "src/orchestrator/sources/nifc.py",
     "src/editorial/draft_admission.py", "src/orchestrator/dedup.py",
     "src/commands/postgres_candidate_admission.py",
