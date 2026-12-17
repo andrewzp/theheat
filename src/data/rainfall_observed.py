@@ -191,7 +191,7 @@ def _bundle(evidence):
 
 
 def build_bundle(evidence, *, now=None):
-    if isinstance(evidence, dict) and evidence.get("schema") == rainfall_grid.SCHEMA:
+    if isinstance(evidence, dict) and evidence.get("schema") in rainfall_grid.SCHEMAS:
         return rainfall_grid.build_bundle(evidence, now=now)
     _declared(evidence, now=_clock(now))
     return _bundle(evidence)
@@ -291,6 +291,8 @@ def nominate(readings, bot_state, *, now=None, diagnostics_out=None, grid_eviden
             continue
         try:
             bundle = rainfall_grid.build_bundle(evidence, now=clock)
+            if evidence["schema"] == rainfall_grid.CONTEXT_SCHEMA and _context_copy_over_budget(bundle, evidence):
+                bundle = rainfall_grid.build_bundle(rainfall_grid.point_evidence(evidence), now=clock)
         except (rainfall_grid.GridHeld, TypeError, ValueError, OverflowError):
             grid_counts["qualification_held_rows"] += 1
             continue
@@ -318,6 +320,7 @@ def nominate(readings, bot_state, *, now=None, diagnostics_out=None, grid_eviden
             cells[key] = value
     rows = list(cells.values()) if grid_evidence else list(qualified.values())
     rows.sort(key=lambda value: (-_time(value["when"]).timestamp(),
+                                value["raw_signal_dump"].get("report_schema") != rainfall_grid.CONTEXT_SCHEMA,
                                 -value["headline_metric"]["value"], value["event_id"]))
     result = [build_bundle(row["raw_signal_dump"]["evidence"], now=clock)
               for row in rows[:MAX_NOMINATIONS]]
@@ -371,6 +374,10 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
         clock = _clock(now)
         evidence = validate_bundle(value, now=clock)
         if rainfall_grid.is_family(value):
+            if evidence["schema"] == rainfall_grid.CONTEXT_SCHEMA:
+                bundle = rainfall_grid.build_bundle(evidence, now=clock)
+                if _context_copy_over_budget(bundle, evidence):
+                    return "rainfall_context_copy_over_budget"
             end = datetime.combine(date.fromisoformat(evidence["source_date"]) + timedelta(days=1),
                                    datetime.min.time(), UTC)
             if clock + minimum_delay - end > MAX_AGE:
@@ -385,6 +392,11 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
                 )
                 matches = [row for row in discovered.get("rows", [])
                            if row.get("column") == evidence["column"] and row.get("row") == evidence["row"]]
+                if evidence["schema"] == rainfall_grid.SCHEMA:
+                    # A retained single-cell approval can only prove its original fields.
+                    # The file hash must still match and newer context grants no extra claims.
+                    matches = [rainfall_grid.point_evidence(row) if row.get("schema") == rainfall_grid.CONTEXT_SCHEMA
+                               else row for row in matches]
                 if matches != [evidence]:
                     return "rainfall_current_source_changed"
             after = _clock(now)
@@ -471,12 +483,31 @@ def _single_grid_cell_scope(prose):
     return bool(matches)
 
 
+def context_copy_body(bundle: StoryBundle, evidence: dict) -> str:
+    facts = {row["label"]: row["value"] for row in bundle.current_facts}
+    amount = f"{facts['precipitation_mm']:.1f}".removesuffix(".0")
+    count = len(evidence["neighbors"])
+    return (f"{amount} mm of water-equivalent precipitation in one grid cell in {facts['map_region']} "
+            f"and at least {rainfall_grid.NEIGHBOR_MIN_MM} mm in {count} adjacent cells "
+            f"in 24h on {facts['source_date_utc']} UTC, NASA satellites estimate.")
+
+
+def _context_copy_over_budget(bundle: StoryBundle, evidence: dict) -> bool:
+    from src.editorial.automatic_text import automatic_text_hold
+
+    return automatic_text_hold(context_copy_body(bundle, evidence) + "\n" + SOURCE_URL) is not None
+
+
 def claim_failures(text, bundle, *, now=None):
     if not is_family(bundle):
         return []
     try:
         evidence = validate_bundle(bundle, now=now)
         grid = rainfall_grid.is_family(bundle)
+        if grid and evidence["schema"] == rainfall_grid.CONTEXT_SCHEMA:
+            canonical = rainfall_grid.build_bundle(evidence, now=now)
+            complete = context_copy_body(canonical, evidence) + "\n" + SOURCE_URL
+            return [] if text == complete else ["rainfall_context_claim_changed"]
         if grid:
             day = date.fromisoformat(evidence["source_date"])
             _code, name = rainfall_grid.region(evidence["column"], evidence["row"])
@@ -590,7 +621,7 @@ def _cell_identity(reading):
     if not isinstance(reading, dict) or reading.get("source_product") != "late":
         return None
     try:
-        if reading.get("schema") == rainfall_grid.SCHEMA:
+        if reading.get("schema") in rainfall_grid.SCHEMAS:
             column, row, raw_day = reading["column"], reading["row"], reading["source_date"]
             if type(column) is not int or type(row) is not int or not (0 <= column < 3600 and 0 <= row < 1800):
                 return None
@@ -613,7 +644,7 @@ def _cell_identity(reading):
 
 
 def _cell_copy_signature(reading):
-    value = reading.get("mm_per_day") if reading.get("schema") == rainfall_grid.SCHEMA else reading.get("mm_total")
+    value = reading.get("mm_per_day") if reading.get("schema") in rainfall_grid.SCHEMAS else reading.get("mm_total")
     if type(value) not in (int, float):
         return "invalid"
     try:
@@ -634,6 +665,6 @@ def _bundle_cell_identity(value):
             return _cell_identity({"source_product": raw.get("product_code"), "source_leg": raw.get("source_leg"),
                                    "lat": raw.get("lat"), "lon": raw.get("lon"), "date": raw.get("date")})
         evidence = raw["evidence"]
-        return _cell_identity(evidence if evidence.get("schema") == rainfall_grid.SCHEMA else evidence["reading"])
+        return _cell_identity(evidence if evidence.get("schema") in rainfall_grid.SCHEMAS else evidence["reading"])
     except (KeyError, TypeError, ValueError, AttributeError):
         return None

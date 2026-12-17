@@ -214,12 +214,16 @@ def _rainfall_copy_reference(bundle: StoryBundle, budget: dict) -> dict | None:
     if budget["citation"] != rainfall_observed.SOURCE_URL:
         return None
     try:
-        facts = {fact["label"]: fact["value"] for fact in bundle.current_facts}
-        amount = f"{facts['precipitation_mm']:.1f}".removesuffix(".0")
-        scope = (f"over one grid cell in {facts['map_region']}" if rainfall_grid.is_family(bundle)
-                 else f"over one grid cell near {facts['location']}, {facts['country']}")
-        body = (f"{amount} mm of water-equivalent precipitation {scope} in 24 hours on "
-                f"{facts['source_date_utc']} UTC, NASA satellites estimate.")
+        evidence = bundle.raw_signal_dump.get("evidence") or {}
+        if evidence.get("schema") == rainfall_grid.CONTEXT_SCHEMA:
+            body = rainfall_observed.context_copy_body(bundle, evidence)
+        else:
+            facts = {fact["label"]: fact["value"] for fact in bundle.current_facts}
+            amount = f"{facts['precipitation_mm']:.1f}".removesuffix(".0")
+            scope = (f"over one grid cell in {facts['map_region']}" if rainfall_grid.is_family(bundle)
+                     else f"over one grid cell near {facts['location']}, {facts['country']}")
+            body = (f"{amount} mm of water-equivalent precipitation {scope} in 24 hours on "
+                    f"{facts['source_date_utc']} UTC, NASA satellites estimate.")
         complete = body + "\n" + rainfall_observed.SOURCE_URL
         # The completed-day boundary is for checking the retained claim only.
         # The collector and sender still own live freshness and re-reads.
@@ -394,10 +398,17 @@ def build_writer_user_prompt(
                        "The same required checks apply to your exact reply; the reference is never a fallback.")
         if bundle.signal_kind == "satellite_precipitation_report" and (reference := _rainfall_copy_reference(bundle, budget)):
             prompt += "\nobserved_rainfall_compact_reference: " + json.dumps(reference, ensure_ascii=False)
-            prompt += ("\nUse or improve this body within body_max_scalars, or use the normal JSON decline. "
-                       "Preserve the amount, estimated water-equivalent precipitation, geographic scope, "
-                       "UTC date and period, and NASA attribution. The exact reply still goes through "
-                       "the required checks.")
+            evidence = bundle.raw_signal_dump.get("evidence") or {}
+            from src.data.rainfall_grid import CONTEXT_SCHEMA
+            if evidence.get("schema") == CONTEXT_SCHEMA:
+                prompt += ("\nUse this exact contextual body or use the normal JSON decline. "
+                           "The quoted amount is one cell. The adjacent-cell count and lower bound "
+                           "apply to the same day and satellite grid. The required checks still apply.")
+            else:
+                prompt += ("\nUse or improve this body within body_max_scalars, or use the normal JSON decline. "
+                           "Preserve the amount, estimated water-equivalent precipitation, geographic scope, "
+                           "UTC date and period, and NASA attribution. The exact reply still goes through "
+                           "the required checks.")
     if revision_constraint:
         prompt = f"{prompt}\n\n[Revision context: {revision_constraint}]"
     return prompt

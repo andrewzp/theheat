@@ -1,3 +1,9 @@
+## 0.9.109.214 — 2026-12-17
+
+- Give extreme NASA rainfall estimates more context when the same daily file
+  confirms heavy precipitation in directly neighboring cells. Preserve the
+  single-cell route and the existing model and source-check budget.
+
 ## 0.9.109.213 — 2026-12-17
 
 - Add a default-off route for extreme storm rainfall in NWS Tampa Bay gauge reports.

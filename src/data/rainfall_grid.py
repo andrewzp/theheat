@@ -27,6 +27,10 @@ from src.two_bot.types import StoryBundle
 
 KIND = "satellite_precipitation_report"
 SCHEMA = "nasa-imerg-late-daily-grid-cell-v1"
+CONTEXT_SCHEMA = "nasa-imerg-late-daily-grid-neighbors-v2"
+SCHEMAS = (SCHEMA, CONTEXT_SCHEMA)
+NEIGHBOR_MIN_MM = 150
+NEIGHBOR_OFFSETS = ((-1, 0), (0, -1), (0, 1), (1, 0))
 EVENT_PREFIX = "rain_report_imerg_cell_"
 SOURCE_URL = "https://gpm.nasa.gov/data/imerg"
 TABLE_SHA256 = "b863cd2dabb132da6dbda68d75c3649d68b8f95cf5768da9ea719a9c9f84ea16"
@@ -138,13 +142,15 @@ def is_family(value) -> bool:
     raw = payload.get("raw_signal_dump")
     evidence = raw.get("evidence") if isinstance(raw, Mapping) else None
     return (str(payload.get("event_id", "")).startswith(EVENT_PREFIX)
-            or isinstance(raw, Mapping) and raw.get("report_schema") == SCHEMA
-            or isinstance(evidence, Mapping) and evidence.get("schema") == SCHEMA)
+            or isinstance(raw, Mapping) and raw.get("report_schema") in SCHEMAS
+            or isinstance(evidence, Mapping) and evidence.get("schema") in SCHEMAS)
 
 
 def validate_evidence(evidence, *, now=None):
-    require(type(evidence) is dict and evidence.keys() == FIELDS, "rainfall_grid_evidence_invalid")
-    require(evidence["schema"] == SCHEMA and evidence["source_url"] == SOURCE_URL
+    require(type(evidence) is dict and evidence.get("schema") in SCHEMAS, "rainfall_grid_evidence_invalid")
+    contextual = evidence["schema"] == CONTEXT_SCHEMA
+    require(evidence.keys() == (FIELDS | {"neighbors"} if contextual else FIELDS), "rainfall_grid_evidence_invalid")
+    require(evidence["source_url"] == SOURCE_URL
             and evidence["source_product"] == "late" and evidence["product_version"] == "V07C",
             "rainfall_grid_source_identity_changed")
     require(evidence["geography_sha256"] == TABLE_SHA256, "rainfall_grid_geography_identity_changed")
@@ -175,7 +181,23 @@ def validate_evidence(evidence, *, now=None):
         if isinstance(exc, GridHeld):
             raise
         raise GridHeld("rainfall_grid_day_invalid") from exc
-    region(evidence["column"], evidence["row"])
+    column, row = evidence["column"], evidence["row"]
+    region(column, row)
+    if contextual:
+        neighbors = evidence["neighbors"]
+        require(type(neighbors) is list and 2 <= len(neighbors) <= 4, "rainfall_grid_neighbors_invalid")
+        prior = (-1, -1)
+        for entry in neighbors:
+            require(type(entry) is dict and entry.keys() == {"column", "row", "mm", "valid_half_hours"},
+                    "rainfall_grid_neighbors_invalid")
+            x, y, mm = entry["column"], entry["row"], entry["mm"]
+            require(type(x) is int and type(y) is int and (x, y) > prior
+                    and (x - column, y - row) in NEIGHBOR_OFFSETS
+                    and (x // 10, y // 10) == (column // 10, row // 10)
+                    and type(mm) in (int, float) and NEIGHBOR_MIN_MM <= mm <= value
+                    and type(entry["valid_half_hours"]) is int and entry["valid_half_hours"] == 48,
+                    "rainfall_grid_neighbors_invalid")
+            prior = (x, y)
     return deepcopy(evidence)
 
 
@@ -202,11 +224,16 @@ def _bundle(evidence):
              "precipitation_phase": "Not established by this estimate",
              "geographic_scope": "One 0.1-degree grid cell; cartographic regional context, not an area total",
              "public_source_url": SOURCE_URL}
+    if evidence["schema"] == CONTEXT_SCHEMA:
+        window["limit"] = "Lead estimate covers one cell. Nearby estimates are separate and do not establish a regional total."
+        facts["nearby_qualified_cells"] = len(evidence["neighbors"])
+        facts["nearby_minimum_mm"] = NEIGHBOR_MIN_MM
+        facts["nearby_scope"] = "Directly neighboring cells in the same map tile and daily satellite frame"
     return StoryBundle(KIND, f"{name}: satellite grid cell ({latitude:.2f}, {longitude:.2f})", end, event,
         {"label": "daily_satellite_precipitation_mm", "value": value, "unit": "mm"},
         [{"label": key, "value": value} for key, value in facts.items()],
         historical_context={"scope": "One completed day; no historical or country-wide comparator"},
-        raw_signal_dump={"report_schema": SCHEMA, "evidence": deepcopy(evidence), "rainfall_window": window},
+        raw_signal_dump={"report_schema": evidence["schema"], "evidence": deepcopy(evidence), "rainfall_window": window},
         country=code)
 
 
@@ -226,6 +253,11 @@ def validate_bundle(value, *, now=None):
         raise GridHeld("rainfall_bundle_changed") from exc
     require(unchanged, "rainfall_bundle_changed")
     return validated
+
+
+def point_evidence(evidence: Mapping) -> dict:
+    """Recover the exact lead-cell fields for an existing single-cell report."""
+    return {**{key: evidence[key] for key in FIELDS}, "schema": SCHEMA}
 
 
 def cell_identity(value) -> tuple[str, int, int]:

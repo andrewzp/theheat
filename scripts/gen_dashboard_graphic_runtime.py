@@ -126,13 +126,15 @@ SOURCES = (
     'src/two_bot/types.py',
 )
 DELIVERED_PROFILES = "src/dashboard_preview/delivered-renderer-profiles.json"
+IMERG_TILES = "src/data/registry/geography/imerg_country_tiles_v1.json"
+COMPRESSED_RESOURCES = frozenset({DELIVERED_PROFILES, IMERG_TILES})
 RESOURCES = (
     (DELIVERED_PROFILES, "dashboard/lib/delivered-renderer-profiles.json"),
     ("src/data/registry/cities.csv", "data/cities.csv"),
     ("src/data/registry/place_registry.json", "data/place_registry.json"),
     ("src/data/registry/country_codes.json", "data/country_codes.json"),
     ("src/data/registry/country_names.json", "data/country_names.json"),
-    ("src/data/registry/geography/imerg_country_tiles_v1.json", "data/geography/imerg_country_tiles_v1.json"),
+    (IMERG_TILES, "data/geography/imerg_country_tiles_v1.json"),
 )
 DEPLOYMENT_FILES = ("api/graphic_preview.py", "api/graphic_reader_status.py", "pyproject.toml", "uv.lock")
 
@@ -185,6 +187,9 @@ def generate(root=ROOT):
                 for path, digest in current.items():
                     if path not in SOURCES or files.get(path) != digest:
                         raise ValueError("Stale delivered renderer pin: " + path)
+            # Keep the exact pinned asset bytes and executable members intact.
+            # These bounded JSON resources also fit in the sealed archive compressed.
+            if name in COMPRESSED_RESOURCES:
                 archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
             else:
                 archive.writestr(entry, data)
