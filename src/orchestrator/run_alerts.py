@@ -59,6 +59,11 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
     # (Two-guard pattern: this clears on entry; sqlite_store skips on persist.)
     # Cast to plain dict: _triage_queue is a transient key not declared in BotState.
     cast(dict, bot_state).pop("_triage_queue", None)
+    grid_rejections = None
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+        from src.orchestrator.triage import recent_grid_rejections
+
+        grid_rejections = recent_grid_rejections(bot_state, now=_utc_now())
 
     # Phase A funnel telemetry (default OFF). Attach the sink BEFORE any source
     # runner so score-gate kills during the run are counted live. finalize_funnel
@@ -286,7 +291,7 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
         try:
             drafted = _drain_and_write_triage_queue(
                 bot_state, current_run, defer_callbacks=pending_callbacks, funnel_sink=funnel_sink,
-                candidate_budget=alerts_budget,
+                candidate_budget=alerts_budget, grid_rejections=grid_rejections,
             )
         finally:
             # Persisted with the run, so an interrupted request survives a reload.
