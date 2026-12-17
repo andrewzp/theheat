@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "3a8f95c2694c43e3c7b8ddf8e859e41ab2bbe52197d0fb6f745d496a8f1e56b6",
+    "archive_sha256": "fe0c9fe6e93cc539502e073aa8c181547357577f45494d671ef55ecfe0efffb8",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -68,16 +68,16 @@
       "src/editorial/marine_evidence.py": "d6c9bb8c7ca12133eefa9ddf6283977c7a86da65ef50869d686c352263c1099d",
       "src/editorial/observed_scope.py": "3436585ba2c626f5d001f4718f48ba65c14f25ef6c5ce92ca59ceb966b0fb2dd",
       "src/editorial/operator_claim_references.py": "f7d1d14d75b55cc9f273d3a98459f158f57c533521d153b1e86ee5bc7d95d1fd",
-      "src/editorial/policy.py": "647986bed86754ea806c31dc0c90f56501169abf9ebbcd56f56d68287cad8882",
+      "src/editorial/policy.py": "a69585fff2d5d65e688ec3ef15508027edcddfd0c63100bab17282747f7a3489",
       "src/editorial/publication.py": "571110f2e46ad6e3c1d841e932502dfe218b2c4e4b1d116cfada1981bf02ff22",
       "src/editorial/revisions.py": "fb43d1c8b8e36f2dd58964baaea5cdb87e0019739ea85f63224b2eb58613f4a1",
-      "src/editorial/scoring/__init__.py": "f969fa55020ff1a436f9bce87701b43f574a98f340f1d5345fd74a5410db0de4",
+      "src/editorial/scoring/__init__.py": "f11fafa772e2ca064e96df2539b36b91c0799e71de36990f33c738cc326ec764",
       "src/editorial/scoring/_shared.py": "ecfbe383674644f82223150fc3beb9761b0ec3942f31b93d245514721fee16f0",
       "src/editorial/scoring/air_quality.py": "973727e2037d76129d68283a0889e23fafc8034b993315fd35af3c6c894dd30b",
       "src/editorial/scoring/atmospheric.py": "e2b9835c8bc13bfeed3dd04d82b74d2808a13bf5e366d9c6b7eb1a6e7ba9269e",
       "src/editorial/scoring/disasters.py": "f1e08fe19a303037498c49e9535d1ae7b47ce188e9274a4b7a12343a17e3666c",
       "src/editorial/scoring/drought.py": "523458308d09a0bb9edc51baa54b2100d5e9ca3739e40d6825d1f888e06cefca",
-      "src/editorial/scoring/fire.py": "b0ace1b831475ab0d5f915fb137cc7b52f9cc4bb3d55e384583fb30f2bba68d5",
+      "src/editorial/scoring/fire.py": "c935d36989355df7823ed5a619808c8a1c01d4326f952c2253ad46b22fcd2d60",
       "src/editorial/scoring/hot10.py": "de2926e0eac2422c39a4023c407cd744b0ae6a617fd799b63dc9da0d8c277988",
       "src/editorial/scoring/marine.py": "20ce5a0c8904307f3b2a53181fe60764f7788ebcd31a4eeb97e0f5e0f2055c2d",
       "src/editorial/scoring/precipitation.py": "fc1fc74cf493c6fc6b8cd3e58b07df5304ea0fcd2257b4e4b92a7c99676209a5",
@@ -129,7 +129,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "a35848c6614f13003260d4ccc0e4e3c6727bf06c69355078f7f31097115b34f9",
+    "policy_source_sha256": "ea927b8e720d1864b16fd828edc22d69867cfe0deea0b72faa9580c4feb1e368",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -140,5 +140,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "ed865b860968793970533577509a3dd22fd9cf814b24d9d2805b58d68754cf99"
+  "runtime_sha256": "4ae539069b3efe1ff8f9ced6aeb7b6661f01664ab1cd4d2072280bb1e580bce4"
 }

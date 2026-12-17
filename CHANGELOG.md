@@ -1,3 +1,11 @@
+## 0.9.109.212 — 2026-12-17
+
+- Use the pinned country map for satellite thermal detections. Nearby cities
+  remain useful context when a border makes the detection's country uncertain.
+- Keep coordinates and satellite power measurements unchanged.
+- Rank wildfire reports by the measured or reported signal without assuming
+  the month makes an incident rare.
+
 ## 0.9.109.211 — 2026-12-17
 
 - Read New Brunswick daily heat records from Environment Canada's public Weather Summaries page with one bounded request per check. Hold mismatched editions and keep the source title, credit and link in the checked post and graphic description.

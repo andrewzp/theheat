@@ -87,7 +87,7 @@ CONTRACTS = (
     _source("firms", "firms", "run_firms", "Configured fire-cluster selection and available source legs.", "mixed",
             "FIRMS satellite detections; an alternate leg retains its own provenance.",
             "A detection or alternate footprint is not burned area, a death toll or proof of fire cause.",
-            support=("src/data/fire_source_contract.py", "src/data/firms.py")),
+            support=("src/data/fire_source_contract.py", "src/data/firms.py", "src/data/admin0_geography.py")),
     _source("drought", "drought", "run_drought", "US Drought Monitor areas selected by the collector.", "official_report",
             "US Drought Monitor analysis.", "A regional drought analysis is not a local rainfall observation.",
             collection="Fridays on the collector's calendar; existing tier and deduplication guards apply.",

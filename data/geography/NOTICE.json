@@ -8,5 +8,14 @@
   "feature_count": 177,
   "license_url": "https://www.naturalearthdata.com/about/terms-of-use/",
   "boundary_policy_url": "https://www.naturalearthdata.com/about/disputed-boundaries-policy/",
-  "notice": "Made with Natural Earth. Public-domain cartographic data; no warranty of accuracy/completeness. Default map boundaries are not administrative certification. Weather values do not come from this file."
+  "notice": "Made with Natural Earth. Public-domain cartographic data; no warranty of accuracy/completeness. Default map boundaries are not administrative certification. Weather values do not come from this file.",
+  "tiny_countries_screen": {
+    "product": "Natural Earth 50m Admin 0 tiny countries",
+    "version": "5.1.1",
+    "path": "geojson/ne_50m_admin_0_tiny_countries.geojson",
+    "bytes": 276247,
+    "sha256": "e44d2a67feed7fd0c74b4b2c0342ade1983c038e43e32acc461c82bfa6538009",
+    "feature_count": 76,
+    "scope": "Proximity exclusions for countries omitted by the 110m polygons. Points do not grant country membership."
+  }
 }

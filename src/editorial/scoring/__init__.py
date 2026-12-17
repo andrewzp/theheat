@@ -20,7 +20,6 @@ from . import wetbulb as _wetbulb
 
 _DATE_MODULES = (
     _temperature,
-    _fire,
     _marine,
 )
 
@@ -88,12 +87,10 @@ def score_regional_anomaly(*args: Any, **kwargs: Any) -> EditorialScore:
 
 
 def score_fire_event(*args: Any, **kwargs: Any) -> EditorialScore:
-    _sync_date()
     return _fire.score_fire_event(*args, **kwargs)
 
 
 def score_fire_footprint(*args: Any, **kwargs: Any) -> EditorialScore:
-    _sync_date()
     return _fire.score_fire_footprint(*args, **kwargs)
 
 

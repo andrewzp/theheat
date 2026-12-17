@@ -76,8 +76,9 @@ def run_firms(bot_state: BotState, current_run: dict | None) -> None:
             if not episode.allowed:
                 continue
             source_promoted += 1
-            # Record synthesis component as soon as editorial gate passes:
-            syn_state = lat_lon_to_state(fire.lat, fire.lon)
+            # State boxes overlap borders. Only a mapped US detection can
+            # contribute to a US state synthesis story.
+            syn_state = lat_lon_to_state(fire.lat, fire.lon) if fire.country == "US" else None
             if syn_state:
                 state.record_synthesis_component(
                     bot_state,

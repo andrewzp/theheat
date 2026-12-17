@@ -14,8 +14,6 @@ from src.data.firms import (
     FireEvent,
     fetch_fires,
     reverse_geocode_simple,
-    _lat_lon_to_region,
-    _lat_lon_to_country,
 )
 
 FIRMS_CSV_HEADER = ",".join(firms_row()) + "\n"
@@ -179,182 +177,36 @@ class TestFetchFires:
         assert fires[0].event_id.startswith("fire_34.05_-118.25_")
 
 
-class TestReverseGeocodeSimple:
-    """The replacement for the old continent-only labels — produces
-    specific region names so Gemini doesn't have to guess (or make up)
-    a fire's location. Regression target: no more 'somewhere in Asia,
-    Unknown.'"""
-
-    def test_los_angeles_is_california(self):
-        region, country = reverse_geocode_simple(34.05, -118.25)
-        assert region == "California"
-        assert country == "US"
-
-    def test_seattle_is_pacific_northwest(self):
-        region, country = reverse_geocode_simple(47.6, -122.3)
-        assert region == "the Pacific Northwest"
-        assert country == "US"
-
-    def test_phoenix_is_us_southwest(self):
-        region, country = reverse_geocode_simple(33.45, -112.07)
-        assert region == "the US Southwest"
-        assert country == "US"
-
-    def test_sydney_is_new_south_wales(self):
-        region, country = reverse_geocode_simple(-33.87, 151.21)
-        assert region == "New South Wales"
-        assert country == "Australia"
-
-    def test_paris_is_france(self):
-        region, country = reverse_geocode_simple(48.86, 2.35)
-        assert region == "France"
-        assert country == "France"
-
-    def test_deep_ocean_falls_back_to_coords(self):
-        region, country = reverse_geocode_simple(-60.0, -30.0)
-        assert "S" in region  # fallback coordinate format
-        assert country == "Unknown"
-
-    # Previously "somewhere in Asia" — the whole point of the fix.
-    def test_siberia_specific_label(self):
-        region, country = reverse_geocode_simple(62.0, 129.0)
-        assert region == "eastern Siberia"
-        assert country == "Russia"
-
-    def test_kazakhstan_steppe_specific(self):
-        region, country = reverse_geocode_simple(48.0, 68.0)
-        assert region == "the Kazakhstan steppe"
-        assert country == "Kazakhstan"
-
-    def test_amazon_basin_specific(self):
-        region, country = reverse_geocode_simple(-3.1, -60.0)
-        assert region == "the Amazon Basin"
-        assert country == "Brazil"
-
-    def test_congo_basin_specific(self):
-        region, country = reverse_geocode_simple(-2.0, 22.0)
-        assert region == "the Congo Basin"
-        assert country == "DR Congo"
-
-    def test_central_india(self):
-        region, country = reverse_geocode_simple(22.0, 78.0)
-        assert region == "India"
-        assert country == "India"
-
-    def test_iberia_is_iberian_peninsula(self):
-        region, country = reverse_geocode_simple(40.0, -4.0)
-        assert region == "the Iberian Peninsula"
-        assert country == "Spain"
-
-    def test_patagonia_specific(self):
-        region, country = reverse_geocode_simple(-50.0, -70.0)
-        assert region == "Patagonia"
-        assert country == "Argentina"
+@pytest.mark.parametrize(("lat", "lon", "region", "country"), [
+    (-26.0, 28.0, "near Johannesburg", "South Africa"),
+    (-19.8, 29.2, "near Bulawayo", "Zimbabwe"),
+    (6.5, 20.5, "Central African Rep.", "Central African Rep."),
+    (40.0, -4.0, "near Madrid", "Spain"),
+    (39.65, -7.9, "near Lisbon, Portugal", "Unknown"),
+    (-43.4, 172.4, "near Christchurch", "New Zealand"),
+    (62.0, 129.0, "near Yakutsk", "Russia"),
+    (64.9, -147.8, "near Fairbanks", "US"),
+    (34.05, -118.25, "near Los Angeles", "US"),
+    (48.86, 2.35, "near Paris", "France"),
+    (49.0, -100.0, "49.0N, 100.0W", "Unknown"),
+    (43.9424, 12.4578, "43.9N, 12.5E", "Unknown"),
+    (41.9029, 12.4534, "near Rome, Italy", "Unknown"),
+    (-60.0, -30.0, "60.0S, 30.0W", "Unknown"),
+])
+def test_fire_location_uses_map_country_or_explicit_proximity(lat, lon, region, country):
+    assert reverse_geocode_simple(lat, lon) == (region, country)
 
 
-class TestReverseGeocodeNearestCityFallback:
-    """Two-step fallback upgrade (row 14, PR-A): a hotspot that misses every
-    curated ``_GEO_BOXES`` entry no longer degrades straight to an unplaceable
-    coordinate string. If a ``data/cities.csv`` place sits within
-    ``GEOCODE_NEAR_CITY_MAX_KM``, label it ``"near <city>"`` with that city's
-    country. Boxes still win when they match — curated editorial names like
-    "the Amazon Basin" beat "near Manaus"."""
-
-    def test_near_city_outside_every_box(self):
-        """(25.76, 67.28) sits ~104 km from Karachi, Pakistan and outside
-        every _GEO_BOXES entry (Pakistan's box starts at lat 27.0; this point
-        is at 25.76) — verified against all 638 cities.csv rows: Karachi is
-        the true nearest at 103.69 km, well inside ``GEOCODE_NEAR_CITY_MAX_KM``
-        (200 km)."""
-        region, country = reverse_geocode_simple(25.76, 67.28)
-        assert region == "near Karachi"
-        assert country == "Pakistan"
-
-    def test_beyond_max_km_falls_back_to_coordinate_string(self):
-        """Deep South Atlantic point: nearest cities.csv city (Ushuaia,
-        Argentina) is ~2330 km away — far beyond ``GEOCODE_NEAR_CITY_MAX_KM``.
-        Old coordinate-string + "Unknown" fallback must remain unchanged."""
-        region, country = reverse_geocode_simple(-60.0, -30.0)
-        assert region == "60.0S, 30.0W"
-        assert country == "Unknown"
-
-    def test_box_hit_unaffected_by_nearest_city_logic(self):
-        """A point inside a curated box (Los Angeles / California) must keep
-        its box label — boxes are checked first, before any nearest-city
-        fallback runs."""
-        region, country = reverse_geocode_simple(34.05, -118.25)
-        assert region == "California"
-        assert country == "US"
+def test_missing_map_keeps_city_country_out_of_detection_country(monkeypatch):
+    def unavailable(*args):
+        raise OSError("no map")
+    monkeypatch.setattr("src.data.firms.country_at", unavailable)
+    assert reverse_geocode_simple(-26.0, 28.0) == ("near Johannesburg, South Africa", "Unknown")
 
 
-class TestLatLonToRegion:
-    """Region lookups against the bounding-box table. Values moved to
-    more specific labels as part of the Apr 24 geocoder overhaul."""
-
-    def test_northeastern_us(self):
-        assert _lat_lon_to_region(42.0, -72.0) == "the Northeastern US"
-
-    def test_southeastern_us(self):
-        assert _lat_lon_to_region(33.0, -82.0) == "the Southeastern US"
-
-    def test_california_specific(self):
-        assert _lat_lon_to_region(37.7, -122.4) == "California"
-
-    def test_florida_specific(self):
-        assert _lat_lon_to_region(27.0, -81.0) == "Florida"
-
-    def test_canadian_prairies_specific(self):
-        assert _lat_lon_to_region(55.0, -100.0) == "the Canadian Prairies"
-
-    def test_mexico_not_latin_america(self):
-        assert _lat_lon_to_region(20.0, -100.0) == "Mexico"
-
-    def test_central_europe_specific(self):
-        assert _lat_lon_to_region(50.0, 10.0) == "Central Europe"
-
-    def test_levant_specific(self):
-        assert _lat_lon_to_region(33.0, 44.0) == "the Levant"
-
-    def test_congo_basin(self):
-        assert _lat_lon_to_region(0.0, 20.0) == "the Congo Basin"
-
-    def test_china_specific(self):
-        assert _lat_lon_to_region(35.0, 105.0) == "China"
-
-    def test_central_australia(self):
-        assert _lat_lon_to_region(-25.0, 135.0) == "the Northern Territory"
-
-    def test_fallback_coordinate_format(self):
-        result = _lat_lon_to_region(-60.0, -30.0)
-        assert "60" in result
-        assert "S" in result
-
-
-class TestLatLonToCountry:
-    def test_us(self):
-        assert _lat_lon_to_country(34.0, -118.0) == "US"
-
-    def test_canada(self):
-        assert _lat_lon_to_country(55.0, -100.0) == "Canada"
-
-    def test_mexico(self):
-        assert _lat_lon_to_country(20.0, -100.0) == "Mexico"
-
-    def test_brazil(self):
-        assert _lat_lon_to_country(-15.0, -47.0) == "Brazil"
-
-    def test_australia(self):
-        assert _lat_lon_to_country(-25.0, 135.0) == "Australia"
-
-    def test_russia(self):
-        assert _lat_lon_to_country(62.0, 129.0) == "Russia"
-
-    def test_kazakhstan(self):
-        assert _lat_lon_to_country(48.0, 68.0) == "Kazakhstan"
-
-    def test_unknown_deep_ocean(self):
-        # South Atlantic deep ocean, far from any of our boxes.
-        assert _lat_lon_to_country(-55.0, -45.0) == "Unknown"
+def test_verified_country_can_work_without_a_nearby_city(monkeypatch):
+    monkeypatch.setattr("src.data.firms._nearest_city", lambda *args: None)
+    assert reverse_geocode_simple(40.0, -4.0) == ("Spain", "Spain")
 
 
 from pathlib import Path  # noqa: E402
@@ -366,6 +218,25 @@ FIRMS_PRIMARY_URL = (
     "https://firms.modaps.eosdis.nasa.gov/api/area/csv/test_key/VIIRS_NOAA21_NRT/world/1"
 )
 HMS_HEADER = "        Lon,        Lat, YearDay, Time, Satellite, Method, Ecosystem, FRP\n"
+
+
+@pytest.mark.parametrize(("wire", "label", "country", "wrong"), [
+    ("-26.0,28.0,h,620", "near Johannesburg", "South Africa", "Zambia"),
+    ("43.9424,12.4578,h,620", "43.9N, 12.5E", "Unknown", "Italy"),
+])
+@responses.activate
+def test_mapped_fire_country_reaches_the_real_writer_bundle(monkeypatch, wire, label, country, wrong):
+    monkeypatch.setattr("src.data.firms.FIRMS_API_KEY", "test_key")
+    responses.add(responses.GET, FIRMS_PRIMARY_URL, body=_firms_csv(wire), status=200)
+
+    fire, = fetch_fires(strict=True)
+    bundle = build_fire_bundle(fire)
+    assert bundle.where == label
+    assert bundle.headline_metric["value"] == 620.0
+    assert bundle.raw_signal_dump["country"] == country
+    assert {"label": "country", "value": country} in bundle.current_facts
+    assert wrong not in str(bundle.to_dict())
+    assert len(responses.calls) == 1
 
 
 def _hms_url(today=None):
