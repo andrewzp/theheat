@@ -24,7 +24,7 @@ COPY = ("Brazil: 190.5 mm of water-equivalent precipitation in 24 hours on 15 No
         "in one grid cell, NASA satellites estimate.")
 
 
-def nasa_frame(*, amount=190.5, count=48, secondary=None):
+def nasa_frame(*, amount=190.5, count=48, secondary=None, neighbors=()):
     buffer = io.BytesIO()
     shape = (1, gpm.LON_CELLS, gpm.LAT_CELLS)
     with h5py.File(buffer, "w") as handle:
@@ -35,6 +35,9 @@ def nasa_frame(*, amount=190.5, count=48, secondary=None):
                                        chunks=(1, 100, 100), compression="gzip")
         point = (0, gpm._lon_index(PEAK_LON), gpm._lat_index(PEAK_LAT))
         values[point], counts[point] = amount, count
+        for dx, dy, mm, slots in neighbors:
+            position = (0, point[1] + dx, point[2] + dy)
+            values[position], counts[position] = mm, slots
         if secondary is not None:
             values[0, gpm._lon_index(-54.05), gpm._lat_index(-12.05)] = secondary
         longitude = handle.create_dataset("lon", data=(-179.95 + np.arange(gpm.LON_CELLS) * .1).astype("f4"))

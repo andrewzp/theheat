@@ -242,12 +242,19 @@ def scan(handle, dataset, grid, raw, *, day: date, product: str, now=None):
         # global column/row regardless of table, watchlist or input XML order.
         index = int(np.argmax(np.where(eligible, values, -np.inf)))
         dx, dy = divmod(index, 10)
-        rows.append(dict(schema=contract.SCHEMA, source_url=contract.SOURCE_URL,
+        evidence = dict(schema=contract.SCHEMA, source_url=contract.SOURCE_URL,
                          source_product=product, product_version="V07C", source_date=day.isoformat(),
                          source_time_utc=source_time, source_units=units,
                          column=x * 10 + dx, row=y * 10 + dy, mm_per_day=float(values[dx, dy]),
                          valid_half_hours=int(valid_counts[dx, dy]), source_file_sha256=digest,
-                         geography_sha256=contract.TABLE_SHA256))
+                         geography_sha256=contract.TABLE_SHA256)
+        neighbors = [{"column": x * 10 + a, "row": y * 10 + b, "mm": float(values[a, b]),
+                      "valid_half_hours": int(valid_counts[a, b])}
+                     for ox, oy in contract.NEIGHBOR_OFFSETS
+                     if 0 <= (a := dx + ox) < 10 and 0 <= (b := dy + oy) < 10 and eligible[a, b]]
+        if len(neighbors) >= 2:
+            evidence.update(schema=contract.CONTEXT_SCHEMA, neighbors=neighbors)
+        rows.append(evidence)
     return {"schema": "theheat.imerg-grid-discovery/v1", "status": "qualified", "rows": rows,
             "diagnostics": {**diagnostics, "cartographic_regions": len(set(table.values())),
                             "geography_sha256": contract.TABLE_SHA256,
