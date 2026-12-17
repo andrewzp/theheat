@@ -6,6 +6,7 @@ from unittest.mock import Mock
 from freezegun import freeze_time
 import pytest
 
+from src import state as persisted_state
 from src.orchestrator import posting
 from tests.revision_helpers import bind_reviewed_draft
 
@@ -117,3 +118,75 @@ def test_direct_automatic_sender_defers_before_durable_intent(monkeypatch):
     assert due["status"] == "pending" and set(state["publish_ledger"]) == {"older"}
     write.assert_not_called()
     transport.assert_not_called()
+
+
+
+def test_merge_retains_conflicting_receipts_for_the_eastern_cap(stopped_network):
+    safety, send = stopped_network
+    with freeze_time(NOW):
+        due = queued()
+        ledger = {str(i): receipt(i, at=NOW - timedelta(hours=i)) for i in range(1, 6)}
+        merged = persisted_state._merge_publish_ledger(ledger, {"1": receipt(6, at=NOW - timedelta(hours=6))})
+        # The unmodified Gist merge keeps one primary per event. Prove both
+        # event-1 receipts and all six distinct account receipts remain.
+        assert set(merged) == {"1", "2", "3", "4", "5"}
+        event_one = [merged["1"], *merged["1"]["attempt_conflicts"]]
+        assert {row["tweet_id"] for row in event_one} == {"1011", "1016"}
+        receipt_ids = {attempt["tweet_id"] for row in merged.values()
+                       for attempt in (row, *row.get("attempt_conflicts", []))}
+        assert receipt_ids == {"1011", "1012", "1013", "1014", "1015", "1016"}
+        state = {"drafts": [due], "publish_ledger": merged}
+        posting.process_due_drafts(state)
+    assert due["status"] == "pending"
+    safety.assert_not_called()
+    send.assert_not_called()
+
+
+def test_recent_attempt_wins_over_earlier_confirmation_for_spacing(stopped_network):
+    _, send = stopped_network
+    with freeze_time(NOW):
+        due = queued()
+        earlier = receipt(1, at=NOW - timedelta(hours=2))
+        earlier["at"] = (NOW - timedelta(minutes=10)).isoformat()
+        posting.process_due_drafts({"drafts": [due], "publish_ledger": {"prior": earlier}})
+    send.assert_not_called()
+
+
+def test_unconfirmed_create_defers_next_draft_without_rearming_the_first(monkeypatch, capsys):
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_EPOCH", "offline-cadence-check")
+    safety = Mock(return_value=(True, None))
+    transport = Mock(side_effect=[None, {"id": "would-have-created"}])
+    monkeypatch.setattr(posting, "run_safety_pipeline", safety)
+    monkeypatch.setattr(posting, "post_tweet", transport)
+    monkeypatch.setattr(posting.state, "write_state", Mock(return_value=True))
+    with freeze_time(NOW):
+        first, second = queued(), queued()
+        first.update(id="invented-first", event_id="invented-event-first")
+        second.update(id="invented-second", event_id="invented-event-second")
+        bind_reviewed_draft(first)
+        bind_reviewed_draft(second)
+        current_approval = second["approval_binding"].copy()
+        state = {"drafts": [first, second], "publish_ledger": {}}
+        posting.process_due_drafts(state)
+    assert "uncertain_delivery_deferred=1" in capsys.readouterr().out
+    transport.assert_called_once()
+    safety.assert_called_once()
+    assert state["publish_ledger"]["invented-event-first"]["phase"] == "unknown"
+    assert "delivery_observed_at" in state["publish_ledger"]["invented-event-first"]
+    assert second["status"] == "pending" and second["approval_binding"] == current_approval
+
+
+@pytest.mark.parametrize("phase,reason,expected", [
+    ("unknown", "alt_response_missing", None),
+    ("unknown", "create_response_missing", "uncertain_delivery_deferred"),
+    ("submitted", None, "uncertain_delivery_deferred"),
+    ("not_sent", "create_rate_limit_response", None),
+])
+def test_possible_create_guard_checks_transport_evidence(phase, reason, expected):
+    with freeze_time(NOW):
+        row = {"phase": phase, "at": (NOW - timedelta(minutes=30)).isoformat()}
+        if reason:
+            row["delivery_outcome"] = {"stage": reason.split("_")[0], "reason": reason}
+        state = {"drafts": [], "publish_ledger": {"previous": row}}
+        assert posting._automatic_cadence_deferral(state, NOW) == expected
