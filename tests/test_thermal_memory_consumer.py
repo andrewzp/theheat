@@ -62,9 +62,14 @@ def test_distinct_qualified_cells_in_one_real_geocoder_region_do_not_share_incid
     monkeypatch, enabled, product,
 ):
     monkeypatch.setenv(hazard_episodes.FLAG, enabled)
-    events = source_events(product)
+    # Each pair spans separate source cells near the same mapped city.
+    if product == HMS_PRODUCT:
+        locality, points = "near Bakersfield", [(35.12, -119.58), (35.61, -118.65)]
+    else:
+        locality, points = "near Perth", [(-31.63, 115.97), (-32.32, 116.08)]
+    events = source_events(product, points=points)
     assert len(events) == 2 and events[0].event_id != events[1].event_id
-    assert events[0].nearest_city == events[1].nearest_city
+    assert events[0].nearest_city == events[1].nearest_city == locality
     assert events[0].country == events[1].country
     monkeypatch.setattr(runner, "_fetch_firms_with_attempts", lambda attempts: events)
     state = deepcopy(DEFAULT_STATE)
