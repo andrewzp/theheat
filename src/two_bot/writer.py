@@ -309,7 +309,7 @@ def build_writer_user_prompt(
         from src.editorial.eccc_area_story import expected_body as eccc_body
 
         prompt += ("\n\nUse this exact compact sentence or decline. It preserves the observed local date, "
-                   "the geographic area and attribution. Do not add a URL to the copy.\n" + eccc_body(bundle))
+                   "the geographic area and attribution. Preserve the exact credit and source link.\n" + eccc_body(bundle))
     if bundle.signal_kind == "cge_observed_city_flood":
         from src.editorial.cge_flood_story import expected_body as cge_body
 

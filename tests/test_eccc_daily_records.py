@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
+from html import escape
 import json
 
 import pytest
@@ -145,10 +146,10 @@ def test_fetch_uses_only_pinned_requests_under_shared_bounds(monkeypatch, status
     monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake)
     trap_network(monkeypatch.setattr)
     if hold is None:
-        assert area.fetch_summary(lambda: NOW).bulletin == ISSUE
+        assert area.fetch_archive_summary(lambda: NOW).bulletin == ISSUE
     else:
         with pytest.raises(area.SummaryHeld, match=hold):
-            area.fetch_summary(lambda: NOW)
+            area.fetch_archive_summary(lambda: NOW)
     (first_url, first), (second_url, second) = calls
     assert first_url.split("?")[0] == area.INDEX_URL and second_url == ISSUE.url
     assert parse_qs(urlsplit(first_url).query)["filter"] == ["properties.ttaaii = 'AWCN14' AND properties.issuer_code = 'CWHX'"]
@@ -164,3 +165,85 @@ def test_tied_record_stays_out_of_broken_record_count():
     assert result.broken_records == result.records[:1]
     with pytest.raises(area.SummaryHeld, match="eccc_daily_record_row_changed"):
         area.parse_summary(mixed.replace(b"SET OR TIED A DAILY", b"SET A DAILY"), ISSUE, now=NOW)
+
+
+
+def public_page(payload: bytes, mobile: bytes | None = None) -> bytes:
+    def layout(data: bytes) -> str:
+        code, body = data.decode("ascii").split("\n", 1)
+        return (f'<div><!--{code}--><strong>AWCN14 CWHX</strong>'
+                f'<pre class="bulletintext">{escape(body)}</pre></div>')
+
+    return (f'<section id="NB"><div class="hidden-xs">{layout(payload)}</div>'
+            f'<div class="hidden-sm hidden-md hidden-lg">{layout(mobile if mobile is not None else payload)}</div>'
+            '</section><section id="NS"><p>Another region</p></section>').encode()
+
+
+def test_public_summary_matches_archival_facts_and_keeps_its_own_identity():
+    summary = area.parse_public_summary(public_page(BODY.splitlines()[0] + b"\n" + BODY.split(b"\n", 1)[1].title(), BODY), now=NOW)
+    archive = area.parse_summary(BODY, ISSUE, now=NOW)
+    assert summary.bulletin == area.BulletinRef(area.ECCC_SUMMARY_URL, ISSUE.issued_at)
+    assert summary.observed_on == archive.observed_on and summary.records == archive.records
+    assert summary.response_sha256 == sha256(BODY.rstrip()).hexdigest()
+
+
+@pytest.mark.parametrize("case", ["duplicate-province", "different-copies", "old-issue", "foreign-region",
+                                 "inert", "nonnumeric-time", "nested-markup", "dangling-heading"])
+def test_ambiguous_public_summary_refuses(case):
+    html = public_page(BODY)
+    now = NOW
+    if case == "duplicate-province":
+        html *= 2
+    elif case == "different-copies":
+        html = public_page(BODY, BODY.replace(b"12.5", b"12.6"))
+    elif case == "old-issue":
+        now = ISSUE.issued_at + area.MAX_AGE + timedelta(seconds=1)
+    elif case == "foreign-region":
+        html = html.replace(b'id="NB"', b'id="AB"')
+    elif case == "inert":
+        html = b"<template>" + html + b"</template>"
+    elif case == "nonnumeric-time":
+        html = html.replace(b"160742", b"162542")
+    elif case == "nested-markup":
+        html = html.replace(b"NEW RECORD OF", b"<em>NEW RECORD OF</em>")
+    else:
+        html = html.replace(b'</section><section id="NS">', b'<!--AWCN14 CWHX 170000--></section><section id="NS">')
+    with pytest.raises(area.SummaryHeld):
+        area.parse_public_summary(html, now=now)
+
+
+@pytest.mark.parametrize("status", [200, 302])
+def test_public_summary_uses_one_fixed_request_without_archive_fallback(monkeypatch, status):
+    import requests
+
+    from src.data import _bulletin_http
+    from tests.live_content_harness import _reply, trap_network
+
+    seen = []
+    def fake(_adapter, request, **options):
+        seen.append(request.url)
+        assert request.method == "GET" and "authorization" not in request.headers
+        assert request.url == area.ECCC_SUMMARY_URL
+        return _reply(request, status, public_page(BODY),
+                      {"content-type": "text/html", "location": "https://example.invalid/"})
+
+    monkeypatch.setattr(_bulletin_http, "_request_page", _bulletin_http._request_inprocess)
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake)
+    trap_network(monkeypatch.setattr)
+    if status == 200:
+        assert area.fetch_summary(lambda: NOW).bulletin.url == area.ECCC_SUMMARY_URL
+    else:
+        with pytest.raises(area.SummaryHeld, match="eccc_source_status_invalid"):
+            area.fetch_summary(lambda: NOW)
+    assert seen == [area.ECCC_SUMMARY_URL]
+
+
+
+def test_the_official_empty_page_is_distinct_from_a_missing_or_changed_layout():
+    empty = b"<p>No weather summaries at this time.</p>"
+    html = (b'<section id="NB"><div class="hidden-xs">' + empty
+            + b'</div><div class="hidden-sm hidden-md hidden-lg">' + empty + b"</div></section>")
+    with pytest.raises(area.SummaryHeld, match="^eccc_no_public_summary$"):
+        area.parse_public_summary(html, now=NOW)
+    with pytest.raises(area.SummaryHeld, match="^eccc_public_summary_copies_disagree$"):
+        area.parse_public_summary(html.replace(empty, b"", 1), now=NOW)

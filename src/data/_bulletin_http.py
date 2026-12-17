@@ -13,6 +13,7 @@ import requests
 from src.two_bot.call_inventory import consume
 
 _CGE = re.compile(r"https://www4\.cgesp\.org/v3/noticias\.jsp\?(?:data=[0-9]{4}-[0-9]{2}-[0-9]{2}|id=[1-9][0-9]{0,7})")
+ECCC_SUMMARY_URL = "https://weather.gc.ca/warnings/weathersummaries_e.html"
 _GEOMET = "https://api.weather.gc.ca/collections/bulletins-realtime/items"
 _DATAMART = re.compile(
     r"https://dd\.weather\.gc\.ca/[0-9]{8}/WXO-DD/bulletins/alphanumeric/[0-9]{8}/AW/CWHX/"
@@ -29,7 +30,7 @@ class BulletinReadError(ValueError):
 def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | None) -> None:
     if not 0 < limit <= _MAX_BYTES:
         raise BulletinReadError("limit")
-    if (media_type == "text/html" and params is None and _CGE.fullmatch(url)
+    if (media_type == "text/html" and params is None and (url == ECCC_SUMMARY_URL or _CGE.fullmatch(url))
             or media_type == "text/plain" and params is None and _DATAMART.fullmatch(url)):
         return
     if (url == _GEOMET and media_type == "application/geo+json" and isinstance(params, dict)

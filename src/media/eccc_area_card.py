@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 
+from src.data.eccc_daily_records import ECCC_SUMMARY_URL
 from src.editorial import eccc_area_story as story
 from src.editorial.revisions import fingerprint
 from src.posting.outbox_outcome import delivery_identity
@@ -73,13 +74,20 @@ def render(bundle: dict) -> tuple[bytes, str]:
         canvas.draw.ellipse((px - 12, y - 12, px + 12, y + 12), fill=color)
 
     canvas.text((64, 1195), f"{delta}°C above the prior mark", size=52, fill=_CURRENT)
-    canvas.text((64, 1319), "Environment Canada · AWCN14 CWHX", size=42, fill=_MUTED)
-    canvas.text((64, 1390), "Preliminary daily area records · °C", size=42, fill=_MUTED)
+    public_summary = summary.bulletin.url == ECCC_SUMMARY_URL
+    if public_summary:
+        canvas.text((64, 1319), "Weather summary for New Brunswick", size=42, fill=_MUTED)
+        canvas.text((64, 1390), "Environment Canada · Preliminary", size=42, fill=_MUTED)
+    else:
+        canvas.text((64, 1319), "Environment Canada · AWCN14 CWHX", size=42, fill=_MUTED)
+        canvas.text((64, 1390), "Preliminary daily area records · °C", size=42, fill=_MUTED)
     png = canvas.png()
     alt = (f"Environment Canada's preliminary {day} New Brunswick summary: "
            f"{count} daily area heat records broken, {ties} tied. Dot plot on one Celsius scale: "
            f"{area} reached {lead.current_c:g}°C, {delta}°C above the previous daily area "
            f"mark of {lead.prior_c:g}°C set in {lead.prior_year}.")
+    if public_summary:
+        alt += f" Source: Weather summary for New Brunswick, Environment Canada. {ECCC_SUMMARY_URL}"
     return png, alt
 
 

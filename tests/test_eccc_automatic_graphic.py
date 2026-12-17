@@ -11,6 +11,7 @@ from src.editorial.revisions import approval_is_current, draft_identity
 from src.media import eccc_area_card as card
 from src.posting.outbox_outcome import delivery_identity
 from tests import live_content_harness as h
+from tests.test_eccc_daily_records import public_page
 from tests.test_rainfall_grid_pipeline import (
     NOW, _eccc_case, collect, enabled, grid_world, ordinary_grid_world, send,
 )
@@ -33,12 +34,11 @@ def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
     monkeypatch.setenv(card.FLAG, "0" if scenario == "old_text" else "1")
     monkeypatch.setattr(module, "run_eccc_daily_records", run_eccc_daily_records)
     monkeypatch.setattr(_bulletin_http, "_request_page", _bulletin_http._request_inprocess)
-    url, index, payload = _eccc_case(NOW)
-    index_bytes = json.dumps(index).encode()
-    ref = eccc_daily_records.current_reference(index_bytes, now=NOW)
-    bundle = story.build_bundle(eccc_daily_records.parse_summary(payload, ref, now=NOW))
+    _, _, payload = _eccc_case(NOW)
+    bundle = story.build_bundle(eccc_daily_records.parse_public_summary(public_page(payload), now=NOW))
     text = story.expected_body(bundle)
     png, alt = card.render(bundle.to_dict())
+    assert eccc_daily_records.ECCC_SUMMARY_URL in text and eccc_daily_records.ECCC_SUMMARY_URL in alt
     delivery = delivery_identity(text, png, alt)
     models.copies[story.KIND] = text
     calls = []
@@ -46,10 +46,8 @@ def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
     nasa_send = transport.send
 
     def send_sources(adapter, request, **options):
-        if request.url.startswith(eccc_daily_records.INDEX_URL + "?"):
-            return h._reply(request, 200, index_bytes, {"content-type": "application/geo+json"})
-        if request.url == url:
-            return h._reply(request, 200, payload, {"content-type": "text/plain"})
+        if request.url == eccc_daily_records.ECCC_SUMMARY_URL:
+            return h._reply(request, 200, public_page(payload), {"content-type": "text/html"})
         if request.url in ("https://api.x.com/2/media/upload", "https://api.x.com/2/media/metadata", h.X_CREATE):
             assert request.method == "POST"
             phase = request.url.rsplit("/", 1)[1]

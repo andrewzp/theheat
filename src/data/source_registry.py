@@ -197,7 +197,7 @@ CONTRACTS = (
             support=("src/data/ina_river.py", "src/editorial/ina_river_story.py")),
     _source("eccc_daily_records", "eccc_daily_records", "run_eccc_daily_records",
             "Observed daily maximum-temperature area records in New Brunswick.", "official_report",
-            "Environment Canada GeoMet bulletin metadata and Datamart daily-area summary.",
+            "Environment Canada public Weather Summaries page, exact New Brunswick daily area issue.",
             "Limited to preliminary issuer area records for the named local calendar date. Ties are separate.",
             collection="Default off; explicit observed-only opt-in with one candidate per bulletin.",
             time_rule="Latest exact issue within 30 hours; observation date is the issuer's previous local day.",

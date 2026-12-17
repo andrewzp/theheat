@@ -121,7 +121,7 @@ def test_cge_product_export_preserves_the_prior_inventory_and_keeps_source_condi
     previous = products.product_contract_document(schema=products.ECCC_SCHEMA)
     assert previous["contracts_sha256"] == "bcf3b141b714cc83fb4d982282812af99ee6ae59c8da3636db88247d99188a67"
     assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.CGE_SCHEMA)
     source_id = "cge_flood_bulletin"
     [added] = [row for row in current["products"] if row["source_id"] == source_id]
     assert [row for row in current["adapters"] if row["source_id"] != source_id] == previous["adapters"]
@@ -140,6 +140,7 @@ def test_cge_product_export_preserves_the_prior_inventory_and_keeps_source_condi
     (7, "9f402cebd6afdb957255fcb88be34400e4ab72df082f1037950c35181a8eae2b"),
     (8, "02b752db87d440de8800dbf4eb6b76171e11efee7f3d126998ea136c8cd93ea6"),
     (9, "a14a21e435d9a868d2d66c563f5cd2b4deb38d10052b0ce660afd7fde6430403"),
+    (14, "75269c24cbd9224419096671f2797ac86852daeccdc0c7ae1fab3e82963a5e2e"),
 ])
 def test_nino12_does_not_change_historical_product_export_identity(version, digest):
     document = products.product_contract_document(schema=f"theheat.source-product-contracts/v{version}")

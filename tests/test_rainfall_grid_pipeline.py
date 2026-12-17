@@ -628,34 +628,32 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
     monkeypatch.setenv(story.FLAG, "0" if scenario == "disabled" else "1")
     monkeypatch.setattr(module, "run_eccc_daily_records", run_eccc_daily_records)
     monkeypatch.setattr(_bulletin_http, "_request_page", _bulletin_http._request_inprocess)
-    url, index, payload = _eccc_case(NOW)
-    index_bytes = json.dumps(index).encode()
-    bulletin = eccc_daily_records.current_reference(index_bytes, now=NOW)
-    summary = eccc_daily_records.parse_summary(payload, bulletin, now=NOW)
+    from tests.test_eccc_daily_records import public_page
+
+    _, _, payload = _eccc_case(NOW)
+    summary = eccc_daily_records.parse_public_summary(public_page(payload), now=NOW)
     bundle = story.build_bundle(summary)
     body = story.expected_body(bundle)
-    assert body == ("New Brunswick broke 3 daily heat records on Nov. 15, including 10.1°C in the Pine Bay area, "
-                    "2.8°C above its 1960 mark, Environment Canada reports.")
+    assert body == ("3 daily records fell Nov. 15 — Pine Bay hit 10.1°C, 2.8°C over its 1960 mark.\n"
+                    "Weather summary for New Brunswick, Environment Canada\n"
+                    + eccc_daily_records.ECCC_SUMMARY_URL)
     assert len(body) <= 200
     models.copies[story.KIND] = body
     source_reads = []
     nasa_send = transport.send
 
     def send_sources(adapter, request, **options):
-        if request.url.startswith(eccc_daily_records.INDEX_URL + "?"):
-            source_reads.append("index")
+        if request.url == eccc_daily_records.ECCC_SUMMARY_URL:
+            source_reads.append("summary")
             assert request.method == "GET"
-            return h._reply(request, 200, index_bytes, {"content-type": "application/geo+json"})
-        if request.url == url:
-            source_reads.append("bulletin")
-            assert request.method == "GET"
-            if (scenario == "before_writer" and len(source_reads) >= 4
-                    or scenario == "before_save" and len(source_reads) >= 6
-                    or scenario == "before_send" and len(source_reads) >= 8):
-                return h._reply(request, 200, payload.replace(b"10.1", b"10.2"), {"content-type": "text/plain"})
-            if scenario == "withdrawn" and len(source_reads) >= 10:
+            if (scenario == "before_writer" and len(source_reads) >= 2
+                    or scenario == "before_save" and len(source_reads) >= 3
+                    or scenario == "before_send" and len(source_reads) >= 4):
+                return h._reply(request, 200, public_page(payload.replace(b"10.1", b"10.2")),
+                                {"content-type": "text/html"})
+            if scenario == "withdrawn" and len(source_reads) >= 5:
                 monkeypatch.setenv(story.FLAG, "0")
-            return h._reply(request, 200, payload, {"content-type": "text/plain"})
+            return h._reply(request, 200, public_page(payload), {"content-type": "text/html"})
         return nasa_send(adapter, request, **options)
 
     monkeypatch.setattr(transport, "send", send_sources)
@@ -663,12 +661,12 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
     assert transport.x_posts == []
     if scenario == "before_writer":
         assert state["drafts"] == [] and models.stages() == []
-        assert source_reads == ["index", "bulletin"] * 2
+        assert source_reads == ["summary"] * 2
         return
     assert models.stages() == ["writer", "safety", "fact_check", "critic"], state.get("suppressions")
     if scenario == "before_save":
         assert state["drafts"] == []
-        assert source_reads == ["index", "bulletin"] * 3
+        assert source_reads == ["summary"] * 3
         return
     [draft] = state["drafts"]
     if scenario == "disabled":
@@ -678,8 +676,8 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
     assert draft["review_binding"]["kind"] == "model"
     assert draft["text"] == body
     assert draft["tweet_date"] == bundle.when == "2026-11-15"
-    assert draft["review_context"]["two_bot"]["bundle"]["raw_signal_dump"]["evidence"]["bulletin_url"] == url
-    assert source_reads == ["index", "bulletin"] * 3
+    assert draft["review_context"]["two_bot"]["bundle"]["raw_signal_dump"]["evidence"]["bulletin_url"] == eccc_daily_records.ECCC_SUMMARY_URL
+    assert source_reads == ["summary"] * 3
     assert len(transport.nasa_calls) == 1
     send(monkeypatch, ordinary_grid_world)
     if scenario in ("before_send", "withdrawn"):
@@ -723,3 +721,16 @@ def test_area_bundle_refuses_relabel_and_next_day_repeat():
     assert story.episode_hold(candidate(NOW + timedelta(days=3)), [previous]) is None
     tomorrow.signal_kind = "record"
     assert not audit_story_bundle(tomorrow).prompt_ready
+
+
+
+def test_archived_area_draft_remains_readable_but_cannot_use_the_new_public_transport(monkeypatch):
+    from src.data import eccc_daily_records
+    from src.editorial import eccc_area_story as story
+
+    _, index, payload = _eccc_case(NOW)
+    ref = eccc_daily_records.current_reference(json.dumps(index).encode(), now=NOW)
+    bundle = story.build_bundle(eccc_daily_records.parse_summary(payload, ref, now=NOW))
+    assert story.validate_bundle(bundle).bulletin == ref
+    monkeypatch.setattr(story, "enabled", lambda: True)
+    assert story.source_hold(bundle, now=lambda: NOW, live=True) == "eccc_source_transport_changed"
