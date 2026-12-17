@@ -129,3 +129,27 @@ def test_partial_real_boundary_with_decoy_comment_refuses():
     decoy = '<!-- <div class="barra-compartilhamento"> -->'
     with pytest.raises(BulletinHeld, match="cge_unrecognized_day_index"):
         _parse(incomplete + decoy)
+
+
+def test_shared_controls_must_close_the_article_that_owns_the_evidence():
+    edition = _card(OBSERVED, REGIONS, *IMPACTS)
+    with pytest.raises(BulletinHeld, match="cge_unrecognized_article"):
+        _parse(edition.replace("</a>", "</a></div>", 1))
+    with pytest.raises(BulletinHeld, match="cge_unexpected_article_markup"):
+        _parse(edition.replace("<p>", "<p hidden>", 1))
+    with pytest.raises(BulletinHeld, match="cge_unrecognized_day_index"):
+        _parse('<div class="d-none">' + edition + '</div>')
+
+
+@pytest.mark.parametrize(("blocks", "reason"), [
+    (("Dados de terça-feira (15):", OBSERVED, "Dados de quarta-feira (16):", REGIONS, *IMPACTS),
+     "observation_date_changed"),
+    ((OBSERVED, REGIONS, *IMPACTS, "O valor de 72,0mm refere-se a ontem."), "observation_date_changed"),
+    ((OBSERVED, REGIONS, IMPACTS[0], "Transbordamento do Rio Novo - descartado;"), "below_editorial_gate"),
+    ((OBSERVED, REGIONS, IMPACTS[0], "Previsão para quinta-feira (17):", IMPACTS[1]), "below_editorial_gate"),
+    ((OBSERVED, REGIONS, IMPACTS[0], "Transbordamento do Córrego Único Ponto três - Rua Dois;"),
+     "below_editorial_gate"),
+])
+def test_cannot_borrow_another_day_or_use_negated_forecast_or_duplicate_impacts(blocks, reason):
+    with pytest.raises(BulletinHeld, match=f"cge_{reason}"):
+        _parse(_card(*blocks))

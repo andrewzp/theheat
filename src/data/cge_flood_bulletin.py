@@ -49,13 +49,19 @@ _OVERFLOW = re.compile(
     r"Transbordamento do (?P<kind>Córrego|Rio) (?P<name>[^;,–—]+?)"
     r"(?=\s+-\s+|[,;–—]|$)", re.IGNORECASE,
 )
-_LOCATION_SUFFIX = re.compile(r"\s+ponto\s+[0-9]+$", re.IGNORECASE)
+_LOCATION_SUFFIX = re.compile(r"\s+ponto\b", re.IGNORECASE)
 _UNCONFIRMED = re.compile(
-    r"\b(?:não|poss[ií]vel|possibilidade|imin[eê]ncia|risco|previs[aã]o|suspeita|pode|podem|deve|provável)\b",
+    r"\b(?:não|poss[ií]vel|possibilidade|imin[eê]ncia|risco|previs[aã]o|suspeita|pode|podem|deve|provável|"
+    r"descartad[oa]|cancelad[oa]|anulad[oa]|negad[oa]|sem registro)\b",
     re.IGNORECASE,
 )
 
-_RETRACTION = re.compile(r"\b(?:errata|correção|retificação|desconsiderar|sem efeito)\b", re.IGNORECASE)
+_RETRACTION = re.compile(r"\b(?:errata|correção|corrigid[oa]|retificação|desconsiderar|sem efeito)\b", re.IGNORECASE)
+_FORECAST_HEADING = re.compile(r"^(?:previs[aã]o|tend[eê]ncia|prognóstico|risco)\b.{0,120}:$", re.IGNORECASE)
+_PRIOR_DAY = re.compile(r"\b(?:ontem|anteontem|dia anterior|dia passado)\b", re.IGNORECASE)
+_WEEKDAY_REF = re.compile(rf"\b({'|'.join(_WEEKDAYS)})\b(?: +\(([0-9]{{1,2}})\))?", re.IGNORECASE)
+_DAY_REF = re.compile(r"\bdia +([0-9]{1,2})\b", re.IGNORECASE)
+_HIDDEN_STYLE = re.compile(r"(?:display:none|visibility:(?:hidden|collapse)|opacity:0(?:[;!]|$))", re.IGNORECASE)
 
 
 class BulletinHeld(ValueError):
@@ -81,6 +87,14 @@ class FloodBulletin:
         return round(100 * self.citywide_mm / self.monthly_normal_mm)
 
 
+def _directly_hidden(attrs: dict[str, str | None]) -> bool:
+    style = "".join((attrs.get("style") or "").split())
+    classes = set((attrs.get("class") or "").casefold().split())
+    return ("hidden" in attrs or (attrs.get("aria-hidden") or "").casefold() == "true"
+            or bool(_HIDDEN_STYLE.search(style))
+            or not classes.isdisjoint({"hidden", "d-none", "visually-hidden", "sr-only"}))
+
+
 class _ArticleMarkers(HTMLParser):
     """Ignore article-looking markup in comments, scripts and templates."""
 
@@ -88,16 +102,27 @@ class _ArticleMarkers(HTMLParser):
         super().__init__()
         self.markers: list[str] = []
         self._hidden: list[str] = []
+        self._divs: list[tuple[str | None, bool]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in {"template", "noscript"}:
             self._hidden.append(tag)
-        if not self._hidden and tag == "div" and dict(attrs).get("class") in {"noticia", "barra-compartilhamento"}:
-            self.markers.append(self.get_starttag_text() or "")
+        if not self._hidden and tag == "div":
+            values = dict(attrs)
+            name = values.get("class")
+            parent, hidden_parent = self._divs[-1] if self._divs else (None, False)
+            hidden = hidden_parent or _directly_hidden(values)
+            if name == "barra-compartilhamento" and parent != "noticia":
+                raise BulletinHeld("cge_unrecognized_article")
+            if not hidden and name in {"noticia", "barra-compartilhamento"}:
+                self.markers.append(self.get_starttag_text() or "")
+            self._divs.append((name, hidden))
 
     def handle_endtag(self, tag: str) -> None:
         if self._hidden and tag == self._hidden[-1]:
             self._hidden.pop()
+        elif not self._hidden and tag == "div" and self._divs:
+            self._divs.pop()
 
 
 class _Paragraphs(HTMLParser):
@@ -113,7 +138,7 @@ class _Paragraphs(HTMLParser):
         self._text.clear()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in {"script", "style", "iframe", "noscript", "template"}:
+        if tag in {"script", "style", "iframe", "noscript", "template", "div"} or _directly_hidden(dict(attrs)):
             raise BulletinHeld("cge_unexpected_article_markup")
         if tag in {"br", "p", "li"}:
             self._finish_block()
@@ -182,7 +207,7 @@ def _confirmed_waterways(blocks: list[str]) -> tuple[str, ...]:
         match = _OVERFLOW.match(block)
         if match is None or _UNCONFIRMED.search(block):
             continue
-        name = _LOCATION_SUFFIX.sub("", match["name"].strip())
+        name = _LOCATION_SUFFIX.split(match["name"].strip(), maxsplit=1)[0]
         if 1 <= len(name) <= 60 and all(c.isalpha() or c in " '-" for c in name):
             names.setdefault(name.casefold(), f'{match["kind"]} {name}')
 
@@ -197,6 +222,20 @@ def _confirmed_waterways(blocks: list[str]) -> tuple[str, ...]:
     return tuple(names[key] for key in sorted(names))
 
 
+def _observation_blocks(blocks: list[str], local_day: date) -> list[str]:
+    if any(_PRIOR_DAY.search(block) for block in blocks):
+        raise BulletinHeld("cge_observation_date_changed")
+    section_end = next((index for index, block in enumerate(blocks) if _FORECAST_HEADING.match(block)), len(blocks))
+    observed = blocks[:section_end]
+    for block in observed:
+        if any(
+            weekday.casefold() != _WEEKDAYS[local_day.weekday()] or day and int(day) != local_day.day
+            for weekday, day in _WEEKDAY_REF.findall(block)
+        ) or any(int(day) != local_day.day for day in _DAY_REF.findall(block)):
+            raise BulletinHeld("cge_observation_date_changed")
+    return observed
+
+
 def parse_latest_bulletin(body: bytes, *, local_day: date, now: datetime) -> FloodBulletin:
     """Qualify the newest issue only. A newer refusal cannot revive an older report."""
     if now.utcoffset() is None:
@@ -204,11 +243,12 @@ def parse_latest_bulletin(body: bytes, *, local_day: date, now: datetime) -> Flo
     article_id, issued_at, title, blocks = _parse_latest_card(body, local_day, now)
     if any(_RETRACTION.search(text) for text in (title, *blocks)):
         raise BulletinHeld("cge_correction_requires_review")
-    passages = [match for block in blocks if (match := _RAIN.fullmatch(block))]
-    date_checks = [match for block in blocks if (match := _REGION_DAY.match(block))]
-    if len(passages) != 1 or len(date_checks) != 1:
+    observed = _observation_blocks(blocks, local_day)
+    passages = [(index, match) for index, block in enumerate(observed) if (match := _RAIN.fullmatch(block))]
+    date_checks = [(index, match) for index, block in enumerate(observed) if (match := _REGION_DAY.match(block))]
+    if len(passages) != 1 or len(date_checks) != 1 or passages[0][0] + 1 != date_checks[0][0]:
         raise BulletinHeld("cge_missing_scoped_observation")
-    rain, stamp = passages[0], date_checks[0]
+    rain, stamp = passages[0][1], date_checks[0][1]
     if (rain["month"].casefold() != _MONTHS[local_day.month - 1]
             or stamp["weekday"].casefold() != _WEEKDAYS[local_day.weekday()]
             or int(stamp["day"]) != local_day.day):
@@ -226,7 +266,7 @@ def parse_latest_bulletin(body: bytes, *, local_day: date, now: datetime) -> Flo
     if (normal <= 0 or monthly_total < citywide
             or abs(100 * (monthly_total - normal) / normal - signed_percent) > Decimal("0.15")):
         raise BulletinHeld("cge_inconsistent_comparison")
-    waterways = _confirmed_waterways(blocks)
+    waterways = _confirmed_waterways(observed)
     if len(waterways) < 2 or 3 * citywide < normal:
         raise BulletinHeld("cge_below_editorial_gate")
     # Hash the edition, including the exact parsed article paragraphs, rather
