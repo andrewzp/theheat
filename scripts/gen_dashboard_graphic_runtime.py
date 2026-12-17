@@ -125,8 +125,9 @@ SOURCES = (
     'src/two_bot/strict_contract.py',
     'src/two_bot/types.py',
 )
+DELIVERED_PROFILES = "src/dashboard_preview/delivered-renderer-profiles.json"
 RESOURCES = (
-    ("src/dashboard_preview/delivered-renderer-profiles.json", "dashboard/lib/delivered-renderer-profiles.json"),
+    (DELIVERED_PROFILES, "dashboard/lib/delivered-renderer-profiles.json"),
     ("src/data/registry/cities.csv", "data/cities.csv"),
     ("src/data/registry/place_registry.json", "data/place_registry.json"),
     ("src/data/registry/country_codes.json", "data/country_codes.json"),
@@ -175,7 +176,13 @@ def generate(root=ROOT):
             entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16
-            archive.writestr(entry, data)
+            if name == DELIVERED_PROFILES:
+                for path, digest in json.loads(data)["current"].items():
+                    if path not in SOURCES or files.get(path) != digest:
+                        raise ValueError("Stale delivered renderer pin: " + path)
+                archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+            else:
+                archive.writestr(entry, data)
     packaged = output.getvalue()
     if len(packaged) > MAX_RUNTIME_BYTES:
         raise ValueError("Graphic runtime exceeds the sealed archive byte bound")

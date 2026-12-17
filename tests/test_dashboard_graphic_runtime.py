@@ -29,6 +29,24 @@ def test_archive_is_exact_reproducible_public_allowlist():
             assert "__pycache__" not in info.filename
 
 
+def test_generator_refuses_a_stale_delivered_renderer_pin(monkeypatch):
+    paths = dict(RESOURCES)
+    profile_path = ROOT / paths["src/dashboard_preview/delivered-renderer-profiles.json"]
+    read_bytes = Path.read_bytes
+
+    def changed_read(path):
+        data = read_bytes(path)
+        if path == profile_path:
+            profiles = json.loads(data)
+            profiles["current"]["src/editorial/revisions.py"] = "0" * 64
+            return json.dumps(profiles).encode()
+        return data
+
+    monkeypatch.setattr(Path, "read_bytes", changed_read)
+    with pytest.raises(ValueError, match="Stale delivered renderer pin: src/editorial/revisions.py"):
+        generate()
+
+
 def test_generator_refuses_an_oversized_allowlist_before_publishing_outputs(monkeypatch):
     from scripts import gen_dashboard_graphic_runtime as generator
     original = (ROOT / "dashboard/graphic-runtime.zip").read_bytes()

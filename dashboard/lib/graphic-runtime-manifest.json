@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "3b24d65dbc4f66c7ca06d5cbea2bf8e45b31670b4487646b710162c7b5378168",
+    "archive_sha256": "3a8f95c2694c43e3c7b8ddf8e859e41ab2bbe52197d0fb6f745d496a8f1e56b6",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -14,7 +14,7 @@
       "src/commands/schema.py": "aba32f6b927003208e9659a50c9d5a89364f04c3eca4b8a1bea3c6f5d8831b27",
       "src/dashboard_preview/__init__.py": "f3aba814268d4d4994c499bcb17b3c2aa8f788af61dd409e3d1b00aac9a96bba",
       "src/dashboard_preview/auth.py": "eafa95e1ed18c7e993fa13e016799d9e92f0ee843fe6d3f2843adf28579a8e21",
-      "src/dashboard_preview/delivered-renderer-profiles.json": "25da9dab9164e6e3bbd0c637032deb5294fe1ed92e5d7ffec00246d8d7b9d097",
+      "src/dashboard_preview/delivered-renderer-profiles.json": "0c5b1efd2e8adfaaad066ff4e29cb8e204878f76b186867daef3eab15afef340",
       "src/dashboard_preview/delivered_renderer.py": "3eca708512dc8c46b081be74e791aed22636c2511c999d827425111f14c41038",
       "src/dashboard_preview/errors.py": "db0b0536ee140453cc4aadcc8cc55be1d55e88703e749db725a1ca95ceb62018",
       "src/dashboard_preview/http.py": "dbcbf1e3b4f4f3fa4a231c6e1f80946e321c098e51f12543fee889490f9011ad",
@@ -129,7 +129,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "a0785c33df101811dbc7e4fe6e46a255be34ba442c211bb661b115dd1cefe04e",
+    "policy_source_sha256": "21cf05d64e72055a685e20916752c28a20aa9448eb2a50ffb40e005a86fc6f57",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -140,5 +140,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "754f38a5a933e099dc430a6f6d2f8bd9c9c6e50daf265969b463ed8fa9e55bc3"
+  "runtime_sha256": "fec66f7ca2a90cec8dcbad12e7f94124b168bd0792e11bba9e8b0a79cd67bb00"
 }

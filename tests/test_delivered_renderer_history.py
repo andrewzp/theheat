@@ -124,7 +124,7 @@ assert.equal(validRiverMediaShape(value.media_descriptor,manifest),false);
     assert result.returncode == 0, result.stderr
 
 
-@pytest.mark.parametrize("recipe", ["34ceddf0", "fc249318", "c7a2623d"])
+@pytest.mark.parametrize("recipe", ["34ceddf0", "fc249318", "c7a2623d", "e853b2ed"])
 def test_previous_pm25_recipe_is_reproducible_for_inspection_only(tmp_path, recipe):
     state = saved_state("pm25")
     draft = state["drafts"][0]

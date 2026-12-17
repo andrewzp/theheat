@@ -3,6 +3,7 @@
 - Add default-off routes for observed New Brunswick heat records and São Paulo city flooding. Preserve the exact local dates, comparisons, and confirmed impacts.
 - Add an independently default-off chart for the New Brunswick records. Bind the checked text, exact chart and alt text to the same scheduled delivery.
 - Bound both bulletin reads across redirects, network timing and response size. Verify the current edition before writing and posting, with one writer sample and the existing required checks.
+- Keep previously delivered graphics available for inspection with their exact historical renderer profiles.
 
 ## 0.9.109.207 — 2026-12-16
 
