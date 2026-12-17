@@ -223,7 +223,10 @@ def test_jtwc_stale_data_raises_freshness():
       <item>
         <title>Western Pacific Tropical Warning</title>
         <link>https://www.metoc.navy.mil/jtwc/products/wp0226web.txt</link>
-        <description>TROPICAL STORM 02W (MAWAR) WARNING NR 012. MAX SUSTAINED WINDS - 70 KT.</description>
+        <description><![CDATA[
+          TROPICAL STORM 02W (MAWAR) WARNING NR 012
+          MAX SUSTAINED WINDS - 70 KT.
+        ]]></description>
         <pubDate>Wed, 01 Jan 2020 00:00:00 +0000</pubDate>
       </item>
     </channel></rss>

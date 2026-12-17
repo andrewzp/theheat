@@ -35,6 +35,13 @@ JTWC_PLAIN_RSS_URL = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss"
 JTWC_PLAIN_RSS_LEG = "plain_rss"
 _MAX_AGE_DAYS = 2
 _WMO_HEADER = re.compile(r"^[ \t]*WT[A-Z]{2}\d{2}[ \t]+PGTW(?=[ \t\r\n]|$)(?:[ \t]+([^\s]+))?", re.MULTILINE)
+_ANALYZED_WIND = re.compile(
+    r"^[ \t]*MAX(?:IMUM)?[ \t]+SUSTAINED(?:[ \t]+SURFACE)?[ \t]+WINDS?[ \t]*"
+    r"(?:-|ARE[ \t]+ESTIMATED[ \t]+AT)?[ \t]*([0-9]{1,3})[ \t]*(?:KNOTS|KTS?)"
+    r"(?:[ \t]*,?[ \t]+GUSTS?[ \t]+(?:TO[ \t]+)?[0-9]{1,3}[ \t]*(?:KNOTS|KTS?))?"
+    r"[ \t]*\.?[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 def fetch_active_cyclones(*, strict: bool = False) -> list[CycloneAdvisory]:
@@ -127,7 +134,7 @@ def parse_warning_text(
     fallback_url: str = "",
     fallback_issued_at: str = "",
 ) -> CycloneAdvisory | None:
-    clean = unescape(_strip_tags(text or ""))
+    clean = unescape(_strip_tags(text or "")).removeprefix("\ufeff")
     if not clean.strip():
         return None
     issued_at = _warning_issued_at(clean, fallback_issued_at)
@@ -146,12 +153,7 @@ def parse_warning_text(
     # Translation and forecast winds are distinct from the analyzed maximum.
     analysis = re.split(r"\b(?:FORECASTS?\s*:|[0-9]{1,3}\s+HRS?,\s*VALID\s+AT\s*:)",
                         clean, maxsplit=1, flags=re.IGNORECASE)[0]
-    analyzed_winds = {
-        int(token) for token in re.findall(
-            r"MAX(?:IMUM)?\s+SUSTAINED(?:\s+SURFACE)?\s+WINDS?\s*(?:-|ARE ESTIMATED AT)?\s*"
-            r"([0-9]{1,3})\s*(?:KTS?|KNOTS)\b", analysis, flags=re.IGNORECASE
-        )
-    }
+    analyzed_winds = {int(token) for token in _ANALYZED_WIND.findall(analysis)}
     if len(analyzed_winds) != 1:
         return None
     wind = analyzed_winds.pop()

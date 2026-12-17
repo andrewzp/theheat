@@ -77,8 +77,9 @@ class TestJTWCParsing:
         ("151200", "", None),
         ("", "Fri, 15 May 2026 14:30:02 +0000", None),
     ])
-    def test_wmo_warning_clock_uses_feed_only_as_utc_calendar_reference(self, header, rss_time, expected):
-        envelope = f"WTPN31 PGTW {header}".rstrip()
+    @pytest.mark.parametrize("bom", ["", "\ufeff"], ids=["plain", "bom"])
+    def test_wmo_warning_clock_uses_feed_only_as_utc_calendar_reference(self, header, rss_time, expected, bom):
+        envelope = f"{bom}WTPN31 PGTW {header}".rstrip()
         advisory = jtwc.parse_warning_text(f"{envelope}\r\n{WARNING_TEXT}", fallback_issued_at=rss_time)
         if expected is None:
             assert advisory is None
@@ -176,6 +177,16 @@ def test_missing_current_wind_cannot_use_movement_or_forecast(forecast):
             "WARNING POSITION: NEAR 9.7S 165.0W\n"
             "MOVEMENT PAST SIX HOURS - 320 DEGREES AT 04 KTS\n"
             f"{forecast}\nMAX SUSTAINED WINDS - 110 KT")
+    assert jtwc.parse_warning_text(text, fallback_issued_at=FRESH_PUB_DATE) is None
+
+
+@pytest.mark.parametrize("lookalike", [
+    "PREVIOUS WARNING MAX SUSTAINED WINDS - 125 KT",
+    "JTWC EXPECTS MAX SUSTAINED WINDS - 125 KT IN 12 HOURS",
+    "MAX SUSTAINED WINDS - 125 KT IN 12 HOURS",
+])
+def test_historical_or_predicted_wind_does_not_become_analysis(lookalike):
+    text = _JTWC_WARNING_FIXTURE.replace("MAX SUSTAINED WINDS - 135 KT, GUSTS 165 KT", lookalike)
     assert jtwc.parse_warning_text(text, fallback_issued_at=FRESH_PUB_DATE) is None
 
 
