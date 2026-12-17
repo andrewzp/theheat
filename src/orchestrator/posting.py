@@ -365,13 +365,22 @@ def _cadence_time(value) -> datetime | None:
         return None
 
 
+def _cadence_receipt_id(value) -> str:
+    # Legacy rows may have a numeric ID. Count spelling variants of that ID once.
+    if type(value) is int and 0 < value < 10**80:
+        value = str(value)
+    if not isinstance(value, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,80}", value) is None:
+        return ""
+    return value.lstrip("0") if value.isdecimal() else value
+
+
 def _draft_post_times(bot_state: BotState):
     for draft in bot_state.get("drafts", []):
         if not isinstance(draft, dict) or draft.get("status") != "posted":
             continue
         posted_at = _cadence_time(draft.get("posted_at"))
         if posted_at is not None:
-            yield str(draft.get("tweet_id") or ""), posted_at
+            yield _cadence_receipt_id(draft.get("tweet_id")), posted_at
 
 
 def _ledger_attempts(bot_state: BotState):
@@ -393,9 +402,8 @@ def _ledger_attempts(bot_state: BotState):
 
 
 def _receipt_time(row: dict) -> tuple[str, datetime] | None:
-    tweet_id = row.get("tweet_id")
-    if (not isinstance(tweet_id, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,80}", tweet_id) is None
-            or ("phase" in row and row["phase"] != "confirmed")):
+    tweet_id = _cadence_receipt_id(row.get("tweet_id"))
+    if not tweet_id or ("phase" in row and row["phase"] != "confirmed"):
         return None
     posted_at = _cadence_time(row.get("confirmed_at") or row.get("at"))
     return (tweet_id, posted_at) if posted_at else None

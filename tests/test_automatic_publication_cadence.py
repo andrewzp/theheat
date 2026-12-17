@@ -201,3 +201,20 @@ def test_malformed_no_send_claim_cannot_override_recent_attempt_evidence():
                      "delivery_outcome": {"stage": "create", "proof": "unverified"}}
         state = {"drafts": [], "publish_ledger": {"previous": malformed}}
         assert posting._automatic_cadence_deferral(state, NOW) == "uncertain_delivery_deferred"
+
+
+
+@pytest.mark.parametrize("legacy_id,should_defer", [(1016, True), ("0001012", False)])
+def test_eastern_cap_canonicalizes_legacy_numeric_receipt_ids(stopped_network, legacy_id, should_defer):
+    _, send = stopped_network
+    with freeze_time(NOW):
+        due = queued()
+        ledger = {str(i): receipt(i, at=NOW - timedelta(hours=i)) for i in range(1, 6)}
+        legacy = receipt(6, at=NOW - timedelta(hours=6))
+        legacy["tweet_id"] = legacy_id
+        ledger["legacy"] = legacy
+        posting.process_due_drafts({"drafts": [due], "publish_ledger": ledger})
+    if should_defer:
+        send.assert_not_called()
+    else:
+        send.assert_called_once()
