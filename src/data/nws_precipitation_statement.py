@@ -189,11 +189,10 @@ def _gauges(table: str, metadata: str, start: date, end: date, issued: datetime)
         other = positions.setdefault(point, row)
         if other != row:
             discordant.add(point)
-        matches = [i for i, (shown, amount, a, b) in enumerate(visible.get(county, ()))
-                   if _same_site(shown, site) and Decimal(value) == amount
-                   and abs(p - a) <= Decimal("0.005") and abs(q - b) <= Decimal("0.005")]
-        if len(matches) == 1:
-            witnesses[point] = (county, matches[0])
+        matches = [(i, amount) for i, (shown, amount, a, b) in enumerate(visible.get(county, ()))
+                   if _same_site(shown, site) and abs(p - a) <= Decimal("0.005") and abs(q - b) <= Decimal("0.005")]
+        if len(matches) == 1 and matches[0][1] == Decimal(value):
+            witnesses[point] = (county, matches[0][0])
         else:
             discordant.add(point)
     multiplicity = Counter(witnesses.values())

@@ -68,7 +68,8 @@ def test_report_retains_three_separate_gauge_clocks_and_scope():
 
 
 @pytest.mark.parametrize("case", ["conflict", "weaker_conflict", "single_network", "same_point", "missing_witness",
-                                  "newer_row", "separate_county", "wrong_site", "reused_witness", "prewindow", "issue_id", "invalid_window"])
+                                  "newer_row", "separate_county", "wrong_site", "reused_witness", "contradictory_display",
+                                  "prewindow", "issue_id", "invalid_window"])
 def test_report_rejects_ambiguous_or_weak_evidence(case):
     source = {
         "conflict": lambda: statement(csv=CSV + CSV.splitlines(True)[0].replace("14.78", "14.79")),
@@ -78,6 +79,7 @@ def test_report_rejects_ambiguous_or_weak_evidence(case):
         "missing_witness": lambda: statement(display=DISPLAY.replace("13.94", "12.01")),
         "newer_row": lambda: statement(csv=CSV.replace("0825 AM", "1201 PM")),
         "separate_county": lambda: statement(csv=CSV.replace("Pine,Rainford", "Fir,Rainford")),
+        "contradictory_display": lambda: statement(display=DISPLAY + DISPLAY.splitlines(True)[1].replace("14.78", "8.11")),
         "wrong_site": lambda: statement(csv=CSV.replace("Stone Harbor", "False City")),
         "reused_witness": lambda: statement(
             display=DISPLAY.split("Rainford")[0],

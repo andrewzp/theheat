@@ -824,7 +824,7 @@
     "src/data/nsidc_snow.py": "ab75c73ec88130ae5805b1c5cf33a9b3912922c74da72b281b34d9cb9c7ae535",
     "src/data/nwps_major_forecasts.py": "2ca37dd5e8f7162c4b9feb1c49ab1804fae38c8183d50fe3c02850308c72fef5",
     "src/data/nws_alerts.py": "9ef63f03250055f5f9c5baab22885f16aa873fbfd176edf1985a1fd6617099bf",
-    "src/data/nws_precipitation_statement.py": "d157babc6eab46261391ff5d6fa31fb97f659b31a1e705a5e3651c21dda5f114",
+    "src/data/nws_precipitation_statement.py": "8b47d39b3fb6147af1b120684c458a48d05a415b4b09eb117cd1e97e3c9d384b",
     "src/data/ocean.py": "46987453207a69d4b6772d46de0c61235d4825eaa85b544ca5b61d340c669891",
     "src/data/ocean_sst.py": "7d62eefb7a6c657f014c756a62adb53d2e231e4d113bf2cb210cb213bf3fbeda",
     "src/data/ocean_sst_anomaly.py": "78f0c70c0ce712b969042ffd2a1ac75d9fc0a71a0cee89535de5274fd2973f67",
@@ -891,5 +891,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "7f2968d4f20f88b2fc456828bfd38683056ca142566c1245d633fd1abef34243"
+  "registry_sha256": "c4ac7a53d02429943cf846fd9abfd291bc47b5d13d078b41c579ad986228828a"
 }

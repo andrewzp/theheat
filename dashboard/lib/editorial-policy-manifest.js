@@ -139,7 +139,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/nino12_monthly_contract.py": "d2fb0b7d8ff4bd76ec2ac35c5572581dac9a98ab3fb7051c7aff3120f40373b5",
     "src/data/nwps_major_forecasts.py": "2ca37dd5e8f7162c4b9feb1c49ab1804fae38c8183d50fe3c02850308c72fef5",
     "src/data/nws_alerts.py": "9ef63f03250055f5f9c5baab22885f16aa873fbfd176edf1985a1fd6617099bf",
-    "src/data/nws_precipitation_statement.py": "d157babc6eab46261391ff5d6fa31fb97f659b31a1e705a5e3651c21dda5f114",
+    "src/data/nws_precipitation_statement.py": "8b47d39b3fb6147af1b120684c458a48d05a415b4b09eb117cd1e97e3c9d384b",
     "src/data/ocean_sst_anomaly.py": "78f0c70c0ce712b969042ffd2a1ac75d9fc0a71a0cee89535de5274fd2973f67",
     "src/data/open_meteo.py": "914f9670aec2ce129ce26f45577f9cbf65c7ef3beb14f971319eac1304e745ce",
     "src/data/places.py": "c66be0181393620b640f0354d2c7379e427aeacf4c80689b190489022bf2a870",
@@ -341,5 +341,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "1433a1ea8ab1a916368d579cd6bde515a874d20a15ac32986e1e994b4e06337e"
+  "source_sha256": "5ff57837d130e5857eacf44edf390a1614f4be3f4ae3d7bf55255dec377d14ae"
 }
