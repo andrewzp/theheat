@@ -1,3 +1,8 @@
+## 0.9.109.208 — 2026-12-17
+
+- Add an opt-in Environment Canada route for exceptional observed daily heat records in New Brunswick. Keep area history, reporting stations and ties distinct.
+- Verify the exact bulletin through the existing writer, required checks and sender. The route defaults off and the post retains Environment Canada attribution.
+
 ## 0.9.109.207 — 2026-12-16
 
 - Give a different eligible satellite rainfall story the scheduled writer slot when the previous leading story is an unchanged recent weak-signal rejection. Keep the existing story checks and call limits.
