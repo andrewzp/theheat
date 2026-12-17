@@ -126,6 +126,7 @@ POLICY_FILES = (
     "src/data/river_gauges.py", "src/orchestrator/sources/river_gauges.py", "src/editorial/scoring/disasters.py",
     "src/data/ina_river.py", "src/editorial/ina_river_story.py",
     "src/data/eccc_daily_records.py", "src/editorial/eccc_area_story.py", "src/media/eccc_area_card.py",
+    "src/data/cge_flood_bulletin.py", "src/editorial/cge_flood_story.py",
     "src/data/regional_observations.py", "src/orchestrator/sources/regional_observed.py",
     "src/data/ghcn.py", "src/data/ghcn_discovery.py", "src/data/ghcn_format.py", "src/data/ghcn_publication.py", "src/data/gdacs.py", "src/data/nhc.py", "src/data/cyclones.py",
     "src/data/gdacs_intake.py", "src/orchestrator/sources/gdacs.py",

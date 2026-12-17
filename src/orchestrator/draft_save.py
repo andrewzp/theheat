@@ -166,16 +166,11 @@ def save_draft(
     from src.editorial.policy import current_editorial_policy
 
     clock = _utc_now()
-    from src.editorial import ina_river_story
-    if ina_river_story.draft_hold({"type": tweet_type, "event_id": event_id, "text": tweet_text,
-                                  "review_context": review_context}, now=_utc_now, live=True,
-                                 prior_drafts=bot_state.get("drafts", [])):
-        return False
-    from src.editorial import eccc_area_story
-    if eccc_area_story.draft_hold({"type": tweet_type, "event_id": event_id, "text": tweet_text,
-                                   "review_context": review_context}, now=_utc_now, live=True,
-                                  prior_drafts=bot_state.get("drafts", [])):
-        return False
+    from src.editorial import cge_flood_story, eccc_area_story, ina_river_story
+    scoped_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context}
+    for story in (ina_river_story, eccc_area_story, cge_flood_story):
+        if story.draft_hold(scoped_draft, now=_utc_now, live=True, prior_drafts=bot_state.get("drafts", [])):
+            return False
     from src.data import rainfall_observed
     rainfall_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text,
                       "review_context": review_context}

@@ -36,7 +36,7 @@ from src.editorial.observed_scope import enabled, FORECAST_KINDS, MESSAGE
 # kill-switches; flag OFF is byte-for-byte the manual behavior.
 AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
     "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "satellite_precipitation_report",
-    "ina_observed_river", "eccc_area_heat_records",
+    "ina_observed_river", "eccc_area_heat_records", "cge_observed_city_flood",
     "hot10", "co2_milestone", "ch4_milestone",
     "all_time_high", "all_time_low",
     "monthly_high", "monthly_low",
@@ -139,13 +139,18 @@ def recommend_approval_policy(
         return ApprovalPolicy(key="ina_observed_gauge", mode="armed_auto" if armed else "manual_only",
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
             reason="Same-gauge observed river change with the local evacuation threshold and a current-source reread.")
-    if tweet_type == "eccc_area_heat_records":
-        from src.editorial.observed_scope import ECCC_FLAG
+    if tweet_type in ("eccc_area_heat_records", "cge_observed_city_flood"):
+        from src.editorial.observed_scope import CGE_FLAG, ECCC_FLAG
 
-        armed = enabled() and os.environ.get(ECCC_FLAG) == "1" and autoship_on_critic_pass_enabled()
-        return ApprovalPolicy(key="eccc_area_heat_records", mode="armed_auto" if armed else "manual_only",
-            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
-            reason="Attributed observed daily area records with a historical comparison and a current-source reread.")
+        if tweet_type == "eccc_area_heat_records":
+            flag = ECCC_FLAG
+            reason = "Attributed observed daily area records with a historical comparison and a current-source reread."
+        else:
+            flag = CGE_FLAG
+            reason = "Confirmed city overflows and scoped rainfall with a current municipal bulletin."
+        armed = enabled() and os.environ.get(flag) == "1" and autoship_on_critic_pass_enabled()
+        return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
+            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed, reason=reason)
     if tweet_type == "observed_metar_gust":
         return ApprovalPolicy(key="observed_airport_gust", mode="manual_only",
             recommended_delay_minutes=None, can_auto_approve=False,

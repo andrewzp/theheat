@@ -5,6 +5,7 @@ facts. This reader takes retained HTML and performs no network or model calls.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
@@ -13,12 +14,20 @@ from html import unescape
 from html.parser import HTMLParser
 import json
 import re
+from time import monotonic
 from zoneinfo import ZoneInfo
 
-ARTICLE_URL = "https://www4.cgesp.org/v3/noticias.jsp?id="
+import requests
+
+from src.data._http import fetch_with_retry
+
+DAY_INDEX_URL = "https://www4.cgesp.org/v3/noticias.jsp"
+ARTICLE_URL = f"{DAY_INDEX_URL}?id="
 LOCAL_TZ = ZoneInfo("America/Sao_Paulo")
 MAX_BYTES = 160 * 1024
 MAX_CARDS = 12
+MAX_WATERWAYS = 16
+READ_SECONDS = 8
 MAX_AGE = timedelta(hours=30)
 _CARD = '<div class="noticia">'
 _END = '<div class="barra-compartilhamento">'
@@ -209,7 +218,7 @@ def _confirmed_waterways(blocks: list[str]) -> tuple[str, ...]:
             continue
         name = _LOCATION_SUFFIX.split(match["name"].strip(), maxsplit=1)[0]
         if 1 <= len(name) <= 60 and all(c.isalpha() or c in " '-" for c in name):
-            names.setdefault(name.casefold(), f'{match["kind"]} {name}')
+            names.setdefault(name.casefold(), f'{match["kind"].capitalize()} {name}')
 
     # Treat a named denial or forecast for the same waterway as ambiguous.
     if any(
@@ -267,10 +276,55 @@ def parse_latest_bulletin(body: bytes, *, local_day: date, now: datetime) -> Flo
             or abs(100 * (monthly_total - normal) / normal - signed_percent) > Decimal("0.15")):
         raise BulletinHeld("cge_inconsistent_comparison")
     waterways = _confirmed_waterways(observed)
-    if len(waterways) < 2 or 3 * citywide < normal:
+    if not 2 <= len(waterways) <= MAX_WATERWAYS or 3 * citywide < normal:
         raise BulletinHeld("cge_below_editorial_gate")
     # Hash the edition, including the exact parsed article paragraphs, rather
     # than variable navigation and sharing controls surrounding the article.
     identity = json.dumps([article_id, issued_at.isoformat(), title, blocks], ensure_ascii=False, separators=(",", ":"))
     return FloodBulletin(article_id, issued_at, cutoff, citywide, normal, waterways,
                          sha256(identity.encode("utf-8")).hexdigest())
+
+
+def _fetch_page(url: str, *, deadline: float, params: dict[str, str] | None = None) -> bytes:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise BulletinHeld("cge_read_limit")
+    data = bytearray()
+    try:
+        with fetch_with_retry(
+            url, params=params, headers={"Accept": "text/html"}, attempts=1,
+            timeout=remaining, allow_redirects=False, stream=True,
+        ) as response:
+            if response.status_code != 200 or response.headers.get("Content-Type", "").split(";")[0].strip().lower() != "text/html":
+                raise BulletinHeld("cge_unexpected_source_response")
+            for part in response.iter_content(8192):
+                if monotonic() > deadline or len(data) + len(part) > MAX_BYTES:
+                    raise BulletinHeld("cge_read_limit")
+                data.extend(part)
+    except requests.RequestException as exc:
+        raise BulletinHeld("cge_source_unavailable") from exc
+    if not data or monotonic() > deadline:
+        raise BulletinHeld("cge_read_limit")
+    return bytes(data)
+
+
+def fetch_completed_bulletin(now: Callable[[], datetime], *, local_day: date | None = None) -> FloodBulletin:
+    """Verify the latest report for one completed local day across two fixed-host reads."""
+    before = now()
+    if before.utcoffset() is None:
+        raise BulletinHeld("cge_invalid_clock")
+    today = before.astimezone(LOCAL_TZ).date()
+    day = local_day if local_day is not None else today - timedelta(days=1)
+    if not 1 <= (today - day).days <= 2:
+        raise BulletinHeld("cge_observation_stale_or_future")
+    deadline = monotonic() + READ_SECONDS
+    index = _fetch_page(DAY_INDEX_URL, deadline=deadline, params={"data": day.isoformat()})
+    picked = parse_latest_bulletin(index, local_day=day, now=before)
+    detail = _fetch_page(picked.source_url, deadline=deadline)
+    after = now()
+    if after.utcoffset() is None or after < before:
+        raise BulletinHeld("cge_invalid_clock")
+    current = parse_latest_bulletin(detail, local_day=day, now=after)
+    if current != picked:
+        raise BulletinHeld("cge_source_changed")
+    return current

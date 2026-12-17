@@ -58,14 +58,14 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 39
+    assert len(CONTRACTS) == 40
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison and owner-supplied regional observed packets (W05) are explicit,
     # default-absent adapters, not autonomous feeds.
     assert len([row for row in CONTRACTS
                 if row.source_id not in ("official_warning", "nhc_advisory", "regional_observed",
                                          "nwps_major_forecasts", "c3s_monthly", "awc_observed",
-                                         "nino12_monthly_record", "ina_river", "eccc_daily_records")]) == 30
+                                         "nino12_monthly_record", "ina_river", "eccc_daily_records", "cge_flood_bulletin")]) == 30
     for row in CONTRACTS:
         legs = [leg for leg in products.LEGS if leg.source_id == row.source_id]
         assert legs and {key for leg in legs for key in leg.health_keys} == set(row.health_keys)
@@ -106,7 +106,7 @@ def test_eccc_product_export_preserves_ina_inventory_and_limits_provenance():
     previous = products.product_contract_document(schema=products.INA_SCHEMA)
     assert previous["contracts_sha256"] == "c6197f1c497e4209b01ab27b89fd1b9bb68c6bc634569c49fdb8b02fba3f1c35"
     assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.ECCC_SCHEMA)
     source_id = "eccc_daily_records"
     [added] = [row for row in current["products"] if row["source_id"] == source_id]
     assert [row for row in current["products"] if row["source_id"] != source_id] == previous["products"]
@@ -115,6 +115,19 @@ def test_eccc_product_export_preserves_ina_inventory_and_limits_provenance():
     assert added["data_kind"] == "official_event_report"
     assert not added["claim_permission_granted"]
     assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+
+
+def test_cge_product_export_preserves_the_prior_inventory_and_keeps_source_conditional():
+    previous = products.product_contract_document(schema=products.ECCC_SCHEMA)
+    assert previous["contracts_sha256"] == "bcf3b141b714cc83fb4d982282812af99ee6ae59c8da3636db88247d99188a67"
+    assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
+    current = products.product_contract_document()
+    source_id = "cge_flood_bulletin"
+    [added] = [row for row in current["products"] if row["source_id"] == source_id]
+    assert [row for row in current["adapters"] if row["source_id"] != source_id] == previous["adapters"]
+    assert [row for row in current["products"] if row["source_id"] != source_id] == previous["products"]
+    assert added["data_kind"] == "official_event_report"
+    assert added["status"] == "conditional" and not added["claim_permission_granted"]
 
 
 @pytest.mark.parametrize(("version", "digest"), [

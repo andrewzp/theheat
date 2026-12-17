@@ -137,6 +137,14 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
     from src.editorial import eccc_area_story
     if eccc_area_story.is_family(bundle) and (hold := eccc_area_story.claims_hold(tweet, bundle)):
         failures.append(hold)
+    from src.editorial.observed_scope import is_cge_flood
+    if is_cge_flood(bundle):
+        try:
+            from src.editorial.cge_flood_story import claims_hold as cge_claims
+            if hold := cge_claims(tweet, bundle):
+                failures.append(hold)
+        except ImportError:
+            failures.append("cge_bundle_invalid")
     from src.data.awc_observed import claim_failures as awc_claims
     from src.data.rainfall_observed import claim_failures as rainfall_report_claims
     failures.extend(rainfall_report_claims(tweet, bundle))

@@ -310,6 +310,11 @@ def build_writer_user_prompt(
 
         prompt += ("\n\nUse this exact compact sentence or decline. It preserves the observed local date, "
                    "the geographic area and attribution. Do not add a URL to the copy.\n" + eccc_body(bundle))
+    if bundle.signal_kind == "cge_observed_city_flood":
+        from src.editorial.cge_flood_story import expected_body as cge_body
+
+        prompt += ("\n\nUse this exact text or decline. Keep the citywide rainfall cutoff and the "
+                   "full-month comparison distinct. Do not add a URL, forecast or causal claim.\n" + cge_body(bundle))
     if bundle.signal_kind == "observed_metar_gust":
         prompt += ("\n\nLead with the reported gust at the complete named airport and its country. "
                    "Use the word airport explicitly; the catalogue abbreviation Arpt may be expanded "

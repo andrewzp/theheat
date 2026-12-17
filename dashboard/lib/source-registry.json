@@ -560,6 +560,25 @@
       ]
     },
     {
+      "source_id": "cge_flood_bulletin",
+      "health_keys": [
+        "cge_flood_bulletin"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/cge_flood_bulletin.py:run_cge_flood_bulletin",
+      "scope": "São Paulo city rainfall and named confirmed overflows from CGE.",
+      "data_family": "official_report",
+      "provenance": "Municipal completed-day bulletin index and selected individual article.",
+      "collection_rule": "Default off. At most two bounded public reads per source check.",
+      "time_rule": "Latest issue for the pinned completed city date. Observation cutoff within 30 hours.",
+      "claim_limit": "City average through the stated local cutoff. Distinguish confirmed overflows, forecasts and station values.",
+      "evidence_files": [
+        "src/orchestrator/sources/cge_flood_bulletin.py",
+        "src/data/cge_flood_bulletin.py",
+        "src/editorial/cge_flood_story.py"
+      ]
+    },
+    {
       "source_id": "nwps_major_forecasts",
       "health_keys": [
         "nwps_major_forecasts"
@@ -754,6 +773,7 @@
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
     "src/data/awc_observed.py": "4b85ea0b156b82014314eaf0d034b050c7f2c065f7a72370e30b8523b790e558",
     "src/data/c3s_monthly.py": "babc1416c324b4edda24bdd0a7bd7a8a39ceda2bee7bf826ae4b5f54302d16c1",
+    "src/data/cge_flood_bulletin.py": "fdb473b32fa3c2a152a3ffe1e3be2b0f10386ae7f788f8db9bc72f64ae44c811",
     "src/data/climate_indices.py": "ee020029a91261d26ece8dd5ed27859b963e8cc8321d27c51afdce6ce3dc74d7",
     "src/data/co2.py": "63d9578eb77bcc56b438ef85ee56fc7a1695982a46f2b3133e04b65adefa3d5f",
     "src/data/copernicus_ems.py": "c40b29e145cf1f730abcc85601bb919b58352ab9520a449768485ef490fb1eb8",
@@ -792,10 +812,11 @@
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "8468d2c22b4386bf1c430f2b05d643a3c67cc1210e51dcb84014b2de4b7ed208",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "ded67f95380c3c89462d021e10a1d839ac494fd384ea53d6de1b106ffb846cf5",
+    "src/data/source_registry.py": "cea34538fe8c32d8a1ba6ac158c65b17c734a79167c8aa077fdca2750494c963",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
+    "src/editorial/cge_flood_story.py": "e4cafb6a8b3b6f06a5cbd711dcece029db6a49eb429690de9ce29bfa4ed02479",
     "src/editorial/eccc_area_story.py": "fb45bfa0614c289d7b84310240a21d9548a3336c82041596111874976b93a735",
     "src/editorial/ina_river_story.py": "9d2ff74855cb88c22a86e47c548858f7943efa35c478cf4e380815064b00484e",
     "src/editorial/nhc_advisory.py": "ffa814251ed31011de5642d9fc3fc1a4aec92ea7ddd82d0a733ce49741400f7b",
@@ -807,9 +828,10 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "3cff64bf836a1bf02e4b292fbb079f8a8dcd57bec9f8d4fa399c02fb2519469a",
+    "src/orchestrator/run_alerts.py": "a8eb1bf0a7bba4d5ece3649561d7659c68a4d150e3e438ef8c16cd86bcf58e2c",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
+    "src/orchestrator/sources/cge_flood_bulletin.py": "c29cf3c2f1a9781978638c8c00809ac41281a3fc721eb6cfd1bdbfa4a4511ff5",
     "src/orchestrator/sources/climate_indices.py": "e46485639d62d426b5d55b6f02191a47b0434bb31eb23e8f4a6bece33e980208",
     "src/orchestrator/sources/co2.py": "2ed59676536ab5ff9fc45d3116c91ffad10986a5a4380687a7191f2bd518d4a6",
     "src/orchestrator/sources/co_ops.py": "4a7b875e7ecce4df0c76c63807951b64bf3316859bfcfb411966c472a85a5af5",
@@ -845,5 +867,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "7571b8c72e4a8fef190bc85d6d5a0745dbe8564faa60cbeb8f8bbaaa2c56a6f6"
+  "registry_sha256": "d1a80a562411d924f0278c73ed788df507359301bf2c597ccf7bffe4591be715"
 }

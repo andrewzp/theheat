@@ -45,6 +45,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
     from src.editorial.ina_river_story import draft_hold as ina_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
+    from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
     from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
@@ -60,6 +61,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or nino12_draft_hold(draft, live=live, clock=_utc_now)
             or ina_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or eccc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
+            or cge_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or coastal_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or coastal_observed.legacy_station_day_hold(draft, bot_state)
             or awc_observed.current_draft_hold(draft, live=live, now=_utc_now)
@@ -169,6 +171,7 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "ina_observed_river": "Observed river level",
                                        "eccc_area_heat_records": "Environment Canada area record",
+                                       "cge_observed_city_flood": "São Paulo flood bulletin",
                                        "observed_metar_contrast": "Observed airport report",
                                        "observed_metar_gust": "Observed airport gust",
                                        "nino12_monthly_sst_record": "NOAA monthly ocean record"}
@@ -585,6 +588,13 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         draft["publish_outcome"] = "not_sent"
         draft.pop("autoship_attempted", None)
         _demote_autoship_to_manual(draft, "Automatic publication authority changed before transport; nothing sent")
+        return "failed"
+    from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
+    if hold := cge_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=bot_state.get("drafts", [])):
+        row["phase"] = "not_sent"
+        draft["publish_outcome"] = "not_sent"
+        draft.pop("autoship_attempted", None)
+        _hold_nws_draft(draft, hold)
         return "failed"
     with outbox_outcome.recording() as stage_report:
         try:
