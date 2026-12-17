@@ -3,6 +3,8 @@
 - Use the pinned country map for satellite thermal detections. Nearby cities
   remain useful context when a border makes the detection's country uncertain.
 - Keep coordinates and satellite power measurements unchanged.
+- Rank wildfire reports by the measured or reported signal without assuming
+  the month makes an incident rare.
 
 ## 0.9.109.211 — 2026-12-17
 

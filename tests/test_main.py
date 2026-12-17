@@ -1529,22 +1529,12 @@ class TestRunAlerts:
         monkeypatch,
         mock_alerts_pipeline_sources,
     ):
-        # Pin scoring.date.today() to mid-April so the shoulder-season novelty
-        # boost keeps the synthetic fire above the editorial threshold across
-        # calendar tipover (May would drop a frp=250 signal below 64).
-        import src.editorial.scoring as _scoring
-        class _FixedAprilDate(date):
-            @classmethod
-            def today(cls):
-                return date(2026, 4, 15)
-        monkeypatch.setattr(_scoring, "date", _FixedAprilDate)
-
         mock_om.load_cities.return_value = []
         mock_om.check_extreme_signals_for_cities.return_value = ([], [])
         mock_om.check_records_for_cities.return_value = []
         mock_firms.fetch_fires.return_value = [
             fire_event(
-                lat=34.0, lon=-118.0, frp=250.0, region="Southwestern US", country="US"),
+                lat=34.0, lon=-118.0, frp=500.0, region="Southwestern US", country="US"),
         ]
         mock_co2.fetch_co2_data.return_value = []
         mock_co2.detect_milestone.return_value = None
@@ -2743,8 +2733,10 @@ class TestSynthesisRecording:
         bot_state = deepcopy(DEFAULT_STATE)
 
         from tests.fire_source_fixtures import fire_event
-        fake_fire = fire_event(lat=38.58, lon=-121.49, region="Sacramento",
-                               country="United States", confidence=95, frp=1500.0)
+        lat, lon = 38.58, -121.49
+        region, country = firms.reverse_geocode_simple(lat, lon)
+        fake_fire = fire_event(lat=lat, lon=lon, region=region, country=country,
+                               confidence=95, frp=1500.0)
         monkeypatch.setattr(firms, "fetch_fires", lambda: [fake_fire])
         # Short-circuit open-meteo + others.
         monkeypatch.setattr(main.open_meteo, "load_cities", lambda: [])

@@ -1,3 +1,6 @@
+from datetime import date
+from unittest.mock import patch
+
 from src.editorial.scoring import (
     score_all_time_record,
     score_anomaly,
@@ -43,6 +46,24 @@ class TestEditorialScoring:
         score = score_fire_event(97, 1200, region="Northern California")
         assert score.passes
         assert score.label in {"strong", "elite"}
+
+    def test_satellite_fire_ranks_by_observed_signal_across_months(self):
+        with patch("src.editorial.scoring.date") as clock:
+            clock.today.return_value = date(2026, 7, 17)
+            july = score_fire_event(97, 1_200, region="Western Australia")
+            clock.today.return_value = date(2026, 12, 17)
+            december = score_fire_event(97, 1_200, region="Western Australia")
+            moderate = score_fire_event(95, 650, region="Western Australia")
+            weak = score_fire_event(95, 250, region="Western Australia")
+        assert december == july
+        assert december.passes and december.total > moderate.total
+        assert not weak.passes
+        assert december.reasons == [
+            "high satellite-estimated fire radiative power",
+            "high-confidence satellite detection",
+            "clear location hook: Western Australia",
+        ]
+        assert score_fire_event(80, 200).reasons == ["satellite thermal detection"]
 
     def test_co2_milestone_is_high_confidence(self):
         score = score_co2_milestone(434, 434.02)
@@ -360,21 +381,29 @@ class TestScoreFireFootprint:
         assert score.threshold == 72
         assert score.category == "fire_footprint"
 
+    def test_reported_fire_size_ranks_equally_across_months(self):
+        with patch("src.editorial.scoring.date") as clock:
+            clock.today.return_value = date(2026, 7, 17)
+            july = score_fire_footprint(213_000, 3, region="California", has_name=True)
+            clock.today.return_value = date(2026, 12, 17)
+            december = score_fire_footprint(213_000, 3, region="California", has_name=True)
+        assert december == july
+        assert december.passes
+        assert december.reasons == [
+            "reported incident size: 213,000 ha (approx.)",
+            "named fire complex",
+            "location hook: California",
+        ]
+
     def test_floor_tier_may_not_pass(self):
-        # Floor hit during peak season, no name — should be below threshold
-        import unittest.mock
-        from datetime import date
-        with unittest.mock.patch("src.editorial.scoring.date") as mock_date:
-            mock_date.today.return_value = date(date.today().year, 7, 15)
-            score = score_fire_footprint(
-                hectares=20_000,
-                tier=0,
-                region="Unknown",
-                has_name=False,
-            )
+        score = score_fire_footprint(
+            hectares=20_000,
+            tier=0,
+            region="Unknown",
+            has_name=False,
+        )
         assert score.threshold == 72
-        # Floor fires are intentionally borderline — we care about the scale story
-        assert score.total < 80
+        assert not score.passes
 
     def test_named_complex_scores_higher(self):
         named = score_fire_footprint(hectares=150_000, tier=2, has_name=True)
@@ -394,8 +423,6 @@ class TestScoreFireFootprint:
         assert score.label == "strong"
 
     def test_region_hook_surfaces_in_reasons(self):
-        # tier=2 + no name keeps the reasons list short enough that the
-        # region hook survives the reasons[:3] cap in any season.
         score = score_fire_footprint(
             hectares=200_000,
             tier=2,
