@@ -782,7 +782,7 @@
     "src/data/coral_source_contract.py": "1809eeeb915f6dcf09bed99f67da998338360eafb11c976805679a1a87c5f310",
     "src/data/crw_contract.py": "6dde2bbf1e1d81cf61e8b6bcc959e6ed61555d7aedb8d3e36ecf4313e8891170",
     "src/data/drought.py": "f04b304f46a7bb0f2806242b1e640c7aad943656b39eb94fa545745dd34652ff",
-    "src/data/eccc_daily_records.py": "65a1892f9ef942e7dbfb09ce745453ad5654dcb2cdba8325d0133b1a4871ce3a",
+    "src/data/eccc_daily_records.py": "93f97556aedd542275ba09a9eb0157889bb5ff4b11d4cf27c76b484b7b29042f",
     "src/data/enso.py": "a6819a5cc1d728b837c52f71ab7da58cbe0eb75d5f2284084bbab737414ed6b4",
     "src/data/fire_footprint.py": "ae1e4d611ebddc2ddac4240c1eca382c9fb3789491cebe62067343227a66b5b5",
     "src/data/fire_source_contract.py": "851fcf3800b742f89f0780b8c8348bd9aa701b1cc93771fd5433cd6fee3c3d72",
@@ -817,7 +817,7 @@
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
-    "src/editorial/eccc_area_story.py": "4de82f50df6d8988eed46d3a2e249b76c97ff9db63e2b516baa77a0d4f63fdbe",
+    "src/editorial/eccc_area_story.py": "11176571db20eea8dba976f70143cdd5890c0786e830eac7b86dfc73759ce911",
     "src/editorial/ina_river_story.py": "9d2ff74855cb88c22a86e47c548858f7943efa35c478cf4e380815064b00484e",
     "src/editorial/nhc_advisory.py": "ffa814251ed31011de5642d9fc3fc1a4aec92ea7ddd82d0a733ce49741400f7b",
     "src/editorial/nhc_advisory_runtime.py": "aae58135f5f89026b01b9bcfe0e873bc48bbf25694d412af80643be23c9d242c",
@@ -867,5 +867,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "c9980815d74120bf8ae1e61a012cd2ec0aaad957082d3d6099aee2b7a9cc2ee3"
+  "registry_sha256": "d5a1f88049b5e3a9af86c2d7344bc6a4e8533b4f8d46129e085b97fb596cfa0f"
 }

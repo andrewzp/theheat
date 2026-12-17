@@ -174,8 +174,8 @@ def public_page(payload: bytes, mobile: bytes | None = None) -> bytes:
         return (f'<div><!--{code}--><strong>AWCN14 CWHX</strong>'
                 f'<pre class="bulletintext">{escape(body)}</pre></div>')
 
-    return (f'<section id="NB"><div class="hidden-xs">{layout(payload)}</div>'
-            f'<div class="hidden-sm hidden-md hidden-lg">{layout(mobile if mobile is not None else payload)}</div>'
+    return (f'<section id="NB"><div class="hidden-xs"><h2>NEW BRUNSWICK</h2>{layout(payload)}</div>'
+            f'<div class="hidden-sm hidden-md hidden-lg"><summary>New Brunswick</summary>{layout(mobile if mobile is not None else payload)}</div>'
             '</section><section id="NS"><p>Another region</p></section>').encode()
 
 
@@ -241,9 +241,26 @@ def test_public_summary_uses_one_fixed_request_without_archive_fallback(monkeypa
 
 def test_the_official_empty_page_is_distinct_from_a_missing_or_changed_layout():
     empty = b"<p>No weather summaries at this time.</p>"
-    html = (b'<section id="NB"><div class="hidden-xs">' + empty
-            + b'</div><div class="hidden-sm hidden-md hidden-lg">' + empty + b"</div></section>")
+    html = (b'<section id="NB"><div class="hidden-xs"><h2>NEW BRUNSWICK</h2>' + empty
+            + b'</div><div class="hidden-sm hidden-md hidden-lg"><summary>New Brunswick</summary>' + empty + b"</div></section>")
     with pytest.raises(area.SummaryHeld, match="^eccc_no_public_summary$"):
         area.parse_public_summary(html, now=NOW)
     with pytest.raises(area.SummaryHeld, match="^eccc_public_summary_copies_disagree$"):
         area.parse_public_summary(html.replace(empty, b"", 1), now=NOW)
+
+
+
+@pytest.mark.parametrize(("old", "new"), [
+    (b'<section id="NB">', b'<section id="NB" hidden>'),
+    (b'<section id="NB">', b'<section id="NB" style="display: none">'),
+    (b'<section id="NB">', b'<div aria-hidden="true"><section id="NB">'),
+    (b'<div class="hidden-xs">', b'<div class="hidden-xs" hidden>'),
+    (b'<h2>NEW BRUNSWICK</h2>', b'<h2>ALBERTA</h2>'),
+    (b'<summary>New Brunswick</summary>', b'<summary>Alberta</summary>'),
+    (b'<strong>AWCN14 CWHX</strong>', b'<strong>AWCN14 CWHX CORRECTED AND WITHDRAWN</strong>'),
+])
+def test_public_summary_refuses_hidden_or_relabeled_presentation(old, new):
+    html = public_page(BODY)
+    assert old in html
+    with pytest.raises(area.SummaryHeld, match="eccc_public_summary_(markup|province|product)_changed"):
+        area.parse_public_summary(html.replace(old, new, 1), now=NOW)

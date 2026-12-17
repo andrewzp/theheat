@@ -26,6 +26,11 @@ MAX_INDEX_ROWS = 8
 MAX_RECORDS = 32
 READ_SECONDS = 10
 
+_INERT_TAGS = {"template", "noscript", "script", "style", "textarea"}
+_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+              "meta", "param", "source", "track", "wbr"}
+_HIDDEN_STYLE = re.compile(r"(?:display:none|visibility:(?:hidden|collapse)|opacity:0(?:[;!]|$))")
+_LAYOUT_LABELS = {"hidden-xs": "h2", "hidden-sm hidden-md hidden-lg": "summary"}
 _ISSUE_COMMENT = re.compile(r"AWCN14 CWHX (\d{2})(\d{2})(\d{2})")
 _INDEX_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 _AREA = re.compile(r"(?P<area>[A-Z0-9 .'/()\-]+) AREA \((?P<station>[A-Z0-9 .'/()\-]+)\)")
@@ -275,34 +280,54 @@ class _SummaryHTML(HTMLParser):
         self.div_depth = 0
         self.empty_text: list[str] | None = None
         self.empty_layouts: set[str] = set()
+        self.labeled: set[str] = set()
+        self.label_text: list[str] | None = None
+        self.product_text: list[str] | None = None
+        self.product_seen = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in {"template", "noscript", "script", "style", "textarea"}:
-            if self.active:
+        section = tag == "section" and ("id", "NB") in attrs
+        attributes = dict(attrs)
+        style = "".join((attributes.get("style") or "").casefold().split())
+        classes = set((attributes.get("class") or "").casefold().split())
+        hidden = ("hidden" in attributes or (attributes.get("aria-hidden") or "").strip().casefold() == "true"
+                  or bool(_HIDDEN_STYLE.search(style))
+                  or bool(classes & {"hidden", "d-none", "visually-hidden", "sr-only"}))
+        if self.inert or tag in _INERT_TAGS or hidden:
+            if self.active or section:
                 raise SummaryHeld("eccc_public_summary_markup_changed")
-            self.inert.append(tag)
-        if self.inert:
+            if tag not in _VOID_TAGS:
+                self.inert.append(tag)
             return
-        if tag == "section" and (self.active or ("id", "NB") in attrs):
+        if tag == "section" and (self.active or section):
             if self.section_seen or attrs.count(("id", "NB")) != 1 or sum(k == "id" for k, _ in attrs) != 1:
                 raise SummaryHeld("eccc_public_summary_section_changed")
             self.active = self.section_seen = True
-        elif self.active and (self.body is not None or self.empty_text is not None):
+        elif self.active and any(value is not None for value in (self.body, self.empty_text, self.label_text, self.product_text)):
             raise SummaryHeld("eccc_public_summary_markup_changed")
+        elif self.active and tag in _LAYOUT_LABELS.values():
+            if (self.layout is None or _LAYOUT_LABELS[self.layout] != tag
+                    or self.layout in self.labeled or self.heading is not None):
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            self.label_text = []
         elif self.active and tag == "div":
             if not self.div_depth:
                 layout = dict(attrs).get("class")
-                if layout not in {"hidden-xs", "hidden-sm hidden-md hidden-lg"} or layout in self.renderings:
+                if layout not in _LAYOUT_LABELS or layout in self.labeled:
                     raise SummaryHeld("eccc_public_summary_markup_changed")
                 self.layout = layout
             self.div_depth += 1
         elif self.active and tag == "p":
             if (attrs or self.heading is not None or self.layout is None
-                    or self.layout in self.empty_layouts or self.layout in self.renderings):
+                    or self.layout not in self.labeled or self.layout in self.empty_layouts or self.layout in self.renderings):
                 raise SummaryHeld("eccc_public_summary_markup_changed")
             self.empty_text = []
+        elif self.active and tag == "strong":
+            if self.heading is None or self.product_seen:
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            self.product_text = []
         elif self.active and tag == "pre":
-            if (self.heading is None or attrs != [("class", "bulletintext")] or self.layout is None
+            if (self.heading is None or not self.product_seen or attrs != [("class", "bulletintext")] or self.layout is None
                     or self.layout in self.renderings or self.layout in self.empty_layouts):
                 raise SummaryHeld("eccc_public_summary_markup_changed")
             self.body = []
@@ -323,6 +348,18 @@ class _SummaryHTML(HTMLParser):
             lines = plain.strip().splitlines()
             self.renderings[self.layout] = self.heading + "\n" + "\n".join(line.strip().upper() for line in lines)
             self.heading, self.body = None, None
+            self.product_seen = False
+        elif self.active and self.product_text is not None:
+            if tag != "strong" or "".join(self.product_text).strip() != f"{PRODUCT} {OFFICE}":
+                raise SummaryHeld("eccc_public_summary_product_changed")
+            self.product_text = None
+            self.product_seen = True
+        elif self.active and self.label_text is not None:
+            if (self.layout is None or tag != _LAYOUT_LABELS[self.layout]
+                    or "".join(self.label_text).strip().upper() != "NEW BRUNSWICK"):
+                raise SummaryHeld("eccc_public_summary_province_changed")
+            self.labeled.add(self.layout)
+            self.label_text = None
         elif self.active and self.empty_text is not None:
             if (tag != "p" or self.layout is None
                     or "".join(self.empty_text).strip() != "No weather summaries at this time."):
@@ -347,11 +384,17 @@ class _SummaryHTML(HTMLParser):
             self.body.append(data)
         if self.empty_text is not None:
             self.empty_text.append(data)
+        if self.label_text is not None:
+            self.label_text.append(data)
+        if self.product_text is not None:
+            self.product_text.append(data)
+        elif self.active and self.heading is not None and self.body is None and data.strip():
+            raise SummaryHeld("eccc_public_summary_product_changed")
 
     def handle_comment(self, comment: str) -> None:
         if not self.active:
             return
-        if self.heading is not None or not _ISSUE_COMMENT.fullmatch(comment):
+        if self.layout not in self.labeled or self.heading is not None or not _ISSUE_COMMENT.fullmatch(comment):
             raise SummaryHeld("eccc_public_summary_markup_changed")
         self.heading = comment
 

@@ -147,8 +147,8 @@ def _body(summary: eccc.DailySummary) -> str:
     date = f"{_MONTHS[summary.observed_on.month - 1]} {summary.observed_on.day}"
     if summary.bulletin.url == eccc.ECCC_SUMMARY_URL:
         return (f"{len(summary.broken_records)} daily records fell {date} — "
-                f"{_display(lead.area)} hit {lead.current_c:g}°C, "
-                f"{lead.current_c - lead.prior_c:g}°C over its {lead.prior_year} mark.\n"
+                f"{_display(lead.area)} area hit {lead.current_c:g}°C, "
+                f"{lead.current_c - lead.prior_c:g}°C over {lead.prior_year}’s mark.\n"
                 f"Weather summary for New Brunswick, Environment Canada\n{eccc.ECCC_SUMMARY_URL}")
     return (f"New Brunswick broke {len(summary.broken_records)} daily heat records on {date}, including "
             f"{lead.current_c:g}°C in the {_display(lead.area)} area, "

@@ -612,7 +612,7 @@ def _eccc_case(when):
     return url, index, payload
 
 
-@pytest.mark.parametrize("scenario", ["clean", "before_writer", "before_save", "before_send", "disabled", "withdrawn"])
+@pytest.mark.parametrize("scenario", ["clean", "before_writer", "before_save", "before_send", "hidden_before_send", "disabled", "withdrawn"])
 def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypatch, ordinary_grid_world, scenario):
     from src.data import eccc_daily_records
     from src.editorial import eccc_area_story as story
@@ -634,7 +634,7 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
     summary = eccc_daily_records.parse_public_summary(public_page(payload), now=NOW)
     bundle = story.build_bundle(summary)
     body = story.expected_body(bundle)
-    assert body == ("3 daily records fell Nov. 15 — Pine Bay hit 10.1°C, 2.8°C over its 1960 mark.\n"
+    assert body == ("3 daily records fell Nov. 15 — Pine Bay area hit 10.1°C, 2.8°C over 1960’s mark.\n"
                     "Weather summary for New Brunswick, Environment Canada\n"
                     + eccc_daily_records.ECCC_SUMMARY_URL)
     assert len(body) <= 200
@@ -651,6 +651,9 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
                     or scenario == "before_send" and len(source_reads) >= 4):
                 return h._reply(request, 200, public_page(payload.replace(b"10.1", b"10.2")),
                                 {"content-type": "text/html"})
+            if scenario == "hidden_before_send" and len(source_reads) >= 4:
+                hidden = public_page(payload).replace(b'<section id="NB">', b'<section id="NB" hidden>')
+                return h._reply(request, 200, hidden, {"content-type": "text/html"})
             if scenario == "withdrawn" and len(source_reads) >= 5:
                 monkeypatch.setenv(story.FLAG, "0")
             return h._reply(request, 200, public_page(payload), {"content-type": "text/html"})
@@ -680,9 +683,11 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
     assert source_reads == ["summary"] * 3
     assert len(transport.nasa_calls) == 1
     send(monkeypatch, ordinary_grid_world)
-    if scenario in ("before_send", "withdrawn"):
+    if scenario in ("before_send", "hidden_before_send", "withdrawn"):
         assert draft["status"] == "pending" and transport.x_posts == []
-        expected_hold = "eccc_source_changed" if scenario == "before_send" else "eccc_observed_route_disabled"
+        expected_hold = {"before_send": "eccc_source_changed",
+                         "hidden_before_send": "eccc_public_summary_markup_changed",
+                         "withdrawn": "eccc_observed_route_disabled"}[scenario]
         assert expected_hold in draft["post_error"]
         if scenario == "withdrawn":
             assert state["publish_ledger"][draft["event_id"]]["phase"] == "not_sent"
