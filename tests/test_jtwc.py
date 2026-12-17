@@ -220,6 +220,41 @@ def test_official_warning_requires_one_current_distribution_before_wind(distribu
     assert jtwc.parse_warning_text(text, fallback_issued_at="Fri, 15 May 2026 13:30:02 +0000") is None
 
 
+def test_warning_position_binds_current_wind_across_month_boundary():
+    bulletin = (
+        "WTSH32 PGTW 010300\r\n"
+        "TROPICAL CYCLONE 03S (INVENTED) WARNING NR 012\r\n"
+        "WARNING POSITION:\r\n"
+        "  312100Z --- NEAR 12.5S 120.2E\r\n"
+        "PRESENT WIND DISTRIBUTION:\r\n"
+        "MAX SUSTAINED WINDS - 95 KT, GUSTS 110 KT.\r\n"
+        "FORECASTS:\r\n"
+        "WARNING POSITION:\r\n"
+        "  010900Z --- NEAR 13.5S 121.2E\r\n"
+        "MAX SUSTAINED WINDS - 110 KT, GUSTS 135 KT.\r\n"
+    )
+    options = dict(
+        fallback_url="https://www.metoc.navy.mil/jtwc/products/sh0327web.txt",
+        fallback_issued_at="2027-02-01T04:00:00Z",
+    )
+    advisory = jtwc.parse_warning_text(bulletin, **options)
+    assert advisory is not None
+    assert advisory.wind_analysis is not None
+    assert advisory.wind_analysis.analyzed_at == "2027-01-31T21:00:00+00:00"
+    assert advisory.wind_analysis.issued_at == "2027-02-01T03:00:00+00:00"
+    assert advisory.wind_analysis.wind_kt == 95
+    no_current_position = bulletin.replace("  312100Z --- NEAR", "  012100Z --- NEAR")
+    standalone = jtwc.parse_warning_text(no_current_position, **options)
+    assert standalone is not None and standalone.wind_kt == 95 and standalone.wind_analysis is None
+
+    identity = "TROPICAL CYCLONE 03S (INVENTED)"
+    forecast_identity = bulletin.replace(identity, "", 1) + identity
+    wrong_storm_product = {**options, "fallback_url": options["fallback_url"].replace("sh03", "sh04")}
+    for text, overrides in ((forecast_identity, options), (bulletin, wrong_storm_product)):
+        standalone = jtwc.parse_warning_text(text, **overrides)
+        assert standalone is not None and standalone.wind_analysis is None
+
+
 def test_headerless_previous_warning_section_does_not_become_analysis():
     text = WARNING_TEXT.replace("PRESENT WIND DISTRIBUTION:", "PREVIOUS WARNING:")
     assert jtwc.parse_warning_text(text, fallback_issued_at=FRESH_PUB_DATE) is None

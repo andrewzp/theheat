@@ -814,10 +814,10 @@
     "src/data/gpm_imerg.py": "7c9fc5b19ddc36db594c54525619afdbacc418607bd68911429942b6f441d5e6",
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
-    "src/data/jtwc.py": "8500c3ff80fa1915160a97cb8b0a2461580ec1baac3bd2cb53ac89b7eed52666",
+    "src/data/jtwc.py": "86a7cc865ec5089720e2908b3c8f866dc7df560e0997d7a00ade398347d5b977",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
     "src/data/newsworthiness.py": "057ed95b4f276ec9fec075a8498ca4208add3960d8fee87e58e78eff0e130ffa",
-    "src/data/nhc.py": "2cfa04ab49bd13c1231e298fa2d0e08fd833e649b93f265199ffe5a4071a7ab1",
+    "src/data/nhc.py": "20baa9a7d765557fc6257dbc59f37ce30bb0c80a0a9cc7e51b59c9eee4eedf61",
     "src/data/nhc_advisory.py": "c54a764d194d376a39e98c87af40d1911dbc9f088817a2c36416b399b6e45acf",
     "src/data/nino12_monthly_capture.py": "ccaf5faaf466cb24337d886b98c88c0bd485cd3d92072071f45c50cfbabaa042",
     "src/data/nino12_monthly_contract.py": "d2fb0b7d8ff4bd76ec2ac35c5572581dac9a98ab3fb7051c7aff3120f40373b5",
@@ -847,7 +847,7 @@
     "src/editorial/nws_rain_story.py": "0310d026cbd2a772f6d33037f442bf09450708f20985755199547a060e473f13",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
     "src/editorial/warning_runtime.py": "7c000ae5cf65b06d063ff0ae5092c2b3711d0eaff166521b8bb70ff388171f1c",
-    "src/orchestrator/cyclones.py": "389c6441db0839763b6a9cd42146f75e3ab14d1179125d60a9c368eb1e03697d",
+    "src/orchestrator/cyclones.py": "be3723d6f1470d532b4111dfe17295504324db19fac05d627d4904c26a0402ec",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
@@ -891,5 +891,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "aa6dec2dc4d9ccd6ec3ea233f4f1dbe78e1580f01899a280b53b8fdb50faf932"
+  "registry_sha256": "d29817752e2099e12debe071016f67ff0205c5fc493208bfdc728f156d41b51e"
 }

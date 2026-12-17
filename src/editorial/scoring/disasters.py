@@ -140,7 +140,7 @@ def score_cyclone_rapid_intensification(
     major_bonus = 10 if current_category >= 3 else 0
     very_fast_bonus = max(delta_kt_24h - 35, 0) * 0.8
     reasons = [
-        f"+{delta_kt_24h} kt in 24 hours",
+        f"+{delta_kt_24h} kt within 24 hours",
         f"current category {current_category}",
         basin,
     ]

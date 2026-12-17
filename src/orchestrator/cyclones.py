@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import time
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from typing import cast
 
 from src import state
 from src.data._witness import degraded_via
+from src.data.cyclone_wind import retained_wind_analysis, verified_wind_window, wind_instant
 from src.data.cyclones import (
     BasinRecordEvent,
     CycloneAdvisory,
@@ -44,36 +46,47 @@ def _cyclone_history_advisories(
     latest = latest_advisories_by_storm(current_advisories)
     history_rows = bot_state.get("cyclone_wind_history", {})
     historical: list[CycloneAdvisory] = []
+    held_current: set[str] = set()
     for storm_id, rows in history_rows.items():
         current = latest.get(storm_id)
         if current is None:
             continue
+        current_issue = wind_instant(current.issued_at)
+        if current_issue is None:
+            continue
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            try:
-                wind_kt = int(row.get("wind_kt", 0))
-            except (TypeError, ValueError):
+            issued_at = row.get("issued_at", "")
+            observation_time = wind_instant(issued_at)
+            wind = row.get("wind_kt", 0)
+            analysis = retained_wind_analysis(storm_id, issued_at, wind, row.get("wind_analysis"))
+            conflict = row.get("analysis_conflict") is True
+            if observation_time is None:
                 continue
-            issued_at = str(row.get("issued_at") or "")
-            if not issued_at:
+            if observation_time >= current_issue:
+                if (conflict or (analysis is not None and observation_time > current_issue)
+                        or (observation_time == current_issue and current.wind_analysis is not None
+                            and (wind != current.wind_kt or analysis not in (None, current.wind_analysis)))):
+                    held_current.add(storm_id)
+                continue
+            if conflict or analysis is None:
                 continue
             historical.append(CycloneAdvisory(
                 source=current.source,
                 storm_id=current.storm_id,
                 storm_name=current.storm_name,
                 basin=current.basin,
-                advisory_number=f"history_{issued_at}",
-                issued_at=issued_at,
-                wind_kt=wind_kt,
-                pressure_mb=None,
-                lat=current.lat,
-                lon=current.lon,
-                classification=current.classification,
-                public_advisory_url=current.public_advisory_url,
-                advisory_text="",
+                advisory_number=analysis.advisory_number,
+                issued_at=analysis.issued_at,
+                wind_kt=analysis.wind_kt,
+                public_advisory_url=analysis.product_url,
+                wind_analysis=analysis,
             ))
-    return historical + current_advisories
+    return historical + [
+        replace(advisory, wind_analysis=None) if advisory.tracking_key in held_current else advisory
+        for advisory in current_advisories
+    ]
 
 
 def _score_cyclone_event(
@@ -127,7 +140,7 @@ def _cyclone_review_context(
     current_run: dict | None,
 ) -> dict:
     if isinstance(event, RapidIntensificationEvent):
-        headline = f"{event.storm_name}: +{event.delta_kt_24h} kt in 24h"
+        headline = f"{event.storm_name}: +{event.delta_kt_24h} kt within 24h"
         facts = [
             _fact("Storm", event.storm_name),
             _fact("Basin", event.basin),
@@ -135,6 +148,16 @@ def _cyclone_review_context(
             _fact("Previous wind", f"{event.previous_wind_kt} kt"),
             _fact("Public advisory", event.public_advisory_url or "—"),
         ]
+        window = verified_wind_window(asdict(event))
+        if window is not None:
+            previous, current, minutes = window
+            facts.extend([
+                _fact("Analysis interval", f"{minutes} minutes"),
+                _fact("Previous analysis (UTC)", previous.analyzed_at),
+                _fact("Current analysis (UTC)", current.analyzed_at),
+                _fact("Previous wind product", previous.product_url),
+                _fact("Current wind product", current.product_url),
+            ])
     elif isinstance(event, TierCrossingEvent):
         headline = f"{event.storm_name}: Category {event.from_category} to {event.to_category}"
         facts = [
@@ -321,6 +344,7 @@ def _process_cyclone_source(
                 advisory.tracking_key,
                 advisory.issued_at,
                 advisory.wind_kt,
+                wind_analysis=advisory.wind_analysis,
             )
             if advisory.category >= 1:
                 state.update_cyclone_tier(bot_state, advisory.tracking_key, advisory.category)

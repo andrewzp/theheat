@@ -134,6 +134,7 @@ POLICY_FILES = (
     "src/data/regional_observations.py", "src/orchestrator/sources/regional_observed.py",
     "src/data/ghcn.py", "src/data/ghcn_discovery.py", "src/data/ghcn_format.py", "src/data/ghcn_publication.py", "src/data/gdacs.py", "src/data/nhc.py", "src/data/cyclones.py",
     "src/data/gdacs_intake.py", "src/orchestrator/sources/gdacs.py",
+    "src/data/cyclone_wind.py", "src/data/jtwc.py",
     "src/commands/postgres_check_observations.py",
     "src/commands/postgres_media.py", "src/commands/media_journal.py",
     "src/storage/migrations/009_media_staging.sql",

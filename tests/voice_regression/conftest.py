@@ -235,45 +235,30 @@ def mali_fire_bundle() -> StoryBundle:
 
 @pytest.fixture
 def cyclone_rapid_intensification_bundle() -> StoryBundle:
-    """Cyclone RI: Cat 1 to Cat 4 in 24h, with Caribbean warm-pool context."""
-    return StoryBundle(
-        signal_kind="cyclone_rapid_intensification",
-        where="Beryl, Atlantic",
-        when="2026-07-02T00:00:00Z",
-        event_id="nhc_ri_al012026_12_115",
-        headline_metric={"label": "delta_kt_24h", "value": 40, "unit": "kt"},
-        current_facts=[
-            {"label": "source", "value": "NHC"},
-            {"label": "storm_name", "value": "Beryl"},
-            {"label": "basin", "value": "Atlantic"},
-            {"label": "category", "value": 4},
-            {"label": "wind_speed_kt", "value": 115, "unit": "kt"},
-            {"label": "central_pressure_mb", "value": 950, "unit": "mb"},
-            {"label": "lat", "value": 18.0},
-            {"label": "lon", "value": -75.0},
-            {"label": "advisory_number", "value": "12"},
-            {"label": "public_advisory_url", "value": "https://www.nhc.noaa.gov/text/MIATCPAT1.shtml"},
-            {"label": "previous_wind_kt", "value": 75, "unit": "kt"},
-            {"label": "previous_category", "value": 1},
-            {"label": "delta_kt_24h", "value": 40, "unit": "kt"},
-            {"label": "region_climate_system", "value": "the Caribbean warm pool"},
-            {"label": "climate_mechanism_note", "value": "warm tropical waters feed humidity, heavy rain, and cyclone energy"},
-            {"label": "season_context", "value": "Atlantic tropical warm-season regime"},
-        ],
-        historical_context={
-            "window_hours": 24,
-            "rapid_intensification_threshold_kt": 30,
-        },
-        raw_signal_dump={
-            "storm_name": "Beryl",
-            "basin": "Atlantic",
-            "current_wind_kt": 115,
-            "previous_wind_kt": 75,
-            "delta_kt_24h": 40,
-            "current_category": 4,
-            "previous_category": 1,
-        },
-    )
+    """Invented Cat 1 to Cat 4 gain with a 24-hour analysis interval."""
+    from dataclasses import replace
+    from datetime import datetime
+
+    from src.data.cyclones import CycloneAdvisory, detect_rapid_intensification
+    from src.data.cyclone_wind import capture_wind_analysis
+    from src.two_bot.intern import build_cyclone_rapid_intensification_bundle
+
+    advisories = []
+    for number, issued, wind in (("8", "2026-07-01T00:00:00Z", 75), ("12", "2026-07-02T00:00:00Z", 115)):
+        row = CycloneAdvisory(
+            source="nhc", storm_id="AL012026", storm_name="Beryl", basin="Atlantic",
+            advisory_number=number, issued_at=issued, lat=18.0, lon=-75.0, wind_kt=wind,
+            pressure_mb=950, public_advisory_url="https://www.nhc.noaa.gov/text/MIATCPAT1.shtml",
+        )
+        analysis = capture_wind_analysis(
+            row, analyzed=datetime.fromisoformat(issued),
+            url="https://www.nhc.noaa.gov/text/MIATCMAT1.shtml",
+            analysis_text=f"Invented wind analysis {number}: {wind} kt",
+        )
+        assert analysis is not None
+        advisories.append(replace(row, wind_analysis=analysis))
+    event, = detect_rapid_intensification(advisories)
+    return _synthetic_canary_source(build_cyclone_rapid_intensification_bundle(event), "cyclone_wind_interval")
 
 
 @pytest.fixture

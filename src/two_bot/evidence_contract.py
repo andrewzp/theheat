@@ -66,6 +66,40 @@ _UNIT_LABEL_SUFFIXES = (
 )
 
 
+def _cyclone_window_matches(bundle: StoryBundle) -> bool:
+    from src.data.cyclone_wind import RI_THRESHOLD_KT_24H, verified_wind_window
+    from src.data.cyclones import saffir_simpson_category
+
+    window = verified_wind_window(bundle.raw_signal_dump)
+    if window is None:
+        return False
+    prior, current, minutes = window
+    change = current.wind_kt - prior.wind_kt
+    if (bundle.when != current.analyzed_at
+            or bundle.headline_metric != {"label": "delta_kt_24h", "value": change, "unit": "kt"}
+            or not isinstance(bundle.historical_context, dict)
+            or bundle.historical_context.get("window_minutes") != minutes
+            or bundle.historical_context.get("rapid_intensification_threshold_kt") != RI_THRESHOLD_KT_24H
+            or "window_hours" in bundle.historical_context
+            or not isinstance(bundle.current_facts, list)):
+        return False
+    required = {
+        "source": (current.source.upper(), None),
+        "previous_wind_kt": (prior.wind_kt, "kt"),
+        "wind_speed_kt": (current.wind_kt, "kt"),
+        "previous_category": (saffir_simpson_category(prior.wind_kt), None),
+        "category": (saffir_simpson_category(current.wind_kt), None),
+        "delta_kt_24h": (change, "kt"),
+        "previous_analysis_at": (prior.analyzed_at, None),
+        "current_analysis_at": (current.analyzed_at, None),
+        "previous_wind_product_url": (prior.product_url, None),
+        "current_wind_product_url": (current.product_url, None),
+    }
+    return all([(row.get("value"), row.get("unit")) for row in bundle.current_facts
+                if isinstance(row, dict) and row.get("label") == label] == [value]
+               for label, value in required.items())
+
+
 def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> EvidenceAudit:
     """Return prompt-readiness issues for a StoryBundle.
 
@@ -170,6 +204,9 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
             )
 
     raw_signal_dump = bundle.raw_signal_dump
+    if bundle.signal_kind == "cyclone_rapid_intensification" and not _cyclone_window_matches(bundle):
+        issues.append(_issue("error", "cyclone_wind_window_unverified", "raw_signal_dump",
+                             "Rapid intensification requires two bound analyzed winds and their exact interval."))
     if bundle.signal_kind == "source_mapped_fire_perimeter" or isinstance(raw_signal_dump, dict) and (
         raw_signal_dump.get("source_product") == "nifc.wfigs_interagency_perimeters_current"
     ):

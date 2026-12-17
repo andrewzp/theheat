@@ -1,3 +1,10 @@
+## 0.9.109.217 — 2026-12-17
+
+- Require two time-stamped agency wind analyses before drafting rapid
+  intensification. Give the writer and editor the actual interval.
+- Hold older or conflicting wind records with insufficient timing evidence.
+  Keep single-advisory category crossings and landfall checks independent.
+
 ## 0.9.109.216 — 2026-12-17
 
 - In a verified sentinel recovery, prefer a qualified observed story with
