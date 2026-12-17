@@ -590,12 +590,15 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         _demote_autoship_to_manual(draft, "Automatic publication authority changed before transport; nothing sent")
         return "failed"
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
-    if hold := cge_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=bot_state.get("drafts", [])):
-        row["phase"] = "not_sent"
-        draft["publish_outcome"] = "not_sent"
-        draft.pop("autoship_attempted", None)
-        _hold_nws_draft(draft, hold)
-        return "failed"
+    from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
+    prior = bot_state.get("drafts", [])
+    for check in (eccc_draft_hold, cge_draft_hold):
+        if hold := check(snapshot, now=_utc_now, live=False, prior_drafts=prior):
+            row["phase"] = "not_sent"
+            draft["publish_outcome"] = "not_sent"
+            draft.pop("autoship_attempted", None)
+            _hold_nws_draft(draft, hold)
+            return "failed"
     with outbox_outcome.recording() as stage_report:
         try:
             result = post_tweet(tweet_text, media_png=media_png, alt_text=alt_text)

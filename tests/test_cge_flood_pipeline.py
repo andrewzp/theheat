@@ -5,7 +5,7 @@ from datetime import timedelta
 import pytest
 
 from src import state as state_module
-from src.data import cge_flood_bulletin as cge
+from src.data import _bulletin_http, cge_flood_bulletin as cge
 from src.editorial import cge_flood_story as story
 from src.orchestrator.sources.cge_flood_bulletin import run_cge_flood_bulletin
 from src.two_bot.scientific_claims import scientific_claim_failures
@@ -34,7 +34,7 @@ def test_sao_paulo_uses_ordinary_checks_and_sender(monkeypatch, ordinary_grid_wo
     monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "1" if scenario == "confirmed" else "0")
     monkeypatch.setenv(story.FLAG, "0" if scenario == "disabled" else "1")
     monkeypatch.setattr(module, "run_cge_flood_bulletin", run_cge_flood_bulletin)
-    monkeypatch.setattr(cge, "_request_page", cge._request_inprocess)
+    monkeypatch.setattr(_bulletin_http, "_request_page", _bulletin_http._request_inprocess)
     if scenario == "multiple_samples":
         monkeypatch.setenv("THEHEAT_WRITER_SAMPLES", "2")
     if scenario == "revise":

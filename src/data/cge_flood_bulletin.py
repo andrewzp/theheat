@@ -10,20 +10,14 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from hashlib import sha256
-from pathlib import Path
 from html import unescape
 from html.parser import HTMLParser
 import json
-import os
 import re
-import subprocess
-import sys
 from time import monotonic
 from zoneinfo import ZoneInfo
 
-import requests
-
-from src.two_bot.call_inventory import consume
+from src.data._bulletin_http import BulletinReadError, fetch_page
 
 DAY_INDEX_URL = "https://www4.cgesp.org/v3/noticias.jsp"
 ARTICLE_URL = f"{DAY_INDEX_URL}?id="
@@ -289,93 +283,12 @@ def parse_latest_bulletin(body: bytes, *, local_day: date, now: datetime) -> Flo
                          sha256(identity.encode("utf-8")).hexdigest())
 
 
-_READ_FAILURES = {2: "cge_unexpected_source_response", 3: "cge_read_limit", 4: "cge_source_unavailable"}
-
-
-def _request_url(selector: str) -> str:
-    if re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", selector):
-        return f"{DAY_INDEX_URL}?data={selector}"
-    if re.fullmatch(r"[1-9][0-9]{0,7}", selector):
-        return f"{ARTICLE_URL}{selector}"
-    raise BulletinHeld("cge_unexpected_source_response")
-
-
-def _check_response(response: requests.Response, *_args, **_kwargs) -> requests.Response:
-    # Requests can read a redirect body even with allow_redirects=False.
-    media_type = response.headers.get("Content-Type", "").split(";")[0].strip().casefold()
-    encoding = response.headers.get("Content-Encoding", "identity").casefold()
-    if response.status_code != 200 or media_type != "text/html" or encoding != "identity":
-        response.close()
-        raise BulletinHeld("cge_unexpected_source_response")
-    length = response.headers.get("Content-Length")
-    if length is not None and (not re.fullmatch(r"[0-9]{1,9}", length) or int(length) > MAX_BYTES):
-        response.close()
-        raise BulletinHeld("cge_read_limit")
-    return response
-
-
-def _request_inprocess(selector: str, timeout: float) -> bytes:
-    url = _request_url(selector)
+def _fetch_page(url: str, *, deadline: float) -> bytes:
     try:
-        with requests.Session() as session:
-            session.trust_env = False
-            with session.get(url, headers={"Accept": "text/html", "Accept-Encoding": "identity",
-                                          "User-Agent": "(theheat-bot, contact@theheat.app)"},
-                             timeout=timeout, allow_redirects=False, stream=True,
-                             hooks={"response": _check_response}) as response:
-                body = response.raw.read(MAX_BYTES + 1)
-                if len(body) > MAX_BYTES:
-                    raise BulletinHeld("cge_read_limit")
-                length = response.headers.get("Content-Length")
-                if not body or length is not None and len(body) != int(length):
-                    raise BulletinHeld("cge_unexpected_source_response")
-                return body
-    except requests.RequestException as exc:
-        raise BulletinHeld("cge_source_unavailable") from exc
-
-
-def _read_child() -> int:
-    try:
-        sys.stdout.buffer.write(_request_inprocess(sys.argv[2], READ_SECONDS))
-    except BulletinHeld as exc:
-        return next((status for status, reason in _READ_FAILURES.items() if reason == str(exc)), 4)
-    except (OSError, ValueError, IndexError):
-        return 4
-    return 0
-
-
-def _request_page(selector: str, remaining: float) -> bytes:
-    """The owned read process bounds DNS, TLS and slow bodies together."""
-    root = str(Path(__file__).resolve().parents[2])
-    command = [
-        sys.executable, "-I", "-c",
-        "import sys;sys.path.insert(0,sys.argv[1]);from src.data.cge_flood_bulletin import _read_child;sys.exit(_read_child())",
-        root, selector,
-    ]
-    clean_env = {"PATH": os.defpath, "LANG": "C", "LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1",
-                 "PYTHON_DOTENV_DISABLED": "1"}
-    try:
-        child = subprocess.run(command, env=clean_env, cwd=root, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=remaining, check=False)
-    except subprocess.TimeoutExpired:
-        raise BulletinHeld("cge_read_limit") from None
-    except OSError:
-        raise BulletinHeld("cge_source_unavailable") from None
-    if child.returncode:
-        raise BulletinHeld(_READ_FAILURES.get(child.returncode, "cge_source_unavailable"))
-    return child.stdout
-
-
-def _fetch_page(selector: str, *, deadline: float) -> bytes:
-    remaining = deadline - monotonic()
-    if remaining <= 0:
-        raise BulletinHeld("cge_read_limit")
-    _request_url(selector)
-    consume("source_http_get")
-    body = _request_page(selector, remaining)
-    if not 0 < len(body) <= MAX_BYTES or monotonic() > deadline:
-        raise BulletinHeld("cge_read_limit")
-    return body
+        return fetch_page(url, deadline=deadline, media_type="text/html", limit=MAX_BYTES)
+    except BulletinReadError as exc:
+        holds = {"response": "cge_unexpected_source_response", "limit": "cge_read_limit"}
+        raise BulletinHeld(holds.get(str(exc), "cge_source_unavailable")) from None
 
 
 def fetch_completed_bulletin(now: Callable[[], datetime], *, local_day: date | None = None) -> FloodBulletin:
@@ -388,9 +301,9 @@ def fetch_completed_bulletin(now: Callable[[], datetime], *, local_day: date | N
     if not 1 <= (today - day).days <= 2:
         raise BulletinHeld("cge_observation_stale_or_future")
     deadline = monotonic() + READ_SECONDS
-    index = _fetch_page(day.isoformat(), deadline=deadline)
+    index = _fetch_page(f"{DAY_INDEX_URL}?data={day.isoformat()}", deadline=deadline)
     picked = parse_latest_bulletin(index, local_day=day, now=before)
-    detail = _fetch_page(str(picked.article_id), deadline=deadline)
+    detail = _fetch_page(picked.source_url, deadline=deadline)
     after = now()
     if after.utcoffset() is None or after < before:
         raise BulletinHeld("cge_invalid_clock")

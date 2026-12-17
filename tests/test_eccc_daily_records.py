@@ -116,47 +116,43 @@ def test_conflicting_current_archives_hold_without_choosing_a_winner():
             area.current_reference(index(*rows), now=NOW)
 
 
-class Response:
-    def __init__(self, body: bytes, status: int):
-        self.body = body
-        self.status_code = status
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-    def iter_content(self, size: int):
-        return [self.body[offset:offset + size] for offset in range(0, len(self.body), size)]
-
-
 @pytest.mark.parametrize(("status", "body", "hold"), (
     (200, BODY, None),
     (302, BODY, "eccc_source_status_invalid"),
     (200, b"X" * (area.MAX_BYTES + 1), "eccc_read_limit"),
 ), ids=("current", "redirect", "too-large"))
 def test_fetch_uses_only_pinned_requests_under_shared_bounds(monkeypatch, status, body, hold):
+    from urllib.parse import parse_qs, urlsplit
+
+    import requests
+
+    from src.data import _bulletin_http
+    from tests.live_content_harness import _reply, trap_network
+
     calls = []
 
-    def fake(url, **options):
-        calls.append((url, options))
-        if url == area.INDEX_URL:
-            return Response(index(ROW), 200)
-        return Response(body, status)
+    def fake(_adapter, request, **options):
+        calls.append((request.url, options))
+        assert request.method == "GET" and "authorization" not in request.headers
+        if request.url.startswith(area.INDEX_URL + "?"):
+            return _reply(request, 200, index(ROW), {"content-type": "application/geo+json"})
+        assert request.url == ISSUE.url
+        response = _reply(request, status, body, {"location": "https://example.invalid/"})
+        del response.headers["Content-Type"]
+        return response
 
-    monkeypatch.setattr(area, "fetch_with_retry", fake)
+    monkeypatch.setattr(_bulletin_http, "_request_page", _bulletin_http._request_inprocess)
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake)
+    trap_network(monkeypatch.setattr)
     if hold is None:
         assert area.fetch_summary(lambda: NOW).bulletin == ISSUE
     else:
         with pytest.raises(area.SummaryHeld, match=hold):
             area.fetch_summary(lambda: NOW)
-    assert [url for url, _ in calls] == [area.INDEX_URL, ISSUE.url]
-    first, second = (opts for _, opts in calls)
-    assert first["params"]["filter"] == "properties.ttaaii = 'AWCN14' AND properties.issuer_code = 'CWHX'"
-    assert second["params"] is None
+    (first_url, first), (second_url, second) = calls
+    assert first_url.split("?")[0] == area.INDEX_URL and second_url == ISSUE.url
+    assert parse_qs(urlsplit(first_url).query)["filter"] == ["properties.ttaaii = 'AWCN14' AND properties.issuer_code = 'CWHX'"]
     assert 0 < second["timeout"] <= first["timeout"] <= area.READ_SECONDS
-    assert all(options["attempts"] == 1 and options["allow_redirects"] is False for _, options in calls)
 
 
 def test_tied_record_stays_out_of_broken_record_count():

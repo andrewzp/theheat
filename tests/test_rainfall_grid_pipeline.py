@@ -612,10 +612,11 @@ def _eccc_case(when):
     return url, index, payload
 
 
-@pytest.mark.parametrize("scenario", ["clean", "before_writer", "before_save", "before_send", "disabled"])
+@pytest.mark.parametrize("scenario", ["clean", "before_writer", "before_save", "before_send", "disabled", "withdrawn"])
 def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypatch, ordinary_grid_world, scenario):
     from src.data import eccc_daily_records
     from src.editorial import eccc_area_story as story
+    from src.data import _bulletin_http
     from src.orchestrator.sources.eccc_daily_records import run_eccc_daily_records
 
     transport, state, _, models, module = ordinary_grid_world
@@ -626,6 +627,7 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
         monkeypatch.setenv("THEHEAT_WRITER_SAMPLES", "2")
     monkeypatch.setenv(story.FLAG, "0" if scenario == "disabled" else "1")
     monkeypatch.setattr(module, "run_eccc_daily_records", run_eccc_daily_records)
+    monkeypatch.setattr(_bulletin_http, "_request_page", _bulletin_http._request_inprocess)
     url, index, payload = _eccc_case(NOW)
     index_bytes = json.dumps(index).encode()
     bulletin = eccc_daily_records.current_reference(index_bytes, now=NOW)
@@ -643,15 +645,17 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
         if request.url.startswith(eccc_daily_records.INDEX_URL + "?"):
             source_reads.append("index")
             assert request.method == "GET"
-            return h._reply(request, 200, index_bytes)
+            return h._reply(request, 200, index_bytes, {"content-type": "application/geo+json"})
         if request.url == url:
             source_reads.append("bulletin")
             assert request.method == "GET"
             if (scenario == "before_writer" and len(source_reads) >= 4
                     or scenario == "before_save" and len(source_reads) >= 6
                     or scenario == "before_send" and len(source_reads) >= 8):
-                return h._reply(request, 200, payload.replace(b"10.1", b"10.2"))
-            return h._reply(request, 200, payload)
+                return h._reply(request, 200, payload.replace(b"10.1", b"10.2"), {"content-type": "text/plain"})
+            if scenario == "withdrawn" and len(source_reads) >= 10:
+                monkeypatch.setenv(story.FLAG, "0")
+            return h._reply(request, 200, payload, {"content-type": "text/plain"})
         return nasa_send(adapter, request, **options)
 
     monkeypatch.setattr(transport, "send", send_sources)
@@ -678,9 +682,12 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
     assert source_reads == ["index", "bulletin"] * 3
     assert len(transport.nasa_calls) == 1
     send(monkeypatch, ordinary_grid_world)
-    if scenario == "before_send":
+    if scenario in ("before_send", "withdrawn"):
         assert draft["status"] == "pending" and transport.x_posts == []
-        assert "eccc_source_changed" in draft["post_error"]
+        expected_hold = "eccc_source_changed" if scenario == "before_send" else "eccc_observed_route_disabled"
+        assert expected_hold in draft["post_error"]
+        if scenario == "withdrawn":
+            assert state["publish_ledger"][draft["event_id"]]["phase"] == "not_sent"
         return
     assert draft["status"] == "posted"
     assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
@@ -709,7 +716,9 @@ def test_area_bundle_refuses_relabel_and_next_day_repeat():
     previous = {"status": "posted", "type": story.KIND, "event_id": bundle.event_id,
                 "review_context": {"two_bot": {"bundle": bundle.to_dict()}}}
     tomorrow = candidate(NOW + timedelta(days=1))
-    assert story.episode_hold(tomorrow, [previous]) == "eccc_recent_area_heat_story"
+    for status in ("pending", "approved", "posted"):
+        previous["status"] = status
+        assert story.episode_hold(tomorrow, [previous]) == "eccc_recent_area_heat_story"
     assert story.episode_hold(candidate(NOW + timedelta(days=2)), [previous]) == "eccc_recent_area_heat_story"
     assert story.episode_hold(candidate(NOW + timedelta(days=3)), [previous]) is None
     tomorrow.signal_kind = "record"

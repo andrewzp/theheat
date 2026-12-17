@@ -1,11 +1,8 @@
-## 0.9.109.209 — 2026-12-17
+## 0.9.109.210 — 2026-12-17
 
-- Add an opt-in record comparison chart for scheduled Environment Canada heat stories. Bind the chart and alt text to the checked draft and verified X media upload.
-
-## 0.9.109.208 — 2026-12-17
-
-- Add an opt-in Environment Canada route for exceptional observed daily heat records in New Brunswick. Keep area history, reporting stations and ties distinct.
-- Verify the exact bulletin through the existing writer, required checks and sender. The route defaults off and the post retains Environment Canada attribution.
+- Add default-off routes for observed New Brunswick heat records and São Paulo city flooding. Preserve the exact local dates, comparisons, and confirmed impacts.
+- Add an independently default-off chart for the New Brunswick records. Bind the checked text, exact chart and alt text to the same scheduled delivery.
+- Bound both bulletin reads across redirects, network timing and response size. Verify the current edition before writing and posting, with one writer sample and the existing required checks.
 
 ## 0.9.109.207 — 2026-12-16
 

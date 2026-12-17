@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "17846f9f3f31b50f3cd5bae092e0e43269331eae041f666fbe77dbd7bf9005d3",
+    "archive_sha256": "7d0b8b8705246ab1e0a1d0c1c5820667e392b696568495ab54cd68256aa0bade",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -68,7 +68,7 @@
       "src/editorial/marine_evidence.py": "d6c9bb8c7ca12133eefa9ddf6283977c7a86da65ef50869d686c352263c1099d",
       "src/editorial/observed_scope.py": "d5af8a756cef50d71b41d5869d1b4d1a6898ea77f4083c6ebcf965e2a7619a2e",
       "src/editorial/operator_claim_references.py": "f7d1d14d75b55cc9f273d3a98459f158f57c533521d153b1e86ee5bc7d95d1fd",
-      "src/editorial/policy.py": "38e9609883b4e9a2610c10e9d9fcc0646fd5bc52cb17a7048455044cef7b0015",
+      "src/editorial/policy.py": "5962cb9da685319c82c78ba56de88d98796d7c8fd272b7ff0fd6e0cd42360295",
       "src/editorial/publication.py": "571110f2e46ad6e3c1d841e932502dfe218b2c4e4b1d116cfada1981bf02ff22",
       "src/editorial/revisions.py": "99c22fce0a17fe711b56b2c20108f36efb9bf5e5b56f561eea9a9deb4b9066fd",
       "src/editorial/scoring/__init__.py": "f969fa55020ff1a436f9bce87701b43f574a98f340f1d5345fd74a5410db0de4",
@@ -129,7 +129,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "19befac8766db5458e5bf1237b66acea65774b7cba6672b9dd44c1f56dff3337",
+    "policy_source_sha256": "b89b25a62929d03f74760e0f6ecf63ea3a5dc6534f34507c7e09d44c0b9a8990",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -140,5 +140,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "c453504e14533d2c3065d23481dc93974afafbfe4064cc71f51220a84ad14018"
+  "runtime_sha256": "054964c7439fc8fb3b6205b955076ede6d1db95feb5542153df8c8b4d990dc85"
 }

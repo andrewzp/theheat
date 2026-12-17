@@ -21,6 +21,7 @@ from tests.test_rainfall_grid_pipeline import (
 def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
     monkeypatch, ordinary_grid_world, scenario,  # noqa: F811 — imported pytest fixture
 ):
+    from src.data import _bulletin_http
     from src.orchestrator.sources.eccc_daily_records import run_eccc_daily_records
 
     transport, state, _, models, module = ordinary_grid_world
@@ -30,6 +31,7 @@ def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
     monkeypatch.setenv(story.FLAG, "1")
     monkeypatch.setenv(card.FLAG, "0" if scenario == "old_text" else "1")
     monkeypatch.setattr(module, "run_eccc_daily_records", run_eccc_daily_records)
+    monkeypatch.setattr(_bulletin_http, "_request_page", _bulletin_http._request_inprocess)
     url, index, payload = _eccc_case(NOW)
     index_bytes = json.dumps(index).encode()
     ref = eccc_daily_records.current_reference(index_bytes, now=NOW)
@@ -44,9 +46,9 @@ def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
 
     def send_sources(adapter, request, **options):
         if request.url.startswith(eccc_daily_records.INDEX_URL + "?"):
-            return h._reply(request, 200, index_bytes)
+            return h._reply(request, 200, index_bytes, {"content-type": "application/geo+json"})
         if request.url == url:
-            return h._reply(request, 200, payload)
+            return h._reply(request, 200, payload, {"content-type": "text/plain"})
         if request.url in ("https://api.x.com/2/media/upload", "https://api.x.com/2/media/metadata", h.X_CREATE):
             assert request.method == "POST"
             phase = request.url.rsplit("/", 1)[1]

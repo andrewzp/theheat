@@ -167,7 +167,7 @@ def episode_hold(bundle: StoryBundle | dict, drafts: Iterable[dict]) -> str | No
         incoming = validate_bundle(bundle)
         event_id = f"{PREFIX}{incoming.observed_on:%Y%m%d}"
         for draft in drafts:
-            if draft.get("status") not in ("pending", "posted") or draft.get("event_id") == event_id:
+            if draft.get("status") not in ("pending", "approved", "posted") or draft.get("event_id") == event_id:
                 continue
             outer = {"signal_kind": draft.get("type"), "event_id": draft.get("event_id")}
             if not is_family(outer):
@@ -198,6 +198,8 @@ def source_hold(bundle: StoryBundle | dict, *, now: Callable[[], datetime], live
             if (current.bulletin, current.response_sha256, current.records) != (
                     summary.bulletin, summary.response_sha256, summary.records):
                 return "eccc_source_changed"
+        if not enabled():
+            return "eccc_observed_route_disabled"
     except eccc.SummaryHeld as exc:
         return str(exc)
     except (TypeError, ValueError, OverflowError, RecursionError):

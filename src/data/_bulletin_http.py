@@ -1,0 +1,132 @@
+"""Bounded public HTTPS reads for the two official weather bulletin feeds."""
+
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from time import monotonic
+
+import requests
+
+from src.two_bot.call_inventory import consume
+
+_CGE = re.compile(r"https://www4\.cgesp\.org/v3/noticias\.jsp\?(?:data=[0-9]{4}-[0-9]{2}-[0-9]{2}|id=[1-9][0-9]{0,7})")
+_GEOMET = "https://api.weather.gc.ca/collections/bulletins-realtime/items"
+_DATAMART = re.compile(
+    r"https://dd\.weather\.gc\.ca/[0-9]{8}/WXO-DD/bulletins/alphanumeric/[0-9]{8}/AW/CWHX/"
+    r"[0-9]{2}/AWCN14_CWHX_[0-9]{6}___[0-9]{1,8}"
+)
+_READ_FAILURES = {2: "response", 3: "limit", 4: "unavailable"}
+_MAX_BYTES = 160 * 1024
+
+
+class BulletinReadError(ValueError):
+    """A fixed public read refused before returning qualified bytes."""
+
+
+def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | None) -> None:
+    if not 0 < limit <= _MAX_BYTES:
+        raise BulletinReadError("limit")
+    if (media_type == "text/html" and params is None and _CGE.fullmatch(url)
+            or media_type == "text/plain" and params is None and _DATAMART.fullmatch(url)):
+        return
+    if (url == _GEOMET and media_type == "application/geo+json" and isinstance(params, dict)
+            and set(params) == {"f", "datetime", "limit", "filter"} and params["f"] == "json"
+            and params["filter"] == "properties.ttaaii = 'AWCN14' AND properties.issuer_code = 'CWHX'"
+            and params["limit"] == "8" and re.fullmatch(r"[0-9TZ:/-]{41}", params["datetime"])):
+        return
+    raise BulletinReadError("response")
+
+
+def _request_inprocess(url: str, timeout: float, *, media_type: str, limit: int,
+                       params: dict[str, str] | None) -> bytes:
+    _validate(url, media_type, limit, params)
+    types = {media_type}
+    if media_type == "application/geo+json":
+        types.add("application/json")
+    if media_type == "text/plain":
+        # Datamart omits this header on its fixed archive paths. The
+        # downstream ASCII bulletin parser still verifies the exact product.
+        types.add("")
+
+    def check_headers(response: requests.Response, *_args, **_kwargs) -> requests.Response:
+        # Requests may consume a redirect body to prepare response.next even
+        # with redirects disabled. Refuse the status in the response hook.
+        received = response.headers.get("Content-Type", "").split(";")[0].strip().casefold()
+        encoding = response.headers.get("Content-Encoding", "identity").casefold()
+        if response.status_code != 200 or received not in types or encoding != "identity":
+            response.close()
+            raise BulletinReadError("response")
+        length = response.headers.get("Content-Length")
+        if length is not None and (not re.fullmatch(r"[0-9]{1,9}", length) or int(length) > limit):
+            response.close()
+            raise BulletinReadError("limit")
+        return response
+
+    try:
+        with requests.Session() as session:
+            session.trust_env = False
+            with session.get(url, params=params, headers={
+                "Accept": media_type, "Accept-Encoding": "identity", "User-Agent": "(theheat-bot, contact@theheat.app)",
+            }, timeout=timeout, allow_redirects=False, stream=True, hooks={"response": check_headers}) as response:
+                body = response.raw.read(limit + 1)
+                if len(body) > limit:
+                    raise BulletinReadError("limit")
+                length = response.headers.get("Content-Length")
+                if not body or length is not None and len(body) != int(length):
+                    raise BulletinReadError("response")
+                return body
+    except requests.RequestException as exc:
+        raise BulletinReadError("unavailable") from exc
+
+
+def _read_child() -> int:
+    try:
+        url, timeout, media_type, limit, params = json.loads(sys.argv[2])
+        body = _request_inprocess(url, timeout, media_type=media_type, limit=limit, params=params)
+        sys.stdout.buffer.write(body)
+    except BulletinReadError as exc:
+        return next((status for status, reason in _READ_FAILURES.items() if reason == str(exc)), 4)
+    except (OSError, ValueError, IndexError, TypeError):
+        return 4
+    return 0
+
+
+def _request_page(url: str, timeout: float, *, media_type: str, limit: int,
+                  params: dict[str, str] | None) -> bytes:
+    """The owned process bounds time spent on DNS, TLS, headers and bodies."""
+    root = str(Path(__file__).resolve().parents[2])
+    request = json.dumps([url, timeout, media_type, limit, params], allow_nan=False)
+    command = [
+        sys.executable, "-I", "-c",
+        "import sys;sys.path.insert(0,sys.argv[1]);from src.data._bulletin_http import _read_child;sys.exit(_read_child())",
+        root, request,
+    ]
+    clean_env = {"PATH": os.defpath, "LANG": "C", "LC_ALL": "C", "PYTHONDONTWRITEBYTECODE": "1",
+                 "PYTHON_DOTENV_DISABLED": "1"}
+    try:
+        child = subprocess.run(command, env=clean_env, cwd=root, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired:
+        raise BulletinReadError("limit") from None
+    except OSError:
+        raise BulletinReadError("unavailable") from None
+    if child.returncode:
+        raise BulletinReadError(_READ_FAILURES.get(child.returncode, "unavailable"))
+    return child.stdout
+
+
+def fetch_page(url: str, *, deadline: float, media_type: str, limit: int,
+               params: dict[str, str] | None = None) -> bytes:
+    """Use one source call from the caller's shared two-read deadline."""
+    _validate(url, media_type, limit, params)
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise BulletinReadError("limit")
+    consume("source_http_get")
+    body = _request_page(url, remaining, media_type=media_type, limit=limit, params=params)
+    if not 0 < len(body) <= limit or monotonic() > deadline:
+        raise BulletinReadError("limit")
+    return body

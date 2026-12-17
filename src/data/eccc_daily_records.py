@@ -12,9 +12,7 @@ import re
 import time
 from zoneinfo import ZoneInfo
 
-import requests
-
-from src.data._http import fetch_with_retry
+from src.data._bulletin_http import BulletinReadError, fetch_page
 
 INDEX_URL = "https://api.weather.gc.ca/collections/bulletins-realtime/items"
 PRODUCT = "AWCN14"
@@ -227,26 +225,11 @@ def parse_summary(body: bytes, ref: BulletinRef, *, now: datetime) -> DailySumma
 
 
 def _read(url: str, *, deadline: float, media_type: str, params: dict[str, str] | None = None) -> bytes:
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise SummaryHeld("eccc_read_limit")
-    body = bytearray()
     try:
-        with fetch_with_retry(
-            url, params=params, headers={"Accept": media_type}, attempts=1,
-            timeout=remaining, allow_redirects=False, stream=True,
-        ) as response:
-            if response.status_code != 200:
-                raise SummaryHeld("eccc_source_status_invalid")
-            for part in response.iter_content(8_192):
-                if time.monotonic() > deadline or len(body) + len(part) > MAX_BYTES:
-                    raise SummaryHeld("eccc_read_limit")
-                body.extend(part)
-    except requests.RequestException as exc:
-        raise SummaryHeld("eccc_source_unavailable") from exc
-    if time.monotonic() > deadline:
-        raise SummaryHeld("eccc_read_limit")
-    return bytes(body)
+        return fetch_page(url, params=params, deadline=deadline, media_type=media_type, limit=MAX_BYTES)
+    except BulletinReadError as exc:
+        holds = {"response": "eccc_source_status_invalid", "limit": "eccc_read_limit"}
+        raise SummaryHeld(holds.get(str(exc), "eccc_source_unavailable")) from None
 
 
 def fetch_summary(now: Callable[[], datetime]) -> DailySummary:
