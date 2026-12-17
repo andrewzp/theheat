@@ -507,6 +507,15 @@ def generate_draft(
                                or ina_river_story.source_hold(bundle, now=_utc_now, live=True)):
                 _record_kill("ina_source", source_hold)
                 return None
+        from src.editorial import eccc_area_story
+        if eccc_area_story.is_family(bundle):
+            if not _critic_enabled():
+                _record_kill("eccc_source", "eccc_critic_required")
+                return None
+            if source_hold := (eccc_area_story.episode_hold(bundle, state.get("drafts", []))
+                               or eccc_area_story.source_hold(bundle, now=_utc_now, live=True)):
+                _record_kill("eccc_source", source_hold)
+                return None
         from src.data.c3s_monthly import KIND as C3S_KIND, current_bundle_hold
         if bundle.signal_kind == C3S_KIND and (source_hold := current_bundle_hold(bundle, live=True)):
             _record_kill("c3s_source", source_hold)

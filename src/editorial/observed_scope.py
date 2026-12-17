@@ -16,6 +16,11 @@ INA_KIND = "ina_observed_river"
 INA_SCHEMA = "ina-pna-observed-river-v1"
 INA_EVENT_PREFIX = "ina_river_55_"
 INA_URL = "https://alerta.ina.gob.ar/a5/obs/puntual/series/55"
+ECCC_FLAG = "THEHEAT_ECCC_AREA_RECORDS_ENABLED"
+ECCC_KIND = "eccc_area_heat_records"
+ECCC_PRODUCT = "eccc.nb_daily_area_maximum"
+ECCC_SCHEMA = "eccc-daily-area-records-v1"
+ECCC_PREFIX = "eccc_nb_area_high_"
 HOLD = "editorial_forecast_excluded"
 MESSAGE = "TheHeat reports observed events and factual context; forecast stories are outside the current editorial scope."
 FORECAST_KINDS = frozenset({
@@ -42,6 +47,14 @@ def is_ina_river(value: Any) -> bool:
     return (_field(value, "signal_kind") == INA_KIND
             or str(_field(value, "event_id")).startswith(INA_EVENT_PREFIX)
             or isinstance(raw, dict) and (raw.get("report_schema") == INA_SCHEMA or raw.get("source_url") == INA_URL))
+
+
+def is_eccc_area_record(value: Any) -> bool:
+    raw = _field(value, "raw_signal_dump")
+    return (_field(value, "signal_kind") == ECCC_KIND
+            or str(_field(value, "event_id")).startswith(ECCC_PREFIX)
+            or isinstance(raw, dict) and (raw.get("report_schema") == ECCC_SCHEMA
+                                          or raw.get("source_product") == ECCC_PRODUCT))
 
 
 def _forecast(value: Any) -> bool:

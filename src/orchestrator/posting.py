@@ -44,6 +44,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.data.c3s_monthly import current_draft_hold
     from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
     from src.editorial.ina_river_story import draft_hold as ina_draft_hold
+    from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
@@ -58,6 +59,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or current_draft_hold(draft, live=live, now=_utc_now())
             or nino12_draft_hold(draft, live=live, clock=_utc_now)
             or ina_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
+            or eccc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or coastal_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or coastal_observed.legacy_station_day_hold(draft, bot_state)
             or awc_observed.current_draft_hold(draft, live=live, now=_utc_now)
@@ -166,6 +168,7 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "ina_observed_river": "Observed river level",
+                                       "eccc_area_heat_records": "Environment Canada area record",
                                        "observed_metar_contrast": "Observed airport report",
                                        "observed_metar_gust": "Observed airport gust",
                                        "nino12_monthly_sst_record": "NOAA monthly ocean record"}
@@ -209,6 +212,18 @@ def _autoship_freshness_anchor(draft: dict):
                 raise ValueError("c3s_queue_time_invalid")
             return min(created, captured)
         except (ValueError, KeyError, TypeError):
+            return datetime.min.replace(tzinfo=UTC)
+    if draft.get("type") == "eccc_area_heat_records":
+        # The local calendar day stays in the claim. The dated agency issue
+        # is the publication anchor, with a separate current-source bound.
+        from src.editorial.eccc_area_story import validate_bundle as validate_eccc
+        try:
+            summary = validate_eccc(bundle)
+            created = _parse_iso_utc(draft.get("created_at"))
+            if created is None or created > _utc_now() or created < summary.retrieved_at:
+                raise ValueError("eccc_queue_time_invalid")
+            return min(created, summary.bulletin.issued_at)
+        except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
             return datetime.min.replace(tzinfo=UTC)
     if isinstance(bundle, dict):
         anchors.append(_parse_iso_utc(bundle.get("when")))

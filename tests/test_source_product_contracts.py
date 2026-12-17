@@ -58,14 +58,14 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 38
+    assert len(CONTRACTS) == 39
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison and owner-supplied regional observed packets (W05) are explicit,
     # default-absent adapters, not autonomous feeds.
     assert len([row for row in CONTRACTS
                 if row.source_id not in ("official_warning", "nhc_advisory", "regional_observed",
                                          "nwps_major_forecasts", "c3s_monthly", "awc_observed",
-                                         "nino12_monthly_record", "ina_river")]) == 30
+                                         "nino12_monthly_record", "ina_river", "eccc_daily_records")]) == 30
     for row in CONTRACTS:
         legs = [leg for leg in products.LEGS if leg.source_id == row.source_id]
         assert legs and {key for leg in legs for key in leg.health_keys} == set(row.health_keys)
@@ -93,12 +93,27 @@ def test_ina_source_product_is_scoped_and_old_export_stays_identical():
     previous = products.product_contract_document(schema=products.NINO12_SCHEMA)
     assert previous["contracts_sha256"] == "bbe9bb57b551a8a5b97f3220e6c1ecfcc7bb7e8fbdb02bdac013cb644485d626"
     assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.INA_SCHEMA)
     [added] = [row for row in current["products"] if row["source_id"] == "ina_river"]
     assert [row for row in current["products"] if row["source_id"] != "ina_river"] == previous["products"]
     assert [row for row in current["adapters"] if row["source_id"] != "ina_river"] == previous["adapters"]
     assert added["status"] == "conditional" and added["upstream"] == "ina_pna.series_55"
     assert not added["claim_permission_granted"] and added["reuse_rights"] is None
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+
+
+def test_eccc_product_export_preserves_ina_inventory_and_limits_provenance():
+    previous = products.product_contract_document(schema=products.INA_SCHEMA)
+    assert previous["contracts_sha256"] == "c6197f1c497e4209b01ab27b89fd1b9bb68c6bc634569c49fdb8b02fba3f1c35"
+    assert products.verify_product_contract_document(previous) == previous["contracts_sha256"]
+    current = products.product_contract_document()
+    source_id = "eccc_daily_records"
+    [added] = [row for row in current["products"] if row["source_id"] == source_id]
+    assert [row for row in current["products"] if row["source_id"] != source_id] == previous["products"]
+    assert [row for row in current["adapters"] if row["source_id"] != source_id] == previous["adapters"]
+    assert added["status"] == "conditional" and added["upstream"] == "eccc.nb_daily_area_maximum"
+    assert added["data_kind"] == "official_event_report"
+    assert not added["claim_permission_granted"]
     assert products.verify_product_contract_document(current) == current["contracts_sha256"]
 
 

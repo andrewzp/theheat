@@ -305,6 +305,11 @@ def build_writer_user_prompt(
         prompt += ("\n\nUse this exact compact sentence or decline. It describes a dated gauge observation and "
                    "a same-gauge evacuation threshold. The exact source URL is appended before checks.\n"
                    + expected_body(bundle))
+    if bundle.signal_kind == "eccc_area_heat_records":
+        from src.editorial.eccc_area_story import expected_body as eccc_body
+
+        prompt += ("\n\nUse this exact compact sentence or decline. It preserves the observed local date, "
+                   "the geographic area and attribution. Do not add a URL to the copy.\n" + eccc_body(bundle))
     if bundle.signal_kind == "observed_metar_gust":
         prompt += ("\n\nLead with the reported gust at the complete named airport and its country. "
                    "Use the word airport explicitly; the catalogue abbreviation Arpt may be expanded "

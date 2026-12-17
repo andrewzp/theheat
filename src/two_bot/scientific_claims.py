@@ -134,6 +134,9 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
         from src.editorial.ina_river_story import claims_hold
         if hold := claims_hold(tweet, bundle):
             failures.append(hold)
+    from src.editorial import eccc_area_story
+    if eccc_area_story.is_family(bundle) and (hold := eccc_area_story.claims_hold(tweet, bundle)):
+        failures.append(hold)
     from src.data.awc_observed import claim_failures as awc_claims
     from src.data.rainfall_observed import claim_failures as rainfall_report_claims
     failures.extend(rainfall_report_claims(tweet, bundle))

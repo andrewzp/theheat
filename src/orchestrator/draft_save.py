@@ -171,6 +171,11 @@ def save_draft(
                                   "review_context": review_context}, now=_utc_now, live=True,
                                  prior_drafts=bot_state.get("drafts", [])):
         return False
+    from src.editorial import eccc_area_story
+    if eccc_area_story.draft_hold({"type": tweet_type, "event_id": event_id, "text": tweet_text,
+                                   "review_context": review_context}, now=_utc_now, live=True,
+                                  prior_drafts=bot_state.get("drafts", [])):
+        return False
     from src.data import rainfall_observed
     rainfall_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text,
                       "review_context": review_context}
