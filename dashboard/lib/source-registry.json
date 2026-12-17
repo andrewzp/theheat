@@ -793,7 +793,7 @@
     "src/data/gpm_imerg.py": "7c9fc5b19ddc36db594c54525619afdbacc418607bd68911429942b6f441d5e6",
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
-    "src/data/jtwc.py": "ef0bc4c480d70c50505476a79235e4add62603b7ece64cabfe90f204840955da",
+    "src/data/jtwc.py": "8500c3ff80fa1915160a97cb8b0a2461580ec1baac3bd2cb53ac89b7eed52666",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
     "src/data/newsworthiness.py": "057ed95b4f276ec9fec075a8498ca4208add3960d8fee87e58e78eff0e130ffa",
     "src/data/nhc.py": "2cfa04ab49bd13c1231e298fa2d0e08fd833e649b93f265199ffe5a4071a7ab1",
@@ -867,5 +867,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "4ab1521452620b44fa45415c6c1bb8595992376aa4496ae369006c04391e92bb"
+  "registry_sha256": "700a87c9b6fcd4bbf876865229232b1702f273e7ad4cce805e3259ab1e3475c4"
 }

@@ -35,6 +35,11 @@ JTWC_PLAIN_RSS_URL = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss"
 JTWC_PLAIN_RSS_LEG = "plain_rss"
 _MAX_AGE_DAYS = 2
 _WMO_HEADER = re.compile(r"^[ \t]*WT[A-Z]{2}\d{2}[ \t]+PGTW(?=[ \t\r\n]|$)(?:[ \t]+([^\s]+))?", re.MULTILINE)
+_PRESENT_WIND = re.compile(r"^[ \t]*PRESENT WIND DISTRIBUTION[ \t]*:[ \t]*\r?$", re.IGNORECASE | re.MULTILINE)
+_NONCURRENT_WIND_SECTION = re.compile(
+    r"^[ \t]*(?:PREVIOUS|PRIOR|EXPECTED|PREDICTED|FORECAST)\b[^\r\n:]*:[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
 _ANALYZED_WIND = re.compile(
     r"^[ \t]*MAX(?:IMUM)?[ \t]+SUSTAINED(?:[ \t]+SURFACE)?[ \t]+WINDS?[ \t]*"
     r"(?:-|ARE[ \t]+ESTIMATED[ \t]+AT)?[ \t]*([0-9]{1,3})[ \t]*(?:KNOTS|KTS?)"
@@ -134,10 +139,11 @@ def parse_warning_text(
     fallback_url: str = "",
     fallback_issued_at: str = "",
 ) -> CycloneAdvisory | None:
-    clean = unescape(_strip_tags(text or "")).removeprefix("\ufeff")
+    clean = re.sub(r"(?m)^([ \t]*)\ufeff", r"\1", unescape(_strip_tags(text or "")))
     if not clean.strip():
         return None
-    issued_at = _warning_issued_at(clean, fallback_issued_at)
+    wmo_header = _WMO_HEADER.search(clean)
+    issued_at = _warning_issued_at(wmo_header, clean, fallback_issued_at)
     if issued_at is None:
         return None
     header = re.search(
@@ -153,7 +159,20 @@ def parse_warning_text(
     # Translation and forecast winds are distinct from the analyzed maximum.
     analysis = re.split(r"\b(?:FORECASTS?\s*:|[0-9]{1,3}\s+HRS?,\s*VALID\s+AT\s*:)",
                         clean, maxsplit=1, flags=re.IGNORECASE)[0]
-    analyzed_winds = {int(token) for token in _ANALYZED_WIND.findall(analysis)}
+    sections = _PRESENT_WIND.split(analysis)
+    if wmo_header is not None or len(sections) > 1:
+        # A full bulletin must explicitly introduce the current wind field.
+        if len(sections) != 2:
+            return None
+        current = sections[1].lstrip("\r\n")
+        if _ANALYZED_WIND.match(current) is None:
+            return None
+        analyzed_winds = {int(token) for token in _ANALYZED_WIND.findall(current)}
+    else:
+        # Older inline summaries have no WMO envelope or distribution section.
+        if _NONCURRENT_WIND_SECTION.search(analysis):
+            return None
+        analyzed_winds = {int(token) for token in _ANALYZED_WIND.findall(analysis)}
     if len(analyzed_winds) != 1:
         return None
     wind = analyzed_winds.pop()
@@ -188,9 +207,8 @@ def parse_warning_text(
     )
 
 
-def _warning_issued_at(text: str, rss_time: str) -> str | None:
+def _warning_issued_at(header: re.Match[str] | None, text: str, rss_time: str) -> str | None:
     """Resolve an official warning's day and UTC clock, not the feed refresh."""
-    header = _WMO_HEADER.search(text)
     if header is None:
         return rss_time or _regex_group(text, r"(\d{6}Z)\s+POSITION")
     token = header[1] or ""

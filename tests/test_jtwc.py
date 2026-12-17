@@ -22,6 +22,7 @@ RSS_NO_ACTIVE = """<?xml version="1.0"?>
 WARNING_TEXT = """
 TROPICAL STORM 02W (MAWAR) WARNING NR 012
 1. TROPICAL STORM 02W (MAWAR), LOCATED NEAR 12.5N 145.2E.
+PRESENT WIND DISTRIBUTION:
 MAX SUSTAINED WINDS - 70 KT, GUSTS 85 KT.
 MINIMUM CENTRAL PRESSURE 975 MB.
 """
@@ -187,6 +188,40 @@ def test_missing_current_wind_cannot_use_movement_or_forecast(forecast):
 ])
 def test_historical_or_predicted_wind_does_not_become_analysis(lookalike):
     text = _JTWC_WARNING_FIXTURE.replace("MAX SUSTAINED WINDS - 135 KT, GUSTS 165 KT", lookalike)
+    assert jtwc.parse_warning_text(text, fallback_issued_at=FRESH_PUB_DATE) is None
+
+
+def test_inline_rss_bom_keeps_the_same_advisory_after_refresh():
+    def parse(rss_time, bom):
+        rss = f"""<rss><channel><item>
+          <title>Western Pacific Tropical Warning</title>
+          <description><![CDATA[
+            {bom}WTPN31 PGTW 151200
+            {WARNING_TEXT}
+          ]]></description><pubDate>{rss_time}</pubDate>
+        </item></channel></rss>"""
+        advisory, = jtwc.parse_rss(rss)
+        return advisory
+
+    original = parse("Fri, 15 May 2026 13:30:02 +0000", "")
+    assert original.issued_at == "2026-05-15T12:00:00Z"
+    assert parse("Fri, 15 May 2026 14:30:02 +0000", "\ufeff") == original
+
+
+@pytest.mark.parametrize("distribution", [
+    "",
+    "PREVIOUS WARNING WIND DISTRIBUTION:",
+    "PRESENT WIND DISTRIBUTION:\nPREVIOUS WARNING:",
+    "PRESENT WIND DISTRIBUTION:\nPRESENT WIND DISTRIBUTION:",
+])
+def test_official_warning_requires_one_current_distribution_before_wind(distribution):
+    text = WARNING_TEXT.replace("PRESENT WIND DISTRIBUTION:", distribution)
+    text = f"WTPN31 PGTW 151200\n{text}"
+    assert jtwc.parse_warning_text(text, fallback_issued_at="Fri, 15 May 2026 13:30:02 +0000") is None
+
+
+def test_headerless_previous_warning_section_does_not_become_analysis():
+    text = WARNING_TEXT.replace("PRESENT WIND DISTRIBUTION:", "PREVIOUS WARNING:")
     assert jtwc.parse_warning_text(text, fallback_issued_at=FRESH_PUB_DATE) is None
 
 
