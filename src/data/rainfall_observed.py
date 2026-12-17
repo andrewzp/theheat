@@ -589,19 +589,33 @@ def legacy_point_day_hold(value, bot_state):
         if identity is None:
             return "rainfall_point_day_unverified"
         event_id = payload.get("event_id")
-        # Saved coordinates, never current labels, bind cross-schema history.
-        # Unknown/not-sent/failed status does not authorize a repeated attempt.
+        # Saved coordinates bind same-day history across the supported evidence shapes.
+        # A changed lead cell cannot make already reported neighboring cells new.
+        def compare(saved):
+            prior_identity = _bundle_cell_identity(saved)
+            if prior_identity is None:
+                return None
+            prior_day, prior_x, prior_y = prior_identity
+            day, x, y = identity
+            if prior_day != day or (prior_x // 10, prior_y // 10) != (x // 10, y // 10):
+                return None
+            prior = saved if isinstance(saved, dict) else saved.to_dict()
+            if prior.get("event_id") == event_id:
+                return None
+            if prior_identity == identity:
+                return "rainfall_same_cell_day_held"
+            if _reported_cells(prior, prior_identity) & _reported_cells(payload, identity):
+                return "rainfall_context_overlap_held"
+            return None
+
         for draft in bot_state.get("drafts", []):
             saved = draft.get("review_context", {}).get("two_bot", {}).get("bundle")
-            if (isinstance(saved, dict) and _bundle_cell_identity(saved) == identity
-                    and saved.get("event_id") != event_id):
-                return "rainfall_same_cell_day_held"
+            if isinstance(saved, dict) and (hold := compare(saved)):
+                return hold
         for queued in bot_state.get("_triage_queue", []):
             saved = queued.get("bundle") if isinstance(queued, dict) else getattr(queued, "bundle", None)
-            if saved is not None and _bundle_cell_identity(saved) == identity:
-                saved_id = saved.get("event_id") if isinstance(saved, dict) else saved.event_id
-                if saved_id != event_id:
-                    return "rainfall_same_cell_day_held"
+            if saved is not None and (hold := compare(saved)):
+                return hold
         if rainfall_grid.is_family(payload):
             return None
         reading = payload["raw_signal_dump"]["evidence"]["reading"]
@@ -614,6 +628,16 @@ def legacy_point_day_hold(value, bot_state):
         return None
     except Exception:  # noqa: BLE001
         return "rainfall_point_day_unverified"
+
+
+def _reported_cells(payload: dict, lead: tuple[str, int, int]) -> set[tuple[str, int, int]]:
+    evidence = (payload.get("raw_signal_dump") or {}).get("evidence")
+    if not isinstance(evidence, dict) or evidence.get("schema") != rainfall_grid.CONTEXT_SCHEMA:
+        return {lead}
+    # Use the retained day boundary, so historical overlap remains verifiable
+    # without relying on the present moment or implying that it can still post.
+    qualified = rainfall_grid.validate_bundle(payload, now=_time(payload["when"]))
+    return {lead, *((lead[0], row["column"], row["row"]) for row in qualified["neighbors"])}
 
 
 def _cell_identity(reading):

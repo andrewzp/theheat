@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "d207e65eeacbcc76ccbdb78c3da524b4db2c2e888c328fcea7ef78f9969e2ddb",
+    "archive_sha256": "64e7ae2a38a2a26245de371dd63ee75da7fcd7f2921eb33e9e4bf6e215b9e524",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -49,7 +49,7 @@
       "src/data/openmeteo_budget.py": "4cc3994e7c7f68f932ab7eeca1bc5bd3db4afc4d2894aab1a574ef99cefb1696",
       "src/data/places.py": "c66be0181393620b640f0354d2c7379e427aeacf4c80689b190489022bf2a870",
       "src/data/rainfall_grid.py": "0c1a588f9d7a2ca8c5cf0676ef76fe57379a6064a52750a80e469e78ae8ff893",
-      "src/data/rainfall_observed.py": "fe4a7709df2925826b17b2b81b143723d5054ca0773a1b0be86bc02a5d6ad9ea",
+      "src/data/rainfall_observed.py": "02567f3cb53ee93067dedeaa930e688b38c1c737adda0b16ba204693a56324ee",
       "src/data/rainfall_supply.py": "ca68b5078f504437894fc19bffcdcf07e6b7b066f2649f640ea90f24458cde46",
       "src/data/registry/cities.csv": "f44979e72a1023ba77555264a961ef64db53bff686655acb8cce28b88542f5f8",
       "src/data/registry/country_codes.json": "563fd9c963633bb169c88bac593ec0ccb4694e31ae0613e37d31d1c07e276a9d",
@@ -129,7 +129,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "f0541347024ac6cb27dcf91e1ea183ad138d20e31ef1ad838310018c294a11c6",
+    "policy_source_sha256": "8069362609db245b735ef5c445068375c63f1a415a335561b623091fca530219",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -140,5 +140,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "41629ca7f0b2043b73609129b8c9f30f0e5dd7a5374c7344950975b1dbefb66d"
+  "runtime_sha256": "e1871b44c8e7093072dd64a639682da0143bbf79400ba0763d8b5bf57d5045da"
 }

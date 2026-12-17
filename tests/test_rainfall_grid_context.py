@@ -82,6 +82,22 @@ def test_original_point_keeps_its_exact_receipt_and_supported_scope(grid_world):
     assert rainfall_observed.claim_failures(BODY + "\n" + rainfall_grid.SOURCE_URL, prior, now=NOW)
 
 
+@pytest.mark.parametrize("previous_contextual", [True, False])
+def test_changed_lead_cannot_repeat_an_already_reported_cell(previous_contextual):
+    [source] = discover(nasa_frame(neighbors=NEIGHBORS))
+    contextual = rainfall_grid.build_bundle(source, now=NOW)
+    new_lead = source["neighbors"][0]
+    point = rainfall_grid.point_evidence(source)
+    point.update(column=new_lead["column"], row=new_lead["row"], mm_per_day=new_lead["mm"])
+    single = rainfall_grid.build_bundle(point, now=NOW)
+    old, proposed = (contextual, single) if previous_contextual else (single, contextual)
+    prior = {"review_context": {"two_bot": {"bundle": old.to_dict()}}, "status": "posted"}
+    assert old.event_id != proposed.event_id
+    assert rainfall_observed.legacy_point_day_hold(proposed, {"drafts": [prior]}) == "rainfall_context_overlap_held"
+    [inspected] = rainfall_observed.nominate([], {}, now=NOW, grid_evidence=[source])
+    assert inspected.event_id == contextual.event_id
+
+
 def test_existing_single_cell_route_can_serve_when_context_will_not_fit(monkeypatch):
     rows = discover(nasa_frame(neighbors=NEIGHBORS))
     monkeypatch.setattr(rainfall_observed, "_context_copy_over_budget", lambda *_: True)

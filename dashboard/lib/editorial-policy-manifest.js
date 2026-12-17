@@ -145,7 +145,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/places.py": "c66be0181393620b640f0354d2c7379e427aeacf4c80689b190489022bf2a870",
     "src/data/rainfall_grid.py": "0c1a588f9d7a2ca8c5cf0676ef76fe57379a6064a52750a80e469e78ae8ff893",
     "src/data/rainfall_grid_scan.py": "984b7c4f952d5ef5d856cf3ebda003cd5c9d0b60da0365ee386741de662e60ef",
-    "src/data/rainfall_observed.py": "fe4a7709df2925826b17b2b81b143723d5054ca0773a1b0be86bc02a5d6ad9ea",
+    "src/data/rainfall_observed.py": "02567f3cb53ee93067dedeaa930e688b38c1c737adda0b16ba204693a56324ee",
     "src/data/rainfall_supply.py": "ca68b5078f504437894fc19bffcdcf07e6b7b066f2649f640ea90f24458cde46",
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "8468d2c22b4386bf1c430f2b05d643a3c67cc1210e51dcb84014b2de4b7ed208",
@@ -341,5 +341,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "f0541347024ac6cb27dcf91e1ea183ad138d20e31ef1ad838310018c294a11c6"
+  "source_sha256": "8069362609db245b735ef5c445068375c63f1a415a335561b623091fca530219"
 }
