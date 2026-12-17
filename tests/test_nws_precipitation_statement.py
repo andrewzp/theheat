@@ -10,7 +10,7 @@ import pytest
 from src.data import _bulletin_http as http, nws_precipitation_statement as pns
 from src.data.source_product_contracts import ECCC_PUBLIC_SCHEMA, product_contract_document
 from src.editorial import nws_rain_story as story
-from src.editorial.revisions import approval_is_current
+from src.editorial.revisions import approval_is_current, revoke_approval
 from src.media import nws_rain_card as card
 from src.orchestrator.sources.nws_precipitation_statement import run_nws_precipitation_statement
 from src.posting.outbox_outcome import delivery_identity
@@ -68,7 +68,7 @@ def test_report_retains_three_separate_gauge_clocks_and_scope():
 
 
 @pytest.mark.parametrize("case", ["conflict", "weaker_conflict", "single_network", "same_point", "missing_witness",
-                                  "newer_row", "separate_county", "issue_id", "invalid_window"])
+                                  "newer_row", "separate_county", "wrong_site", "reused_witness", "prewindow", "issue_id", "invalid_window"])
 def test_report_rejects_ambiguous_or_weak_evidence(case):
     source = {
         "conflict": lambda: statement(csv=CSV + CSV.splitlines(True)[0].replace("14.78", "14.79")),
@@ -78,6 +78,14 @@ def test_report_rejects_ambiguous_or_weak_evidence(case):
         "missing_witness": lambda: statement(display=DISPLAY.replace("13.94", "12.01")),
         "newer_row": lambda: statement(csv=CSV.replace("0825 AM", "1201 PM")),
         "separate_county": lambda: statement(csv=CSV.replace("Pine,Rainford", "Fir,Rainford")),
+        "wrong_site": lambda: statement(csv=CSV.replace("Stone Harbor", "False City")),
+        "reused_witness": lambda: statement(
+            display=DISPLAY.split("Rainford")[0],
+            csv=CSV.replace("13.94", "14.78").replace("13.49", "14.78")
+                   .replace("Rainford", "Stone Harbor").replace("Alder Hill", "Stone Harbor")
+                   .replace("28.780,-82.580", "28.774,-82.564").replace("28.800,-82.590", "28.766,-82.556"),
+        ),
+        "prewindow": lambda: statement(csv=CSV.replace("11/16/2026,0830", "11/13/2026,0600")),
         "issue_id": lambda: statement(ident=OTHER_ID),
         "invalid_window": lambda: statement(subject="...STORM PRECIPITATION REPORTS FROM\n7 AM EST NOV 1 THROUGH 7 AM EST NOV 16..."),
     }
@@ -129,6 +137,12 @@ def test_transport_refuses_requests_outside_fixed_product_scope(case):
         http._validate(url, "application/geo+json", 16384, params)
 
 
+def test_display_can_shorten_bearing_but_keeps_locality_and_offset():
+    report = parse(statement(display=DISPLAY.replace("Stone Harbor", "1 S Stone Harbor"),
+                             csv=CSV.replace("Stone Harbor", "1 SSE Stone Harbor")))
+    assert report.gauges[0].locality == "Stone Harbor"
+
+
 def test_previous_source_inventory_is_byte_compatible():
     earlier = product_contract_document(schema=ECCC_PUBLIC_SCHEMA)
     current = product_contract_document()
@@ -138,7 +152,8 @@ def test_previous_source_inventory_is_byte_compatible():
 
 
 @pytest.mark.parametrize("case", ["published", "source_changed", "graphic_missing", "off_during_upload",
-                                  "manual", "before_writer", "render_unavailable"])
+                                  "manual", "before_writer", "render_unavailable", "source_changed_after_upload",
+                                  "approval_revoked_after_alt"])
 def test_scheduled_collector_and_image_sender(monkeypatch, ordinary_grid_world, case):  # noqa: F811
     transport, state, _, models, module = ordinary_grid_world
     for key, value in {"THEHEAT_TRIAGE_ENABLED": "1", "THEHEAT_PORTFOLIO_SELECTION": "0",
@@ -161,6 +176,7 @@ def test_scheduled_collector_and_image_sender(monkeypatch, ordinary_grid_world, 
     original_send = transport.send
 
     def send_fixture(adapter, request, **options):
+        nonlocal current
         url = urlsplit(request.url)
         if url.hostname == "api.weather.gov" and url.path.startswith("/products"):
             assert request.method == "GET"
@@ -185,9 +201,15 @@ def test_scheduled_collector_and_image_sender(monkeypatch, ordinary_grid_world, 
                 assert base64.b64decode(data["media"], validate=True) == png
                 if case == "off_during_upload":
                     monkeypatch.setenv(story.FLAG, "0")
+                if case == "source_changed_after_upload":
+                    current = statement(display=DISPLAY.replace("14.78", "14.79"), csv=CSV.replace("14.78", "14.79"))
                 return h._reply(request, 200, json.dumps({"data": {"id": "98765", "size": len(png)}}).encode())
             if phase == "metadata":
                 assert data == {"id": "98765", "metadata": {"alt_text": {"text": alt}}}
+                if case == "approval_revoked_after_alt":
+                    stored = json.loads(transport.gist["state.json"])
+                    revoke_approval(stored["drafts"][0])
+                    transport.gist["state.json"] = json.dumps(stored)
                 return h._reply(request, 200, b'{"data":{"id":"98765"}}')
             assert data == {"text": text, "media": {"media_ids": ["98765"]}}
         return original_send(adapter, request, **options)
@@ -215,9 +237,12 @@ def test_scheduled_collector_and_image_sender(monkeypatch, ordinary_grid_world, 
     row = state.get("publish_ledger", {}).get(bundle.event_id, {})
     if case in {"source_changed", "graphic_missing"}:
         assert not media_calls and not transport.x_posts and draft["status"] == "pending"
-    elif case == "off_during_upload":
-        assert media_calls == ["upload"] and not transport.x_posts and draft["status"] == "pending"
+    elif case in {"off_during_upload", "source_changed_after_upload", "approval_revoked_after_alt"}:
+        assert media_calls == (["upload"] if case == "off_during_upload" else ["upload", "metadata"])
+        assert not transport.x_posts and draft["status"] == "pending"
         assert row["phase"] == "not_sent" and row["delivery_outcome"]["proof"] == "create_not_attempted"
+        if case != "off_during_upload":
+            assert len(source_reads) == 6
     else:
         assert media_calls == ["upload", "metadata", "tweets"], (draft.get("post_error"), source_reads, row.get("phase"))
         assert row["phase"] == "confirmed" and row["delivery_identity"] == delivery

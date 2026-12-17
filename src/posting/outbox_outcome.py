@@ -33,7 +33,7 @@ from typing import Any, Iterator
 
 STAGES = ("upload", "alt", "create")
 _ACTIVE: ContextVar[dict | None] = ContextVar("theheat_outbox_stage_report", default=None)
-_AUTHORIZE: ContextVar[Callable[[], bool] | None] = ContextVar("theheat_x_write_authority", default=None)
+_AUTHORIZE: ContextVar[Callable[[str], bool] | None] = ContextVar("theheat_x_write_authority", default=None)
 
 
 def sha256(value: bytes | str | None) -> str | None:
@@ -50,7 +50,7 @@ def delivery_identity(text: str, png: bytes | None, alt: str | None) -> dict:
 
 
 @contextmanager
-def recording(*, authorize: Callable[[], bool] | None = None) -> Iterator[dict]:
+def recording(*, authorize: Callable[[str], bool] | None = None) -> Iterator[dict]:
     report: dict = {"stages": [], "refused_before_egress": None}
     token = _ACTIVE.set(report)
     authority = _AUTHORIZE.set(authorize)
@@ -61,10 +61,12 @@ def recording(*, authorize: Callable[[], bool] | None = None) -> Iterator[dict]:
         _ACTIVE.reset(token)
 
 
-def write_allowed() -> bool:
+def write_allowed(stage: str) -> bool:
     """Record an explicit stop before the next X write, including post creation."""
+    if stage not in STAGES:
+        raise ValueError("unknown_delivery_stage")
     authorize = _AUTHORIZE.get()
-    if authorize is None or authorize():
+    if authorize is None or authorize(stage):
         return True
     report = _ACTIVE.get()
     if report is not None:

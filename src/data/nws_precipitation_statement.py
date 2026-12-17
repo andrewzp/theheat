@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 import csv
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
@@ -24,9 +25,9 @@ _WORDS = re.compile(r"[A-Za-z][A-Za-z .'-]{0,45}")
 UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 _WINDOW = re.compile(r"\.\.\.STORM PRECIPITATION REPORTS FROM\n7 AM (EST|EDT) ([A-Z]{3}) (\d{1,2})(?:ST|ND|RD|TH)? "
                      r"THROUGH 7 AM (EST|EDT) ([A-Z]{3}) (\d{1,2})(?:ST|ND|RD|TH)?\.\.\.")
-_DISPLAY = re.compile(r".+?\s+(\d{1,2}\.\d{1,2}) Inch\s+(\d{2}\.\d{1,2})N/(\d{2}\.\d{1,2})W")
+_DISPLAY = re.compile(r"(.+?)\s+(\d{1,2}\.\d{1,2}) Inch\s+(\d{2}\.\d{1,2})N/(\d{2}\.\d{1,2})W")
 _COUNTY = re.compile(r"\.\.\.([A-Za-z][A-Za-z .'-]{0,45}) County\.\.\.")
-_SITE = re.compile(r"[1-9]\d? [NSEW]{1,3} ([A-Za-z][A-Za-z .'-]{0,45})")
+_SITE = re.compile(r"([1-9]\d?) (NNE|ENE|ESE|SSE|SSW|WSW|WNW|NNW|NE|SE|SW|NW|N|E|S|W) ([A-Za-z][A-Za-z .'-]{0,45})")
 
 
 class StatementHeld(ValueError):
@@ -50,7 +51,7 @@ class Gauge:
     @property
     def locality(self) -> str:
         match = _SITE.fullmatch(self.site)
-        return match[1] if match else self.site
+        return match[3] if match else self.site
 
 
 @dataclass(frozen=True)
@@ -103,10 +104,10 @@ def _object(payload: bytes) -> dict:
 
 
 def _window(lead: str, issued: datetime) -> tuple[date, date]:
-    match = _WINDOW.search(lead)
-    if match is None:
+    windows = _WINDOW.findall(lead)
+    if len(windows) != 1:
         raise StatementHeld("nws_rain_window_unqualified")
-    start_zone, start_month, start_day, end_zone, end_month, end_day = match.groups()
+    start_zone, start_month, start_day, end_zone, end_month, end_day = windows[0]
     local_issue = issued.astimezone(LOCAL)
     try:
         end = date(local_issue.year, MONTHS.index(end_month) + 1, int(end_day))
@@ -126,16 +127,27 @@ def _window(lead: str, issued: datetime) -> tuple[date, date]:
     return start, end
 
 
-def _displayed(table: str) -> dict[str, set[tuple[Decimal, Decimal, Decimal]]]:
-    counties: dict[str, set[tuple[Decimal, Decimal, Decimal]]] = {}
+def _displayed(table: str) -> dict[str, list[tuple[str, Decimal, Decimal, Decimal]]]:
+    counties: dict[str, list[tuple[str, Decimal, Decimal, Decimal]]] = {}
     county = ""
     for line in table.splitlines():
         if match := _COUNTY.fullmatch(line.strip()):
             county = match[1]
         elif county and (match := _DISPLAY.fullmatch(line.strip())):
-            value, lat, west = map(Decimal, match.groups())
-            counties.setdefault(county, set()).add((value, lat, -west))
+            site, amount, north, west = match.groups()
+            counties.setdefault(county, []).append((site, Decimal(amount), Decimal(north), -Decimal(west)))
     return counties
+
+
+def _same_site(shown: str, metadata: str) -> bool:
+    if shown == metadata:
+        return True
+    display_offset, metadata_offset = _SITE.fullmatch(shown), _SITE.fullmatch(metadata)
+    # The printed table can shorten a bearing (e.g. S rather than SSE).
+    # Keep locality and numeric offset exact, with coordinates checked separately.
+    return bool(display_offset and metadata_offset and display_offset[1] == metadata_offset[1]
+                and display_offset[3] == metadata_offset[3]
+                and len(display_offset[2]) == 1 and metadata_offset[2].startswith(display_offset[2]))
 
 
 def checked_gauge(row: Gauge, start: date, end: date, issued: datetime) -> bool:
@@ -145,14 +157,16 @@ def checked_gauge(row: Gauge, start: date, end: date, issued: datetime) -> bool:
             or not re.fullmatch(r"\d{2}\.\d{1,6}", row.lat) or not re.fullmatch(r"-\d{2}\.\d{1,6}", row.lon)):
         return False
     moment = _instant(row.observed_at)
+    start_at = datetime(start.year, start.month, start.day, 7, tzinfo=LOCAL)
     return (Decimal(10) <= Decimal(row.inches) <= Decimal(30)
             and 26 <= float(row.lat) <= 30 and -84 <= float(row.lon) <= -80
-            and start <= moment.astimezone(LOCAL).date() <= end and moment <= issued)
+            and start_at <= moment <= issued and moment.astimezone(LOCAL).date() <= end)
 
 
 def _gauges(table: str, metadata: str, start: date, end: date, issued: datetime) -> list[Gauge]:
     visible = _displayed(table)
     positions: dict[tuple[Decimal, Decimal], Gauge] = {}
+    witnesses: dict[tuple[Decimal, Decimal], tuple[str, int]] = {}
     discordant: set[tuple[Decimal, Decimal]] = set()
     for fields in csv.reader(metadata.splitlines(), skipinitialspace=True):
         if len(fields) != 15:
@@ -175,10 +189,16 @@ def _gauges(table: str, metadata: str, start: date, end: date, issued: datetime)
         other = positions.setdefault(point, row)
         if other != row:
             discordant.add(point)
-        if not any(Decimal(value) == amount and abs(p - a) <= Decimal("0.015") and abs(q - b) <= Decimal("0.015")
-                   for amount, a, b in visible.get(county, ())):
+        matches = [i for i, (shown, amount, a, b) in enumerate(visible.get(county, ()))
+                   if _same_site(shown, site) and Decimal(value) == amount
+                   and abs(p - a) <= Decimal("0.005") and abs(q - b) <= Decimal("0.005")]
+        if len(matches) == 1:
+            witnesses[point] = (county, matches[0])
+        else:
             discordant.add(point)
-    return [row for point, row in positions.items() if point not in discordant]
+    multiplicity = Counter(witnesses.values())
+    return [row for point, row in positions.items()
+            if point not in discordant and point in witnesses and multiplicity[witnesses[point]] == 1]
 
 
 def distance(left: Gauge, right: Gauge) -> float:
@@ -187,7 +207,7 @@ def distance(left: Gauge, right: Gauge) -> float:
 
 def qualify(gauges: tuple[Gauge, Gauge, Gauge]) -> bool:
     return (Decimal(gauges[0].inches) >= 12 and len({g.network for g in gauges}) >= 2
-            and len({g.county for g in gauges}) == 1
+            and len({g.county for g in gauges}) == 1 and len({g.site for g in gauges}) == 3
             and all(0.5 <= distance(a, b) <= 25 for i, a in enumerate(gauges) for b in gauges[i + 1:]))
 
 

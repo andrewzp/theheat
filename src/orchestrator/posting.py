@@ -371,6 +371,26 @@ def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
         _log_publish_error("[post] Failed to record two-bot publish memory", exc)
 
 
+def _reported_rain_intent_current(snapshot: dict, event_id: str, row: dict, mode: str | None) -> bool:
+    """Reject a replaced draft or send intent immediately before X create."""
+    try:
+        latest = state.read_state()
+    except state.StateReadError:
+        return False
+    stored = (latest.get("publish_ledger") or {}).get(event_id)
+    if (not isinstance(stored, dict) or stored.get("phase") != "submitted" or stored.get("tweet_id")
+            or any(stored.get(key) != row.get(key) for key in ("intent_id", "delivery_identity"))
+            or event_id in (latest.get("posted_events") or [])):
+        return False
+    matches = [draft for draft in latest.get("drafts", []) if draft.get("id") == snapshot.get("id")]
+    if len(matches) != 1:
+        return False
+    current = matches[0]
+    return (current.get("status") in ("pending", "approved") and current.get("event_id") == event_id
+            and binding_matches(current, row) and current.get("approval_binding") == snapshot.get("approval_binding")
+            and approval_is_current(current, mode) and automatic_approval_allowed(current, latest))
+
+
 def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     """Post current authorized copy, retaining the exact submitted revision.
 
@@ -600,7 +620,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     prior = bot_state.get("drafts", [])
-    from src.editorial.nws_rain_story import draft_hold as nws_rain_draft_hold
+    from src.editorial.nws_rain_story import KIND as NWS_RAIN_KIND, draft_hold as nws_rain_draft_hold
     for check in (eccc_draft_hold, cge_draft_hold, nws_rain_draft_hold):
         if hold := check(snapshot, now=_utc_now, live=False, prior_drafts=prior):
             row["phase"] = "not_sent"
@@ -608,11 +628,16 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             draft.pop("autoship_attempted", None)
             _hold_nws_draft(draft, hold)
             return "failed"
-    def graphic_write_allowed() -> bool:
-        return (automatic_graphic is not None and automatic_graphic.enabled() and approval_is_current(snapshot, mode)
-                and automatic_approval_allowed(snapshot, bot_state) and autoship_on_critic_pass_enabled()
-                and not (eccc_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior)
-                         or nws_rain_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior)))
+    def graphic_write_allowed(stage: str) -> bool:
+        if (automatic_graphic is None or not automatic_graphic.enabled() or not approval_is_current(snapshot, mode)
+                or not automatic_approval_allowed(snapshot, bot_state) or not autoship_on_critic_pass_enabled()
+                or eccc_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior)):
+            return False
+        if snapshot.get("type") != NWS_RAIN_KIND:
+            return True
+        return (approval_is_current(draft, mode) and binding_matches(draft, row)
+                and not nws_rain_draft_hold(snapshot, now=_utc_now, live=stage == "create", prior_drafts=prior)
+                and (stage != "create" or _reported_rain_intent_current(snapshot, event_id, row, mode)))
 
     with outbox_outcome.recording(authorize=graphic_write_allowed if automatic_graphic else None) as stage_report:
         try:
