@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 import re
 from zoneinfo import ZoneInfo
 from src.data.fire_identity import legacy_history_reason
@@ -409,12 +409,6 @@ def _receipt_time(row: dict) -> tuple[str, datetime] | None:
     return (tweet_id, posted_at) if posted_at else None
 
 
-def _ledger_post_times(bot_state: BotState):
-    for row in _ledger_attempts(bot_state):
-        if receipt := _receipt_time(row):
-            yield receipt
-
-
 def _last_posted_at(bot_state: BotState):
     latest = max((posted_at for _, posted_at in _draft_post_times(bot_state)), default=None)
     for row in _ledger_attempts(bot_state):
@@ -424,21 +418,41 @@ def _last_posted_at(bot_state: BotState):
     return latest
 
 
-def _recent_possible_create(bot_state: BotState, now: datetime, spacing: timedelta) -> bool:
+def _possible_create_times(row: dict) -> tuple[datetime, ...]:
+    if _receipt_time(row) is not None or recorded_no_send(row):
+        return ()
+    outcome = row.get("delivery_outcome")
+    if (row.get("phase") == "unknown" and isinstance(outcome, dict)
+            and outcome.get("status") == "unknown" and outcome.get("proof") is None
+            and outcome.get("stage") in ("upload", "alt")
+            and outcome.get("reason") == f"{outcome['stage']}_response_missing"):
+        return ()  # The transport stopped before it could call Create.
+    return tuple(clock for field in ("at", "delivery_observed_at", "confirmed_at")
+                 if (clock := _cadence_time(row.get(field))) is not None)
+
+
+def _eastern_day(value: datetime) -> date:
+    return value.astimezone(_PUBLISH_TIME_ZONE).date()
+
+
+def _daily_slots_used(bot_state: BotState, day: date) -> int:
+    receipts = {tweet_id for tweet_id, at in _draft_post_times(bot_state) if tweet_id and _eastern_day(at) == day}
+    resolved, possible = set(), set()
     for row in _ledger_attempts(bot_state):
-        if _receipt_time(row) is not None or recorded_no_send(row):
-            continue
-        outcome = row.get("delivery_outcome")
-        if (row.get("phase") == "unknown" and isinstance(outcome, dict)
-                and outcome.get("status") == "unknown" and outcome.get("proof") is None
-                and outcome.get("stage") in ("upload", "alt")
-                and outcome.get("reason") == f"{outcome['stage']}_response_missing"):
-            continue  # The transport stopped before it could call Create.
-        clocks = (_cadence_time(row.get("at")), _cadence_time(row.get("delivery_observed_at")),
-                  _cadence_time(row.get("confirmed_at")))
-        if any(clock is not None and now - clock < spacing for clock in clocks):
-            return True
-    return False
+        intent = row.get("intent_id")
+        submitted = _cadence_time(row.get("at"))
+        key = (intent, submitted) if isinstance(intent, str) and intent and submitted is not None else id(row)
+        if receipt := _receipt_time(row):
+            tweet_id, confirmed_at = receipt
+            resolved.add(key)
+            # An inverted clock leaves the dispatch day possible. Reserve a
+            # slot there without reporting a second confirmed X publication.
+            if (_eastern_day(confirmed_at) == day
+                    or submitted is not None and submitted > confirmed_at and _eastern_day(submitted) == day):
+                receipts.add(tweet_id)
+        elif any(_eastern_day(clock) == day for clock in _possible_create_times(row)):
+            possible.add(key)
+    return len(receipts) + len(possible - resolved)
 
 
 def _automatic_cadence_deferral(bot_state: BotState, now: datetime) -> str | None:
@@ -446,12 +460,11 @@ def _automatic_cadence_deferral(bot_state: BotState, now: datetime) -> str | Non
     last_post = _last_posted_at(bot_state)
     if last_post is not None and now - last_post < spacing:
         return "spacing_deferred"
-    if _recent_possible_create(bot_state, now, spacing):
+    if any(now - clock < spacing for row in _ledger_attempts(bot_state) for clock in _possible_create_times(row)):
         return "uncertain_delivery_deferred"
-    day = now.astimezone(_PUBLISH_TIME_ZONE).date()
-    confirmed = {tweet_id for tweet_id, posted_at in (*_draft_post_times(bot_state), *_ledger_post_times(bot_state))
-                 if tweet_id and posted_at.astimezone(_PUBLISH_TIME_ZONE).date() == day}
-    return "daily_cadence_deferred" if len(confirmed) >= _MAX_EASTERN_DAILY_POSTS else None
+    if _daily_slots_used(bot_state, _eastern_day(now)) >= _MAX_EASTERN_DAILY_POSTS:
+        return "daily_cadence_deferred"
+    return None
 
 
 def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:

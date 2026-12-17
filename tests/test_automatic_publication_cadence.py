@@ -218,3 +218,23 @@ def test_eastern_cap_canonicalizes_legacy_numeric_receipt_ids(stopped_network, l
         send.assert_not_called()
     else:
         send.assert_called_once()
+
+
+
+@pytest.mark.parametrize("case", ["inverted_across_midnight", "possible_create", "already_reconciled"])
+def test_daily_room_accounts_for_possible_creates_without_double_counting(case):
+    with freeze_time(NOW):
+        ledger = {str(i): receipt(i, at=NOW - timedelta(hours=i)) for i in range(1, 6)}
+        earlier = {"phase": "unknown", "intent_id": "invented-possible-call",
+                   "at": (NOW - timedelta(hours=2)).isoformat()}
+        if case == "inverted_across_midnight":
+            earlier.update(receipt(6, at=NOW - timedelta(days=1)))
+        elif case == "already_reconciled":
+            ledger["2"].update(intent_id=earlier["intent_id"], at=earlier["at"])
+        ledger["earlier"] = earlier
+        state = {"drafts": [], "publish_ledger": ledger}
+        expected = None if case == "already_reconciled" else "daily_cadence_deferred"
+        assert posting._automatic_cadence_deferral(state, NOW) == expected
+        # Neither an old receipt nor a previous day's possible create
+        # consumes a slot after midnight in the publishing timezone.
+        assert posting._automatic_cadence_deferral(state, NOW + timedelta(hours=1)) is None
