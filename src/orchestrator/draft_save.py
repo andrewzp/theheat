@@ -252,6 +252,25 @@ def save_draft(
     # These three existing cycle-only objects are neither publication history nor
     # stored state. Preserve their original shared references when committing.
     planning_state = {k: v for k, v in bot_state.items() if k not in {"_triage_queue", "_funnel_sink", "_reganom_live_cache"}}
+    publication_policy = automatic_publication_policy(bot_state)
+    if tweet_type == "eccc_area_heat_records":
+        from src.media import eccc_area_card
+
+        if eccc_area_card.has_recipe({"review_context": review_context}):
+            return False  # Only this admission path creates the automatic recipe.
+        if eccc_area_card.enabled() and publication_policy["enabled"] and autoship_on_critic_pass_enabled():
+            try:
+                bundle = (review_context or {})["two_bot"]["bundle"]
+                graphic = eccc_area_card.prepare(bundle, tweet_text)
+            except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
+                _record_save_rejection(bot_state=bot_state, event_id=event_id, score=score,
+                                       kill_stage="eccc_graphic_prepare", kill_reason="eccc_graphic_unavailable",
+                                       summary=None)
+                return False
+            # This enters the existing evidence fingerprint before model review
+            # binding and automatic approval are recorded. A recipe never
+            # substitutes for those checks.
+            review_context = {**(review_context or {}), eccc_area_card.RECIPE: graphic}
     place_facts = resolve_admission_place_facts(planning_state, event_id)
     plan = plan_draft_admission(planning_state, text=tweet_text, tweet_type=tweet_type, place_facts=place_facts,
         event_id=event_id, draft_id=f"draft_{clock.strftime('%Y%m%d_%H%M%S')}_{len(bot_state.get('drafts', []))}",
@@ -268,7 +287,6 @@ def save_draft(
     citation = detect_impact_citation(tweet_text, review_context)
     history_status = legacy_publication_status(bot_state, event_id)
 
-    publication_policy = automatic_publication_policy(bot_state)
     # The hard automatic TEXT cap applies to both arming paths below. A longer
     # complete draft is saved for ordinary manual review, never shortened.
     from src.editorial.automatic_text import automatic_text_hold

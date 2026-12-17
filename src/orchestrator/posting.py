@@ -462,7 +462,19 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         draft["post_error"] = "Event already published or has unresolved delivery evidence"
         _touch_draft(draft)
         return "failed"
-    if "media_attachment" in snapshot:
+    from src.media import eccc_area_card
+
+    automatic_graphic = eccc_area_card.has_recipe(snapshot)
+    media_png: bytes | None
+    alt_text: str | None
+    if automatic_graphic:
+        try:
+            media_png, alt_text = eccc_area_card.for_scheduled_send(snapshot, mode)
+        except (ValueError, KeyError, TypeError, OSError, UnicodeError, OverflowError, RecursionError):
+            draft["publish_outcome"] = "not_sent"
+            _demote_autoship_to_manual(draft, "The saved Environment Canada graphic needs fresh source approval")
+            return "failed"
+    elif "media_attachment" in snapshot:
         # Deterministic work is preflight, not an external-send attempt. Retain
         # the original expected snapshots above for the later conditional write.
         # An interruption here must leave no phantom submitted intent.
@@ -488,7 +500,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         "phase": "submitted",
         "at": _utc_now_iso(),
     }
-    if "media_attachment" in snapshot:
+    if automatic_graphic or "media_attachment" in snapshot:
         # Exact PNG/alt bytes are durable with the intent, before any egress.
         row["delivery_identity"] = outbox_outcome.delivery_identity(tweet_text, media_png, alt_text)
     context = publication_observation(snapshot, event_id, row)
@@ -517,7 +529,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         print(f"[post] Failed to durably record current publish intent for {event_id}, aborting")
         return "failed"
 
-    if "media_attachment" not in snapshot:
+    if not automatic_graphic and "media_attachment" not in snapshot:
         media_png, alt_text = _hot10_media_for_draft(snapshot)
     source_hold = _current_nws_source(snapshot, live=True, bot_state=bot_state)
     if source_hold:
@@ -568,7 +580,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     # Source, storage and policy work cannot carry an obsolete epoch to X.
     if mode == "auto" and (not automatic_approval_allowed(snapshot, bot_state)
             or snapshot.get("autoship_on_critic_pass") and not autoship_on_critic_pass_enabled()
-            or _airport_automatic_hold(snapshot)):
+            or _airport_automatic_hold(snapshot) or automatic_graphic and not eccc_area_card.enabled()):
         row["phase"] = "not_sent"
         draft["publish_outcome"] = "not_sent"
         draft.pop("autoship_attempted", None)
@@ -985,6 +997,12 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
                 _hold_nws_draft(draft, warning_hold)
                 record_hold("source_hold", f"{draft.get('id')}: {warning_hold}")
                 continue
+
+        from src.media import eccc_area_card
+        if eccc_area_card.has_recipe(draft) and not eccc_area_card.enabled():
+            _demote_autoship_to_manual(draft, "The saved Environment Canada graphic is paused")
+            record_hold("approval_hold", f"{draft.get('id')}: automatic graphic disabled")
+            continue
 
         # Safety check before auto-posting (same gate as manual path)
         passed, reason = run_safety_pipeline(draft["text"])
