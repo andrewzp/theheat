@@ -628,16 +628,24 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             draft.pop("autoship_attempted", None)
             _hold_nws_draft(draft, hold)
             return "failed"
+    def graphic_authority_current() -> bool:
+        return (automatic_graphic is not None and automatic_graphic.enabled() and approval_is_current(snapshot, mode)
+                and automatic_approval_allowed(snapshot, bot_state) and autoship_on_critic_pass_enabled())
+
+    def rain_authority_current() -> bool:
+        return (graphic_authority_current() and approval_is_current(draft, mode) and binding_matches(draft, row)
+                and not nws_rain_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior))
+
     def graphic_write_allowed(stage: str) -> bool:
-        if (automatic_graphic is None or not automatic_graphic.enabled() or not approval_is_current(snapshot, mode)
-                or not automatic_approval_allowed(snapshot, bot_state) or not autoship_on_critic_pass_enabled()
-                or eccc_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior)):
-            return False
         if snapshot.get("type") != NWS_RAIN_KIND:
+            return graphic_authority_current() and not eccc_draft_hold(
+                snapshot, now=_utc_now, live=False, prior_drafts=prior)
+        if not rain_authority_current():
+            return False
+        if stage != "create":
             return True
-        return (approval_is_current(draft, mode) and binding_matches(draft, row)
-                and not nws_rain_draft_hold(snapshot, now=_utc_now, live=stage == "create", prior_drafts=prior)
-                and (stage != "create" or _reported_rain_intent_current(snapshot, event_id, row, mode)))
+        return (not nws_rain_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+                and _reported_rain_intent_current(snapshot, event_id, row, mode) and rain_authority_current())
 
     with outbox_outcome.recording(authorize=graphic_write_allowed if automatic_graphic else None) as stage_report:
         try:

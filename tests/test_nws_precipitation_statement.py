@@ -155,7 +155,7 @@ def test_previous_source_inventory_is_byte_compatible():
 
 @pytest.mark.parametrize("case", ["published", "source_changed", "graphic_missing", "off_during_upload",
                                   "manual", "before_writer", "render_unavailable", "source_changed_after_upload",
-                                  "approval_revoked_after_alt"])
+                                  "approval_revoked_after_alt", "route_off_during_final_read"])
 def test_scheduled_collector_and_image_sender(monkeypatch, ordinary_grid_world, case):  # noqa: F811
     transport, state, _, models, module = ordinary_grid_world
     for key, value in {"THEHEAT_TRIAGE_ENABLED": "1", "THEHEAT_PORTFOLIO_SELECTION": "0",
@@ -180,6 +180,9 @@ def test_scheduled_collector_and_image_sender(monkeypatch, ordinary_grid_world, 
     def send_fixture(adapter, request, **options):
         nonlocal current
         url = urlsplit(request.url)
+        if (case == "route_off_during_final_read" and media_calls == ["upload", "metadata"]
+                and request.method == "GET" and request.url == f"https://api.github.com/gists/{h.GIST_ID}"):
+            monkeypatch.setenv(story.FLAG, "0")
         if url.hostname == "api.weather.gov" and url.path.startswith("/products"):
             assert request.method == "GET"
             if url.path == "/products":
@@ -239,7 +242,8 @@ def test_scheduled_collector_and_image_sender(monkeypatch, ordinary_grid_world, 
     row = state.get("publish_ledger", {}).get(bundle.event_id, {})
     if case in {"source_changed", "graphic_missing"}:
         assert not media_calls and not transport.x_posts and draft["status"] == "pending"
-    elif case in {"off_during_upload", "source_changed_after_upload", "approval_revoked_after_alt"}:
+    elif case in {"off_during_upload", "source_changed_after_upload", "approval_revoked_after_alt",
+                  "route_off_during_final_read"}:
         assert media_calls == (["upload"] if case == "off_during_upload" else ["upload", "metadata"])
         assert not transport.x_posts and draft["status"] == "pending"
         assert row["phase"] == "not_sent" and row["delivery_outcome"]["proof"] == "create_not_attempted"
