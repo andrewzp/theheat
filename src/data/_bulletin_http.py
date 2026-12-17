@@ -1,4 +1,4 @@
-"""Bounded public HTTPS reads for the two official weather bulletin feeds."""
+"""Bounded public HTTPS reads for official weather bulletin feeds."""
 
 import json
 import os
@@ -13,6 +13,9 @@ import requests
 from src.two_bot.call_inventory import consume
 
 _CGE = re.compile(r"https://www4\.cgesp\.org/v3/noticias\.jsp\?(?:data=[0-9]{4}-[0-9]{2}-[0-9]{2}|id=[1-9][0-9]{0,7})")
+NWS_PRODUCTS = "https://api.weather.gov/products"
+_NWS_PRODUCT = re.compile(re.escape(NWS_PRODUCTS) + r"/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+_UTC_MINUTE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z")
 ECCC_SUMMARY_URL = "https://weather.gc.ca/warnings/weathersummaries_e.html"
 _GEOMET = "https://api.weather.gc.ca/collections/bulletins-realtime/items"
 _DATAMART = re.compile(
@@ -38,6 +41,14 @@ def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | No
             and params["filter"] == "properties.ttaaii = 'AWCN14' AND properties.issuer_code = 'CWHX'"
             and params["limit"] == "8" and re.fullmatch(r"[0-9TZ:/-]{41}", params["datetime"])):
         return
+    if media_type == "application/geo+json":
+        if params is None and _NWS_PRODUCT.fullmatch(url):
+            return
+        if (url == NWS_PRODUCTS and isinstance(params, dict)
+                and set(params) == {"type", "location", "limit", "start", "end"}
+                and (params["type"], params["location"], params["limit"]) == ("PNS", "TBW", "4")
+                and all(isinstance(params[key], str) and _UTC_MINUTE.fullmatch(params[key]) for key in ("start", "end"))):
+            return
     raise BulletinReadError("response")
 
 

@@ -315,6 +315,11 @@ def build_writer_user_prompt(
 
         prompt += ("\n\nUse this exact text or decline. Keep the citywide rainfall cutoff and the "
                    "full-month comparison distinct. Do not add a URL, forecast or causal claim.\n" + cge_body(bundle))
+    if bundle.signal_kind == "nws_observed_rain_statement":
+        from src.editorial.nws_rain_story import body, validate_bundle
+
+        prompt += ("\n\nUse this exact text or decline. Attribute the reported gauges to the NWS. "
+                   "Do not infer a common station cutoff, a historical record or flood damage.\n" + body(validate_bundle(bundle)))
     if bundle.signal_kind == "observed_metar_gust":
         prompt += ("\n\nLead with the reported gust at the complete named airport and its country. "
                    "Use the word airport explicitly; the catalogue abbreviation Arpt may be expanded "

@@ -20,6 +20,11 @@ CGE_KIND = "cge_observed_city_flood"
 CGE_PRODUCT = "cge.sao_paulo_municipal_bulletin"
 CGE_SCHEMA = "cge-observed-city-flood-v1"
 CGE_PREFIX = "cge_sao_paulo_flood_"
+NWS_RAIN_FLAG = "THEHEAT_NWS_RAIN_STATEMENT_ENABLED"
+NWS_RAIN_KIND = "nws_observed_rain_statement"
+NWS_RAIN_PRODUCT = "nws.tbw_storm_gauge_totals"
+NWS_RAIN_SCHEMA = "nws-tbw-reported-storm-gauges-v1"
+NWS_RAIN_PREFIX = "tbw_storm_rain_"
 HOLD = "editorial_forecast_excluded"
 MESSAGE = "TheHeat reports observed events and factual context; forecast stories are outside the current editorial scope."
 FORECAST_KINDS = frozenset({
@@ -60,6 +65,10 @@ def is_eccc_area_record(value: Any) -> bool:
 
 def is_cge_flood(value: Any) -> bool:
     return _bulletin_family(value, CGE_KIND, CGE_PREFIX, CGE_SCHEMA, CGE_PRODUCT)
+
+
+def is_nws_rain(value: Any) -> bool:
+    return _bulletin_family(value, NWS_RAIN_KIND, NWS_RAIN_PREFIX, NWS_RAIN_SCHEMA, NWS_RAIN_PRODUCT)
 
 
 def _forecast(value: Any) -> bool:

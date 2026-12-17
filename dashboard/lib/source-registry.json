@@ -580,6 +580,25 @@
       ]
     },
     {
+      "source_id": "nws_precipitation_statement",
+      "health_keys": [
+        "nws_precipitation_statement"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/nws_precipitation_statement.py:run_nws_precipitation_statement",
+      "scope": "Reported storm rainfall from nearby Tampa Bay forecast office gauges.",
+      "data_family": "official_report",
+      "provenance": "NWS Tampa Bay Public Information Statement index and issue.",
+      "collection_rule": "Default off. Only ordinary scheduled collection in observed-only mode.",
+      "time_rule": "Current issue within 20 hours, with separate retained observation clocks.",
+      "claim_limit": "Three distinct points in the same county. No county average, historical rank or impact claim.",
+      "evidence_files": [
+        "src/orchestrator/sources/nws_precipitation_statement.py",
+        "src/data/nws_precipitation_statement.py",
+        "src/editorial/nws_rain_story.py"
+      ]
+    },
+    {
       "source_id": "nwps_major_forecasts",
       "health_keys": [
         "nwps_major_forecasts"
@@ -805,6 +824,7 @@
     "src/data/nsidc_snow.py": "ab75c73ec88130ae5805b1c5cf33a9b3912922c74da72b281b34d9cb9c7ae535",
     "src/data/nwps_major_forecasts.py": "2ca37dd5e8f7162c4b9feb1c49ab1804fae38c8183d50fe3c02850308c72fef5",
     "src/data/nws_alerts.py": "9ef63f03250055f5f9c5baab22885f16aa873fbfd176edf1985a1fd6617099bf",
+    "src/data/nws_precipitation_statement.py": "8875eefa5e376dd4e7429b22eb2b376696a4dc24b13553a1d18ed855038d0432",
     "src/data/ocean.py": "46987453207a69d4b6772d46de0c61235d4825eaa85b544ca5b61d340c669891",
     "src/data/ocean_sst.py": "7d62eefb7a6c657f014c756a62adb53d2e231e4d113bf2cb210cb213bf3fbeda",
     "src/data/ocean_sst_anomaly.py": "78f0c70c0ce712b969042ffd2a1ac75d9fc0a71a0cee89535de5274fd2973f67",
@@ -814,7 +834,7 @@
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "8468d2c22b4386bf1c430f2b05d643a3c67cc1210e51dcb84014b2de4b7ed208",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "e8abafc65f581c9288356a356859b2610a2afa7b4cdd298ed8f58e669aa2f2ae",
+    "src/data/source_registry.py": "2375180230cf8c895eea20fe1ec964363f53ab2b0d5a67686e465b0adbda824c",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
@@ -824,13 +844,14 @@
     "src/editorial/nhc_advisory.py": "ffa814251ed31011de5642d9fc3fc1a4aec92ea7ddd82d0a733ce49741400f7b",
     "src/editorial/nhc_advisory_runtime.py": "aae58135f5f89026b01b9bcfe0e873bc48bbf25694d412af80643be23c9d242c",
     "src/editorial/nino12_monthly_story.py": "6e199b9b84d37fae421bc0f64dc34a00d31089a2442888448a484e5fdf273610",
+    "src/editorial/nws_rain_story.py": "0310d026cbd2a772f6d33037f442bf09450708f20985755199547a060e473f13",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
     "src/editorial/warning_runtime.py": "7c000ae5cf65b06d063ff0ae5092c2b3711d0eaff166521b8bb70ff388171f1c",
     "src/orchestrator/cyclones.py": "389c6441db0839763b6a9cd42146f75e3ab14d1179125d60a9c368eb1e03697d",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "a8eb1bf0a7bba4d5ece3649561d7659c68a4d150e3e438ef8c16cd86bcf58e2c",
+    "src/orchestrator/run_alerts.py": "6fa0aff3d62b46989313b8782dd33ce4eff578c735c7113d388e5d9ca88be15a",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/cge_flood_bulletin.py": "c29cf3c2f1a9781978638c8c00809ac41281a3fc721eb6cfd1bdbfa4a4511ff5",
@@ -853,6 +874,7 @@
     "src/orchestrator/sources/nifc.py": "c7271a096a4a44d0a4743ff6f1ed8daebcbc580e77b285ee6b43eb1b2fdb3caa",
     "src/orchestrator/sources/nsidc_snow.py": "ddd091dae3900c5bce378010aab09709186c0c6774813bf2766026d269119a5d",
     "src/orchestrator/sources/nws_alerts.py": "1990244b25454c4d5dc478494b02a580fd19634f3c79af13f8307739eaf94888",
+    "src/orchestrator/sources/nws_precipitation_statement.py": "722d834d32ea1b1b580472785a24b86bb41c8ff30e8e4b616790344d9faf303f",
     "src/orchestrator/sources/ocean_sst.py": "2d7f803dfe21695b1595053ef9b7f9d17c37f5b4563bfda6dcd5fcfc52cc0a39",
     "src/orchestrator/sources/ocean_sst_anomaly.py": "495657e1684d67d9b56076084aa29c3bc6262108498ffd966839c74b6679757f",
     "src/orchestrator/sources/official_warning.py": "469554a569f33365b55e919c62438fc6f1cea41fe31c6aecb7681029512d5679",
@@ -869,5 +891,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "392a72a329859ed8a18b5e8d1f6416b7a9b9c8d29ac0d3875ab9ce808d65bb82"
+  "registry_sha256": "7f65fb03a8f136439781193f7d33b4dc3b96bbb3f280b583954352e3887d4763"
 }

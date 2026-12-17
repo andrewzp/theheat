@@ -1,3 +1,10 @@
+## 0.9.109.213 — 2026-12-17
+
+- Add a default-off route for extreme storm rainfall in NWS Tampa Bay gauge reports.
+- Verify the current report before writing and sending. Keep individual gauge
+  clocks and render the same three reported totals on a shared-scale chart.
+- Bind the checked text, chart and description to the existing automatic sender.
+
 ## 0.9.109.212 — 2026-12-17
 
 - Use the pinned country map for satellite thermal detections. Nearby cities
