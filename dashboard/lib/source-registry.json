@@ -782,7 +782,7 @@
     "src/data/coral_source_contract.py": "1809eeeb915f6dcf09bed99f67da998338360eafb11c976805679a1a87c5f310",
     "src/data/crw_contract.py": "6dde2bbf1e1d81cf61e8b6bcc959e6ed61555d7aedb8d3e36ecf4313e8891170",
     "src/data/drought.py": "f04b304f46a7bb0f2806242b1e640c7aad943656b39eb94fa545745dd34652ff",
-    "src/data/eccc_daily_records.py": "93f97556aedd542275ba09a9eb0157889bb5ff4b11d4cf27c76b484b7b29042f",
+    "src/data/eccc_daily_records.py": "5c95e4012b699bcbe596e47203fc200a2cf87d62d97571f2e9dec0be0c73a6a8",
     "src/data/enso.py": "a6819a5cc1d728b837c52f71ab7da58cbe0eb75d5f2284084bbab737414ed6b4",
     "src/data/fire_footprint.py": "ae1e4d611ebddc2ddac4240c1eca382c9fb3789491cebe62067343227a66b5b5",
     "src/data/fire_source_contract.py": "851fcf3800b742f89f0780b8c8348bd9aa701b1cc93771fd5433cd6fee3c3d72",
@@ -867,5 +867,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "d5a1f88049b5e3a9af86c2d7344bc6a4e8533b4f8d46129e085b97fb596cfa0f"
+  "registry_sha256": "28cbd125480f217bf82893f6aa0bec42bf9ad01f6a22d4c1776f9576d1f6dc67"
 }

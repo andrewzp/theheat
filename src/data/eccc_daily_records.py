@@ -30,6 +30,7 @@ _INERT_TAGS = {"template", "noscript", "script", "style", "textarea"}
 _VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
               "meta", "param", "source", "track", "wbr"}
 _HIDDEN_STYLE = re.compile(r"(?:display:none|visibility:(?:hidden|collapse)|opacity:0(?:[;!]|$))")
+_SUMMARY_TAGS = {"div", "h2", "details", "summary", "strong", "pre", "p"}
 _LAYOUT_LABELS = {"hidden-xs": "h2", "hidden-sm hidden-md hidden-lg": "summary"}
 _ISSUE_COMMENT = re.compile(r"AWCN14 CWHX (\d{2})(\d{2})(\d{2})")
 _INDEX_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
@@ -288,6 +289,8 @@ class _SummaryHTML(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         section = tag == "section" and ("id", "NB") in attrs
         attributes = dict(attrs)
+        if ((section or self.active) and len(attributes) != len(attrs)) or (self.active and tag not in _SUMMARY_TAGS):
+            raise SummaryHeld("eccc_public_summary_markup_changed")
         style = "".join((attributes.get("style") or "").casefold().split())
         classes = set((attributes.get("class") or "").casefold().split())
         hidden = ("hidden" in attributes or (attributes.get("aria-hidden") or "").strip().casefold() == "true"
@@ -339,6 +342,8 @@ class _SummaryHTML(HTMLParser):
             if tag == self.inert[-1]:
                 self.inert.pop()
             return
+        if self.active and tag != "section" and tag not in _SUMMARY_TAGS:
+            raise SummaryHeld("eccc_public_summary_markup_changed")
         if self.active and self.body is not None:
             if tag != "pre" or self.heading is None or self.layout is None:
                 raise SummaryHeld("eccc_public_summary_markup_changed")
@@ -388,8 +393,9 @@ class _SummaryHTML(HTMLParser):
             self.label_text.append(data)
         if self.product_text is not None:
             self.product_text.append(data)
-        elif self.active and self.heading is not None and self.body is None and data.strip():
-            raise SummaryHeld("eccc_public_summary_product_changed")
+        if (self.active and data.strip()
+                and all(value is None for value in (self.body, self.empty_text, self.label_text, self.product_text))):
+            raise SummaryHeld("eccc_public_summary_markup_changed")
 
     def handle_comment(self, comment: str) -> None:
         if not self.active:

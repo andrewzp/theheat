@@ -111,7 +111,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/crw_contract.py": "6dde2bbf1e1d81cf61e8b6bcc959e6ed61555d7aedb8d3e36ecf4313e8891170",
     "src/data/crw_regions.py": "7a4afb9f8ad021357cc652b8b82e2a88026f6e68a2ad9a805ae5ae2962e7f2ce",
     "src/data/cyclones.py": "e6f33c7cdbe9af0e91f661ae91be219ea7d325e3024822430338c9ee046666ac",
-    "src/data/eccc_daily_records.py": "93f97556aedd542275ba09a9eb0157889bb5ff4b11d4cf27c76b484b7b29042f",
+    "src/data/eccc_daily_records.py": "5c95e4012b699bcbe596e47203fc200a2cf87d62d97571f2e9dec0be0c73a6a8",
     "src/data/fire_evidence.py": "cc270db0d383a5264270a001ba6a8e0ecdb1a7d22c808c4a09930fee7e86f7bf",
     "src/data/fire_footprint.py": "ae1e4d611ebddc2ddac4240c1eca382c9fb3789491cebe62067343227a66b5b5",
     "src/data/fire_identity.py": "badc8f086211c5ef2eb4cfb2812ce4bd3a70f0dee4c6340ed5d0d5ecf260b961",
@@ -335,5 +335,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "2a1c2dea080d3cfbc43de089350613b523311e0adf266280d3a88614db33bc65"
+  "source_sha256": "a35848c6614f13003260d4ccc0e4e3c6727bf06c69355078f7f31097115b34f9"
 }
