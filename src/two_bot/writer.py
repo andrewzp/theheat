@@ -354,30 +354,40 @@ def build_writer_user_prompt(
                    "parentheticals and filler: the exact source citation is appended before checks. "
                    "Fit all required facts within body_max_scalars below. Do not imply a record, "
                    "a global ranking or impacts. If the complete claim cannot fit, decline it.")
+    rainfall_context = False
     if bundle.signal_kind == "satellite_precipitation_report":
-        from src.data.rainfall_grid import is_family as grid_report
-        grid_cell = grid_report(bundle)
-        place = "map region" if grid_cell else "named place"
-        scope = ("Explicitly say 'one grid cell' within the supplied map region. "
-                 "Do not invent a nearby city or imply a region-wide total. " if grid_cell else
-                 "Use 'near' before the place: this is one satellite cell, not a city-wide total. ")
-        country = ("" if grid_cell else
-                   "For this named-place report, explicitly include the country display value from the "
-                   "current_facts entry labelled 'country' beside the place. The top-level bundle.country "
-                   "is an identity code, not a substitute for that display value. "
-                   "A US state or region cannot replace that country; the general "
-                   "orientation choice does not apply here. Do not infer or add an unsupplied state or country. ")
-        prompt += (f"\n\nLead with one daily precipitation amount and the {place}, with country context. "
-                   + country +
-                   "Credit NASA satellites and say estimate and water-equivalent precipitation. "
-                   "Write 'in 24 hours on <source_date_utc> UTC' and use the source_date_utc value in current_facts "
-                   "in place of the placeholder. The when and accumulation_end values mark midnight after that day. "
-                   "Leave that next-day date out of the copy. "
-                   "Use estimate or estimates; never say recorded or measured. "
-                   + scope +
-                   "Leave out the optional inch conversion if it pushes the complete post over its copy budget. "
-                   "The daily total does not establish rain/snow phase. No historical comparator, gauge measurement or impact finding is supplied. "
-                   "Prefer one short sentence; the exact NASA citation is appended before checks.")
+        from src.data.rainfall_grid import CONTEXT_SCHEMA, is_family as grid_report
+
+        evidence = bundle.raw_signal_dump.get("evidence") or {}
+        rainfall_context = evidence.get("schema") == CONTEXT_SCHEMA
+        if rainfall_context:
+            prompt += ("\n\nLead with the estimated water-equivalent precipitation at the lead cell. "
+                       "The other cells supply a separate supported lower bound for the same UTC day, "
+                       "not a regional total, individual gauge readings, event impact or a rarity claim. "
+                       "Use the exact contextual body below or decline.")
+        else:
+            grid_cell = grid_report(bundle)
+            place = "map region" if grid_cell else "named place"
+            scope = ("Explicitly say 'one grid cell' within the supplied map region. "
+                     "Do not invent a nearby city or imply a region-wide total. " if grid_cell else
+                     "Use 'near' before the place: this is one satellite cell, not a city-wide total. ")
+            country = ("" if grid_cell else
+                       "For this named-place report, explicitly include the country display value from the "
+                       "current_facts entry labelled 'country' beside the place. The top-level bundle.country "
+                       "is an identity code, not a substitute for that display value. "
+                       "A US state or region cannot replace that country; the general "
+                       "orientation choice does not apply here. Do not infer or add an unsupplied state or country. ")
+            prompt += (f"\n\nLead with one daily precipitation amount and the {place}, with country context. "
+                       + country +
+                       "Credit NASA satellites and say estimate and water-equivalent precipitation. "
+                       "Write 'in 24 hours on <source_date_utc> UTC' and use the source_date_utc value in current_facts "
+                       "in place of the placeholder. The when and accumulation_end values mark midnight after that day. "
+                       "Leave that next-day date out of the copy. "
+                       "Use estimate or estimates; never say recorded or measured. "
+                       + scope +
+                       "Leave out the optional inch conversion if it pushes the complete post over its copy budget. "
+                       "The daily total does not establish rain/snow phase. No historical comparator, gauge measurement or impact finding is supplied. "
+                       "Prefer one short sentence; the exact NASA citation is appended before checks.")
     budget = automatic_copy_budget(bundle)
     if budget is not None:
         prompt += "\n\nAutomatic publication copy budget: " + json.dumps(budget, sort_keys=True, ensure_ascii=False)
@@ -398,9 +408,7 @@ def build_writer_user_prompt(
                        "The same required checks apply to your exact reply; the reference is never a fallback.")
         if bundle.signal_kind == "satellite_precipitation_report" and (reference := _rainfall_copy_reference(bundle, budget)):
             prompt += "\nobserved_rainfall_compact_reference: " + json.dumps(reference, ensure_ascii=False)
-            evidence = bundle.raw_signal_dump.get("evidence") or {}
-            from src.data.rainfall_grid import CONTEXT_SCHEMA
-            if evidence.get("schema") == CONTEXT_SCHEMA:
+            if rainfall_context:
                 prompt += ("\nUse this exact contextual body or use the normal JSON decline. "
                            "The quoted amount is one cell. The adjacent-cell count and lower bound "
                            "apply to the same day and satellite grid. The required checks still apply.")

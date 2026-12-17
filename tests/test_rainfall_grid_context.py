@@ -138,6 +138,7 @@ def test_same_frame_context_reaches_real_checks_and_keeps_existing_call_limit(
     reference = next(line for line in prompt.splitlines() if line.startswith("observed_rainfall_compact_reference: "))
     assert json.loads(reference.split(": ", 1)[1])["body"] == BODY
     assert "Use this exact contextual body" in prompt
+    assert "in 24 hours on <source_date_utc> UTC" not in prompt
     [draft] = state["drafts"]
     assert draft["text"] == BODY + "\n" + rainfall_grid.SOURCE_URL
     if scenario == "before_send":
