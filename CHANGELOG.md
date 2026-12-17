@@ -1,3 +1,10 @@
+## 0.9.109.215 — 2026-12-17
+
+- Require at least an hour between automatic posts and defer the next
+  one after six known X receipts in an Eastern calendar day.
+- Include confirmed delivery-ledger receipts when a posted draft is
+  unavailable, and preserve scheduled approval through a pacing deferral.
+
 ## 0.9.109.214 — 2026-12-17
 
 - Give extreme NASA rainfall estimates more context when the same daily file

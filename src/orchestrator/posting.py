@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 from collections import Counter
-from datetime import UTC
+from datetime import UTC, date, datetime, timedelta
+import re
+from zoneinfo import ZoneInfo
 from src.data.fire_identity import legacy_history_reason
 from src.data.places import has_unregistered_identity, legacy_publication_status, requires_identity_review
 
@@ -28,11 +30,14 @@ from src.editorial.revisions import (
     has_unresolved_publish,
     fingerprint,
     publication_observation,
+    recorded_no_send,
     revoke_approval,
 )
 
 
-_DEFAULT_MIN_TWEET_SPACING_MIN = 15
+_MIN_AUTOMATIC_SPACING_MIN = 60
+_MAX_EASTERN_DAILY_POSTS = 6
+_PUBLISH_TIME_ZONE = ZoneInfo("America/New_York")
 
 
 def _current_nws_source(draft, *, live, bot_state=None):
@@ -343,23 +348,123 @@ def _publish_intent_in_progress(draft: dict, bot_state: BotState) -> bool:
 
 
 def _min_tweet_spacing() -> timedelta:
-    raw = os.environ.get("THEHEAT_MIN_TWEET_SPACING_MIN", str(_DEFAULT_MIN_TWEET_SPACING_MIN))
+    raw = os.environ.get("THEHEAT_MIN_TWEET_SPACING_MIN", str(_MIN_AUTOMATIC_SPACING_MIN))
     try:
-        minutes = max(0, int(raw))
-    except ValueError:
-        minutes = _DEFAULT_MIN_TWEET_SPACING_MIN
-    return timedelta(minutes=minutes)
+        minutes = max(_MIN_AUTOMATIC_SPACING_MIN, int(raw))
+        return timedelta(minutes=minutes)
+    except (ValueError, OverflowError):
+        return timedelta(minutes=_MIN_AUTOMATIC_SPACING_MIN)
+
+
+def _cadence_time(value) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return _parse_iso_utc(value)
+    except OverflowError:
+        return None
+
+
+def _cadence_receipt_id(value) -> str:
+    # Legacy rows may have a numeric ID. Count spelling variants of that ID once.
+    if type(value) is int and 0 < value < 10**80:
+        value = str(value)
+    if not isinstance(value, str) or re.fullmatch(r"[A-Za-z0-9_-]{1,80}", value) is None:
+        return ""
+    return value.lstrip("0") if value.isdecimal() else value
+
+
+def _draft_post_times(bot_state: BotState):
+    for draft in bot_state.get("drafts", []):
+        if not isinstance(draft, dict) or draft.get("status") != "posted":
+            continue
+        posted_at = _cadence_time(draft.get("posted_at"))
+        if posted_at is not None:
+            yield _cadence_receipt_id(draft.get("tweet_id")), posted_at
+
+
+def _ledger_attempts(bot_state: BotState):
+    ledger = bot_state.get("publish_ledger") or {}
+    if not isinstance(ledger, dict):
+        return
+    pending = list(ledger.values())
+    seen: set[int] = set()
+    while pending:
+        row = pending.pop()
+        if not isinstance(row, dict) or id(row) in seen:
+            continue
+        seen.add(id(row))
+        if row.get("preserved_evidence_only") is not True:
+            yield row
+        conflicts = row.get("attempt_conflicts")
+        if isinstance(conflicts, list):
+            pending.extend(conflicts)
+
+
+def _receipt_time(row: dict) -> tuple[str, datetime] | None:
+    tweet_id = _cadence_receipt_id(row.get("tweet_id"))
+    if not tweet_id or ("phase" in row and row["phase"] != "confirmed"):
+        return None
+    posted_at = _cadence_time(row.get("confirmed_at") or row.get("at"))
+    return (tweet_id, posted_at) if posted_at else None
 
 
 def _last_posted_at(bot_state: BotState):
-    last_post = None
-    for draft in bot_state.get("drafts", []):
-        if draft.get("status") != "posted":
-            continue
-        posted_at = _parse_iso_utc(draft.get("posted_at"))
-        if posted_at is not None and (last_post is None or posted_at > last_post):
-            last_post = posted_at
-    return last_post
+    latest = max((posted_at for _, posted_at in _draft_post_times(bot_state)), default=None)
+    for row in _ledger_attempts(bot_state):
+        if receipt := _receipt_time(row):
+            possible_clocks = (latest, receipt[1], _cadence_time(row.get("at")))
+            latest = max(clock for clock in possible_clocks if clock is not None)
+    return latest
+
+
+def _possible_create_times(row: dict) -> tuple[datetime, ...]:
+    if _receipt_time(row) is not None or recorded_no_send(row):
+        return ()
+    outcome = row.get("delivery_outcome")
+    if (row.get("phase") == "unknown" and isinstance(outcome, dict)
+            and outcome.get("status") == "unknown" and outcome.get("proof") is None
+            and outcome.get("stage") in ("upload", "alt")
+            and outcome.get("reason") == f"{outcome['stage']}_response_missing"):
+        return ()  # The transport stopped before it could call Create.
+    return tuple(clock for field in ("at", "delivery_observed_at", "confirmed_at")
+                 if (clock := _cadence_time(row.get(field))) is not None)
+
+
+def _eastern_day(value: datetime) -> date:
+    return value.astimezone(_PUBLISH_TIME_ZONE).date()
+
+
+def _daily_slots_used(bot_state: BotState, day: date) -> int:
+    receipts = {tweet_id for tweet_id, at in _draft_post_times(bot_state) if tweet_id and _eastern_day(at) == day}
+    resolved, possible = set(), set()
+    for row in _ledger_attempts(bot_state):
+        intent = row.get("intent_id")
+        submitted = _cadence_time(row.get("at"))
+        key = (intent, submitted) if isinstance(intent, str) and intent and submitted is not None else id(row)
+        if receipt := _receipt_time(row):
+            tweet_id, confirmed_at = receipt
+            resolved.add(key)
+            # An inverted clock leaves the dispatch day possible. Reserve a
+            # slot there without reporting a second confirmed X publication.
+            if (_eastern_day(confirmed_at) == day
+                    or submitted is not None and submitted > confirmed_at and _eastern_day(submitted) == day):
+                receipts.add(tweet_id)
+        elif any(_eastern_day(clock) == day for clock in _possible_create_times(row)):
+            possible.add(key)
+    return len(receipts) + len(possible - resolved)
+
+
+def _automatic_cadence_deferral(bot_state: BotState, now: datetime) -> str | None:
+    spacing = _min_tweet_spacing()
+    last_post = _last_posted_at(bot_state)
+    if last_post is not None and now - last_post < spacing:
+        return "spacing_deferred"
+    if any(now - clock < spacing for row in _ledger_attempts(bot_state) for clock in _possible_create_times(row)):
+        return "uncertain_delivery_deferred"
+    if _daily_slots_used(bot_state, _eastern_day(now)) >= _MAX_EASTERN_DAILY_POSTS:
+        return "daily_cadence_deferred"
+    return None
 
 
 def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
@@ -461,6 +566,9 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     if mode == "auto" and (requires_identity_review(draft) or history_status == "ambiguous"):
         draft["post_error"] = "Legacy place evidence requires identity review"
         return "failed"
+
+    if mode == "auto" and (deferral := _automatic_cadence_deferral(bot_state, _utc_now())):
+        return deferral
 
     source_hold = _current_nws_source(draft, live=False, bot_state=bot_state)
     if source_hold:
@@ -672,6 +780,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     tweet_id = str((result or {}).get("id") or "") if outcome["status"] == "confirmed" else ""
     if not tweet_id:
         row["phase"] = "unknown"
+        row["delivery_observed_at"] = _utc_now_iso()
         draft["publish_outcome"] = "unknown"
         draft["post_error"] = "Publication outcome unknown; reconcile before another attempt"
         _touch_draft(draft)
@@ -917,24 +1026,24 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
         outcomes[code] += 1
         failures.append(detail)
 
-    spacing = _min_tweet_spacing()
-    for idx, draft in enumerate(due_drafts):
-        last_post = _last_posted_at(bot_state)
-        if last_post is not None and _utc_now() - last_post < spacing:
-            deferred = sum(
-                1 for remaining in due_drafts[idx:]
-                if remaining.get("status") == "pending"
-            )
-            print(f"[posting] spacing guard: deferring {deferred} due drafts")
-            outcomes["spacing_deferred"] += deferred
-            break
+    def defer_pending(deferral: str, remaining_drafts: list[dict]) -> None:
+        deferred = sum(1 for draft in remaining_drafts if draft.get("status") == "pending")
+        guard = {"spacing_deferred": "spacing", "daily_cadence_deferred": "Eastern daily cadence",
+                 "uncertain_delivery_deferred": "recent unresolved delivery"}[deferral]
+        print(f"[posting] {guard} guard: deferring {deferred} due drafts")
+        outcomes[deferral] += deferred
 
+    for idx, draft in enumerate(due_drafts):
         if _publish_intent_in_progress(draft, bot_state):
             revoke_approval(draft, preserve_publish_request=True)
             draft["post_error"] = "Publish intent already recorded; waiting for post result"
             _touch_draft(draft)
             record_hold("delivery_hold", f"{draft.get('id')}: publish intent in progress")
             continue
+
+        if deferral := _automatic_cadence_deferral(bot_state, _utc_now()):
+            defer_pending(deferral, due_drafts[idx:])
+            break
 
         if airport_hold := _airport_automatic_hold(draft):
             _demote_autoship_to_manual(draft, "An airport observation needs supported context before automatic publication")
@@ -1099,6 +1208,9 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             draft.pop("post_error", None)
             published += 1
             outcomes["confirmed_current_revision"] += 1
+        elif result in ("spacing_deferred", "daily_cadence_deferred", "uncertain_delivery_deferred"):
+            defer_pending(result, due_drafts[idx:])
+            break
         elif result == "rate_limited":
             draft["post_error"] = "Rate limited — retry later"
             # Clean pre-post rejection (no tweet sent) — safe to retry next cycle, so
