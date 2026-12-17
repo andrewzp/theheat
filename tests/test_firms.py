@@ -189,6 +189,8 @@ class TestFetchFires:
     (34.05, -118.25, "near Los Angeles", "US"),
     (48.86, 2.35, "near Paris", "France"),
     (49.0, -100.0, "49.0N, 100.0W", "Unknown"),
+    (43.9424, 12.4578, "43.9N, 12.5E", "Unknown"),
+    (41.9029, 12.4534, "near Rome, Italy", "Unknown"),
     (-60.0, -30.0, "60.0S, 30.0W", "Unknown"),
 ])
 def test_fire_location_uses_map_country_or_explicit_proximity(lat, lon, region, country):
@@ -218,18 +220,22 @@ FIRMS_PRIMARY_URL = (
 HMS_HEADER = "        Lon,        Lat, YearDay, Time, Satellite, Method, Ecosystem, FRP\n"
 
 
+@pytest.mark.parametrize(("wire", "label", "country", "wrong"), [
+    ("-26.0,28.0,h,620", "near Johannesburg", "South Africa", "Zambia"),
+    ("43.9424,12.4578,h,620", "43.9N, 12.5E", "Unknown", "Italy"),
+])
 @responses.activate
-def test_mapped_fire_country_reaches_the_real_writer_bundle(monkeypatch):
+def test_mapped_fire_country_reaches_the_real_writer_bundle(monkeypatch, wire, label, country, wrong):
     monkeypatch.setattr("src.data.firms.FIRMS_API_KEY", "test_key")
-    responses.add(responses.GET, FIRMS_PRIMARY_URL, body=_firms_csv("-26.0,28.0,h,620"), status=200)
+    responses.add(responses.GET, FIRMS_PRIMARY_URL, body=_firms_csv(wire), status=200)
 
     fire, = fetch_fires(strict=True)
     bundle = build_fire_bundle(fire)
-    assert bundle.where == "near Johannesburg"
+    assert bundle.where == label
     assert bundle.headline_metric["value"] == 620.0
-    assert bundle.raw_signal_dump["country"] == "South Africa"
-    assert {"label": "country", "value": "South Africa"} in bundle.current_facts
-    assert "Zambia" not in str(bundle.to_dict())
+    assert bundle.raw_signal_dump["country"] == country
+    assert {"label": "country", "value": country} in bundle.current_facts
+    assert wrong not in str(bundle.to_dict())
     assert len(responses.calls) == 1
 
 

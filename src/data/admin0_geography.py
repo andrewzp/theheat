@@ -14,6 +14,9 @@ from src.data.places import DATA, _registry_text
 MAP_PATH = "geography/ne_110m_admin_0_countries_v5_1_2.geojson"
 SOURCE_SHA256 = "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f"
 SOURCE_BYTES = 838726
+TINY_PATH = "geography/ne_50m_admin_0_tiny_countries_v5_1_1.geojson"
+TINY_SHA256 = "e44d2a67feed7fd0c74b4b2c0342ade1983c038e43e32acc461c82bfa6538009"
+TINY_BYTES = 276247
 SCALE = 1_000_000
 MARGIN = SCALE // 2
 Point = tuple[int, int]
@@ -145,15 +148,32 @@ def polygons(document, names: dict[str, str]) -> tuple[list[Polygon], list[Rect]
     return result, unsupported
 
 
+def _map_document(path: str, size: int, digest: str) -> dict:
+    with (DATA / path).open("rb") as source:
+        raw = source.read(size + 1)
+    if len(raw) != size or sha256(raw).hexdigest() != digest:
+        raise ValueError("geography_source_identity")
+    return json.loads(raw, parse_float=Decimal)
+
+
 @lru_cache(maxsize=1)
 def _country_map() -> tuple[tuple[Polygon, ...], tuple[Rect, ...], dict[str, str]]:
-    with (DATA / MAP_PATH).open("rb") as source:
-        raw = source.read(SOURCE_BYTES + 1)
-    if len(raw) != SOURCE_BYTES or sha256(raw).hexdigest() != SOURCE_SHA256:
-        raise ValueError("geography_source_identity")
     names = json.loads(_registry_text("country_names.json"))["names"]
-    shapes, unsupported = polygons(json.loads(raw, parse_float=Decimal), names)
+    shapes, unsupported = polygons(_map_document(MAP_PATH, SOURCE_BYTES, SOURCE_SHA256), names)
     return tuple(shapes), tuple(unsupported), names
+
+
+@lru_cache(maxsize=1)
+def _tiny_country_points() -> tuple[tuple[str, Point], ...]:
+    document = _map_document(TINY_PATH, TINY_BYTES, TINY_SHA256)
+    points = []
+    for feature in document["features"]:
+        geometry = feature["geometry"]
+        if geometry["type"] != "Point":
+            raise ValueError("geography_tiny_country_geometry")
+        longitude, latitude = geometry["coordinates"]
+        points.append((feature["properties"]["ISO_A2_EH"], (coordinate(longitude), coordinate(latitude))))
+    return tuple(points)
 
 
 def country_at(latitude: float, longitude: float) -> tuple[str, str] | None:
@@ -178,5 +198,9 @@ def country_at(latitude: float, longitude: float) -> tuple[str, str] | None:
         return None
     match, = containing
     if any(shape.feature != match.feature and intersects_box(shape, area) for shape in shapes):
+        return None
+    # The coarse polygons omit some enclaves. A point layer can screen
+    # nearby country assertions, but cannot establish polygon membership.
+    if any(code != match.code and in_box(small, area) for code, small in _tiny_country_points()):
         return None
     return match.code, names[match.code]

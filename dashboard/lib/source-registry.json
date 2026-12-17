@@ -769,7 +769,7 @@
     "auto_publish_due"
   ],
   "referenced_code_sha256": {
-    "src/data/admin0_geography.py": "114c34b78077b65cbdb4ff24f167c6d2bd6e9becc3bc7765e59eb2ecc9842c23",
+    "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
@@ -842,7 +842,7 @@
     "src/orchestrator/sources/drought.py": "224de9bf05297e87e28240ea48ba701c88b97117503e309b2c42cadc66a431a0",
     "src/orchestrator/sources/eccc_daily_records.py": "0019060261e56d19b620652ec2a8f6670f8ca3c109251db1e9ff66cec611fa84",
     "src/orchestrator/sources/enso.py": "33d53f7ef105d9b9fa48fb27eb0b859306e97f04ca301bc566120b7d83cc70ee",
-    "src/orchestrator/sources/firms.py": "792f4c6334bca4df75fbcf47f00b28a40b4587d8947f131c09bb1afd233e6d08",
+    "src/orchestrator/sources/firms.py": "c137e74a8f5a1a1f4ee9eacd5c2c7d43eb136642adf86b246affb652e81d8e4d",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
     "src/orchestrator/sources/gpm_imerg.py": "466eeb20ec8a11bbc516d57bb3a0b56c7c11775bcebfdf9e5fd761a602b99322",
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
@@ -869,5 +869,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "e001a46caf6a8b3b4b53b843824de122824ec974cc03d58f924706b66f5bebdc"
+  "registry_sha256": "392a72a329859ed8a18b5e8d1f6416b7a9b9c8d29ac0d3875ab9ce808d65bb82"
 }

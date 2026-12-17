@@ -215,6 +215,35 @@ def test_runner_review_and_news_use_source_time_and_typed_confidence(monkeypatch
     assert record.call_args.kwargs['status'] == 'success'
 
 
+@pytest.mark.parametrize("country", ["Mexico", "Unknown", "US"])
+def test_only_mapped_us_fire_can_enter_state_synthesis(monkeypatch, country):
+    from unittest.mock import Mock
+    from src.editorial import newsworthiness
+    from src.orchestrator.sources import firms as runner
+    from tests.fire_source_fixtures import fire_event
+
+    latitude = 30.3 if country == "US" else 28.6
+    event = fire_event(lat=latitude, lon=-101.5, country=country, frp=1500)
+    monkeypatch.setattr(runner, "_fetch_strict", lambda *args, **kwargs: [event])
+    monkeypatch.setattr(runner, "_should_draft", lambda *args: True)
+    monkeypatch.setattr(newsworthiness, "news_boost_enabled", lambda: False)
+    guessed_state = Mock(return_value="TX")
+    component = Mock()
+    enqueue = Mock(return_value=True)
+    monkeypatch.setattr(runner, "lat_lon_to_state", guessed_state)
+    monkeypatch.setattr(runner.state, "record_synthesis_component", component)
+    monkeypatch.setattr(runner, "_record_source_run", Mock())
+    monkeypatch.setattr(runner, "_enqueue_story_candidate", enqueue)
+
+    runner.run_firms({}, None)
+    assert enqueue.call_args.kwargs["bundle"].raw_signal_dump["country"] == country
+    if country == "US":
+        assert component.call_args.kwargs["region"] == "TX"
+    else:
+        guessed_state.assert_not_called()
+        component.assert_not_called()
+
+
 def test_runner_legacy_hold_is_visible_and_remains_in_news_identity_batch(monkeypatch, capsys):
     from unittest.mock import Mock
     from src.orchestrator.sources import firms as runner

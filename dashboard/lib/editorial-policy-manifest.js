@@ -40,9 +40,10 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "data/cities.csv": "f44979e72a1023ba77555264a961ef64db53bff686655acb8cce28b88542f5f8",
     "data/country_codes.json": "563fd9c963633bb169c88bac593ec0ccb4694e31ae0613e37d31d1c07e276a9d",
     "data/country_names.json": "b2597ac1145b8d764bd9f783c765bbfbfb2d14af7a92e9f483ada7b8353cdc4f",
-    "data/geography/NOTICE.json": "3f2fda5d23ea5bf17604799f78c069d61558725290a8a67ef1d5ba0c893f38e4",
+    "data/geography/NOTICE.json": "debb57b0d2f114afaaa9238e0dc1999f75affcaacf2717869134658413f7c144",
     "data/geography/imerg_country_tiles_v1.json": "b863cd2dabb132da6dbda68d75c3649d68b8f95cf5768da9ea719a9c9f84ea16",
     "data/geography/ne_110m_admin_0_countries_v5_1_2.geojson": "6866c877d39cba9c357620878839b336d569f8c662d3cfab4cb1dbe2d39c977f",
+    "data/geography/ne_50m_admin_0_tiny_countries_v5_1_1.geojson": "e44d2a67feed7fd0c74b4b2c0342ade1983c038e43e32acc461c82bfa6538009",
     "data/place_registry.json": "e9678ac76bfd68d03032a80858a7cb6eed6353508bbcc2cafbdf3186a38cda64",
     "scripts/automatic_catchup_provenance.py": "2b03c4203b5878d2bb87e7a84ab2bd7f914acf329553d2deee669002278bade3",
     "scripts/gen_imerg_country_tiles.py": "06cc4dca7130a56828f9415fc81c73984a2baa975ee80fd04f72c78a45b3f27b",
@@ -94,7 +95,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/config.py": "90b6d9e6ffce88bfd08c990fccf899f0a046b353b61be7b612ba2498a2ca276b",
     "src/dashboard_preview/delivered_renderer.py": "3eca708512dc8c46b081be74e791aed22636c2511c999d827425111f14c41038",
     "src/data/_bulletin_http.py": "d5752834f84397d70ca9061321785c50ee9b421587c002b8b55383fd1d8fb759",
-    "src/data/admin0_geography.py": "114c34b78077b65cbdb4ff24f167c6d2bd6e9becc3bc7765e59eb2ecc9842c23",
+    "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality.py": "89975b423632d9d6a0b3db767df8dae8cc4e7e7c496a350d396d7e303e820e33",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
@@ -169,7 +170,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/editorial/observed_scope.py": "3436585ba2c626f5d001f4718f48ba65c14f25ef6c5ce92ca59ceb966b0fb2dd",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
     "src/editorial/operator_claim_references.py": "f7d1d14d75b55cc9f273d3a98459f158f57c533521d153b1e86ee5bc7d95d1fd",
-    "src/editorial/policy.py": "511233cba986976b600b62291ed88c3d796eca31355817ef42f35dbb6f7026dc",
+    "src/editorial/policy.py": "a69585fff2d5d65e688ec3ef15508027edcddfd0c63100bab17282747f7a3489",
     "src/editorial/portfolio.py": "b8a3e7b5a6fc2a1f9843ef4382fa4901fbaf74f6c5834646740a1f65e99fabd5",
     "src/editorial/report_development.py": "e2ed39a9ff957683c8befff0f3b99533fdc9d90d84af88220ed13f2bf1489995",
     "src/editorial/report_supply.py": "39c8114ce4d21bfab2f7d220a9413237f15b7852e9de7192174119b9af0255a9",
@@ -233,7 +234,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/coral_dhw.py": "6596f95e1ba183c4833d365c9d1d1b009e299e28e555295351fb061899d37e2f",
-    "src/orchestrator/sources/firms.py": "792f4c6334bca4df75fbcf47f00b28a40b4587d8947f131c09bb1afd233e6d08",
+    "src/orchestrator/sources/firms.py": "c137e74a8f5a1a1f4ee9eacd5c2c7d43eb136642adf86b246affb652e81d8e4d",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
     "src/orchestrator/sources/gpm_imerg.py": "466eeb20ec8a11bbc516d57bb3a0b56c7c11775bcebfdf9e5fd761a602b99322",
     "src/orchestrator/sources/newsworthiness.py": "847ec9f11afff489b703a2ae77f2ca7a3bcc18b938c2782d2e9c40f8f2a7dbfb",
@@ -336,5 +337,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "6d47626e10c2eefc01168280522941cea8f571ba6d301f900ac90a39a93bf0b4"
+  "source_sha256": "ea927b8e720d1864b16fd828edc22d69867cfe0deea0b72faa9580c4feb1e368"
 }

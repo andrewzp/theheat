@@ -81,6 +81,7 @@ POLICY_FILES = (
     "scripts/gen_imerg_country_tiles.py", "data/geography/NOTICE.json",
     "data/geography/ne_110m_admin_0_countries_v5_1_2.geojson",
     "data/geography/imerg_country_tiles_v1.json",
+    "data/geography/ne_50m_admin_0_tiny_countries_v5_1_1.geojson",
     "src/orchestrator/metar_report.py",
     "scripts/post_collection_sender.py",
     "scripts/automatic_catchup_provenance.py",
