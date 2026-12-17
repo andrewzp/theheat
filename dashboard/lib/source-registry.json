@@ -851,7 +851,7 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "6fa0aff3d62b46989313b8782dd33ce4eff578c735c7113d388e5d9ca88be15a",
+    "src/orchestrator/run_alerts.py": "b692a1b3610e84cb58db91a31c5d2428e18263b53c2f3d696ab113836c08f3ae",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/cge_flood_bulletin.py": "c29cf3c2f1a9781978638c8c00809ac41281a3fc721eb6cfd1bdbfa4a4511ff5",
@@ -891,5 +891,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "c4ac7a53d02429943cf846fd9abfd291bc47b5d13d078b41c579ad986228828a"
+  "registry_sha256": "aa6dec2dc4d9ccd6ec3ea233f4f1dbe78e1580f01899a280b53b8fdb50faf932"
 }

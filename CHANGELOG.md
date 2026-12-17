@@ -1,3 +1,9 @@
+## 0.9.109.216 — 2026-12-17
+
+- In a verified sentinel recovery, prefer a qualified observed story with
+  context over standalone satellite rainfall and preserve exact rejected-cell
+  history when ranking a repeat. This uses the ordinary scheduled ordering.
+
 ## 0.9.109.215 — 2026-12-17
 
 - Require at least an hour between automatic posts and defer the next

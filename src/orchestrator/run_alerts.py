@@ -10,6 +10,7 @@ from src.orchestrator.common import *
 from src.orchestrator.finalize import _fire_surviving_draft_callbacks, _prune_weakest_cycle_drafts
 from src.orchestrator.scheduler import SourceRunner, concurrent_sources_enabled, run_stage1_then_synthesis
 from src.orchestrator.staging import attach_late_evidence
+from src.orchestrator.triage_queue import _verified_sentinel_story_ranking
 from src.orchestrator.sources.co2 import run_co2
 from src.orchestrator.sources.awc_observed import run_awc_observed
 from src.orchestrator.sources.co_ops import run_water_levels
@@ -66,7 +67,7 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
     # Cast to plain dict: _triage_queue is a transient key not declared in BotState.
     cast(dict, bot_state).pop("_triage_queue", None)
     grid_rejections = None
-    if os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+    if os.environ.get("GITHUB_EVENT_NAME") == "schedule" or _verified_sentinel_story_ranking(current_run):
         from src.orchestrator.triage import recent_grid_rejections
 
         grid_rejections = recent_grid_rejections(bot_state, now=_utc_now())

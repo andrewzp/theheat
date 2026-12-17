@@ -233,7 +233,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
     "src/orchestrator/portfolio_selection.py": "1ffd9496e71b155e250255e90664410637474d708b9951a863f08b4e9dd99d4c",
     "src/orchestrator/posting.py": "931d1d71ab824bba3f1ca508187b35c0393135a82e16b9d2737bfbcb360c0ff4",
-    "src/orchestrator/run_alerts.py": "6fa0aff3d62b46989313b8782dd33ce4eff578c735c7113d388e5d9ca88be15a",
+    "src/orchestrator/run_alerts.py": "b692a1b3610e84cb58db91a31c5d2428e18263b53c2f3d696ab113836c08f3ae",
     "src/orchestrator/source_result_client.py": "c1c8ae63f62169dcc26f87c8746b1994302cd36e26d6cb2146ff8a803fe089fb",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
@@ -252,7 +252,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/sources/river_gauges.py": "cd352409036e60d821949d81015823ac4c691b8abd581bc74bbeee92fcac28cc",
     "src/orchestrator/sources/synthesis.py": "e1e101948dde8a2ac07be65d78e37ed0cd8e080c43523ea0ded1b1071cd31522",
     "src/orchestrator/triage.py": "a204ec00e4b541d74574796bd949f60b37c54b12b43b1bf00ffc396cb62599e2",
-    "src/orchestrator/triage_queue.py": "16f7066265c07abdce0c76d274c4c6ff62efeab0b23fed37adfe559da7e96015",
+    "src/orchestrator/triage_queue.py": "f832b70264ebd98130b7e39f337ea6a8388cbe89ad9a73eaec8405693be146e8",
     "src/orchestrator/two_bot_dispatch.py": "3f19fc38fc4ab63cbffb1391201f22a6790c45e6b51743e805b9943ec014fb80",
     "src/posting/bluesky.py": "30333265f7978e905a4f4c45039c7bdae997cb192811e9e93701bf31976105a4",
     "src/posting/delivery_receipts.py": "c944f22458726d02bcdbbf70d274d4831486013dc2eb1e47fd6f2a569abd4147",
@@ -341,5 +341,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "9d0dd307ee0653f5923845c874d25045a4bb4eb7fb85cab7012979a6f6479ad8"
+  "source_sha256": "f252d000b7dfeadaed880e739455cb8fbdce7acf0ae25082f8bd67bd6e3d2f18"
 }

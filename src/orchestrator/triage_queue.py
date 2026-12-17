@@ -10,7 +10,7 @@ import os
 import threading
 import time
 import weakref
-from collections import Counter
+from collections import ChainMap, Counter
 from collections.abc import Callable, Mapping
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, cast
@@ -557,6 +557,18 @@ def _scheduled_automatic_drain(bot_state: BotState, current_run: dict | None) ->
             and isinstance(current_run, dict) and current_run.get("mode") in {"alerts", "both"}
             and autoship_on_critic_pass_enabled()
             and automatic_publication_policy(bot_state)["enabled"])
+
+
+def _verified_sentinel_story_ranking(current_run: dict | None) -> bool:
+    """Apply scheduled preferences to a verified sentinel, without granting authority."""
+    if (os.environ.get("THEHEAT_VERIFIED_AUTOMATIC_CATCHUP") != "true"
+            or not isinstance(current_run, dict) or current_run.get("mode") != "alerts"):
+        return False
+    from scripts.automatic_catchup_provenance import context_eligible
+
+    # The reservation step receives REQUESTED_MODE. The collector receives
+    # the already resolved mode through current_run, not that step's env.
+    return context_eligible(ChainMap({"REQUESTED_MODE": current_run["mode"]}, os.environ))
 
 
 def _automatic_selection_intent_hold(bot_state: BotState, current_run: dict | None) -> str | None:
@@ -1403,13 +1415,14 @@ def _drain_and_write_triage_queue(
             live_event_ids.add(candidate.event_id)
         live_queue.append(candidate)
 
+    ordinary_story_order = scheduled_automatic or _verified_sentinel_story_ranking(current_run)
     survivors = live_queue  # default: legacy passthrough
     if not triage_enabled and budget.limit is not None:
         from src.editorial.format_spacing import is_context_comparison, ordinary_format_priority
 
         # The free cache/event/save-intent partitions above still run first.
         # Unlimited legacy order and the portfolio controller stay untouched.
-        format_priority = ordinary_format_priority if scheduled_automatic else is_context_comparison
+        format_priority = ordinary_format_priority if ordinary_story_order else is_context_comparison
         survivors = sorted(live_queue, key=format_priority)
     if triage_enabled and live_queue:
         cap = budget.limit if budget.limit is not None else _triage.MAX_DRAFTS_PER_CYCLE
@@ -1419,7 +1432,7 @@ def _drain_and_write_triage_queue(
             # W08 (THEHEAT_PORTFOLIO_SELECTION, default off): importance-vector portfolio within the same cap.
             selected = (_portfolio.select(bot_state, live_queue, cap=cap) if _portfolio.enabled()
                         else _triage.select_survivors(bot_state, live_queue, global_cap=cap,
-                                                      scheduled_automatic=scheduled_automatic,
+                                                      scheduled_automatic=ordinary_story_order,
                                                       grid_rejections=grid_rejections))
         except _portfolio.PortfolioRankingFailed as exc:
             return _hold_operation(bot_state, current_run, funnel_sink, live_queue, budget,
