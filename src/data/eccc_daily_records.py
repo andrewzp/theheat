@@ -4,15 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as wall_time, timedelta, timezone
 from decimal import Decimal
 from hashlib import sha256
+from html.parser import HTMLParser
 import json
 import re
 import time
 from zoneinfo import ZoneInfo
 
-from src.data._bulletin_http import BulletinReadError, fetch_page
+from src.data._bulletin_http import BulletinReadError, ECCC_SUMMARY_URL, fetch_page
 
 INDEX_URL = "https://api.weather.gc.ca/collections/bulletins-realtime/items"
 PRODUCT = "AWCN14"
@@ -20,10 +21,18 @@ OFFICE = "CWHX"
 STATION_CLOCK = ZoneInfo("America/Moncton")
 MAX_AGE = timedelta(hours=30)
 MAX_BYTES = 32 * 1024
+MAX_HTML_BYTES = 96 * 1024
 MAX_INDEX_ROWS = 8
 MAX_RECORDS = 32
 READ_SECONDS = 10
 
+_INERT_TAGS = {"template", "noscript", "script", "style", "textarea"}
+_VOID_TAGS = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link",
+              "meta", "param", "source", "track", "wbr"}
+_HIDDEN_STYLE = re.compile(r"(?:display:none|visibility:(?:hidden|collapse)|opacity:0(?:[;!]|$))")
+_SUMMARY_TAGS = {"div", "h2", "details", "summary", "strong", "pre", "p"}
+_LAYOUT_LABELS = {"hidden-xs": "h2", "hidden-sm hidden-md hidden-lg": "summary"}
+_ISSUE_COMMENT = re.compile(r"AWCN14 CWHX (\d{2})(\d{2})(\d{2})")
 _INDEX_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 _AREA = re.compile(r"(?P<area>[A-Z0-9 .'/()\-]+) AREA \((?P<station>[A-Z0-9 .'/()\-]+)\)")
 _NEW = re.compile(r"NEW RECORD OF (-?\d{1,2}\.\d)")
@@ -96,6 +105,11 @@ def _archive_name(url: str, issued_at: datetime) -> str:
     if not url.startswith(prefix) or re.fullmatch(r"[0-9]{1,8}", url[len(prefix):]) is None:
         raise SummaryHeld("eccc_bulletin_url_changed")
     return url[len(base):]
+
+
+def validate_bulletin_url(url: str, issued_at: datetime) -> None:
+    if url != ECCC_SUMMARY_URL:
+        _archive_name(url, issued_at)
 
 
 def _reference(row: object, now: datetime) -> BulletinRef:
@@ -189,7 +203,7 @@ def _area_record(block: str, year: int, *, includes_ties: bool) -> AreaRecord:
 def parse_summary(body: bytes, ref: BulletinRef, *, now: datetime) -> DailySummary:
     """Keep the date and area history distinct from a station observation."""
     now, issued = _utc(now), _utc(ref.issued_at)
-    _archive_name(ref.url, issued)
+    validate_bulletin_url(ref.url, issued)
     if not timedelta(0) <= now - issued <= MAX_AGE:
         raise SummaryHeld("eccc_no_current_issue")
     if not body or len(body) > MAX_BYTES:
@@ -224,16 +238,17 @@ def parse_summary(body: bytes, ref: BulletinRef, *, now: datetime) -> DailySumma
     return DailySummary(ref, observed_on, facts, now, sha256(body).hexdigest())
 
 
-def _read(url: str, *, deadline: float, media_type: str, params: dict[str, str] | None = None) -> bytes:
+def _read(url: str, *, deadline: float, media_type: str,
+          params: dict[str, str] | None = None, limit: int = MAX_BYTES) -> bytes:
     try:
-        return fetch_page(url, params=params, deadline=deadline, media_type=media_type, limit=MAX_BYTES)
+        return fetch_page(url, params=params, deadline=deadline, media_type=media_type, limit=limit)
     except BulletinReadError as exc:
         holds = {"response": "eccc_source_status_invalid", "limit": "eccc_read_limit"}
         raise SummaryHeld(holds.get(str(exc), "eccc_source_unavailable")) from None
 
 
-def fetch_summary(now: Callable[[], datetime]) -> DailySummary:
-    """Read the filtered metadata and one fixed-host bulletin without retries."""
+def fetch_archive_summary(now: Callable[[], datetime]) -> DailySummary:
+    """Ad hoc archive check for a named collection. Scheduled reads use the public summary."""
     before = _utc(now())
     deadline = time.monotonic() + READ_SECONDS
     span = f"{before - MAX_AGE:%Y-%m-%dT%H:%M:%SZ}/{before:%Y-%m-%dT%H:%M:%SZ}"
@@ -247,3 +262,186 @@ def fetch_summary(now: Callable[[], datetime]) -> DailySummary:
     if after < before:
         raise SummaryHeld("eccc_invalid_clock")
     return parse_summary(bulletin, ref, now=after)
+
+
+
+class _SummaryHTML(HTMLParser):
+    """Accept the same complete New Brunswick bulletin in both page layouts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.active = False
+        self.section_seen = False
+        self.closed = False
+        self.inert: list[str] = []
+        self.heading: str | None = None
+        self.body: list[str] | None = None
+        self.renderings: dict[str, str] = {}
+        self.layout: str | None = None
+        self.div_depth = 0
+        self.empty_text: list[str] | None = None
+        self.empty_layouts: set[str] = set()
+        self.labeled: set[str] = set()
+        self.label_text: list[str] | None = None
+        self.product_text: list[str] | None = None
+        self.product_seen = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        section = tag == "section" and ("id", "NB") in attrs
+        attributes = dict(attrs)
+        if ((section or self.active) and len(attributes) != len(attrs)) or (self.active and tag not in _SUMMARY_TAGS):
+            raise SummaryHeld("eccc_public_summary_markup_changed")
+        style = "".join((attributes.get("style") or "").casefold().split())
+        classes = set((attributes.get("class") or "").casefold().split())
+        hidden = ("hidden" in attributes or (attributes.get("aria-hidden") or "").strip().casefold() == "true"
+                  or bool(_HIDDEN_STYLE.search(style))
+                  or bool(classes & {"hidden", "d-none", "visually-hidden", "sr-only"}))
+        if self.inert or tag in _INERT_TAGS or hidden:
+            if self.active or section:
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            if tag not in _VOID_TAGS:
+                self.inert.append(tag)
+            return
+        if tag == "section" and (self.active or section):
+            if self.section_seen or attrs.count(("id", "NB")) != 1 or sum(k == "id" for k, _ in attrs) != 1:
+                raise SummaryHeld("eccc_public_summary_section_changed")
+            self.active = self.section_seen = True
+        elif self.active and any(value is not None for value in (self.body, self.empty_text, self.label_text, self.product_text)):
+            raise SummaryHeld("eccc_public_summary_markup_changed")
+        elif self.active and tag in _LAYOUT_LABELS.values():
+            if (self.layout is None or _LAYOUT_LABELS[self.layout] != tag
+                    or self.layout in self.labeled or self.heading is not None):
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            self.label_text = []
+        elif self.active and tag == "div":
+            if not self.div_depth:
+                layout = dict(attrs).get("class")
+                if layout not in _LAYOUT_LABELS or layout in self.labeled:
+                    raise SummaryHeld("eccc_public_summary_markup_changed")
+                self.layout = layout
+            self.div_depth += 1
+        elif self.active and tag == "p":
+            if (attrs or self.heading is not None or self.layout is None
+                    or self.layout not in self.labeled or self.layout in self.empty_layouts or self.layout in self.renderings):
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            self.empty_text = []
+        elif self.active and tag == "strong":
+            if self.heading is None or self.product_seen:
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            self.product_text = []
+        elif self.active and tag == "pre":
+            if (self.heading is None or not self.product_seen or attrs != [("class", "bulletintext")] or self.layout is None
+                    or self.layout in self.renderings or self.layout in self.empty_layouts):
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            self.body = []
+        elif self.active and self.heading is not None and tag != "strong":
+            raise SummaryHeld("eccc_public_summary_markup_changed")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.inert:
+            if tag == self.inert[-1]:
+                self.inert.pop()
+            return
+        if self.active and tag != "section" and tag not in _SUMMARY_TAGS:
+            raise SummaryHeld("eccc_public_summary_markup_changed")
+        if self.active and self.body is not None:
+            if tag != "pre" or self.heading is None or self.layout is None:
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            plain = "".join(self.body)
+            if not plain.isascii():
+                raise SummaryHeld("eccc_public_summary_invalid")
+            lines = plain.strip().splitlines()
+            self.renderings[self.layout] = self.heading + "\n" + "\n".join(line.strip().upper() for line in lines)
+            self.heading, self.body = None, None
+            self.product_seen = False
+        elif self.active and self.product_text is not None:
+            if tag != "strong" or "".join(self.product_text).strip() != f"{PRODUCT} {OFFICE}":
+                raise SummaryHeld("eccc_public_summary_product_changed")
+            self.product_text = None
+            self.product_seen = True
+        elif self.active and self.label_text is not None:
+            if (self.layout is None or tag != _LAYOUT_LABELS[self.layout]
+                    or "".join(self.label_text).strip().upper() != "NEW BRUNSWICK"):
+                raise SummaryHeld("eccc_public_summary_province_changed")
+            self.labeled.add(self.layout)
+            self.label_text = None
+        elif self.active and self.empty_text is not None:
+            if (tag != "p" or self.layout is None
+                    or "".join(self.empty_text).strip() != "No weather summaries at this time."):
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            self.empty_layouts.add(self.layout)
+            self.empty_text = None
+        elif self.active and tag == "section":
+            if self.div_depth:
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            self.active, self.closed = False, True
+        elif self.active and tag == "div":
+            if not self.div_depth or self.heading is not None:
+                raise SummaryHeld("eccc_public_summary_markup_changed")
+            self.div_depth -= 1
+            if not self.div_depth:
+                self.layout = None
+        elif self.active and self.heading is not None and tag != "strong":
+            raise SummaryHeld("eccc_public_summary_markup_changed")
+
+    def handle_data(self, data: str) -> None:
+        if self.body is not None:
+            self.body.append(data)
+        if self.empty_text is not None:
+            self.empty_text.append(data)
+        if self.label_text is not None:
+            self.label_text.append(data)
+        if self.product_text is not None:
+            self.product_text.append(data)
+        if (self.active and data.strip()
+                and all(value is None for value in (self.body, self.empty_text, self.label_text, self.product_text))):
+            raise SummaryHeld("eccc_public_summary_markup_changed")
+
+    def handle_comment(self, comment: str) -> None:
+        if not self.active:
+            return
+        if self.layout not in self.labeled or self.heading is not None or not _ISSUE_COMMENT.fullmatch(comment):
+            raise SummaryHeld("eccc_public_summary_markup_changed")
+        self.heading = comment
+
+
+def parse_public_summary(html: bytes, *, now: datetime) -> DailySummary:
+    """Bind the website issue and its exact text to the existing Celsius and date guards."""
+    now = _utc(now)
+    if not 0 < len(html) <= MAX_HTML_BYTES:
+        raise SummaryHeld("eccc_read_limit")
+    page = _SummaryHTML()
+    try:
+        page.feed(html.decode("utf-8"))
+        page.close()
+        if page.closed and page.heading is None and len(page.empty_layouts) == 2 and not page.renderings:
+            raise SummaryHeld("eccc_no_public_summary")
+        if (not page.closed or page.heading is not None
+                or page.renderings.get("hidden-xs") != page.renderings.get("hidden-sm hidden-md hidden-lg")
+                or len(page.renderings) != 2):
+            raise SummaryHeld("eccc_public_summary_copies_disagree")
+        text = page.renderings["hidden-xs"]
+        heading = _ISSUE_COMMENT.fullmatch(text.splitlines()[0])
+        assert heading is not None  # The parser requires an exact header before collecting each body.
+        day, hour, minute = map(int, heading.groups())
+        for age in range(3):
+            candidate = now.date() - timedelta(days=age)
+            if candidate.day == day:
+                issued = datetime.combine(candidate, wall_time(hour, minute), timezone.utc)
+                return parse_summary(text.encode("ascii"), BulletinRef(ECCC_SUMMARY_URL, issued), now=now)
+    except SummaryHeld:
+        raise
+    except (ValueError, OverflowError) as exc:
+        raise SummaryHeld("eccc_public_summary_invalid") from exc
+    raise SummaryHeld("eccc_no_current_issue")
+
+
+def fetch_summary(now: Callable[[], datetime]) -> DailySummary:
+    """Read and qualify the official public page once, with no redirect or fallback."""
+    before = _utc(now())
+    body = _read(ECCC_SUMMARY_URL, deadline=time.monotonic() + READ_SECONDS, media_type="text/html",
+                 limit=MAX_HTML_BYTES)
+    after = _utc(now())
+    if after < before:
+        raise SummaryHeld("eccc_invalid_clock")
+    return parse_public_summary(body, now=after)

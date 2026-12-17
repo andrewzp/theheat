@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, timedelta
+from email.utils import parsedate_to_datetime
 from html import unescape
 import re
 import xml.etree.ElementTree as ET
@@ -23,6 +25,7 @@ from src.data.cyclones import (
     detect_tier_crossings,
     parse_coordinate,
     parse_int,
+    parse_issued_at,
     parse_jtwc_forecast_sections,
 )
 from src.data.source_status import SourceFetchError
@@ -30,6 +33,20 @@ from src.data.source_status import SourceFetchError
 JTWC_RSS_URL = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss?layout=enhanced"
 JTWC_PLAIN_RSS_URL = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss"
 JTWC_PLAIN_RSS_LEG = "plain_rss"
+_MAX_AGE_DAYS = 2
+_WMO_HEADER = re.compile(r"^[ \t]*WT[A-Z]{2}\d{2}[ \t]+PGTW(?=[ \t\r\n]|$)(?:[ \t]+([^\s]+))?", re.MULTILINE)
+_PRESENT_WIND = re.compile(r"^[ \t]*PRESENT WIND DISTRIBUTION[ \t]*:[ \t]*\r?$", re.IGNORECASE | re.MULTILINE)
+_NONCURRENT_WIND_SECTION = re.compile(
+    r"^[ \t]*(?:PREVIOUS|PRIOR|EXPECTED|PREDICTED|FORECAST)\b[^\r\n:]*:[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_ANALYZED_WIND = re.compile(
+    r"^[ \t]*MAX(?:IMUM)?[ \t]+SUSTAINED(?:[ \t]+SURFACE)?[ \t]+WINDS?[ \t]*"
+    r"(?:-|ARE[ \t]+ESTIMATED[ \t]+AT)?[ \t]*([0-9]{1,3})[ \t]*(?:KNOTS|KTS?)"
+    r"(?:[ \t]*,?[ \t]+GUSTS?[ \t]+(?:TO[ \t]+)?[0-9]{1,3}[ \t]*(?:KNOTS|KTS?))?"
+    r"[ \t]*\.?[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 def fetch_active_cyclones(*, strict: bool = False) -> list[CycloneAdvisory]:
@@ -48,7 +65,7 @@ def fetch_active_cyclones(*, strict: bool = False) -> list[CycloneAdvisory]:
         if advisories and (
             newest_date := newest_freshness_date([advisory.issued_at for advisory in advisories])
         ):
-            assert_freshness(newest_date, "jtwc", max_age_days=2)
+            assert_freshness(newest_date, "jtwc", max_age_days=_MAX_AGE_DAYS)
         return advisories
     except (requests.RequestException, SourceFetchError, ValueError, TypeError) as exc:
         if strict:
@@ -90,9 +107,11 @@ def parse_rss(xml_text: str) -> list[CycloneAdvisory]:
             if _is_warning_product_link(product_link)
         ]
         if not warning_links and _looks_like_warning(title, description):
-            warning_links = [link] if link.lower().endswith(".txt") else []
+            warning_links = [link] if _is_warning_product_link(link) else []
 
         if not warning_links:
+            if any(_is_companion_product_link(url) for url in (*product_links, link)):
+                continue
             parsed = parse_warning_text(
                 "\n".join(part for part in [title, description] if part),
                 fallback_url=link,
@@ -120,8 +139,12 @@ def parse_warning_text(
     fallback_url: str = "",
     fallback_issued_at: str = "",
 ) -> CycloneAdvisory | None:
-    clean = unescape(_strip_tags(text or ""))
+    clean = re.sub(r"(?m)^([ \t]*)\ufeff", r"\1", unescape(_strip_tags(text or "")))
     if not clean.strip():
+        return None
+    wmo_header = _WMO_HEADER.search(clean)
+    issued_at = _warning_issued_at(wmo_header, clean, fallback_issued_at)
+    if issued_at is None:
         return None
     header = re.search(
         r"(?:TROPICAL\s+)?(?:CYCLONE|DEPRESSION|STORM|TYPHOON|SUPER TYPHOON)\s+"
@@ -133,24 +156,34 @@ def parse_warning_text(
     storm_name = header.group(2).title() if header else ""
     warning_match = re.search(r"WARNING\s+NR\s+(\d+)", clean, re.IGNORECASE)
     advisory_number = warning_match.group(1) if warning_match else ""
-    wind = parse_int(_regex_group(
-        clean,
-        r"MAX(?:IMUM)?\s+SUSTAINED(?:\s+SURFACE)?\s+WINDS?\s*(?:-|ARE ESTIMATED AT)?\s*(\d+)\s*(?:KT|KNOTS)",
-    ))
-    if wind is None:
-        wind = parse_int(_regex_group(clean, r"(\d+)\s*KT"))
-    if wind is None:
+    # Translation and forecast winds are distinct from the analyzed maximum.
+    analysis = re.split(r"\b(?:FORECASTS?\s*:|[0-9]{1,3}\s+HRS?,\s*VALID\s+AT\s*:)",
+                        clean, maxsplit=1, flags=re.IGNORECASE)[0]
+    sections = _PRESENT_WIND.split(analysis)
+    if wmo_header is not None or len(sections) > 1:
+        # A full bulletin must explicitly introduce the current wind field.
+        if len(sections) != 2:
+            return None
+        current = sections[1].lstrip("\r\n")
+        if _ANALYZED_WIND.match(current) is None:
+            return None
+        analyzed_winds = {int(token) for token in _ANALYZED_WIND.findall(current)}
+    else:
+        # Older inline summaries have no WMO envelope or distribution section.
+        if _NONCURRENT_WIND_SECTION.search(analysis):
+            return None
+        analyzed_winds = {int(token) for token in _ANALYZED_WIND.findall(analysis)}
+    if len(analyzed_winds) != 1:
         return None
-    pressure = parse_int(_regex_group(clean, r"(?:MINIMUM\s+)?CENTRAL\s+PRESSURE\s*(?:IS)?\s*(\d+)\s*MB"))
+    wind = analyzed_winds.pop()
+    pressure = parse_int(_regex_group(analysis, r"(?:MINIMUM\s+)?CENTRAL\s+PRESSURE\s*(?:IS)?\s*(\d+)\s*MB"))
     position = re.search(
         r"(?:LOCATED\s+)?NEAR\s+(\d+(?:\.\d+)?)([NS])\s+(\d+(?:\.\d+)?)([EW])",
-        clean,
+        analysis,
         re.IGNORECASE,
     )
     lat = parse_coordinate("".join(position.group(1, 2))) if position else None
     lon = parse_coordinate("".join(position.group(3, 4))) if position else None
-    compact_issued_at = _regex_group(clean, r"(\d{6}Z)\s+POSITION")
-    issued_at = fallback_issued_at or compact_issued_at
     if not storm_id:
         storm_id = _fallback_storm_id(clean, storm_name)
     if not storm_name:
@@ -174,6 +207,34 @@ def parse_warning_text(
     )
 
 
+def _warning_issued_at(header: re.Match[str] | None, text: str, rss_time: str) -> str | None:
+    """Resolve an official warning's day and UTC clock, not the feed refresh."""
+    if header is None:
+        return rss_time or _regex_group(text, r"(\d{6}Z)\s+POSITION")
+    token = header[1] or ""
+    if not re.fullmatch(r"[0-9]{6}", token):
+        return None
+    reference = parse_issued_at(rss_time)
+    if reference is None:
+        try:
+            reference = parsedate_to_datetime(rss_time)
+        except (TypeError, ValueError, OverflowError, IndexError):
+            return None
+        if reference.tzinfo is None:
+            return None
+        reference = reference.astimezone(UTC)
+    day, hour, minute = int(token[:2]), int(token[2:4]), int(token[4:])
+    if hour > 23 or minute > 59:
+        return None
+    for offset in range(_MAX_AGE_DAYS + 1):
+        if reference.toordinal() <= offset:
+            break
+        candidate = (reference - timedelta(days=offset)).replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if candidate.day == day and candidate <= reference:
+            return candidate.isoformat().replace("+00:00", "Z")
+    return None
+
+
 def _text(item: ET.Element, tag: str) -> str:
     child = item.find(tag)
     return child.text.strip() if child is not None and child.text else ""
@@ -193,6 +254,11 @@ def _extract_links(html: str) -> list[str]:
     return re.findall(r"""href=["']([^"']+)["']""", html or "", flags=re.IGNORECASE)
 
 
+def _is_companion_product_link(url: str) -> bool:
+    filename = url.lower().rsplit("/", 1)[-1]
+    return re.fullmatch(r"[a-z]{2}\d{4}(?:prog|fix)\.txt", filename) is not None
+
+
 def _is_warning_product_link(url: str) -> bool:
     lowered = url.lower()
     if not lowered.endswith(".txt"):
@@ -201,7 +267,9 @@ def _is_warning_product_link(url: str) -> bool:
     # Significant-weather outlooks are not active cyclone warnings.
     if filename.startswith(("abpw", "abio", "abio10", "abpw10")):
         return False
-    return True
+    # Prognostic reasoning and satellite fixes can contain winds and warning
+    # numbers, but they do not supply a second current advisory.
+    return not _is_companion_product_link(url)
 
 
 def _fetch_product_text(url: str) -> str:

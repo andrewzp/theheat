@@ -42,7 +42,7 @@ def run_eccc_daily_records(bot_state: BotState, current_run: dict | None) -> Non
             ))
     except eccc_daily_records.SummaryHeld as exc:
         note = str(exc)
+    ordinary_holds = {"eccc_below_editorial_gate", "eccc_recent_area_heat_story", "eccc_no_public_summary"}
     _record_source_run(current_run, bot_state, story.SOURCE, started,
                        observed=observed, promoted=promoted, drafted=0,
-                       status="degraded" if note and note not in {"eccc_below_editorial_gate", "eccc_recent_area_heat_story"}
-                       else "success", note=note)
+                       status="degraded" if note and note not in ordinary_holds else "success", note=note)

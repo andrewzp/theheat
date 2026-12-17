@@ -93,7 +93,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/writer_fencing.py": "4c0f8ed842334307ecb65492936400ac655e3090d9d7dacdb266dc784906546d",
     "src/config.py": "90b6d9e6ffce88bfd08c990fccf899f0a046b353b61be7b612ba2498a2ca276b",
     "src/dashboard_preview/delivered_renderer.py": "3eca708512dc8c46b081be74e791aed22636c2511c999d827425111f14c41038",
-    "src/data/_bulletin_http.py": "82eaa48b958f17b060a89bb47863916e521352afa3a1823989e97fb9fabef58d",
+    "src/data/_bulletin_http.py": "d5752834f84397d70ca9061321785c50ee9b421587c002b8b55383fd1d8fb759",
     "src/data/air_quality.py": "89975b423632d9d6a0b3db767df8dae8cc4e7e7c496a350d396d7e303e820e33",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
@@ -111,7 +111,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/crw_contract.py": "6dde2bbf1e1d81cf61e8b6bcc959e6ed61555d7aedb8d3e36ecf4313e8891170",
     "src/data/crw_regions.py": "7a4afb9f8ad021357cc652b8b82e2a88026f6e68a2ad9a805ae5ae2962e7f2ce",
     "src/data/cyclones.py": "e6f33c7cdbe9af0e91f661ae91be219ea7d325e3024822430338c9ee046666ac",
-    "src/data/eccc_daily_records.py": "5edba74406702e947d070ccd7d09ad065aa5a79106eb90462ed5a4be65d3f292",
+    "src/data/eccc_daily_records.py": "5c95e4012b699bcbe596e47203fc200a2cf87d62d97571f2e9dec0be0c73a6a8",
     "src/data/fire_evidence.py": "cc270db0d383a5264270a001ba6a8e0ecdb1a7d22c808c4a09930fee7e86f7bf",
     "src/data/fire_footprint.py": "ae1e4d611ebddc2ddac4240c1eca382c9fb3789491cebe62067343227a66b5b5",
     "src/data/fire_identity.py": "badc8f086211c5ef2eb4cfb2812ce4bd3a70f0dee4c6340ed5d0d5ecf260b961",
@@ -155,7 +155,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
     "src/editorial/delegated_media_review.py": "9f8c0c1b73854b856b833a3bf93cb2222ede1b6c7043422723b45e37307bbeec",
     "src/editorial/draft_admission.py": "a726ca826cc564f43e3dd1169fa0f2a8d671be09d5f8ca80413587a64b857eb7",
-    "src/editorial/eccc_area_story.py": "a3d706352101aae6cba31c6e623aca974cb0d3f8a010d66353db473ba7099b0e",
+    "src/editorial/eccc_area_story.py": "11176571db20eea8dba976f70143cdd5890c0786e830eac7b86dfc73759ce911",
     "src/editorial/format_spacing.py": "a118f5b5f91de3aaa4128864269eecc2508bc61ad1360b97a5727cadcf297fcf",
     "src/editorial/hazard_episodes.py": "5f22f7e696ec1bd62d3abe81f2098243eae5a3f09b00252d088787979924cc10",
     "src/editorial/hot10_contract.py": "68dbb3c9081af24c7869ede677659a530a701a7270606307b122624a706fa534",
@@ -187,7 +187,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/media/canonical_png.py": "75e6a4c6d512e7f1c6b8c8b9fa616445dd08d203a6825d5d01e76adb3c74a636",
     "src/media/crw_capture.py": "fca3e76824bbfa6b0eecbba8705202d877880cce0a03f191ecc5481e73ec786f",
     "src/media/crw_graphic_adapter.py": "fe12fea1b25f2d81d4290477584aebc8b9aa0597c176c3b354835192facf8606",
-    "src/media/eccc_area_card.py": "0c4bad769b0e0ebb2708f542b9190ad135ef619b8987b13f3ee621ecce0ed80c",
+    "src/media/eccc_area_card.py": "a6f07de551780700f67087685b4dedc1cfd809329c5002564070af79dca9b9e1",
     "src/media/evidence_graphic.py": "ea4eb7222122706da91511454b8aaf7f346cefaf0a9de91c88eff12f046b3c1f",
     "src/media/fire_graphic_adapter.py": "343acd087bcbf3f566837bcf2a1799187002a734641c947b599d6f9f025e9833",
     "src/media/fire_map_graphic_adapter.py": "083b3ca9c1473bf1458aa9a9d4bc1052c7128f40341d8c2f1bf086cd7c1713e7",
@@ -331,9 +331,9 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/synchronous_writer.py": "3a05a469917cd25e28adf6e046aca20f454dbc68543505628bd17ad31b4cca31",
     "src/two_bot/trial_budget.py": "da8de235919094e69d4b4823f119f2a70ed8d9c2a70889a6c7335ee1344f8f24",
     "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee",
-    "src/two_bot/writer.py": "006f6840d49f5f0b489020115be66c3b539d04d932ad7c0832c494c1076c30e4",
+    "src/two_bot/writer.py": "7da38cc3c4ca607d0e0bec5690c78496fa208cb2540413a605225b4de1df9146",
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "21cf05d64e72055a685e20916752c28a20aa9448eb2a50ffb40e005a86fc6f57"
+  "source_sha256": "a35848c6614f13003260d4ccc0e4e3c6727bf06c69355078f7f31097115b34f9"
 }

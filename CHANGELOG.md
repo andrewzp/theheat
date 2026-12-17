@@ -1,3 +1,9 @@
+## 0.9.109.211 — 2026-12-17
+
+- Read New Brunswick daily heat records from Environment Canada's public Weather Summaries page with one bounded request per check. Hold mismatched editions and keep the source title, credit and link in the checked post and graphic description.
+- Preserve earlier area-record evidence for inspection. The scheduled route and its graphic remain opt-in.
+- Use official JTWC warning clocks and analyzed winds for cyclone evidence. Skip companion products and hold warnings that supply only forecast or movement speeds.
+
 ## 0.9.109.210 — 2026-12-17
 
 - Add default-off routes for observed New Brunswick heat records and São Paulo city flooding. Preserve the exact local dates, comparisons, and confirmed impacts.

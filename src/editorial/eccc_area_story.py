@@ -68,7 +68,7 @@ def _decode(evidence: Any) -> eccc.DailySummary:
             or not isinstance(rows, list) or not 1 <= len(rows) <= eccc.MAX_RECORDS
             or not timedelta(0) <= retrieved - issue <= eccc.MAX_AGE):
         raise eccc.SummaryHeld("eccc_capture_invalid")
-    eccc._archive_name(url, issue)
+    eccc.validate_bulletin_url(url, issue)
     observed_on = issue.astimezone(eccc.STATION_CLOCK).date() - timedelta(days=1)
     records = tuple(_area(row, observed_on.year) for row in rows)
     if len({r.area for r in records}) != len(records):
@@ -145,6 +145,11 @@ def validate_bundle(bundle: object) -> eccc.DailySummary:
 def _body(summary: eccc.DailySummary) -> str:
     lead = lead_record(summary)
     date = f"{_MONTHS[summary.observed_on.month - 1]} {summary.observed_on.day}"
+    if summary.bulletin.url == eccc.ECCC_SUMMARY_URL:
+        return (f"{len(summary.broken_records)} daily records fell {date} — "
+                f"{_display(lead.area)} area hit {lead.current_c:g}°C, "
+                f"{lead.current_c - lead.prior_c:g}°C over {lead.prior_year}’s mark.\n"
+                f"Weather summary for New Brunswick, Environment Canada\n{eccc.ECCC_SUMMARY_URL}")
     return (f"New Brunswick broke {len(summary.broken_records)} daily heat records on {date}, including "
             f"{lead.current_c:g}°C in the {_display(lead.area)} area, "
             f"{lead.current_c - lead.prior_c:g}°C above its {lead.prior_year} mark, Environment Canada reports.")
@@ -188,6 +193,8 @@ def source_hold(bundle: StoryBundle | dict, *, now: Callable[[], datetime], live
         return "eccc_observed_route_disabled"
     try:
         summary = validate_bundle(bundle)
+        if summary.bulletin.url != eccc.ECCC_SUMMARY_URL:
+            return "eccc_source_transport_changed"
         if automatic_text_hold(_body(summary)):
             return "eccc_supported_copy_exceeds_cap"
         clock = eccc._utc(now())
