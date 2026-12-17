@@ -218,3 +218,19 @@ test("delegated provenance is exact, manual-only and matches Python fixtures", (
     assert.equal(approvalIsCurrent(edited), false)
   }
 })
+
+
+test("an explicit pre-create stop leaves uploaded media unattached and the post unsent", () => {
+  const draft = { id: "draft", event_id: "event" }
+  const row = { phase: "not_sent", delivery_outcome: {
+    status: "not_sent", stage: "create", reason: "publication_authority_withdrawn",
+    media_state: "uploaded_unattached", proof: "create_not_attempted",
+  } }
+  const state = { publish_ledger: { event: row } }
+  assert.equal(hasUnresolvedPublish(draft, state), false)
+  row.delivery_outcome.media_state = "uploaded"
+  assert.equal(hasUnresolvedPublish(draft, state), true)
+  row.delivery_outcome.media_state = "uploaded_unattached"
+  row.delivery_outcome.proof = "missing_create_response"
+  assert.equal(hasUnresolvedPublish(draft, state), true)
+})

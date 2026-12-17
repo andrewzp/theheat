@@ -491,6 +491,16 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "ina_candidate_identity_changed"
         return ina_river_story.source_hold(bundle, now=_utc_now, minimum_delay=ina_river_story.AUTO_DELAY)
+    from src.editorial import eccc_area_story
+    if candidate.legacy_type == eccc_area_story.KIND or eccc_area_story.is_family(bundle):
+        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
+            return "eccc_candidate_identity_changed"
+        return eccc_area_story.source_hold(bundle, now=_utc_now, minimum_delay=eccc_area_story.AUTO_DELAY)
+    from src.editorial import cge_flood_story
+    if candidate.legacy_type == cge_flood_story.KIND or cge_flood_story.is_family(bundle):
+        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
+            return "cge_candidate_identity_changed"
+        return cge_flood_story.source_hold(bundle, now=_utc_now, minimum_delay=cge_flood_story.AUTO_DELAY)
     if candidate.legacy_type == rainfall_observed.KIND or rainfall_observed.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "rainfall_source_identity_changed"
@@ -1032,6 +1042,8 @@ def _drain_and_write_triage_queue(
     from src.data import rainfall_observed
     from src.editorial import ina_river_story
 
+    from src.editorial import cge_flood_story, eccc_area_story
+
     # Classify identity without serializing optional context: malformed peer
     # context must still reach the existing hold instead of crashing the drain.
     # Excluded rows still claim identities. Keep their aliases quarantined so
@@ -1050,7 +1062,9 @@ def _drain_and_write_triage_queue(
                  "raw_signal_dump": candidate.bundle.raw_signal_dump}
         outer = {"signal_kind": candidate.legacy_type, "event_id": candidate.event_id}
         if not (rainfall_observed.is_family(inner) or rainfall_observed.is_family(outer)
-                or ina_river_story.is_family(inner) or ina_river_story.is_family(outer)):
+                or ina_river_story.is_family(inner) or ina_river_story.is_family(outer)
+                or eccc_area_story.is_family(inner) or eccc_area_story.is_family(outer)
+                or cge_flood_story.is_family(inner) or cge_flood_story.is_family(outer)):
             continue
         withheld_rows.add(id(candidate))
         withheld_ids.update(identities)

@@ -579,3 +579,147 @@ def test_observed_only_refusal_does_not_call_forecast_witness_or_buy_copy(ordina
     collect(ordinary_grid_world)
     assert models.stages() == [] and state["drafts"] == [] and transport.x_posts == []
     assert not transport.forecasts and not transport.air_quality
+
+
+def _eccc_case(when):
+    from datetime import timezone
+
+    from src.data import eccc_daily_records
+    from tests.test_eccc_daily_records import BODY
+
+    issued = when.astimezone(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=2)
+    local = issued.astimezone(eccc_daily_records.STATION_CLOCK)
+    am_pm = "A.M." if local.hour < 12 else "P.M."
+    stamp = (f"AT {local.hour % 12 or 12}:{local.minute:02d} {am_pm} {local.tzname()} "
+             f"{local:%A} {local.day} {local:%B %Y}.").upper()
+    observed = local.date() - timedelta(days=1)
+    day = f"{observed:%B} {observed.day}, {observed:%Y}".upper()
+    name = f"AWCN14_CWHX_{issued:%d%H%M}___7"
+    url = f"https://dd.weather.gc.ca/{issued:%Y%m%d}/WXO-DD/bulletins/alphanumeric/{issued:%Y%m%d}/AW/CWHX/{issued:%H}/{name}"
+    identity = f"{issued:%Y%m%d}.AW.CWHX.{issued:%H}.{name}"
+    index = {"type": "FeatureCollection", "numberMatched": 1, "numberReturned": 1, "features": [
+        {"type": "Feature", "id": identity, "properties": {
+            "identifier": identity, "url": url, "datetime": f"{issued:%Y-%m-%dT%H:%M}",
+            "type": "AW", "ttaaii": "AWCN14", "issuer_code": "CWHX",
+        }}
+    ]}
+    extra = (b"LAKE EAST AREA (LAKE EAST NORTH)\nNEW RECORD OF 9.2\n"
+             b"OLD RECORD OF 7.7 SET IN 2006\nRECORDS IN THIS AREA HAVE BEEN KEPT SINCE 1956\n\n")
+    payload = (BODY.replace(b"160742", f"{issued:%d%H%M}".encode(), 1)
+               .replace(b"AT 3:42 A.M. AST WEDNESDAY 16 DECEMBER 2026.", stamp.encode(), 1)
+               .replace(b"DECEMBER 15, 2026", day.encode(), 1)
+               .replace(b"NOTE: THE", extra + b"NOTE: THE", 1))
+    return url, index, payload
+
+
+@pytest.mark.parametrize("scenario", ["clean", "before_writer", "before_save", "before_send", "disabled", "withdrawn"])
+def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypatch, ordinary_grid_world, scenario):
+    from src.data import eccc_daily_records
+    from src.editorial import eccc_area_story as story
+    from src.data import _bulletin_http
+    from src.orchestrator.sources.eccc_daily_records import run_eccc_daily_records
+
+    transport, state, _, models, module = ordinary_grid_world
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "1" if scenario == "clean" else "0")
+    if scenario == "clean":
+        monkeypatch.setenv("THEHEAT_WRITER_SAMPLES", "2")
+    monkeypatch.setenv(story.FLAG, "0" if scenario == "disabled" else "1")
+    monkeypatch.setattr(module, "run_eccc_daily_records", run_eccc_daily_records)
+    monkeypatch.setattr(_bulletin_http, "_request_page", _bulletin_http._request_inprocess)
+    url, index, payload = _eccc_case(NOW)
+    index_bytes = json.dumps(index).encode()
+    bulletin = eccc_daily_records.current_reference(index_bytes, now=NOW)
+    summary = eccc_daily_records.parse_summary(payload, bulletin, now=NOW)
+    bundle = story.build_bundle(summary)
+    body = story.expected_body(bundle)
+    assert body == ("New Brunswick broke 3 daily heat records on Nov. 15, including 10.1°C in the Pine Bay area, "
+                    "2.8°C above its 1960 mark, Environment Canada reports.")
+    assert len(body) <= 200
+    models.copies[story.KIND] = body
+    source_reads = []
+    nasa_send = transport.send
+
+    def send_sources(adapter, request, **options):
+        if request.url.startswith(eccc_daily_records.INDEX_URL + "?"):
+            source_reads.append("index")
+            assert request.method == "GET"
+            return h._reply(request, 200, index_bytes, {"content-type": "application/geo+json"})
+        if request.url == url:
+            source_reads.append("bulletin")
+            assert request.method == "GET"
+            if (scenario == "before_writer" and len(source_reads) >= 4
+                    or scenario == "before_save" and len(source_reads) >= 6
+                    or scenario == "before_send" and len(source_reads) >= 8):
+                return h._reply(request, 200, payload.replace(b"10.1", b"10.2"), {"content-type": "text/plain"})
+            if scenario == "withdrawn" and len(source_reads) >= 10:
+                monkeypatch.setenv(story.FLAG, "0")
+            return h._reply(request, 200, payload, {"content-type": "text/plain"})
+        return nasa_send(adapter, request, **options)
+
+    monkeypatch.setattr(transport, "send", send_sources)
+    assert collect(ordinary_grid_world) is state
+    assert transport.x_posts == []
+    if scenario == "before_writer":
+        assert state["drafts"] == [] and models.stages() == []
+        assert source_reads == ["index", "bulletin"] * 2
+        return
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"], state.get("suppressions")
+    if scenario == "before_save":
+        assert state["drafts"] == []
+        assert source_reads == ["index", "bulletin"] * 3
+        return
+    [draft] = state["drafts"]
+    if scenario == "disabled":
+        assert draft["type"] == "satellite_precipitation_report" and not source_reads
+        return
+    assert draft["approval_binding"]["mode"] == "auto"
+    assert draft["review_binding"]["kind"] == "model"
+    assert draft["text"] == body
+    assert draft["tweet_date"] == bundle.when == "2026-11-15"
+    assert draft["review_context"]["two_bot"]["bundle"]["raw_signal_dump"]["evidence"]["bulletin_url"] == url
+    assert source_reads == ["index", "bulletin"] * 3
+    assert len(transport.nasa_calls) == 1
+    send(monkeypatch, ordinary_grid_world)
+    if scenario in ("before_send", "withdrawn"):
+        assert draft["status"] == "pending" and transport.x_posts == []
+        expected_hold = "eccc_source_changed" if scenario == "before_send" else "eccc_observed_route_disabled"
+        assert expected_hold in draft["post_error"]
+        if scenario == "withdrawn":
+            assert state["publish_ledger"][draft["event_id"]]["phase"] == "not_sent"
+        return
+    assert draft["status"] == "posted"
+    assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
+    send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=4))
+    assert transport.x_posts == [body]
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"]
+
+
+def test_area_bundle_refuses_relabel_and_next_day_repeat():
+    from src.data import eccc_daily_records
+    from src.editorial import eccc_area_story as story
+    from src.two_bot.evidence_contract import audit_story_bundle
+    from src.two_bot.scientific_claims import scientific_claim_failures
+
+    def candidate(when):
+        _, index, payload = _eccc_case(when)
+        ref = eccc_daily_records.current_reference(json.dumps(index).encode(), now=when)
+        return story.build_bundle(eccc_daily_records.parse_summary(payload, ref, now=when))
+
+    bundle = candidate(NOW)
+    assert audit_story_bundle(bundle).prompt_ready
+    assert scientific_claim_failures(story.expected_body(bundle), bundle) == []
+    assert "eccc_copy_outside_supported_claim" in scientific_claim_failures(
+        story.expected_body(bundle).replace("daily heat", "all-time heat"), bundle,
+    )
+    previous = {"status": "posted", "type": story.KIND, "event_id": bundle.event_id,
+                "review_context": {"two_bot": {"bundle": bundle.to_dict()}}}
+    tomorrow = candidate(NOW + timedelta(days=1))
+    for status in ("pending", "approved", "posted"):
+        previous["status"] = status
+        assert story.episode_hold(tomorrow, [previous]) == "eccc_recent_area_heat_story"
+    assert story.episode_hold(candidate(NOW + timedelta(days=2)), [previous]) == "eccc_recent_area_heat_story"
+    assert story.episode_hold(candidate(NOW + timedelta(days=3)), [previous]) is None
+    tomorrow.signal_kind = "record"
+    assert not audit_story_bundle(tomorrow).prompt_ready

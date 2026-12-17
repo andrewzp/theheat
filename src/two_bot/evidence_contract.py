@@ -217,6 +217,21 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
         from src.editorial.ina_river_story import bundle_failures as ina_failures
         for reason in ina_failures(bundle):
             issues.append(_issue("error", "ina_source_unqualified", "raw_signal_dump", reason))
+    from src.editorial.observed_scope import is_cge_flood, is_eccc_area_record
+    cge = is_cge_flood(bundle)
+    if cge or is_eccc_area_record(bundle):
+        try:
+            if cge:
+                from src.editorial.cge_flood_story import validate_bundle as validate_cge
+                validate_cge(bundle)
+            else:
+                from src.editorial.eccc_area_story import validate_bundle as validate_eccc
+                validate_eccc(bundle)
+        except (ImportError, TypeError, ValueError, OverflowError, RecursionError):
+            code = "cge_source_unqualified" if cge else "eccc_source_unqualified"
+            reason = ("Municipal flood evidence is incomplete or changed." if cge
+                      else "Environment Canada area evidence is incomplete or changed.")
+            issues.append(_issue("error", code, "raw_signal_dump", reason))
     from src.data.awc_observed import bundle_failures as awc_failures
     for reason in awc_failures(bundle):
         issues.append(_issue("error", "awc_observation_unqualified", "raw_signal_dump", reason))

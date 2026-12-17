@@ -1,10 +1,4 @@
-"""Editorial scope, separate from source validity: observed events and context.
-
-This hold never grants evidence quality or approval. Forecast archives and
-graphics remain valid private inputs; the operating mode excludes forecast
-stories before paid writing and at publication. Only structured primary-source
-metadata is inspected, never words occurring in a source's prose.
-"""
+"""Apply the observed-only scope using structured source metadata."""
 from __future__ import annotations
 
 import os
@@ -16,6 +10,16 @@ INA_KIND = "ina_observed_river"
 INA_SCHEMA = "ina-pna-observed-river-v1"
 INA_EVENT_PREFIX = "ina_river_55_"
 INA_URL = "https://alerta.ina.gob.ar/a5/obs/puntual/series/55"
+ECCC_FLAG = "THEHEAT_ECCC_AREA_RECORDS_ENABLED"
+ECCC_KIND = "eccc_area_heat_records"
+ECCC_PRODUCT = "eccc.nb_daily_area_maximum"
+ECCC_SCHEMA = "eccc-daily-area-records-v1"
+ECCC_PREFIX = "eccc_nb_area_high_"
+CGE_FLAG = "THEHEAT_CGE_SAO_PAULO_ENABLED"
+CGE_KIND = "cge_observed_city_flood"
+CGE_PRODUCT = "cge.sao_paulo_municipal_bulletin"
+CGE_SCHEMA = "cge-observed-city-flood-v1"
+CGE_PREFIX = "cge_sao_paulo_flood_"
 HOLD = "editorial_forecast_excluded"
 MESSAGE = "TheHeat reports observed events and factual context; forecast stories are outside the current editorial scope."
 FORECAST_KINDS = frozenset({
@@ -42,6 +46,20 @@ def is_ina_river(value: Any) -> bool:
     return (_field(value, "signal_kind") == INA_KIND
             or str(_field(value, "event_id")).startswith(INA_EVENT_PREFIX)
             or isinstance(raw, dict) and (raw.get("report_schema") == INA_SCHEMA or raw.get("source_url") == INA_URL))
+
+
+def _bulletin_family(value: Any, kind: str, prefix: str, schema: str, product: str) -> bool:
+    raw = _field(value, "raw_signal_dump")
+    return (_field(value, "signal_kind") == kind or str(_field(value, "event_id")).startswith(prefix)
+            or isinstance(raw, dict) and (raw.get("report_schema") == schema or raw.get("source_product") == product))
+
+
+def is_eccc_area_record(value: Any) -> bool:
+    return _bulletin_family(value, ECCC_KIND, ECCC_PREFIX, ECCC_SCHEMA, ECCC_PRODUCT)
+
+
+def is_cge_flood(value: Any) -> bool:
+    return _bulletin_family(value, CGE_KIND, CGE_PREFIX, CGE_SCHEMA, CGE_PRODUCT)
 
 
 def _forecast(value: Any) -> bool:

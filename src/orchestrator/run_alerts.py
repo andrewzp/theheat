@@ -40,6 +40,10 @@ from src.orchestrator.sources.sea_ice import run_sea_ice
 from src.orchestrator.sources.synthesis import run_synthesis
 from src.orchestrator.sources.usgs_quakes import run_usgs_quakes
 from src.editorial.ina_river_story import enabled as ina_river_enabled
+from src.editorial.eccc_area_story import enabled as eccc_area_enabled
+from src.orchestrator.sources.eccc_daily_records import run_eccc_daily_records
+from src.editorial.cge_flood_story import enabled as cge_flood_enabled
+from src.orchestrator.sources.cge_flood_bulletin import run_cge_flood_bulletin
 
 
 def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_supply=None,
@@ -183,6 +187,10 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                 SourceRunner("river_gauges", lambda bs, run: run_river_gauges(bs, run)),
                 *([SourceRunner("ina_river", lambda bs, run: run_ina_river(bs, run))]
                   if ina_river_enabled() else []),
+                *([SourceRunner("eccc_daily_records", lambda bs, run: run_eccc_daily_records(bs, run))]
+                  if eccc_area_enabled() else []),
+                *([SourceRunner("cge_flood_bulletin", lambda bs, run: run_cge_flood_bulletin(bs, run))]
+                  if cge_flood_enabled() else []),
                 *([SourceRunner("nwps_major_forecasts", lambda bs, run: run_nwps_major_forecasts(bs, run))]
                   if os.environ.get(NWPS_FORECAST_FLAG) == "1" else []),
                 SourceRunner(
@@ -250,6 +258,10 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
         run_river_gauges(bot_state, current_run)
         if ina_river_enabled():
             run_ina_river(bot_state, current_run)
+        if eccc_area_enabled():
+            run_eccc_daily_records(bot_state, current_run)
+        if cge_flood_enabled():
+            run_cge_flood_bulletin(bot_state, current_run)
         run_nwps_major_forecasts(bot_state, current_run)
         run_ice_mass(bot_state, current_run)
         run_gpm_imerg(bot_state, current_run, cities)

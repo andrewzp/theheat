@@ -507,6 +507,26 @@ def generate_draft(
                                or ina_river_story.source_hold(bundle, now=_utc_now, live=True)):
                 _record_kill("ina_source", source_hold)
                 return None
+        from src.editorial import eccc_area_story
+        eccc = eccc_area_story.is_family(bundle)
+        if eccc:
+            if not _critic_enabled():
+                _record_kill("eccc_source", "eccc_critic_required")
+                return None
+            if source_hold := (eccc_area_story.episode_hold(bundle, state.get("drafts", []))
+                               or eccc_area_story.source_hold(bundle, now=_utc_now, live=True)):
+                _record_kill("eccc_source", source_hold)
+                return None
+        from src.editorial import cge_flood_story
+        cge = cge_flood_story.is_family(bundle)
+        if cge:
+            if not _critic_enabled():
+                _record_kill("cge_source", "cge_critic_required")
+                return None
+            if source_hold := (cge_flood_story.episode_hold(bundle, state.get("drafts", []))
+                               or cge_flood_story.source_hold(bundle, now=_utc_now, live=True)):
+                _record_kill("cge_source", source_hold)
+                return None
         from src.data.c3s_monthly import KIND as C3S_KIND, current_bundle_hold
         if bundle.signal_kind == C3S_KIND and (source_hold := current_bundle_hold(bundle, live=True)):
             _record_kill("c3s_source", source_hold)
@@ -538,7 +558,7 @@ def generate_draft(
             return None
         from src.two_bot.intern.nwps_forecast import forecast_clock, forecast_source_hold, is_nwps_forecast
         nwps = is_nwps_forecast(bundle)
-        strict_source = (nwps or ina or monthly_nino12 or bundle.signal_kind in _CURRENT_SOURCE_KINDS
+        strict_source = (nwps or ina or eccc or cge or monthly_nino12 or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",
                                                    rainfall_observed.KIND})
         if nwps and (hold := forecast_source_hold(checked_bundle.payload(), live=True, clock=forecast_clock)):

@@ -123,7 +123,7 @@ def post_tweet(
     Returns ``{"error": "rate_limited"}`` on 429 so callers can distinguish
     transient rate limits from permanent failures.
     """
-    from src.posting.outbox_outcome import refuse_before_egress
+    from src.posting.outbox_outcome import refuse_before_egress, write_allowed
     private_logs = sender_text_source() == "state"
     client = _get_client()
     if not client:
@@ -139,12 +139,18 @@ def post_tweet(
                 print("[twitter] No upload API credentials configured, skipping post")
                 refuse_before_egress("upload_credentials_unavailable")
                 return None
+            if not write_allowed():
+                return None
             media = upload_png(upload_api, media_png)
             media_id = str(media.media_id)
             if alt_text:
+                if not write_allowed():
+                    return None
                 set_alt_text(upload_api, media_id, alt_text)
             media_ids = [media_id]
 
+        if not write_allowed():
+            return None
         response = create_post(client, text, media_ids)
         tweet_id = response.data["id"]
         if private_logs:
