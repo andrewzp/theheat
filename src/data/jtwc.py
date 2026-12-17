@@ -52,8 +52,10 @@ _ANALYZED_WIND = re.compile(
 
 
 _WARNING_STORM = re.compile(
-    r"^[ \t]*(?:TROPICAL[ \t]+)?(?:CYCLONE|DEPRESSION|STORM|TYPHOON|SUPER TYPHOON)[ \t]+"
-    r"([0-9]{2}[A-Z])[ \t]*\(([^()\r\n]+)\)",
+    r"^[ \t]*(?:(?P<subject>SUBJ/)|(?P<body>[0-9]{1,2}\.)[ \t]+)?"
+    r"(?:TROPICAL[ \t]+)?(?:CYCLONE|DEPRESSION|STORM|TYPHOON|SUPER TYPHOON)[ \t]+"
+    r"(?P<storm>[0-9]{2}[A-Z])[ \t]*\((?P<name>[^()\r\n]+)\)"
+    r"[ \t]+WARNING[ \t]+NR[ \t]+(?P<number>[0-9]+)[ \t]*(?://)?[ \t]*\r?$",
     re.IGNORECASE | re.MULTILINE,
 )
 _WARNING_POSITION_TIME = re.compile(
@@ -223,12 +225,15 @@ def parse_warning_text(
     issue = wind_instant(issued_at)
     if issue is not None and len(positions) == 1 and not _NONCURRENT_WIND_SECTION.search(analysis):
         preceding = sections[0][:positions[0].start()]
-        identities = _WARNING_STORM.findall(preceding)
-        numbers = re.findall(r"WARNING\s+NR\s+(\d+)", preceding, re.IGNORECASE)
+        identities = list(_WARNING_STORM.finditer(preceding))
+        markers = [(bool(match.group("subject")), bool(match.group("body"))) for match in identities]
+        # GENADMIN repeats the same warning in the subject and numbered body.
+        # A plain legacy subject may appear once. All current identities must agree.
         if (len(_WMO_HEADER.findall(analysis)) != 1 or _WMO_HEADER.search(preceding) is None
-                or len(identities) != 1 or identities[0][0].upper() != storm_id
-                or identities[0][1].title() != storm_name or numbers != [advisory_number]
-                or len(re.findall(r"WARNING\s+NR\s+\d+", analysis, re.IGNORECASE)) != 1):
+                or markers not in ([(False, False)], [(True, False), (False, True)])
+                or len(re.findall(r"WARNING\s+NR\s+\d+", analysis, re.IGNORECASE)) != len(identities)
+                or any((match.group("storm").upper(), match.group("name").title(), match.group("number"))
+                       != (storm_id, storm_name, advisory_number) for match in identities)):
             return advisory
         analyzed = resolve_analysis_time(positions[0].group(1), issue)
         if analyzed is not None:

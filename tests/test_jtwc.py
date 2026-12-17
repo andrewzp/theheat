@@ -255,6 +255,44 @@ def test_warning_position_binds_current_wind_across_month_boundary():
         assert standalone is not None and standalone.wind_analysis is None
 
 
+@pytest.mark.parametrize("changed_body", [None, "storm", "name", "number", "missing"])
+def test_genadmin_subject_and_numbered_warning_must_agree_before_analysis(changed_body):
+    identity = "TROPICAL CYCLONE 05S (FIXTURE) WARNING NR 034"
+    subject = f"SUBJ/{identity}//\n"
+    section = f"1. {identity}\n"
+    if changed_body == "storm":
+        section = section.replace("05S", "06S")
+    elif changed_body == "name":
+        section = section.replace("FIXTURE", "OTHER")
+    elif changed_body == "number":
+        section = section.replace("034", "035")
+    elif changed_body == "missing":
+        section = ""
+    text = (
+        "WTXS31 PGTW 161500\n"
+        "MSGID/GENADMIN/JOINT TYPHOON WRNCEN PEARL HARBOR HI//\n"
+        + subject + "RMKS/\n" + section
+        + "MAX SUSTAINED WINDS BASED ON ONE-MINUTE AVERAGE\n"
+        "WARNING POSITION:\n"
+        "161200Z --- NEAR 23.5S 70.5E\n"
+        "PRESENT WIND DISTRIBUTION:\n"
+        "MAX SUSTAINED WINDS - 045 KT, GUSTS 055 KT\n"
+        "FORECASTS:\n"
+        "MAX SUSTAINED WINDS - 035 KT, GUSTS 045 KT\n"
+    )
+    advisory = jtwc.parse_warning_text(
+        text, fallback_issued_at="2026-12-16T16:00:00Z",
+        fallback_url="https://www.metoc.navy.mil/jtwc/products/sh0527web.txt",
+    )
+    assert advisory is not None and advisory.wind_kt == 45
+    if changed_body is None:
+        assert advisory.wind_analysis is not None
+        assert advisory.wind_analysis.analyzed_at == "2026-12-16T12:00:00+00:00"
+        assert advisory.wind_analysis.issued_at == "2026-12-16T15:00:00+00:00"
+    else:
+        assert advisory.wind_analysis is None
+
+
 def test_headerless_previous_warning_section_does_not_become_analysis():
     text = WARNING_TEXT.replace("PRESENT WIND DISTRIBUTION:", "PREVIOUS WARNING:")
     assert jtwc.parse_warning_text(text, fallback_issued_at=FRESH_PUB_DATE) is None
