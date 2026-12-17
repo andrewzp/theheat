@@ -166,9 +166,9 @@ def save_draft(
     from src.editorial.policy import current_editorial_policy
 
     clock = _utc_now()
-    from src.editorial import cge_flood_story, eccc_area_story, ina_river_story
+    from src.editorial import cge_flood_story, eccc_area_story, ina_river_story, nws_rain_story
     scoped_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context}
-    for story in (ina_river_story, eccc_area_story, cge_flood_story):
+    for story in (ina_river_story, eccc_area_story, cge_flood_story, nws_rain_story):
         if story.draft_hold(scoped_draft, now=_utc_now, live=True, prior_drafts=bot_state.get("drafts", [])):
             return False
     from src.data import rainfall_observed
@@ -266,6 +266,20 @@ def save_draft(
             # binding and automatic approval are recorded. A recipe never
             # substitutes for those checks.
             review_context = {**(review_context or {}), eccc_area_card.RECIPE: graphic}
+    if tweet_type == nws_rain_story.KIND:
+        from src.media import nws_rain_card
+
+        if nws_rain_card.has_recipe({"review_context": review_context}):
+            return False
+        try:
+            bundle = (review_context or {})["two_bot"]["bundle"]
+            graphic = nws_rain_card.prepare(bundle, tweet_text)
+        except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
+            _record_save_rejection(bot_state=bot_state, event_id=event_id, score=score,
+                                   kill_stage="nws_rain_graphic_prepare", kill_reason="nws_rain_graphic_unavailable",
+                                   summary=None)
+            return False
+        review_context = {**(review_context or {}), nws_rain_card.RECIPE: graphic}
     place_facts = resolve_admission_place_facts(planning_state, event_id)
     plan = plan_draft_admission(planning_state, text=tweet_text, tweet_type=tweet_type, place_facts=place_facts,
         event_id=event_id, draft_id=f"draft_{clock.strftime('%Y%m%d_%H%M%S')}_{len(bot_state.get('drafts', []))}",

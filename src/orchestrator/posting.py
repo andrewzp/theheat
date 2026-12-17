@@ -46,6 +46,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.ina_river_story import draft_hold as ina_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
+    from src.editorial.nws_rain_story import draft_hold as nws_rain_draft_hold
     from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
@@ -62,6 +63,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or ina_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or eccc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or cge_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
+            or nws_rain_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or coastal_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or coastal_observed.legacy_station_day_hold(draft, bot_state)
             or awc_observed.current_draft_hold(draft, live=live, now=_utc_now)
@@ -172,6 +174,7 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "ina_observed_river": "Observed river level",
                                        "eccc_area_heat_records": "Environment Canada area record",
                                        "cge_observed_city_flood": "São Paulo flood bulletin",
+                                       "nws_observed_rain_statement": "NWS reported storm rainfall",
                                        "observed_metar_contrast": "Observed airport report",
                                        "observed_metar_gust": "Observed airport gust",
                                        "nino12_monthly_sst_record": "NOAA monthly ocean record"}
@@ -368,6 +371,26 @@ def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
         _log_publish_error("[post] Failed to record two-bot publish memory", exc)
 
 
+def _reported_rain_intent_current(snapshot: dict, event_id: str, row: dict, mode: str | None) -> bool:
+    """Reject a replaced draft or send intent immediately before X create."""
+    try:
+        latest = state.read_state()
+    except state.StateReadError:
+        return False
+    stored = (latest.get("publish_ledger") or {}).get(event_id)
+    if (not isinstance(stored, dict) or stored.get("phase") != "submitted" or stored.get("tweet_id")
+            or any(stored.get(key) != row.get(key) for key in ("intent_id", "delivery_identity"))
+            or event_id in (latest.get("posted_events") or [])):
+        return False
+    matches = [draft for draft in latest.get("drafts", []) if draft.get("id") == snapshot.get("id")]
+    if len(matches) != 1:
+        return False
+    current = matches[0]
+    return (current.get("status") in ("pending", "approved") and current.get("event_id") == event_id
+            and binding_matches(current, row) and current.get("approval_binding") == snapshot.get("approval_binding")
+            and approval_is_current(current, mode) and automatic_approval_allowed(current, latest))
+
+
 def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     """Post current authorized copy, retaining the exact submitted revision.
 
@@ -465,17 +488,22 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         draft["post_error"] = "Event already published or has unresolved delivery evidence"
         _touch_draft(draft)
         return "failed"
-    from src.media import eccc_area_card
+    from src.media import scheduled_card
 
-    automatic_graphic = eccc_area_card.has_recipe(snapshot)
+    try:
+        automatic_graphic = scheduled_card.select(snapshot)
+    except ValueError:
+        draft["publish_outcome"] = "not_sent"
+        _demote_autoship_to_manual(draft, "The saved automatic graphic needs fresh source approval")
+        return "failed"
     media_png: bytes | None
     alt_text: str | None
     if automatic_graphic:
         try:
-            media_png, alt_text = eccc_area_card.for_scheduled_send(snapshot, mode)
+            media_png, alt_text = automatic_graphic.for_scheduled_send(snapshot, mode)
         except (ValueError, KeyError, TypeError, OSError, UnicodeError, OverflowError, RecursionError):
             draft["publish_outcome"] = "not_sent"
-            _demote_autoship_to_manual(draft, "The saved Environment Canada graphic needs fresh source approval")
+            _demote_autoship_to_manual(draft, "The saved automatic graphic needs fresh source approval")
             return "failed"
     elif "media_attachment" in snapshot:
         # Deterministic work is preflight, not an external-send attempt. Retain
@@ -583,7 +611,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     # Source, storage and policy work cannot carry an obsolete epoch to X.
     if mode == "auto" and (not automatic_approval_allowed(snapshot, bot_state)
             or snapshot.get("autoship_on_critic_pass") and not autoship_on_critic_pass_enabled()
-            or _airport_automatic_hold(snapshot) or automatic_graphic and not eccc_area_card.enabled()):
+            or _airport_automatic_hold(snapshot) or automatic_graphic and not automatic_graphic.enabled()):
         row["phase"] = "not_sent"
         draft["publish_outcome"] = "not_sent"
         draft.pop("autoship_attempted", None)
@@ -592,17 +620,32 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     prior = bot_state.get("drafts", [])
-    for check in (eccc_draft_hold, cge_draft_hold):
+    from src.editorial.nws_rain_story import KIND as NWS_RAIN_KIND, draft_hold as nws_rain_draft_hold
+    for check in (eccc_draft_hold, cge_draft_hold, nws_rain_draft_hold):
         if hold := check(snapshot, now=_utc_now, live=False, prior_drafts=prior):
             row["phase"] = "not_sent"
             draft["publish_outcome"] = "not_sent"
             draft.pop("autoship_attempted", None)
             _hold_nws_draft(draft, hold)
             return "failed"
-    def graphic_write_allowed() -> bool:
-        return (eccc_area_card.enabled() and approval_is_current(snapshot, mode)
-                and automatic_approval_allowed(snapshot, bot_state) and autoship_on_critic_pass_enabled()
-                and not eccc_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior))
+    def graphic_authority_current() -> bool:
+        return (automatic_graphic is not None and automatic_graphic.enabled() and approval_is_current(snapshot, mode)
+                and automatic_approval_allowed(snapshot, bot_state) and autoship_on_critic_pass_enabled())
+
+    def rain_authority_current() -> bool:
+        return (graphic_authority_current() and approval_is_current(draft, mode) and binding_matches(draft, row)
+                and not nws_rain_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior))
+
+    def graphic_write_allowed(stage: str) -> bool:
+        if snapshot.get("type") != NWS_RAIN_KIND:
+            return graphic_authority_current() and not eccc_draft_hold(
+                snapshot, now=_utc_now, live=False, prior_drafts=prior)
+        if not rain_authority_current():
+            return False
+        if stage != "create":
+            return True
+        return (not nws_rain_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+                and _reported_rain_intent_current(snapshot, event_id, row, mode) and rain_authority_current())
 
     with outbox_outcome.recording(authorize=graphic_write_allowed if automatic_graphic else None) as stage_report:
         try:
@@ -1018,9 +1061,14 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
                 record_hold("source_hold", f"{draft.get('id')}: {warning_hold}")
                 continue
 
-        from src.media import eccc_area_card
-        if eccc_area_card.has_recipe(draft) and not eccc_area_card.enabled():
-            _demote_autoship_to_manual(draft, "The saved Environment Canada graphic is paused")
+        from src.media import scheduled_card
+        try:
+            card = scheduled_card.select(draft)
+            card_available = card is None or card.enabled()
+        except ValueError:
+            card_available = False
+        if not card_available:
+            _demote_autoship_to_manual(draft, "The saved automatic graphic is unavailable")
             record_hold("approval_hold", f"{draft.get('id')}: automatic graphic disabled")
             continue
 

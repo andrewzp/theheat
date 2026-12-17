@@ -527,6 +527,22 @@ def generate_draft(
                                or cge_flood_story.source_hold(bundle, now=_utc_now, live=True)):
                 _record_kill("cge_source", source_hold)
                 return None
+        from src.editorial import nws_rain_story
+        nws_rain = nws_rain_story.is_family(bundle)
+        if nws_rain:
+            if not _critic_enabled():
+                _record_kill("nws_rain_source", "nws_rain_critic_required")
+                return None
+            if source_hold := (nws_rain_story.episode_hold(bundle, state.get("drafts", []))
+                               or nws_rain_story.source_hold(bundle, now=_utc_now, live=True)):
+                _record_kill("nws_rain_source", source_hold)
+                return None
+            from src.media import nws_rain_card
+            try:
+                nws_rain_card.render(bundle.to_dict())
+            except (ValueError, TypeError, OSError, OverflowError, RecursionError):
+                _record_kill("nws_rain_source", "nws_rain_graphic_unavailable")
+                return None
         from src.data.c3s_monthly import KIND as C3S_KIND, current_bundle_hold
         if bundle.signal_kind == C3S_KIND and (source_hold := current_bundle_hold(bundle, live=True)):
             _record_kill("c3s_source", source_hold)
@@ -558,7 +574,7 @@ def generate_draft(
             return None
         from src.two_bot.intern.nwps_forecast import forecast_clock, forecast_source_hold, is_nwps_forecast
         nwps = is_nwps_forecast(bundle)
-        strict_source = (nwps or ina or eccc or cge or monthly_nino12 or bundle.signal_kind in _CURRENT_SOURCE_KINDS
+        strict_source = (nwps or ina or eccc or cge or nws_rain or monthly_nino12 or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",
                                                    rainfall_observed.KIND})
         if nwps and (hold := forecast_source_hold(checked_bundle.payload(), live=True, clock=forecast_clock)):

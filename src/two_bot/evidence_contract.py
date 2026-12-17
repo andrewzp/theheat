@@ -232,6 +232,14 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
             reason = ("Municipal flood evidence is incomplete or changed." if cge
                       else "Environment Canada area evidence is incomplete or changed.")
             issues.append(_issue("error", code, "raw_signal_dump", reason))
+    from src.editorial.observed_scope import is_nws_rain
+    if is_nws_rain(bundle):
+        try:
+            from src.editorial.nws_rain_story import validate_bundle as validate_nws_rain
+            validate_nws_rain(bundle)
+        except (ImportError, TypeError, ValueError, OverflowError, RecursionError):
+            issues.append(_issue("error", "nws_rain_source_unqualified", "raw_signal_dump",
+                                 "Reported gauge evidence is incomplete or changed."))
     from src.data.awc_observed import bundle_failures as awc_failures
     for reason in awc_failures(bundle):
         issues.append(_issue("error", "awc_observation_unqualified", "raw_signal_dump", reason))
