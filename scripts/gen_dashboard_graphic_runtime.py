@@ -177,7 +177,12 @@ def generate(root=ROOT):
             entry.create_system = 3
             entry.external_attr = 0o100644 << 16
             if name == DELIVERED_PROFILES:
-                for path, digest in json.loads(data)["current"].items():
+                profiles = json.loads(data)
+                current = profiles["current"]
+                historical_paths = {path for profile in profiles["profiles"] for path in profile["files"]}
+                if not current or current.keys() != historical_paths:
+                    raise ValueError("Incomplete delivered renderer pins")
+                for path, digest in current.items():
                     if path not in SOURCES or files.get(path) != digest:
                         raise ValueError("Stale delivered renderer pin: " + path)
                 archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
