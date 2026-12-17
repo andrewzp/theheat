@@ -329,22 +329,23 @@ def approval_is_current(draft: dict, mode: str | None = None, *, policy=_CURRENT
 
 
 def recorded_no_send(row: Any) -> bool:
-    """A saved no-send phase has no competing receipt fields on that row."""
+    """A no-send row has no competing receipt."""
     if (not isinstance(row, dict) or row.get("phase") != "not_sent"
             or row.get("tweet_id") not in (None, "") or row.get("confirmed_at") not in (None, "")
             or row.get("reconciliation") is not None or row.get("operator_cancellation") is not None):
         return False
     if "delivery_outcome" not in row:
-        return True  # Older provable no-send rows preceded stage receipts.
+        return True  # Legacy no-send rows.
     outcome = row["delivery_outcome"]
     return (isinstance(outcome, dict) and set(outcome) == {"status", "stage", "reason", "media_state", "proof"}
             and outcome["status"] == "not_sent"
             and isinstance(outcome["reason"], str) and bool(outcome["reason"].strip())
             and outcome["media_state"] in (None, "uploaded_unattached", "upload_rejected", "uploaded")
+            and (outcome["media_state"] == "uploaded_unattached" or outcome["proof"] != "create_not_attempted")
             and (outcome["stage"], outcome["proof"]) in (
                 (None, "no_egress"), (None, "legacy_rate_limited_contract"),
                 ("upload", "complete_pre_create_rejection"), ("alt", "complete_pre_create_rejection"),
-                ("create", "complete_create_rate_limit_response"),
+                ("create", "complete_create_rate_limit_response"), ("create", "create_not_attempted"),
             ))
 
 

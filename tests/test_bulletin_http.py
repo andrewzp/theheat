@@ -64,3 +64,19 @@ def test_unqualified_paths_refuse_before_transport(monkeypatch, url):
     trap_network(monkeypatch.setattr)
     with pytest.raises(_bulletin_http.BulletinReadError, match="response"):
         _bulletin_http._request_inprocess(url, 1.0, media_type="text/html", limit=10, params=None)
+
+
+def test_source_call_counts_without_an_interrupted_model_operation(monkeypatch):
+    from time import monotonic
+
+    from src.two_bot.call_inventory import operation_cost_row, operation_scope, runtime_counts
+
+    monkeypatch.setattr(_bulletin_http, "_request_page", lambda *_args, **_kwargs: b"retained bulletin")
+    before = runtime_counts().get("source_http_get", 0)
+    with operation_scope("alerts") as joined:
+        assert _bulletin_http.fetch_page(CGE_DAY, deadline=monotonic() + 5,
+                                        media_type="text/html", limit=100) == b"retained bulletin"
+    assert runtime_counts()["source_http_get"] == before + 1
+    report = operation_cost_row("alerts", join=joined)
+    assert report["requests"]["interrupted"] == 0 and not report["actual_cost_known"]
+    assert "source_http_get" not in report["requests"]["by_stage"]

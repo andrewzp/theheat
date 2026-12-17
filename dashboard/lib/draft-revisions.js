@@ -155,9 +155,10 @@ export function recordedNoSend(row) {
     && Object.keys(outcome).length === fields.length && fields.every(key => Object.hasOwn(outcome, key))
     && outcome.status === "not_sent" && typeof outcome.reason === "string" && !!outcome.reason.trim()
     && [null, "uploaded_unattached", "upload_rejected", "uploaded"].includes(outcome.media_state)
+    && (outcome.media_state === "uploaded_unattached" || outcome.proof !== "create_not_attempted")
     && [[null, "no_egress"], [null, "legacy_rate_limited_contract"],
       ["upload", "complete_pre_create_rejection"], ["alt", "complete_pre_create_rejection"],
-      ["create", "complete_create_rate_limit_response"]]
+      ["create", "complete_create_rate_limit_response"], ["create", "create_not_attempted"]]
       .some(([stage, proof]) => outcome.stage === stage && outcome.proof === proof)
 }
 

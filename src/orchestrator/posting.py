@@ -599,7 +599,12 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             draft.pop("autoship_attempted", None)
             _hold_nws_draft(draft, hold)
             return "failed"
-    with outbox_outcome.recording() as stage_report:
+    def graphic_write_allowed() -> bool:
+        return (eccc_area_card.enabled() and approval_is_current(snapshot, mode)
+                and automatic_approval_allowed(snapshot, bot_state) and autoship_on_critic_pass_enabled()
+                and not eccc_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior))
+
+    with outbox_outcome.recording(authorize=graphic_write_allowed if automatic_graphic else None) as stage_report:
         try:
             result = post_tweet(tweet_text, media_png=media_png, alt_text=alt_text)
         except Exception as exc:  # A lost response must never authorize a blind retry.
@@ -612,7 +617,9 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         row["phase"] = "not_sent"
         draft["publish_outcome"] = "not_sent"
         draft.pop("autoship_attempted", None)
-        if not outcome["rate_limited"] and outcome["proof"] != "legacy_rate_limited_contract":
+        if outcome["reason"] == "publication_authority_withdrawn":
+            _demote_autoship_to_manual(draft, "Chart publication authority changed before post creation. Review again.")
+        elif not outcome["rate_limited"] and outcome["proof"] != "legacy_rate_limited_contract":
             draft["post_error"] = f"Nothing was sent ({outcome['reason']}); a new attempt is allowed"
         _touch_draft(draft)
         if outcome["rate_limited"]:

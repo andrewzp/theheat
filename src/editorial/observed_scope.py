@@ -1,8 +1,4 @@
-"""Keep forecasts available for private evidence and graphics.
-
-Observed-only mode checks source metadata before writing and publication.
-It grants neither evidence quality nor publication approval.
-"""
+"""Apply the observed-only scope using structured source metadata."""
 from __future__ import annotations
 
 import os

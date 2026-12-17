@@ -12,6 +12,8 @@ Rules (no inference from timing or from the absence of an error):
   platform answered and ``create`` never started;
 * a lost/unreadable ``upload`` or ``alt`` response -> ``unknown`` (the accepted
   sender contract: an uncertain phase is never resent or downgraded to text);
+* a deliberate authorization refusal after acknowledged media phases
+  and before ``create`` -> ``not_sent``, with media left unattached;
 * a complete HTTP 429 response to ``create`` -> ``not_sent`` (rate limited);
 * any other ``create`` failure, including complete 4xx/5xx responses, lost
   responses and SDK exceptions -> ``unknown`` (a 403 can mean an earlier
@@ -23,6 +25,7 @@ kept exactly: ``rate_limited`` -> not sent, an ID -> confirmed, else unknown.
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 import hashlib
@@ -30,6 +33,7 @@ from typing import Any, Iterator
 
 STAGES = ("upload", "alt", "create")
 _ACTIVE: ContextVar[dict | None] = ContextVar("theheat_outbox_stage_report", default=None)
+_AUTHORIZE: ContextVar[Callable[[], bool] | None] = ContextVar("theheat_x_write_authority", default=None)
 
 
 def sha256(value: bytes | str | None) -> str | None:
@@ -46,13 +50,29 @@ def delivery_identity(text: str, png: bytes | None, alt: str | None) -> dict:
 
 
 @contextmanager
-def recording() -> Iterator[dict]:
+def recording(*, authorize: Callable[[], bool] | None = None) -> Iterator[dict]:
     report: dict = {"stages": [], "refused_before_egress": None}
     token = _ACTIVE.set(report)
+    authority = _AUTHORIZE.set(authorize)
     try:
         yield report
     finally:
+        _AUTHORIZE.reset(authority)
         _ACTIVE.reset(token)
+
+
+def write_allowed() -> bool:
+    """Record an explicit stop before the next X write, including post creation."""
+    authorize = _AUTHORIZE.get()
+    if authorize is None or authorize():
+        return True
+    report = _ACTIVE.get()
+    if report is not None:
+        if report["stages"]:
+            report["refused_before_create"] = True
+        else:
+            refuse_before_egress("publication_authority_withdrawn")
+    return False
 
 
 def refuse_before_egress(reason: str) -> None:
@@ -102,6 +122,11 @@ def classify(report: dict | None, result: Any) -> dict:
     last = stages[-1]
     media = _media_state(stages)
     if last["stage"] != "create":
+        if (report.get("refused_before_create") is True and not post_id
+                and [row["stage"] for row in stages] in (["upload"], ["upload", "alt"])
+                and all(row["result"] == "returned" and row["complete"] is True for row in stages)):
+            return _outcome("not_sent", "create", "publication_authority_withdrawn",
+                            media_state=media, proof="create_not_attempted")
         if last["result"] == "rejected":
             return _outcome("not_sent", last["stage"], f"{last['stage']}_rejected",
                             rate_limited=last["http_status"] == 429, media_state=media,

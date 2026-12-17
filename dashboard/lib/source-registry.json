@@ -773,7 +773,7 @@
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
     "src/data/awc_observed.py": "4b85ea0b156b82014314eaf0d034b050c7f2c065f7a72370e30b8523b790e558",
     "src/data/c3s_monthly.py": "babc1416c324b4edda24bdd0a7bd7a8a39ceda2bee7bf826ae4b5f54302d16c1",
-    "src/data/cge_flood_bulletin.py": "02aa723c63e8e40e57808f49536bcbf298566b6b3bdbc8061cd5eaaba52793d2",
+    "src/data/cge_flood_bulletin.py": "bf12ee7c55c50cb0d3d8011283f0f430170eaba0be4f9b25aa650d5498fcff7b",
     "src/data/climate_indices.py": "ee020029a91261d26ece8dd5ed27859b963e8cc8321d27c51afdce6ce3dc74d7",
     "src/data/co2.py": "63d9578eb77bcc56b438ef85ee56fc7a1695982a46f2b3133e04b65adefa3d5f",
     "src/data/copernicus_ems.py": "c40b29e145cf1f730abcc85601bb919b58352ab9520a449768485ef490fb1eb8",
@@ -867,5 +867,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "a09343b9a4e2bb19d9f9f162440a5b816fa026a95cdb25848c20c49bfa5de8af"
+  "registry_sha256": "3258526a20a29d655bba19e8dae717255fa91a8bcd310e6f47bd4c8b8e9d443b"
 }

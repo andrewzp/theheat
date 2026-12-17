@@ -125,7 +125,7 @@ def fetch_page(url: str, *, deadline: float, media_type: str, limit: int,
     remaining = deadline - monotonic()
     if remaining <= 0:
         raise BulletinReadError("limit")
-    consume("source_http_get")
+    consume("source_http_get", join=False)
     body = _request_page(url, remaining, media_type=media_type, limit=limit, params=params)
     if not 0 < len(body) <= limit or monotonic() > deadline:
         raise BulletinReadError("limit")

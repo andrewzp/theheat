@@ -147,6 +147,8 @@ def test_shared_controls_must_close_the_article_that_owns_the_evidence():
     ((OBSERVED, REGIONS, *IMPACTS, "O valor de 72,0mm refere-se a ontem."), "observation_date_changed"),
     ((OBSERVED, REGIONS, IMPACTS[0], "Transbordamento do Rio Novo - descartado;"), "below_editorial_gate"),
     ((OBSERVED, REGIONS, IMPACTS[0], "Previsão para quinta-feira (17):", IMPACTS[1]), "below_editorial_gate"),
+    ((OBSERVED, REGIONS, IMPACTS[0], "Previsão para amanhã", IMPACTS[1]), "below_editorial_gate"),
+    ((OBSERVED, REGIONS, IMPACTS[0], IMPACTS[1] + " amanhã"), "below_editorial_gate"),
     ((OBSERVED, REGIONS, IMPACTS[0], "Transbordamento do Córrego Único Ponto três - Rua Dois;"),
      "below_editorial_gate"),
 ])

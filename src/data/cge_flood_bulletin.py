@@ -59,12 +59,12 @@ _OVERFLOW = re.compile(
 _LOCATION_SUFFIX = re.compile(r"\s+ponto\b", re.IGNORECASE)
 _UNCONFIRMED = re.compile(
     r"\b(?:não|poss[ií]vel|possibilidade|imin[eê]ncia|risco|previs[aã]o|suspeita|pode|podem|deve|provável|"
-    r"descartad[oa]|cancelad[oa]|anulad[oa]|negad[oa]|sem registro)\b",
+    r"amanhã|previst[oa]|descartad[oa]|cancelad[oa]|anulad[oa]|negad[oa]|sem registro)\b",
     re.IGNORECASE,
 )
 
 _RETRACTION = re.compile(r"\b(?:errata|correção|corrigid[oa]|retificação|desconsiderar|sem efeito)\b", re.IGNORECASE)
-_FORECAST_HEADING = re.compile(r"^(?:previs[aã]o|tend[eê]ncia|prognóstico|risco)\b.{0,120}:$", re.IGNORECASE)
+_FORECAST_HEADING = re.compile(r"^(?:previs[aã]o|tend[eê]ncia|prognóstico|risco)\b", re.IGNORECASE)
 _PRIOR_DAY = re.compile(r"\b(?:ontem|anteontem|dia anterior|dia passado)\b", re.IGNORECASE)
 _WEEKDAY_REF = re.compile(rf"\b({'|'.join(_WEEKDAYS)})\b(?: +\(([0-9]{{1,2}})\))?", re.IGNORECASE)
 _DAY_REF = re.compile(r"\bdia +([0-9]{1,2})\b", re.IGNORECASE)

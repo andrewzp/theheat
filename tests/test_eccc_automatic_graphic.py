@@ -17,7 +17,8 @@ from tests.test_rainfall_grid_pipeline import (
 
 
 @pytest.mark.parametrize("scenario", ("confirmed", "flag_off", "tampered", "render_changed", "upload_refused",
-                                      "create_lost", "old_text", "disabled_after_intent", "source_changed"))
+                                      "create_lost", "old_text", "disabled_after_intent", "source_changed",
+                                      "disabled_during_upload", "disabled_during_alt"))
 def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
     monkeypatch, ordinary_grid_world, scenario,  # noqa: F811 — imported pytest fixture
 ):
@@ -64,11 +65,15 @@ def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
                 if phase == "upload":
                     assert body["media_category"] == "tweet_image"
                     assert base64.b64decode(body["media"], validate=True) == png
+                    if scenario == "disabled_during_upload":
+                        monkeypatch.setenv(story.FLAG, "0")
                     return h._reply(request, 403, b'{}') if scenario == "upload_refused" else h._reply(
                         request, 200, json.dumps({"data": {"id": media_id, "size": len(png)}}).encode(),
                     )
                 if phase == "metadata":
                     assert body == {"id": media_id, "metadata": {"alt_text": {"text": alt}}}
+                    if scenario == "disabled_during_alt":
+                        monkeypatch.setenv(card.FLAG, "0")
                     return h._reply(request, 200, json.dumps({"data": {"id": media_id}}).encode())
                 assert body == {"text": text, "media": {"media_ids": [media_id]}}
         return nasa_send(adapter, request, **options)
@@ -121,6 +126,17 @@ def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
             assert row["phase"] == "not_sent"
         if scenario == "source_changed":
             assert "eccc_source_changed" in draft["post_error"]
+        return
+    if scenario in ("disabled_during_upload", "disabled_during_alt"):
+        assert calls == (["upload"] if scenario == "disabled_during_upload" else ["upload", "metadata"])
+        assert not transport.x_posts and draft["status"] == "pending" and not approval_is_current(draft, "auto")
+        assert row["phase"] == "not_sent"
+        assert row["delivery_outcome"]["proof"] == "create_not_attempted"
+        assert row["delivery_outcome"]["media_state"] == "uploaded_unattached"
+        from src.posting.outbox_outcome import retry_permitted
+        assert retry_permitted(row)
+        conflicting = {**row, "delivery_outcome": {**row["delivery_outcome"], "media_state": "uploaded"}}
+        assert not retry_permitted(conflicting)
         return
     if scenario == "upload_refused":
         assert calls == ["upload"] and not transport.x_posts
