@@ -143,7 +143,7 @@ def episode_hold(bundle: StoryBundle | dict, drafts: Iterable[dict]) -> str | No
     try:
         report = validate_bundle(bundle)
         for draft in drafts:
-            if draft.get("status") not in ("pending", "posted") or draft.get("event_id") == _event_id(report):
+            if draft.get("status") not in ("pending", "approved", "posted") or draft.get("event_id") == _event_id(report):
                 continue
             outer = {"signal_kind": draft.get("type"), "event_id": draft.get("event_id")}
             if is_family(outer):

@@ -26,7 +26,7 @@ def _case(now=NOW):
     return f"{cge.DAY_INDEX_URL}?data={local_day.isoformat()}", payload, report
 
 
-@pytest.mark.parametrize("scenario", ["confirmed", "before_writer", "before_save", "before_send", "disabled", "redirect", "later_edition", "withdrawn"])
+@pytest.mark.parametrize("scenario", ["confirmed", "before_writer", "before_save", "before_send", "disabled", "redirect", "later_edition", "withdrawn", "multiple_samples", "revise"])
 def test_sao_paulo_uses_ordinary_checks_and_sender(monkeypatch, ordinary_grid_world, scenario):  # noqa: F811
     transport, state, run, models, module = ordinary_grid_world
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
@@ -34,6 +34,13 @@ def test_sao_paulo_uses_ordinary_checks_and_sender(monkeypatch, ordinary_grid_wo
     monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "1" if scenario == "confirmed" else "0")
     monkeypatch.setenv(story.FLAG, "0" if scenario == "disabled" else "1")
     monkeypatch.setattr(module, "run_cge_flood_bulletin", run_cge_flood_bulletin)
+    monkeypatch.setattr(cge, "_request_page", cge._request_inprocess)
+    if scenario == "multiple_samples":
+        monkeypatch.setenv("THEHEAT_WRITER_SAMPLES", "2")
+    if scenario == "revise":
+        monkeypatch.setenv("THEHEAT_CRITIC_REVISE_ENABLED", "1")
+        models.critic = {"verdict": "REVISE", "kill_reason": None, "revise_instruction": "Change the phrasing.",
+                         "selected_index": None}
     index, payload, report = _case()
     bundle = story.build_bundle(report)
     copy = story.expected_body(bundle)
@@ -69,6 +76,10 @@ def test_sao_paulo_uses_ordinary_checks_and_sender(monkeypatch, ordinary_grid_wo
     if scenario == "before_writer":
         assert not models.stages() and not state["drafts"]
         assert source_reads == [index, report.source_url] * 2
+        return
+    if scenario == "revise":
+        assert models.stages() == ["writer", "safety", "fact_check", "critic", "critic"]
+        assert not state["drafts"]
         return
     assert models.stages() == ["writer", "safety", "fact_check", "critic"], state.get("suppressions")
     if scenario == "before_save":
@@ -119,4 +130,6 @@ def test_editorial_contract_refuses_rewriting_and_neighboring_day_repeat():
     )
     draft = {"type": story.KIND, "status": "posted", "event_id": bundle.event_id,
              "review_context": {"two_bot": {"bundle": bundle.to_dict()}}}
-    assert story.episode_hold(story.build_bundle(second), [draft]) == "cge_recent_city_flood"
+    for status in ("pending", "approved", "posted"):
+        draft["status"] = status
+        assert story.episode_hold(story.build_bundle(second), [draft]) == "cge_recent_city_flood"

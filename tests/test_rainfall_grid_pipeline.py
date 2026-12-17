@@ -622,6 +622,8 @@ def test_area_bulletin_ordinary_writer_and_sender_keep_source_identity(monkeypat
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
     monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
     monkeypatch.setenv("THEHEAT_CONCURRENT_SOURCES", "1" if scenario == "clean" else "0")
+    if scenario == "clean":
+        monkeypatch.setenv("THEHEAT_WRITER_SAMPLES", "2")
     monkeypatch.setenv(story.FLAG, "0" if scenario == "disabled" else "1")
     monkeypatch.setattr(module, "run_eccc_daily_records", run_eccc_daily_records)
     url, index, payload = _eccc_case(NOW)
