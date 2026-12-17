@@ -30,6 +30,7 @@ from src.editorial.revisions import (
     has_unresolved_publish,
     fingerprint,
     publication_observation,
+    recorded_no_send,
     revoke_approval,
 )
 
@@ -417,14 +418,16 @@ def _last_posted_at(bot_state: BotState):
 
 def _recent_possible_create(bot_state: BotState, now: datetime, spacing: timedelta) -> bool:
     for row in _ledger_attempts(bot_state):
-        if row.get("phase") not in (None, "submitted", "unknown") or _receipt_time(row) is not None:
+        if _receipt_time(row) is not None or recorded_no_send(row):
             continue
         outcome = row.get("delivery_outcome")
         if (row.get("phase") == "unknown" and isinstance(outcome, dict)
+                and outcome.get("status") == "unknown" and outcome.get("proof") is None
                 and outcome.get("stage") in ("upload", "alt")
                 and outcome.get("reason") == f"{outcome['stage']}_response_missing"):
             continue  # The transport stopped before it could call Create.
-        clocks = (_cadence_time(row.get("at")), _cadence_time(row.get("delivery_observed_at")))
+        clocks = (_cadence_time(row.get("at")), _cadence_time(row.get("delivery_observed_at")),
+                  _cadence_time(row.get("confirmed_at")))
         if any(clock is not None and now - clock < spacing for clock in clocks):
             return True
     return False

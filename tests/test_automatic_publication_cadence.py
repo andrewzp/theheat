@@ -187,6 +187,17 @@ def test_possible_create_guard_checks_transport_evidence(phase, reason, expected
     with freeze_time(NOW):
         row = {"phase": phase, "at": (NOW - timedelta(minutes=30)).isoformat()}
         if reason:
-            row["delivery_outcome"] = {"stage": reason.split("_")[0], "reason": reason}
+            proof = "complete_create_rate_limit_response" if phase == "not_sent" else None
+            row["delivery_outcome"] = {"status": phase, "stage": reason.split("_")[0],
+                                       "reason": reason, "proof": proof, "media_state": None}
         state = {"drafts": [], "publish_ledger": {"previous": row}}
         assert posting._automatic_cadence_deferral(state, NOW) == expected
+
+
+
+def test_malformed_no_send_claim_cannot_override_recent_attempt_evidence():
+    with freeze_time(NOW):
+        malformed = {"phase": "not_sent", "at": (NOW - timedelta(minutes=10)).isoformat(),
+                     "delivery_outcome": {"stage": "create", "proof": "unverified"}}
+        state = {"drafts": [], "publish_ledger": {"previous": malformed}}
+        assert posting._automatic_cadence_deferral(state, NOW) == "uncertain_delivery_deferred"
