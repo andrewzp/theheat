@@ -327,7 +327,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/prompts/__init__.py": "b08ec3ae2e477637b1fa3aa7f04935b7744b5ea7548bb384965e20ade7fabd2b",
     "src/two_bot/prompts/critic_prompt.py": "a6993c558cd459c549f5a707aa51e034e4bd2b458c9dd8ccd180041303760439",
     "src/two_bot/prompts/fact_check_prompt.py": "620cf3218d6314466fb6ba80fcfa728df96b1475a57d6a149dadf0652c69ed67",
-    "src/two_bot/prompts/writer_prompt.py": "3dbd71e563054cc8718ba8a41b0cee10cb5e2ed78c3d5f0352bb8fd89b527e21",
+    "src/two_bot/prompts/writer_prompt.py": "84bae6a729751b9bac6d45925fabee326acb8dc52f2864b55f7a9fcacc0623ab",
     "src/two_bot/provider_preflight.py": "9a6aa6b4834c04266acdde286a3ccae991a070ab9411a0d56e7b9ab519422021",
     "src/two_bot/rejected_candidate.py": "481df6c4c46fa84646a3f1f27daa3852df83f729a8d02d1331732508be0d3d54",
     "src/two_bot/retained_usage.py": "48fbca8c9c9868a258c5bfdd0966234b4a7f07b4e21577cb1c3cfa0d9bfeeda9",
@@ -343,5 +343,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "55aabe27e15562f9ed507404b0843bbb0a1bd71e4100a43d919d360ba20680e0"
+  "source_sha256": "bed525f061570c1f509035a40c0da0389e2f6de9877a9e67f9aa5b9b09c19294"
 }
