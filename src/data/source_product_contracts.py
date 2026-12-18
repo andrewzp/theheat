@@ -32,11 +32,13 @@ INA_SCHEMA = "theheat.source-product-contracts/v12"
 ECCC_SCHEMA = "theheat.source-product-contracts/v13"
 CGE_SCHEMA = "theheat.source-product-contracts/v14"
 ECCC_PUBLIC_SCHEMA = "theheat.source-product-contracts/v15"
-SCHEMA = "theheat.source-product-contracts/v16"
+NWS_RAIN_SCHEMA = "theheat.source-product-contracts/v16"
+SCHEMA = "theheat.source-product-contracts/v17"
 _SCHEMAS = frozenset({LEGACY_SCHEMA, PREVIOUS_SCHEMA, GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA,
-                      CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA})
+                      CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA})
 _EXPANDED_INVENTORY_SCHEMAS = frozenset({NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                                       FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA})
+                                       FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA})
+_OBSERVED_RIVER_PRODUCTS = frozenset({"river_gauges.usgs_v1_gage_height", "river_gauges.nwps_observed_stage"})
 _DISCOVERY_PRODUCT = "open_meteo_extreme_signals.ghcn_daily_access_hints"
 _ARCHIVE_OBSERVATIONS = "open_meteo_extreme_signals.ghcn_archive_observations"
 _V5_PRODUCTS = frozenset({_DISCOVERY_PRODUCT, _ARCHIVE_OBSERVATIONS})
@@ -137,7 +139,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "No affirmative reuse license for every contributing dataset or base map is established by this metadata.",
             _NIFC_ITEM_DOC)
     elif schema in {GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA} and product_id in {"gpm_imerg.imerg_late_opendap", "gpm_imerg.imerg_late_grid_datapool"}:
+                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in {"gpm_imerg.imerg_late_opendap", "gpm_imerg.imerg_late_grid_datapool"}:
         if (leg.provider, leg.upstream) != ("nasa_gesdisc", "nasa_gesdisc.gpm_3imergdl_07"):
             return fields
         fields["provider_cadence"] = _provider_fact(
@@ -153,7 +155,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "third-party maps, logos or imagery are not cleared here.",
             _GPM_DAILY_DOC, _GPM_POLICY_DOC, checked_at=_GPM_CHECKED_AT)
     elif schema in {GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA} and product_id in {"open_meteo_extreme_signals.ghcn_daily",
+                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in {"open_meteo_extreme_signals.ghcn_daily",
                                              "open_meteo_extreme_signals.ghcn_station_history", _ARCHIVE_OBSERVATIONS}:
         upstream = ("noaa_ncei.ghcn_daily_superghcnd_diff" if product_id.endswith(".ghcn_daily")
                     else "noaa_ncei.ghcn_daily_station_archive")
@@ -164,7 +166,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "Dataset processing, not each station's reporting clock or an availability/freshness guarantee. "
             "Values and QC flags can change after archive-quality inputs arrive; no publication-time certainty.",
             _GHCN_DAILY_DOC, checked_at=_GHCN_CHECKED_AT)
-        if schema in {GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA}:
+        if schema in {GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}:
             fields["reuse_rights"] = _provider_fact(
                 "partial", "GHCN-Daily requests citation of the dataset version, subset and access date. "
                 "Its hosted documentation describes non-commercial use alongside international commercial-use/re-export restrictions.",
@@ -173,7 +175,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
                 "or commercial reuse clearance, nor clearance of third-party images. No route access, quota, cost, "
                 "source truth, claim permission or publication activation is established.",
                 _GHCN_USE_DOC, _GHCN_README_DOC, checked_at=_GHCN_USE_CHECKED_AT)
-    elif schema in {CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA} and product_id in {"ocean_sst_anomaly.coastwatch_erddap", "ocean_sst_anomaly.noaa_star_nc"}:
+    elif schema in {CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in {"ocean_sst_anomaly.coastwatch_erddap", "ocean_sst_anomaly.noaa_star_nc"}:
         if (leg.provider, leg.upstream) != ("noaa_crw", "noaa_crw.ssta_daily_v3_1"):
             return fields
         fields["provider_cadence"] = _provider_fact(
@@ -181,7 +183,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "Product production frequency, not a route delivery clock, each cell's observation time "
             "or a freshness, access or uptime guarantee.",
             _CRW_SSTA_DOC, checked_at=_CRW_CHECKED_AT)
-    if (schema in {CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA} and product_id in _CRW_REUSE_PRODUCTS
+    if (schema in {CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in _CRW_REUSE_PRODUCTS
             and (leg.provider, leg.upstream) == ("noaa_crw", _CRW_REUSE_PRODUCTS[product_id])):
         fields["reuse_rights"] = _provider_fact(
             "partial", "CRW internet data are freely available to the public; "
@@ -191,7 +193,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "No independent clearance of third-party layers, logos or linked publications. "
             "No service access, quota, cost, scientific qualification or publication activation is established.",
             _CRW_REUSE_DOC, checked_at=_CRW_REUSE_CHECKED_AT)
-    if (schema in {FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA} and product_id in _FIRMS_AREA_PRODUCTS
+    if (schema in {FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in _FIRMS_AREA_PRODUCTS
             and (leg.provider, leg.upstream) == ("nasa_firms", _FIRMS_AREA_PRODUCTS[product_id])):
         fields["provider_quota"] = _provider_fact(
             "partial", "The FIRMS area API documents a default MAP_KEY allowance of 5000 transactions "
@@ -797,10 +799,29 @@ LEGS += (
             "Instantaneous gauge height", "Configured US river stations.", "ft gauge height",
             "USGS NWIS instantaneous values.", ("src/data/river_gauges.py:_fetch_river_levels_primary",),
             chain="river_gauges"),
+    _single("river_gauges", "usgs_v1_gage_height", "usgs_nwis", "usgs_nwis.wdfn_latest_continuous", "observed_station",
+            "USGS Water Data v1 gage height", "Configured US river stations.", "ft gauge height",
+            "USGS latest continuous observation and exact instantaneous time-series metadata.",
+            ("src/data/usgs_water_data.py:fetch_latest_gage_heights",),
+            restrictions=("region_sample_not_census",), status="conditional", chain="river_gauges_v1",
+            time_limit="Exact UTC observation from the current or preceding two UTC dates.",
+            disposition="Default-off acquisition. The optional NWPS review uses the USGS point as an identity, time and value guard.",
+            bound="One metadata and one observation GET, each one complete page, no retries or redirects."),
     _single("river_gauges", "nwps_flood_stage", "noaa_nwps", "noaa_nwps.gauge_flood_categories",
             "official_reference", "NWPS flood categories", "Configured US river stations.", "ft stage thresholds",
             "NOAA NWPS gauge flood categories.", ("src/data/river_gauges.py:_fetch_flood_stages",),
             chain="river_gauges", role="reference"),
+    _single("river_gauges", "nwps_observed_stage", "noaa_nwps", "noaa_nwps.gauge_observed_stage",
+            "official_reference", "Observed stage and flood categories from one NWPS gauge",
+            "Configured US gauges and Astor, Florida, with an exact current USGS point.",
+            "Instantaneous local gauge stage and local flood thresholds, feet.",
+            "NOAA gauge status observed and local flood categories; no cross-datum conversion.",
+            ("src/data/nwps_observed_stage.py:collect_bundle", "src/data/nwps_observed_stage.py:bundle_hold"),
+            restrictions=("region_sample_not_census",), status="conditional",
+            time_limit="Same UTC instant as the newest qualified USGS point; at most six hours old.",
+            disposition="Default off. Moderate or major stage supports review. Astor automatic candidates require the observed series and a verified new crossing.",
+            bound="One bounded metadata GET per qualified gauge. Astor crossing checks add one bounded observed series GET. No redirects or retries.",
+            chain="river_gauges_v1", role="reference"),
     _single("river_gauges", "open_meteo_flood", "open_meteo", "open_meteo.glofas_flood", "forecast_model",
             "GloFAS model discharge", "Explicitly mapped alternate points only.", "m3/s discharge (not stage)",
             "Open-Meteo flood (GloFAS) model.", ("src/data/river_gauges.py:_fetch_open_meteo_flood",),
@@ -935,15 +956,15 @@ LEGS += (
 
 def _schema_source(source_id, schema):
     if source_id == "nws_precipitation_statement":
-        return schema == SCHEMA
+        return schema in {NWS_RAIN_SCHEMA, SCHEMA}
     if source_id == "cge_flood_bulletin":
-        return schema in {CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA}
+        return schema in {CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}
     if source_id == "eccc_daily_records":
-        return schema in {ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA}
+        return schema in {ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}
     if source_id == "ina_river":
-        return schema in {INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA}
+        return schema in {INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}
     if source_id == _NINO12_SOURCE:
-        return schema in {NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, SCHEMA}
+        return schema in {NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}
     return True
 
 
@@ -952,8 +973,9 @@ def _schema_registry(registry, schema):
 
 
 def _inventory_legs(schema):
-    legs = tuple(leg for leg in LEGS if _schema_source(leg.source_id, schema))
-    if schema in {ECCC_PUBLIC_SCHEMA, SCHEMA}:
+    legs = tuple(leg for leg in LEGS if _schema_source(leg.source_id, schema)
+                 and (schema == SCHEMA or leg.product_id not in _OBSERVED_RIVER_PRODUCTS))
+    if schema in {ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}:
         return legs
     return tuple(replace(leg, provenance="Environment Canada AWCN14 CWHX issue and archived body.",
                          request_bound="At most two bounded public HTTPS reads per source check; no retries or redirects.")
@@ -975,6 +997,8 @@ def validate_legs(legs=LEGS, registry=REGISTRY_CONTRACTS, *, schema=SCHEMA) -> N
     for leg in legs:
         if not isinstance(leg, ProductLeg) or not _PRODUCT_ID.fullmatch(leg.product_id) or leg.product_id in seen:
             raise ValueError("source_product_identity")
+        if schema != SCHEMA and leg.product_id in _OBSERVED_RIVER_PRODUCTS:
+            raise ValueError("source_product_export_inventory")
         seen.add(leg.product_id)
         parent = parents.get(leg.source_id)
         if parent is None or leg.product_id.split(".", 1)[0] != leg.source_id or not _ID.fullmatch(leg.chain):

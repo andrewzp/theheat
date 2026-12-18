@@ -52,7 +52,10 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
     from src.editorial.nws_rain_story import draft_hold as nws_rain_draft_hold
-    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication
+    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication, nwps_observed_stage
+
+    if nwps_observed_stage.review_only(draft):
+        return nwps_observed_stage.current_astor_draft_hold(draft, bot_state or {}, clock=_utc_now, live=live)
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
         return calendar_hold
@@ -173,10 +176,15 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
     revoke_approval(draft)
     draft["status"] = "pending"
     draft["approval_mode"] = "manual"
+    if reason == "nwps_observed_stage_review_only":
+        draft["post_error"] = "This gauge comparison is available for review only."
+        _touch_draft(draft)
+        return
     source_names: dict[object, str] = {"official_warning": "Official warning", "nhc_advisory": "NHC advisory",
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "ina_observed_river": "Observed river level",
+                                       "observed_river_stage": "Observed river stage",
                                        "eccc_area_heat_records": "Environment Canada area record",
                                        "cge_observed_city_flood": "São Paulo flood bulletin",
                                        "nws_observed_rain_statement": "NWS reported storm rainfall",
@@ -476,7 +484,7 @@ def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
         _log_publish_error("[post] Failed to record two-bot publish memory", exc)
 
 
-def _reported_rain_intent_current(snapshot: dict, event_id: str, row: dict, mode: str | None) -> bool:
+def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode: str | None) -> bool:
     """Reject a replaced draft or send intent immediately before X create."""
     try:
         latest = state.read_state()
@@ -491,6 +499,13 @@ def _reported_rain_intent_current(snapshot: dict, event_id: str, row: dict, mode
     if len(matches) != 1:
         return False
     current = matches[0]
+    from src.data import nwps_observed_stage
+
+    if event_id.startswith(nwps_observed_stage.ASTOR_EVENT_PREFIX):
+        if current.get("status") != "pending" or nwps_observed_stage.current_astor_draft_hold(
+            current, latest, clock=_utc_now, live=False,
+        ):
+            return False
     if snapshot.get("type") == "satellite_precipitation_report":
         from src.data.rainfall_observed import operation_hold
         if operation_hold(current, latest):
@@ -755,14 +770,27 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     def imerg_authority_current() -> bool:
         return rain_revision_current() and not rainfall_observed.current_draft_hold(snapshot, now=_utc_now)
 
+    from src.data import nwps_observed_stage as river_stage
+
+    def astor_authority_current() -> bool:
+        return rain_revision_current() and not river_stage.current_astor_draft_hold(
+            snapshot, bot_state, clock=_utc_now, live=False)
+
     def graphic_write_allowed(stage: str) -> bool:
+        if event_id.startswith(river_stage.ASTOR_EVENT_PREFIX):
+            if not astor_authority_current():
+                return False
+            if stage != "create":
+                return True
+            return (not river_stage.current_astor_draft_hold(snapshot, bot_state, clock=_utc_now, live=True)
+                    and _source_chart_intent_current(snapshot, event_id, row, mode) and astor_authority_current())
         if snapshot.get("type") == rainfall_observed.KIND:
             if not imerg_authority_current():
                 return False
             if stage != "create":
                 return True
             return (not rainfall_observed.current_draft_hold(snapshot, now=_utc_now, live=True)
-                    and _reported_rain_intent_current(snapshot, event_id, row, mode)
+                    and _source_chart_intent_current(snapshot, event_id, row, mode)
                     and imerg_authority_current())
         if snapshot.get("type") != NWS_RAIN_KIND:
             return graphic_authority_current() and not eccc_draft_hold(
@@ -772,7 +800,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         if stage != "create":
             return True
         return (not nws_rain_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
-                and _reported_rain_intent_current(snapshot, event_id, row, mode) and rain_authority_current())
+                and _source_chart_intent_current(snapshot, event_id, row, mode) and rain_authority_current())
 
     with outbox_outcome.recording(authorize=graphic_write_allowed if automatic_graphic else None) as stage_report:
         try:

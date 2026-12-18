@@ -9,6 +9,12 @@ INA_FLAG = "THEHEAT_INA_RIVER_ENABLED"
 INA_KIND = "ina_observed_river"
 INA_SCHEMA = "ina-pna-observed-river-v1"
 INA_EVENT_PREFIX = "ina_river_55_"
+NWPS_STAGE_KIND = "observed_river_stage"
+NWPS_STAGE_EVIDENCE_KEY = "nwps_observed_stage"
+NWPS_STAGE_CAPTURE_SHA = "nwps_observed_stage_capture_sha256"
+ASTOR_AUTO_FLAG = "THEHEAT_NWPS_ASTOR_AUTOMATIC"
+ASTOR_AUTO_DELAY_MINUTES = 1
+ASTOR_EVENT_PREFIX = "astor_major_stage_"
 INA_URL = "https://alerta.ina.gob.ar/a5/obs/puntual/series/55"
 ECCC_FLAG = "THEHEAT_ECCC_AREA_RECORDS_ENABLED"
 ECCC_KIND = "eccc_area_heat_records"
@@ -42,8 +48,22 @@ def enabled() -> bool:
     return os.environ.get(FLAG) == "1"
 
 
+def astor_automatic_enabled() -> bool:
+    return (enabled() and os.environ.get(ASTOR_AUTO_FLAG) == "1"
+            and os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+            and os.environ.get("GITHUB_REF") == "refs/heads/main"
+            and os.environ.get("THEHEAT_PRODUCTION_PAUSED") != "1")
+
+
 def _field(value: Any, key: str) -> Any:
     return value.get(key) if isinstance(value, dict) else getattr(value, key, None)
+
+
+def is_nwps_observed_stage(value: Any) -> bool:
+    raw = _field(value, "raw_signal_dump")
+    return (_field(value, "signal_kind") == NWPS_STAGE_KIND
+            or str(_field(value, "event_id")).startswith(ASTOR_EVENT_PREFIX)
+            or isinstance(raw, dict) and (NWPS_STAGE_EVIDENCE_KEY in raw or NWPS_STAGE_CAPTURE_SHA in raw))
 
 
 def is_ina_river(value: Any) -> bool:

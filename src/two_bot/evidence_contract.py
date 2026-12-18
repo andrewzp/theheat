@@ -283,6 +283,16 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
     from src.data.rainfall_observed import bundle_failures as rainfall_report_failures
     for reason in rainfall_report_failures(bundle):
         issues.append(_issue("error", "rainfall_observation_unqualified", "raw_signal_dump", reason))
+    from src.editorial.observed_scope import is_nwps_observed_stage
+    if is_nwps_observed_stage(bundle):
+        try:
+            from src.data.nwps_observed_stage import bundle_hold as river_stage_hold
+            reason = river_stage_hold(bundle)
+        except ImportError:
+            # The sealed preview has no live river collector or sender.
+            reason = "nwps_observed_stage_checker_unavailable"
+        if reason:
+            issues.append(_issue("error", "river_stage_unqualified", "raw_signal_dump", reason))
 
     from src.data.air_quality_evidence import bundle_failures as aq_failures
     from src.data.c3s_monthly import bundle_failures as c3s_failures
