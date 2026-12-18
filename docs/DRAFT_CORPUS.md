@@ -11,6 +11,107 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-18 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 18 14:59Z, `_state_rev` 3897,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–17: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~180.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 31 gist revisions read (Dec 17 15:01Z to Dec 18 14:59Z), since the
+suppression log holds one run.
+
+**Why there's nothing fresh:** six alert runs since the Dec 17 pull (Dec 17 19:58Z, 20:31Z; Dec 18 02:10Z,
+05:08Z, 13:20Z, 14:57Z) and one writer attempt among them, a coastal text killed at the critic. The first four
+runs closed `partial_failure`: the IMERG fetch failed in each (HTTP 503 ×3 at the NASA host, for 16 Dec), so no
+rain cell was offered. The last two served IMERG by the grid route (633 readings) and promoted nothing. Nothing
+drafted, nothing posted: the last post is still Shepherd Bay (Dec 10 08:19Z), ~199h ago.
+
+Killed pre-pending with text (not graded; logged as voice observations):
+- Anchorage, AK `coastal_observed_report`, one run, killed at the critic on `weak_signal` (62 against 60;
+  Dec 18 02:15Z): "Anchorage, AK gauge (NOAA preliminary): about 2 ft above the predicted tide at 02:00 UTC,
+  18 Dec." 96 characters before the link.
+
+The #906 coastal frame a sixth time: gauge label, difference from the predicted tide, clock, date. No gauge
+height, no "MLLW". "about 2 ft" again with no metric beside it, this time for 0.521 m (1.71 ft). The gauge is
+new and the sentence is not: Boston, Galveston, Charleston, Panama City and now Anchorage all read "about 2 ft
+above the predicted tide". Anchorage is the one place where the bare figure says least. The same reading shows
+4.21 m on the gauge against 3.69 m predicted, on one of the largest tidal ranges in the country; half a metre
+there is a smaller event than half a metre at Galveston, and the text has no way to show it. The critic's
+`weak_signal` is hard to argue with.
+
+No rain text this cycle, the first since Dec 11 without the #923 sentence. That is the fetch, not a fix: IMERG
+failed four runs and nominated nothing in two. Thirteen releases landed on main in the window (0.9.109.207 to
+.221, #927–#940). Three bear on what this corpus has been logging, none exercised yet:
+- #927 rotates past unchanged `weak_signal` rainfall rejections. That is the retry shape logged under
+  P_event_sat on six events. No rain cell was offered, so no evidence either way.
+- #932 gives observed satellite rainfall local context; #936 renders neighbouring IMERG cells; #939 prefers
+  contextual NASA reports within a tile. The rain sentence will probably not be the #923 reference next time.
+- #931 adds observed storm rainfall from NWS gauge statements, a new text type for this corpus when it fires.
+
+Held without writer text:
+- `anomaly`, `bundle_capture_too_large`: 1, 5, 12, 11 rows in the last four runs with any. A warm spell over
+  Maine and the Maritimes, 14–16 Dec, scoring 74–82 against 74 (Topsfield 82, Edmundston 80, Turner 80). The
+  highest-scoring signals of the cycle, all held on capture size (infra, logged only).
+- `monthly_record`: Bethel, ME December high (80 against 76) and Topsfield (81 against 76), both
+  `autoship_source_stale`. `record` daily highs at four Wisconsin stations for 13 Dec (74–75 against 72), same hold.
+- `usgs_earthquake`: M7.1 east of Hokkaido with the tsunami flag. 68 against 70 at Dec 18 13:21Z, then 71
+  against 70 at 14:58Z and held `type_has_no_automatic_arming_route`.
+- `absolute_extreme`, same hold: 5, 5, then none. GHCN is still `degraded` and thinner: 760 observations a
+  run on Dec 17, 8–20 a run on Dec 18 (3,717 before Dec 17 05:41Z).
+- `fire`: 1, 1, 0, 2, 0, 2 FIRMS rows a run, no arming route. `fire_footprint`: one Colorado complex
+  (26,256 ha), 60 against 72.
+- `severe_weather`, NWS, Aleutians East Borough, `editorial_forecast_excluded` (Dec 18 05:09Z).
+- METAR: nominations each run (1–3 gusts, 1 pair), all held before the writer on a new reason,
+  `awc_contrast_reader_context_unavailable` (and the gust equivalent in the first three runs). Eighth day
+  without a pair or gust text.
+- No rain cell offered or capped. No cyclone candidate (JTWC observed 0). `river_gauges` observed 12, promoted 0
+  every run; #926 still unexercised.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** seventh cycle in a row with nothing to grade. One writer text in 24 hours, the coastal
+house sentence at a sixth gauge, killed for the fifth time on `weak_signal`. The draft that was due to expire is
+still in the queue.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~180.5h (created Dec 11 02:35Z), reports "9 Dec UTC", nine days back. Strict stale,
+  6th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, eighth
+  cycle. Yesterday's note expected the 7-day TTL to clear it at ~Dec 18 02:35Z. It did not: three alert runs
+  have passed since (05:08Z, 13:20Z, 14:57Z) and it is still `pending`, `updated_at` unchanged. Cause not
+  confirmed from the state file; the unresolved send is the obvious suspect.
+
+### Patterns
+1. **P_coastal_lead (archived): stays archived.** Anchorage leads with the difference, 6/6 since #906. Nothing
+   to re-open. Residue unchanged and now on six texts: "about 2 ft" with no metric, covering 0.505 to 0.631 m.
+2. **P_event_sat: not counted.** One text, one event, one run. No repeat of an event, a station or a cell.
+   25 cycles, last seen Dec 17. The retry half may be closed by #927; unexercised.
+3. **P_sat_rain: no rain text.** Not a fourth confirming cycle and not a counter-instance. The named-place
+   branch is still unseen, and #932/#936/#939 change what the next rain text will be measured against.
+4. **P_close not counted.** No graded draft, 7th cycle. Anchorage ends on its timestamp.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in the killed text. No
+   Wodehouse violation in the strict sense ("about 2 ft" for 1.71 ft is the bundle's `difference_ft_rounded`,
+   not the writer's approximation) and no stranded mechanic: the sentence has no second beat. No A-grade
+   mechanic to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~199h, past eight days). Every writer text since
+  Dec 11 (17 of 17) was killed before pending, 16 at the critic.
+- Operator: Bolivia outlived its TTL. It is past seven days, strict stale, and still carries an unproven send
+  from Dec 11 02:37Z. Check the timeline for that text, then reject or mark it posted by hand; the sweep is not
+  going to do it.
+- Operator: IMERG failed four runs in a row on the OPeNDAP point route (HTTP 503 ×3, gesdisc, Dec 17 19:58Z to
+  Dec 18 05:08Z), five of the last twelve runs in all. The grid route served the last two.
+- Operator: GHCN `degraded` since Dec 17 05:41Z and falling (8–20 observations a run against 3,717). The
+  `absolute_extreme` rows are gone because the feed is, not because the cold is.
+- Operator: the cycle's strongest signals (Maine/Maritimes December warmth, 74–82) never reached the writer:
+  29 `bundle_capture_too_large` rows and two stale-source monthly records.
+- Operator: coastal texts are 0 for 6 since #906, five on `weak_signal` at 62–64 against 60. A threshold that
+  admits a 0.5 m difference and a critic that rejects it every time are spending a writer call per gauge.
+- Operator: state gist is 8.54 MB (8.47 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before reconciliation in any case.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
+
 ## 2026-12-17 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 17 15:05Z, `_state_rev` 3872,
