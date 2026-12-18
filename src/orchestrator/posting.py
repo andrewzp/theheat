@@ -52,7 +52,10 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
     from src.editorial.nws_rain_story import draft_hold as nws_rain_draft_hold
-    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication
+    from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication, nwps_observed_stage
+
+    if nwps_observed_stage.review_only(draft):
+        return "nwps_observed_stage_review_only"
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
         return calendar_hold
@@ -173,6 +176,10 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
     revoke_approval(draft)
     draft["status"] = "pending"
     draft["approval_mode"] = "manual"
+    if reason == "nwps_observed_stage_review_only":
+        draft["post_error"] = "This gauge comparison is available for review only."
+        _touch_draft(draft)
+        return
     source_names: dict[object, str] = {"official_warning": "Official warning", "nhc_advisory": "NHC advisory",
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",

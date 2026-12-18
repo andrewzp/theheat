@@ -7,13 +7,13 @@ NOAA NWPS provides the replacement flood-stage metadata for AHPS/WaterWatch.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
+from datetime import date as date
 import math
 import re
 
 import requests
 
-from src.data._freshness import assert_freshness, newest_freshness_date
 from src.data._http import fetch_with_retry
 from src.data._witness import with_witness
 from src.data.source_status import SourceFetchError, assert_response_schema
@@ -202,7 +202,9 @@ def fetch_river_levels(*, strict: bool = False) -> list[RiverReading]:
     witness. The public return shape remains ``list[RiverReading]``; model
     readings carry ``source_leg="open_meteo_flood"`` plus discharge fields and
     intentionally leave gauge-height/flood-stage feet as ``None``.
+    Observed-only collection uses the gauge path exclusively.
     """
+    from src.editorial.observed_scope import enabled as observed_only
 
     def primary() -> list[RiverReading]:
         return _fetch_river_levels_primary(strict=strict)
@@ -211,6 +213,8 @@ def fetch_river_levels(*, strict: bool = False) -> list[RiverReading]:
         return _fetch_open_meteo_flood()
 
     try:
+        if observed_only():
+            return primary()
         return with_witness(
             primary,
             witness,

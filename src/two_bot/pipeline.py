@@ -276,6 +276,11 @@ def _check_safety_honesty_fact(
 ) -> FactCheckResult | None:
     if not _warning_boundary(bundle, record_kill, candidate=tweet):
         return None
+    if bundle.signal_kind == "observed_river_stage":
+        from src.data.nwps_observed_stage import copy_hold
+        if stage_hold := copy_hold(bundle, tweet):
+            record_kill("river_stage_source", stage_hold)
+            return None
     forbidden_hit = _forbidden_claim_violation(tweet, bundle)
     if forbidden_hit is not None:
         print(
@@ -467,6 +472,12 @@ def generate_draft(
         from src.editorial import nino12_monthly_story as nino12
         from src.orchestrator.common import _utc_now
 
+        if bundle.signal_kind == "observed_river_stage":
+            from src.data.nwps_observed_stage import generation_hold as river_generation_hold
+            if stage_hold := river_generation_hold(bundle, _utc_now()):
+                _record_kill("river_stage_source", stage_hold)
+                return None
+
         monthly_nino12 = nino12.is_nino12(bundle)
         if monthly_nino12:
             if not nino12.is_direct(bundle) or nino12.expected_copy(bundle) is None:
@@ -576,7 +587,7 @@ def generate_draft(
         nwps = is_nwps_forecast(bundle)
         strict_source = (nwps or ina or eccc or cge or nws_rain or monthly_nino12 or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",
-                                                   rainfall_observed.KIND})
+                                                   rainfall_observed.KIND, "observed_river_stage"})
         if nwps and (hold := forecast_source_hold(checked_bundle.payload(), live=True, clock=forecast_clock)):
             _record_kill("nwps_source", hold)
             return None
@@ -866,8 +877,13 @@ def generate_shadow_draft(bundle: StoryBundle, state: BotState) -> dict | None:
     """
 
     try:
+        from src.data.nwps_observed_stage import is_stage_bundle
         from src.two_bot.ghcn_readable_warrant import prepare_bundle
         bundle = prepare_bundle(bundle)
+        # This review path requires a fresh source, a bound draft and the
+        # editorial critic. The shadow writer does not run those checks.
+        if is_stage_bundle(bundle):
+            return None
         if not _audit_bundle_for_generation(bundle, state, prefix="Shadow "):
             return None
 

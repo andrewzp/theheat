@@ -52,12 +52,20 @@ def can_draft_candidate(bot_state: BotState, candidate) -> tuple[bool, str]:
     where reason matches the suppression stage vocabulary.
     """
     from src import state as _state
+    from src.data import nwps_observed_stage
 
     from src.editorial.observed_scope import story_hold
-    if story_hold(getattr(candidate, "bundle", None) or {
+    bundle = getattr(candidate, "bundle", None)
+    if story_hold(bundle or {
         "type": getattr(candidate, "legacy_type", "")
     }):
         return False, "editorial_scope"
+    if getattr(candidate, "legacy_type", None) == nwps_observed_stage.KIND or nwps_observed_stage.is_stage_bundle(bundle):
+        if (bundle is None or getattr(bundle, "signal_kind", None) != nwps_observed_stage.KIND
+                or candidate.legacy_type != nwps_observed_stage.KIND or candidate.event_id != bundle.event_id):
+            return False, "nwps_observed_stage_identity_changed"
+        if stage_hold := nwps_observed_stage.generation_hold(bundle, _utc_now()):
+            return False, stage_hold
 
     event_id = getattr(candidate, "event_id", "") or ""
     fire_hold = legacy_history_reason(bot_state, event_id)
@@ -168,6 +176,18 @@ def save_draft(
     clock = _utc_now()
     from src.editorial import cge_flood_story, eccc_area_story, ina_river_story, nws_rain_story
     scoped_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context}
+    from src.data import nwps_observed_stage
+    if nwps_observed_stage.review_only(scoped_draft):
+        from src.two_bot.types import StoryBundle
+        if tweet_type != nwps_observed_stage.KIND:
+            return False
+        try:
+            bundle = StoryBundle(**(review_context or {})["two_bot"]["bundle"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        if (bundle.event_id != event_id or nwps_observed_stage.generation_hold(bundle, clock)
+                or nwps_observed_stage.copy_hold(bundle, tweet_text)):
+            return False
     for story in (ina_river_story, eccc_area_story, cge_flood_story, nws_rain_story):
         if story.draft_hold(scoped_draft, now=_utc_now, live=True, prior_drafts=bot_state.get("drafts", [])):
             return False

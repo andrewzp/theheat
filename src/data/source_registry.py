@@ -188,7 +188,7 @@ CONTRACTS = (
     _source("river_gauges", "river_gauges", "run_river_gauges", "Configured US river stations and explicitly mapped alternate points.", "mixed",
             "USGS gauge height plus NOAA NWPS thresholds; Open-Meteo/GloFAS model alternate.",
             "Model discharge is not an observed gauge height; retain the serving leg and units.",
-            support=("src/data/river_gauges.py",)),
+            support=("src/data/river_gauges.py", "src/data/usgs_water_data.py", "src/data/nwps_observed_stage.py")),
     _source("ina_river", "river_gauges", "run_ina_river",
             "Opt-in Puerto Pilcomayo gauge in Argentina.", "station_points",
             "Direct Prefectura Naval Argentina readings and same-gauge evacuation threshold via INA.",

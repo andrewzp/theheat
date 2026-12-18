@@ -9,8 +9,8 @@ and unit limits, provenance, any code request bound and the claim restrictions
 already in force.
 
 `product_contract_document()` returns the versioned product export
-(`theheat.source-product-contracts/v11`). It covers the explicitly nominated
-NOAA CPC monthly Niño 1+2 series as a regional index with manual review.
+(`theheat.source-product-contracts/v17`). The additional river products
+describe the USGS v1 point and same-gauge NOAA observation comparison.
 The separate source registry describes collectors and health keys.
 
 What the contracts do not do:

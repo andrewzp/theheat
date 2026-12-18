@@ -18,6 +18,18 @@ ROOT = Path(__file__).resolve().parents[1]
 BY_ID = products.legs_by_id()
 
 
+def test_observed_river_comparison_extends_only_the_new_inventory():
+    previous = products.product_contract_document(schema=products.NWS_RAIN_SCHEMA)
+    assert previous["contracts_sha256"] == "bdbf42bcc9dd568cac14df97e679ba054ccbe85ef4af8e90dde0c68ba358aa24"
+    current = products.product_contract_document()
+    old_ids = {leg["product_id"] for leg in previous["products"]}
+    new_ids = {leg["product_id"] for leg in current["products"]}
+    assert new_ids - old_ids == {"river_gauges.usgs_v1_gage_height", "river_gauges.nwps_observed_stage"}
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+    with pytest.raises(ValueError, match="source_product_export_inventory"):
+        products.validate_legs(list(products.LEGS), schema=products.NWS_RAIN_SCHEMA)
+
+
 def test_nifc_report_contract_names_its_actual_clock_and_scoped_check():
     leg = BY_ID["fire_footprint.wfigs_incidents"]
     assert "ModifiedOnDateTime_dt" in leg.time_limit
