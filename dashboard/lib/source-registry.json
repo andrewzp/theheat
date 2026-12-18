@@ -865,7 +865,7 @@
     "src/orchestrator/sources/enso.py": "33d53f7ef105d9b9fa48fb27eb0b859306e97f04ca301bc566120b7d83cc70ee",
     "src/orchestrator/sources/firms.py": "c137e74a8f5a1a1f4ee9eacd5c2c7d43eb136642adf86b246affb652e81d8e4d",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
-    "src/orchestrator/sources/gpm_imerg.py": "466eeb20ec8a11bbc516d57bb3a0b56c7c11775bcebfdf9e5fd761a602b99322",
+    "src/orchestrator/sources/gpm_imerg.py": "afda60112a3c2c017386d1e06e734f090db47169504aed48e385908093e4e283",
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
     "src/orchestrator/sources/methane.py": "93647684e6a3c47e429cd9457d9fe806bfa9414bd4d6f3acfd095ded587396e6",
@@ -891,5 +891,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "51781c9ff1e3b46643958b2afd6255c14ced7eebd0fb36a64ed6b2aecd6b8b95"
+  "registry_sha256": "7ace4f309b1ff96988c17c8b6b66316f6695cf3d28539ee28f8547a7fa72af8a"
 }

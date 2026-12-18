@@ -14,16 +14,120 @@ from tests.test_rainfall_grid_pipeline import (
 )
 
 NEIGHBORS = ((-1, 0, 161.25, 48), (0, -1, 150, 48))
+SEPARATE_CLUSTER = ((-4, -4, 190.5, 48), (-5, -4, 161.25, 48), (-4, -5, 150, 48))
 BODY = ("190.5 mm of water-equivalent precipitation in one grid cell in Brazil and at least 150 mm "
         "in 2 adjacent cells in 24h on 15 Nov UTC, NASA satellites estimate.")
 
 
-def discover(payload):
+def scan_result(payload):
     result = {}
     with freeze_time(NOW):
         gpm_imerg._subset_grid(payload, [], resolved_date=(NOW - timedelta(days=1)).date(),
                                product="late", discovery_out=result)
-    return result["rows"]
+    return result
+
+
+def discover(payload):
+    return scan_result(payload)["rows"]
+
+
+def test_isolated_peak_does_not_hide_context_in_its_own_tile():
+    data = scan_result(nasa_frame(amount=260, neighbors=SEPARATE_CLUSTER))
+    [story] = data["rows"]
+    assert story["schema"] == rainfall_grid.CONTEXT_SCHEMA and story["mm_per_day"] == 190.5
+    assert [neighbor["mm"] for neighbor in story["neighbors"]] == [161.25, 150.0]
+    [legacy] = data["isolated_peak_witnesses"]
+    assert legacy["schema"] == rainfall_grid.SCHEMA and legacy["mm_per_day"] == 260.0
+    assert legacy["source_file_sha256"] == story["source_file_sha256"]
+    assert data["diagnostics"]["qualifying_tiles"] == 1
+    assert data["diagnostics"]["isolated_peak_replaced_tiles"] == 1
+
+
+@pytest.mark.parametrize("amount,winner", [(192, 192), (205, 205), (190.5, 190.5)])
+def test_contextual_lead_uses_largest_qualified_cluster_and_stable_cell_tie(amount, winner):
+    competing = ((-2, -2, amount, 48), (-3, -2, 165, 48), (-2, -3, 170, 48))
+    [story] = discover(nasa_frame(amount=260, neighbors=SEPARATE_CLUSTER + competing))
+    assert story["schema"] == rainfall_grid.CONTEXT_SCHEMA and story["mm_per_day"] == winner
+    if amount == 190.5:
+        assert [neighbor["mm"] for neighbor in story["neighbors"]] == [161.25, 150.0]
+
+
+def test_higher_neighbor_cannot_make_a_lower_cell_eligible_for_the_context_claim():
+    data = scan_result(nasa_frame(amount=260, neighbors=((-1, 0, 190.5, 48), (-2, 0, 161.25, 48))))
+    [story] = data["rows"]
+    assert story["schema"] == rainfall_grid.SCHEMA and story["mm_per_day"] == 260.0
+    assert not data.get("isolated_peak_witnesses")
+
+
+def test_existing_isolated_peak_keeps_its_exact_live_evidence(grid_world):  # noqa: F811
+    transport, state, run, cities = grid_world
+    transport.payload = nasa_frame(amount=260, neighbors=SEPARATE_CLUSTER)
+    result = scan_result(transport.payload)
+    [point] = result["isolated_peak_witnesses"]
+    prior = rainfall_grid.build_bundle(point, now=NOW)
+    with freeze_time(NOW):
+        collector.run_gpm_imerg(state, run, cities)
+        assert rainfall_observed.current_bundle_hold(prior, live=True, now=lambda: NOW) is None
+        transport.payload = nasa_frame(amount=260, neighbors=((-4, -4, 197, 48), *SEPARATE_CLUSTER[1:]))
+        assert rainfall_observed.current_bundle_hold(prior, live=True, now=lambda: NOW) == "rainfall_current_source_changed"
+    [new] = state["_triage_queue"]
+    assert new.bundle.raw_signal_dump["report_schema"] == rainfall_grid.CONTEXT_SCHEMA
+    assert new.event_id != prior.event_id
+    assert len(transport.nasa_calls) == 3
+    [source] = [s for s in run["sources"] if s["source"] == "gpm_imerg"]
+    discovery = source["details"]["rainfall_grid_discovery"]
+    assert "rows" not in discovery and "isolated_peak_witnesses" not in discovery
+
+
+def test_displaced_peak_and_new_lead_cannot_repeat_the_same_tile_of_one_frame():
+    scanned = scan_result(nasa_frame(amount=260, neighbors=SEPARATE_CLUSTER))
+    [point] = scanned["isolated_peak_witnesses"]
+    [context] = scanned["rows"]
+    point, context = (rainfall_grid.build_bundle(row, now=NOW) for row in (point, context))
+    for earlier, proposed in ((point, context), (context, point)):
+        saved = {"drafts": [{"event_id": earlier.event_id, "status": "posted",
+                            "review_context": {"two_bot": {"bundle": earlier.to_dict()}}}]}
+        assert rainfall_observed.legacy_point_day_hold(proposed, saved) == "rainfall_same_grid_frame_tile_held"
+
+
+@pytest.mark.parametrize("retained", ["posted_events", "publish_ledger"])
+def test_displaced_peak_identity_alone_holds_new_nomination_in_its_frame(grid_world, retained):  # noqa: F811
+    transport, state, run, cities = grid_world
+    transport.payload = nasa_frame(amount=260, neighbors=SEPARATE_CLUSTER)
+    [peak] = scan_result(transport.payload)["isolated_peak_witnesses"]
+    event_id = rainfall_grid.build_bundle(peak, now=NOW).event_id
+    state[retained] = [event_id] if retained == "posted_events" else {event_id: {"phase": "submitted"}}
+    with freeze_time(NOW):
+        collector.run_gpm_imerg(state, run, cities)
+    assert not state.get("_triage_queue")
+    [source] = [row for row in run["sources"] if row["source"] == "gpm_imerg"]
+    counts = source["details"]["rainfall_observed_report"]["nomination"]
+    assert counts["grid"]["history_held_rows"] == 1 and counts["joint"]["nominated_events"] == 0
+
+
+@pytest.mark.parametrize("city_already_posted", [False, True])
+def test_displaced_city_alias_is_held_without_losing_prior_publication(city_already_posted):
+    from tests.test_rainfall_grid_nomination import _inland_reading
+
+    reading = _inland_reading()
+    [example] = discover(nasa_frame(neighbors=NEIGHBORS))
+    point = rainfall_grid.point_evidence(example)
+    point.update(column=gpm_imerg._lon_index(reading.lon), row=gpm_imerg._lat_index(reading.lat),
+                 mm_per_day=reading.mm_total)
+    context = dict(example, column=1326, row=746, mm_per_day=170,
+                   neighbors=[{"column": 1325, "row": 746, "mm": 155, "valid_half_hours": 48},
+                              {"column": 1326, "row": 745, "mm": 160, "valid_half_hours": 48}])
+    old = rainfall_observed.build_bundle(rainfall_observed.evidence_for(reading, now=NOW), now=NOW)
+    state = {"posted_events": [old.event_id]} if city_already_posted else {}
+    counts: dict = {}
+    nominated = rainfall_observed.nominate([reading], state, now=NOW, diagnostics_out=counts,
+                                          grid_evidence=[context], isolated_peak_witnesses=[point])
+    if city_already_posted:
+        assert not nominated and counts["grid"]["history_held_rows"] == 1
+    else:
+        [winner] = nominated
+        assert winner.raw_signal_dump["evidence"] == context
+        assert counts["city"]["qualification_holds"] == {"rainfall_isolated_peak_replaced": 1}
 
 
 @pytest.mark.parametrize("neighbors,context", [
@@ -105,7 +209,7 @@ def test_existing_single_cell_route_can_serve_when_context_will_not_fit(monkeypa
     assert result.raw_signal_dump["report_schema"] == rainfall_grid.SCHEMA
 
 
-@pytest.mark.parametrize("scenario", ["complete", "before_writer", "before_save", "before_send", "copy_changed",
+@pytest.mark.parametrize("scenario", ["complete", "within_tile", "before_writer", "before_save", "before_send", "copy_changed",
                                       "critic_declines"])
 def test_same_frame_context_reaches_real_checks_and_keeps_existing_call_limit(
     monkeypatch, ordinary_grid_world, scenario,  # noqa: F811
@@ -114,7 +218,8 @@ def test_same_frame_context_reaches_real_checks_and_keeps_existing_call_limit(
     monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "1")
     monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
     monkeypatch.setenv("THEHEAT_WRITER_SAMPLES", "1")
-    transport.payload = nasa_frame(secondary=220, neighbors=NEIGHBORS)
+    transport.payload = (nasa_frame(amount=260, neighbors=SEPARATE_CLUSTER) if scenario == "within_tile"
+                         else nasa_frame(secondary=220, neighbors=NEIGHBORS))
     revised = nasa_frame(secondary=220, neighbors=((-1, 0, 162.25, 48), NEIGHBORS[1]))
     models.copies[rainfall_grid.KIND] = BODY if scenario != "copy_changed" else BODY.replace("2 adjacent", "3 adjacent")
     if scenario == "critic_declines":

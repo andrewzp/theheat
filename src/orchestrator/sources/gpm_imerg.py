@@ -36,8 +36,10 @@ def _enqueue_observed_reports(bot_state, readings, current_run, details, *, disc
         details.update(status="held", reason=hold, nominated=0, queued=0)
         return 0
     nomination: dict = {}
+    discovery = discovery or {}
     bundles = rainfall_observed.nominate(readings, bot_state, diagnostics_out=nomination,
-                                         grid_evidence=(discovery or {}).get("rows", []))
+                                         grid_evidence=discovery.get("rows", []),
+                                         isolated_peak_witnesses=discovery.get("isolated_peak_witnesses", []))
     details["nomination"] = nomination
     queued = 0
     for bundle in bundles:
@@ -136,7 +138,8 @@ def run_gpm_imerg(
                **({"rainfall_scan": dict(scan)} if scan else {}),
                **({"rainfall_observed_report": dict(report_details)} if report_details else {})}
         if discovery:
-            out["rainfall_grid_discovery"] = {k: v for k, v in discovery.items() if k != "rows"}
+            out["rainfall_grid_discovery"] = {key: value for key, value in discovery.items()
+                                              if key not in {"rows", "isolated_peak_witnesses"}}
         incident = out.get("incident")
         attempts = incident.get("attempts") if isinstance(incident, dict) else None
         record = source_access.run_record(credential_expires_at=credential_expires_at,

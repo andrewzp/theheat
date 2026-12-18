@@ -510,6 +510,7 @@ const RAINFALL_HOLDS = Object.freeze({
   rainfall_evidence_invalid: "invalid evidence structure",
   rainfall_source_identity_changed: "source identity changed",
   rainfall_completed_window_expired: "completed window not current at nomination",
+  rainfall_isolated_peak_replaced: "isolated city cell yielded to a nearby contextual report",
   rainfall_report_unqualified: "other qualification hold",
 })
 const RAINFALL_SETTINGS_HOLDS = Object.freeze({

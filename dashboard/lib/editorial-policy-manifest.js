@@ -146,8 +146,8 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/open_meteo.py": "914f9670aec2ce129ce26f45577f9cbf65c7ef3beb14f971319eac1304e745ce",
     "src/data/places.py": "c66be0181393620b640f0354d2c7379e427aeacf4c80689b190489022bf2a870",
     "src/data/rainfall_grid.py": "0c1a588f9d7a2ca8c5cf0676ef76fe57379a6064a52750a80e469e78ae8ff893",
-    "src/data/rainfall_grid_scan.py": "984b7c4f952d5ef5d856cf3ebda003cd5c9d0b60da0365ee386741de662e60ef",
-    "src/data/rainfall_observed.py": "02567f3cb53ee93067dedeaa930e688b38c1c737adda0b16ba204693a56324ee",
+    "src/data/rainfall_grid_scan.py": "1a87930f91860927391f8d8fccb56c8989f35ae670b70c54b6190c9327d35f8a",
+    "src/data/rainfall_observed.py": "653fac9e863494e694097763e69eec94c5ac68a18c8827ff79d260b669ec8114",
     "src/data/rainfall_supply.py": "ca68b5078f504437894fc19bffcdcf07e6b7b066f2649f640ea90f24458cde46",
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "8468d2c22b4386bf1c430f2b05d643a3c67cc1210e51dcb84014b2de4b7ed208",
@@ -243,7 +243,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/sources/coral_dhw.py": "6596f95e1ba183c4833d365c9d1d1b009e299e28e555295351fb061899d37e2f",
     "src/orchestrator/sources/firms.py": "c137e74a8f5a1a1f4ee9eacd5c2c7d43eb136642adf86b246affb652e81d8e4d",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
-    "src/orchestrator/sources/gpm_imerg.py": "466eeb20ec8a11bbc516d57bb3a0b56c7c11775bcebfdf9e5fd761a602b99322",
+    "src/orchestrator/sources/gpm_imerg.py": "afda60112a3c2c017386d1e06e734f090db47169504aed48e385908093e4e283",
     "src/orchestrator/sources/newsworthiness.py": "847ec9f11afff489b703a2ae77f2ca7a3bcc18b938c2782d2e9c40f8f2a7dbfb",
     "src/orchestrator/sources/nhc_advisory.py": "e14956f0d72e576e851efec730ae97459d1f4ca10aaba14fedb3dd98d1c5a1e4",
     "src/orchestrator/sources/nifc.py": "c7271a096a4a44d0a4743ff6f1ed8daebcbc580e77b285ee6b43eb1b2fdb3caa",
@@ -344,5 +344,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "1839bbd088afc679d785c5a06f4d0245140434186e4bfc38a3c076401a86966c"
+  "source_sha256": "03284ec010e0a1ea7e1bbcd9263be33ff15e430c2ca91df4f3e62c8c95eca501"
 }

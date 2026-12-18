@@ -197,15 +197,44 @@ def build_bundle(evidence, *, now=None):
     return _bundle(evidence)
 
 
-def nominate(readings, bot_state, *, now=None, diagnostics_out=None, grid_evidence=()):
+def _grid_frame_tile(evidence, identity):
+    if identity is None or not isinstance(evidence, dict) or evidence.get("schema") not in rainfall_grid.SCHEMAS:
+        return None
+    day, x, y = identity
+    digest = evidence.get("source_file_sha256")
+    return (day, x // 10, y // 10, digest) if isinstance(digest, str) else None
+
+
+def _displaced_peaks(grid_evidence, isolated_peak_witnesses):
+    contextual_tiles = {
+        tile for item in grid_evidence
+        if isinstance(item, dict) and item.get("schema") == rainfall_grid.CONTEXT_SCHEMA
+        and (tile := _grid_frame_tile(item, _cell_identity(item))) is not None
+    }
+    peaks = {}
+    for item in isolated_peak_witnesses:
+        identity = _cell_identity(item)
+        tile = _grid_frame_tile(item, identity)
+        if tile in contextual_tiles and item.get("schema") == rainfall_grid.SCHEMA:
+            peaks[identity] = tile
+    return peaks
+
+
+def nominate(readings, bot_state, *, now=None, diagnostics_out=None, grid_evidence=(), isolated_peak_witnesses=()):
     """A bounded free slate; the shared budget still selects one paid candidate."""
     from src import state
     from src.data import gpm_imerg
 
     clock = _clock(now)
     readings, grid_evidence = list(readings), list(grid_evidence)
+    witnesses = list(isolated_peak_witnesses)
+    displaced = _displaced_peaks(grid_evidence, witnesses)
+    used_events = {*bot_state.get("posted_events", []), *bot_state.get("publish_ledger", {}),
+                   *(row.get("event_id") for row in bot_state.get("drafts", []))}
+    used_tiles = {tile for (day, x, y), tile in displaced.items()
+                  if f"{rainfall_grid.EVENT_PREFIX}{x}_{y}_{day}" in used_events}
     cell_values: dict[tuple, set] = {}
-    for item in [asdict(row) for row in readings if isinstance(row, gpm_imerg.CityPrecipReading)] + grid_evidence:
+    for item in [asdict(row) for row in readings if isinstance(row, gpm_imerg.CityPrecipReading)] + grid_evidence + witnesses:
         identity = _cell_identity(item)
         if identity is not None:
             cell_values.setdefault(identity, set()).add(_cell_copy_signature(item))
@@ -258,7 +287,8 @@ def nominate(readings, bot_state, *, now=None, diagnostics_out=None, grid_eviden
         if any(identities[key] is None for key in keys):
             counts["identity_conflict_rows"] += 1
             continue
-        if _cell_identity(asdict(reading)) in conflicting_cells:
+        identity = _cell_identity(asdict(reading))
+        if identity in conflicting_cells:
             counts["identity_conflict_rows"] += 1
             continue
         try:
@@ -275,6 +305,12 @@ def nominate(readings, bot_state, *, now=None, diagnostics_out=None, grid_eviden
                 or any(row.get("event_id") == bundle.event_id for row in bot_state.get("drafts", []))
                 or legacy_point_day_hold(bundle, bot_state)):
             counts["history_held_rows"] += 1
+            if identity in displaced:
+                used_tiles.add(displaced[identity])
+            continue
+        if identity in displaced:
+            counts["qualification_held_rows"] += 1
+            holds["rainfall_isolated_peak_replaced"] += 1
             continue
         if bundle.event_id in qualified:
             counts["duplicate_qualified_rows"] += 1
@@ -296,7 +332,8 @@ def nominate(readings, bot_state, *, now=None, diagnostics_out=None, grid_eviden
         except (rainfall_grid.GridHeld, TypeError, ValueError, OverflowError):
             grid_counts["qualification_held_rows"] += 1
             continue
-        if (state.is_duplicate(bot_state, bundle.event_id)
+        if (_grid_frame_tile(evidence, identity) in used_tiles
+                or state.is_duplicate(bot_state, bundle.event_id)
                 or bundle.event_id in bot_state.get("publish_ledger", {})
                 or any(row.get("event_id") == bundle.event_id for row in bot_state.get("drafts", []))
                 or legacy_point_day_hold(bundle, bot_state)):
@@ -390,7 +427,10 @@ def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(
                     target_date=date.fromisoformat(evidence["source_date"]), product="late",
                     max_cities=1, max_workers=1, strict=True, today=clock.date(), discovery_out=discovered,
                 )
-                matches = [row for row in discovered.get("rows", [])
+                rows = discovered.get("rows", [])
+                if evidence["schema"] == rainfall_grid.SCHEMA:
+                    rows = [*rows, *discovered.get("isolated_peak_witnesses", [])]
+                matches = [row for row in rows
                            if row.get("column") == evidence["column"] and row.get("row") == evidence["row"]]
                 if evidence["schema"] == rainfall_grid.SCHEMA:
                     # A retained single-cell approval can only prove its original fields.
@@ -606,6 +646,11 @@ def legacy_point_day_hold(value, bot_state):
                 return "rainfall_same_cell_day_held"
             if _reported_cells(prior, prior_identity) & _reported_cells(payload, identity):
                 return "rainfall_context_overlap_held"
+            prior_evidence = (prior.get("raw_signal_dump") or {}).get("evidence")
+            evidence = (payload.get("raw_signal_dump") or {}).get("evidence")
+            tile = _grid_frame_tile(evidence, identity)
+            if tile is not None and tile == _grid_frame_tile(prior_evidence, prior_identity):
+                return "rainfall_same_grid_frame_tile_held"
             return None
 
         for draft in bot_state.get("drafts", []):
