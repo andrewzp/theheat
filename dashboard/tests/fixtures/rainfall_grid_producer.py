@@ -44,6 +44,9 @@ PROOF = {"schema": grid.SCHEMA, "source_url": grid.SOURCE_URL, "source_product":
 inland = _inland_reading()
 SAME_CELL = dict(PROOF, column=gpm._lon_index(inland.lon), row=gpm._lat_index(inland.lat),
                  mm_per_day=inland.mm_total)
+CONTEXT = dict(PROOF, schema=grid.CONTEXT_SCHEMA, column=1326, row=746, mm_per_day=170,
+               neighbors=[{"column": 1325, "row": 746, "mm": 155, "valid_half_hours": 48},
+                          {"column": 1326, "row": 745, "mm": 160, "valid_half_hours": 48}])
 out: dict = {}
 for name, readings, proofs in [
     ("grid_only", [], [PROOF]), ("mixed", [city_reading(20)], [PROOF]),
@@ -52,6 +55,7 @@ for name, readings, proofs in [
     ("qualification", [], [dict(PROOF, valid_half_hours=47)]),
     ("city_grid_conflict", [inland], [dict(SAME_CELL, mm_per_day=191)]),
     ("history", [], [PROOF]),
+    ("isolated_city_peak", [inland], [CONTEXT]),
     ("cap", [], [dict(PROOF, column=column) for column in (1299, 1289, 1279, 1269)]),
 ]:
     state: dict = {"drafts": []}
@@ -63,7 +67,8 @@ for name, readings, proofs in [
                                  "review_context": {"two_bot": {"bundle": old.to_dict()}}})
     details: dict = {}
     with freeze_time(NOW), patch.object(source, "_report_settings_hold", return_value=None):
-        queued = source._enqueue_observed_reports(state, readings, run, details, discovery={"rows": proofs})
+        discovery = {"rows": proofs, "isolated_peak_witnesses": [SAME_CELL] if name == "isolated_city_peak" else []}
+        queued = source._enqueue_observed_reports(state, readings, run, details, discovery=discovery)
         assert queued == len(state.get("_triage_queue", []))
         _record_source_run(run, cast(BotState, state), "gpm_imerg", time.perf_counter(), status="success",
                            observed=len(readings), promoted=queued, details={"rainfall_observed_report": details})

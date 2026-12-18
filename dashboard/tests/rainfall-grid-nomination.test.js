@@ -35,6 +35,7 @@ test("actual joint producer and durable serializer reconcile city, grid and uniq
     conflict: "grid inputs with unusable or conflicting identities: 2",
     qualification: "grid inputs held by qualification: 1", history: "grid inputs held by history: 1",
     city_grid_conflict: "city rows with conflicting identities: 1", cap: "excluded by the nomination cap: 1",
+    isolated_city_peak: "isolated city cell yielded to a nearby contextual report: 1",
   }
   for (const [name, fragment] of Object.entries(expected)) {
     const state = copy(name), before = structuredClone(state)

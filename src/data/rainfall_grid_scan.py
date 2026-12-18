@@ -176,8 +176,20 @@ def _source_time(dataset, day):
     return source.isoformat().replace("+00:00", "Z")
 
 
+def _contextual_leads(values, eligible):
+    """Find cells with two qualifying side neighbors at or below their depth."""
+    import numpy as np
+
+    counts = np.zeros(eligible.shape, dtype=np.uint8)
+    counts[1:, :] += eligible[:-1, :] & (values[:-1, :] <= values[1:, :])
+    counts[:-1, :] += eligible[1:, :] & (values[1:, :] <= values[:-1, :])
+    counts[:, 1:] += eligible[:, :-1] & (values[:, :-1] <= values[:, 1:])
+    counts[:, :-1] += eligible[:, 1:] & (values[:, 1:] <= values[:, :-1])
+    return eligible & (counts >= 2)
+
+
 def scan(handle, dataset, grid, raw, *, day: date, product: str, now=None):
-    """Finite local pass, with one qualified maximum per supported inland tile.
+    """Finite local pass, with one context-preferred lead per inland tile.
 
     Dataset shape/dtype must be checked before the caller materializes `grid`.
     Return data is owned by this call, never a retained global buffer or verdict.
@@ -218,7 +230,7 @@ def scan(handle, dataset, grid, raw, *, day: date, product: str, now=None):
     value_missing, count_missing = _sentinels(dataset), _sentinels(counts)
     table, _names = contract.geography()
     digest = sha256(raw).hexdigest()
-    rows = []
+    rows, isolated_peak_witnesses = [], []
     diagnostics = dict(tiles_examined=0, cells_examined=0, incomplete_cells=0,
                        invalid_value_cells=0, outside_range_cells=0, qualifying_cells=0,
                        qualifying_tiles=0)
@@ -240,7 +252,9 @@ def scan(handle, dataset, grid, raw, *, day: date, product: str, now=None):
         diagnostics["qualifying_tiles"] += 1
         # Flattening is column then row, so equal values choose the lowest
         # global column/row regardless of table, watchlist or input XML order.
-        index = int(np.argmax(np.where(eligible, values, -np.inf)))
+        peak = int(np.argmax(np.where(eligible, values, -np.inf)))
+        leads = _contextual_leads(values, eligible)
+        index = int(np.argmax(np.where(leads, values, -np.inf))) if np.any(leads) else peak
         dx, dy = divmod(index, 10)
         evidence = dict(schema=contract.SCHEMA, source_url=contract.SOURCE_URL,
                          source_product=product, product_version="V07C", source_date=day.isoformat(),
@@ -248,15 +262,25 @@ def scan(handle, dataset, grid, raw, *, day: date, product: str, now=None):
                          column=x * 10 + dx, row=y * 10 + dy, mm_per_day=float(values[dx, dy]),
                          valid_half_hours=int(valid_counts[dx, dy]), source_file_sha256=digest,
                          geography_sha256=contract.TABLE_SHA256)
+        if index != peak:
+            # An already retained single-cell draft can still verify the old
+            # maximum. These rows never compete in the new nomination pool.
+            peak_x, peak_y = divmod(peak, 10)
+            isolated_peak_witnesses.append({**evidence, "column": x * 10 + peak_x, "row": y * 10 + peak_y,
+                                            "mm_per_day": float(values[peak_x, peak_y]),
+                                            "valid_half_hours": int(valid_counts[peak_x, peak_y])})
         neighbors = [{"column": x * 10 + a, "row": y * 10 + b, "mm": float(values[a, b]),
                       "valid_half_hours": int(valid_counts[a, b])}
                      for ox, oy in contract.NEIGHBOR_OFFSETS
-                     if 0 <= (a := dx + ox) < 10 and 0 <= (b := dy + oy) < 10 and eligible[a, b]]
+                     if 0 <= (a := dx + ox) < 10 and 0 <= (b := dy + oy) < 10
+                     and eligible[a, b] and values[a, b] <= values[dx, dy]]
         if len(neighbors) >= 2:
             evidence.update(schema=contract.CONTEXT_SCHEMA, neighbors=neighbors)
         rows.append(evidence)
     return {"schema": "theheat.imerg-grid-discovery/v1", "status": "qualified", "rows": rows,
+            "isolated_peak_witnesses": isolated_peak_witnesses,
             "diagnostics": {**diagnostics, "cartographic_regions": len(set(table.values())),
+                            "isolated_peak_replaced_tiles": len(isolated_peak_witnesses),
                             "geography_sha256": contract.TABLE_SHA256,
                             "scope": "Supported inland tiles only; unexamined cells unknown, not zero. "
                                      "One successful-frame revisit; no weather coverage or uptime guarantee."}}

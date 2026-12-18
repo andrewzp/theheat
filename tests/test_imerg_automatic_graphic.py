@@ -15,7 +15,7 @@ from src.editorial.revisions import approval_is_current
 from src.media import imerg_grid_card as card
 from src.posting.outbox_outcome import delivery_identity
 from tests import live_content_harness as h
-from tests.test_rainfall_grid_context import BODY, NEIGHBORS, discover
+from tests.test_rainfall_grid_context import BODY, NEIGHBORS, SEPARATE_CLUSTER, discover
 from tests.test_rainfall_grid_pipeline import (
     COPY, NOW, collect, enabled, grid_world, nasa_frame, ordinary_grid_world, send, verified_sentinel,  # noqa: F401
 )
@@ -48,7 +48,7 @@ def test_map_uses_the_nasa_day_selected_readings_and_north_up_grid():
         card.render(bundle, now=NOW + timedelta(days=2))
 
 
-@pytest.mark.parametrize("scenario", ["confirmed", "sentinel_sender", "flag_off", "one_cell", "withdrawn", "source_changed",
+@pytest.mark.parametrize("scenario", ["confirmed", "context_below_peak", "sentinel_sender", "flag_off", "one_cell", "withdrawn", "source_changed",
                                       "recipe_changed", "renderer_changed", "render_unavailable", "withdrawn_during_description",
                                       "approval_revoked_in_store", "text_edited_during_description",
                                       "source_changed_during_description", "source_expires_during_description"])
@@ -61,7 +61,12 @@ def test_ordinary_imerg_image_follows_the_existing_approved_post_path(monkeypatc
     text = COPY + "\n" + rainfall_grid.SOURCE_URL if scenario == "one_cell" else BODY + "\n" + rainfall_grid.SOURCE_URL
     models.copies[rainfall_grid.KIND] = COPY if scenario == "one_cell" else BODY
 
-    bundle = fixture_bundle()
+    if scenario == "context_below_peak":
+        transport.payload = nasa_frame(amount=260, neighbors=SEPARATE_CLUSTER)
+        [evidence] = discover(transport.payload)
+        bundle = rainfall_grid.build_bundle(evidence, now=NOW).to_dict()
+    else:
+        bundle = fixture_bundle()
     png, alt = card.render(bundle, now=NOW)
     expected = delivery_identity(text, png, alt)
     phases = []
@@ -140,10 +145,11 @@ def test_ordinary_imerg_image_follows_the_existing_approved_post_path(monkeypatc
         monkeypatch.setattr(card, "render", lambda *_a, **_kw: (png + b"changed", alt))
     send(monkeypatch, ordinary_grid_world)
     record = state.get("publish_ledger", {}).get(draft["event_id"], {})
-    if scenario in {"confirmed", "sentinel_sender", "flag_off", "one_cell"}:
+    image_sent = scenario in {"confirmed", "context_below_peak", "sentinel_sender"}
+    if image_sent or scenario in {"flag_off", "one_cell"}:
         assert transport.x_posts == [text] and record["phase"] == "confirmed"
-        assert len(transport.nasa_calls) == (6 if scenario in {"confirmed", "sentinel_sender"} else 5)
-        if scenario in {"confirmed", "sentinel_sender"}:
+        assert len(transport.nasa_calls) == (6 if image_sent else 5)
+        if image_sent:
             assert phases == ["upload", "metadata", "tweets"]
             assert record["delivery_identity"] == expected
         else:

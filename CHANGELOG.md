@@ -1,3 +1,12 @@
+## 0.9.109.220 — 2026-12-17
+
+- Prefer the strongest contextual NASA rainfall report within each inland
+  map tile. An isolated maximum can remain verifiable for older drafts
+  without taking the new report's place in the writer queue.
+- Hold a second report from the same tile and frame when a displaced
+  estimate has existing draft or delivery history. Resolve duplicate city
+  views of that estimate before spending the writer opportunity.
+
 ## 0.9.109.219 — 2026-12-17
 
 - Let a verified NOAA calendar-date record reach automatic selection when
