@@ -486,6 +486,12 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
     from src.data import coastal_observed
     from src.data import awc_observed
     from src.data import rainfall_observed
+    from src.data import nwps_observed_stage as observed_stage
+    if candidate.legacy_type == observed_stage.KIND or observed_stage.is_stage_bundle(bundle):
+        if (candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id
+                or not candidate.event_id.startswith(observed_stage.ASTOR_EVENT_PREFIX)):
+            return "nwps_astor_crossing_required"
+        return observed_stage.generation_hold(bundle, _utc_now() + timedelta(minutes=observed_stage.AUTO_DELAY_MINUTES))
     from src.editorial import ina_river_story
     if candidate.legacy_type == ina_river_story.KIND or ina_river_story.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:

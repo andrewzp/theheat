@@ -825,7 +825,7 @@
     "src/data/nino12_monthly_contract.py": "d2fb0b7d8ff4bd76ec2ac35c5572581dac9a98ab3fb7051c7aff3120f40373b5",
     "src/data/nsidc_snow.py": "ab75c73ec88130ae5805b1c5cf33a9b3912922c74da72b281b34d9cb9c7ae535",
     "src/data/nwps_major_forecasts.py": "2ca37dd5e8f7162c4b9feb1c49ab1804fae38c8183d50fe3c02850308c72fef5",
-    "src/data/nwps_observed_stage.py": "d11a5a21da0a486e6c11faf8f5aa1bf77207e067ff5cc52212264dcc219502c4",
+    "src/data/nwps_observed_stage.py": "56425250814d2d87af66f0067d97185a5d7737c0401ead0f45d14451da7a36ad",
     "src/data/nws_alerts.py": "9ef63f03250055f5f9c5baab22885f16aa873fbfd176edf1985a1fd6617099bf",
     "src/data/nws_precipitation_statement.py": "8b47d39b3fb6147af1b120684c458a48d05a415b4b09eb117cd1e97e3c9d384b",
     "src/data/ocean.py": "46987453207a69d4b6772d46de0c61235d4825eaa85b544ca5b61d340c669891",
@@ -886,7 +886,7 @@
     "src/orchestrator/sources/ozone_hole.py": "2eb954d7c1a529c5a04c27711888eabb5df814f791feb2ec0885c75bdcadf623",
     "src/orchestrator/sources/reanalysis_anomaly.py": "4d69825455870e1adeddbd106d3cccb5875cbd0ea36305bd9a01ae7d1518dde8",
     "src/orchestrator/sources/regional_observed.py": "ed3eb40b8f5d167262c3cf6bbfe706b2bbd68cf318804dfb817f5171178b65b2",
-    "src/orchestrator/sources/river_gauges.py": "2ed30fddd3f51f1d8f033f788085ee5170e8ff92c96460f96db2d69dffa67bea",
+    "src/orchestrator/sources/river_gauges.py": "e912fc9b9ad94a4843efe7688dc82e589787f12b783a470fefc079fe9d5a7414",
     "src/orchestrator/sources/sea_ice.py": "5160beb235d00b6dcc91653bd41712c165d6c713ea9b76af08e3ca13ac2057dd",
     "src/orchestrator/sources/synthesis.py": "e1e101948dde8a2ac07be65d78e37ed0cd8e080c43523ea0ded1b1071cd31522",
     "src/orchestrator/sources/usgs_quakes.py": "8ce82d003a52235fb92750c9f1e5450a672ff942ab71268a78d77f2ac8aa5c05",
@@ -895,5 +895,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "04b2be6ceab0d653b524ab263ec432cee86c5341b9f07d12621b4616ea678d7d"
+  "registry_sha256": "db84e577feba40cdd4efdec81a32f04f001b3ecf38a0a8f62fcd710ea42930ca"
 }

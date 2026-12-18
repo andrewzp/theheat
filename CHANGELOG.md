@@ -1,3 +1,13 @@
+## 0.9.109.222 — 2026-12-18
+
+- Add a default-off Astor, Florida, route for a newly observed major flood
+  crossing. Check the USGS gauge against NOAA's time, units and local
+  thresholds. Keep a full observed tidal cycle below the threshold before
+  treating a later crossing as a new episode.
+- Give an officially major flood appropriate weight before the writer. Pair
+  checked Astor copy with an original gauge-height chart. Recheck the episode,
+  exact revision and approval before posting, including after image upload.
+
 ## 0.9.109.221 — 2026-12-17
 
 - If X rate-limits post creation, defer the rest of the automatic sender

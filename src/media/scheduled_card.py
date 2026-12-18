@@ -12,12 +12,16 @@ class ScheduledCard:
 
 def select(draft: dict) -> ScheduledCard | None:
     from src.editorial.observed_scope import NWS_RAIN_KIND
-    from src.media import eccc_area_card, imerg_grid_card, nws_rain_card
+    from src.data.nwps_observed_stage import ASTOR_EVENT_PREFIX
+    from src.media import astor_river_card, eccc_area_card, imerg_grid_card, nws_rain_card
 
     eccc = eccc_area_card.has_recipe(draft)
     rain = nws_rain_card.has_recipe(draft)
     imerg = imerg_grid_card.has_recipe(draft)
-    if sum((eccc, rain, imerg)) > 1 or (draft.get("type") == NWS_RAIN_KIND and not rain):
+    astor = astor_river_card.has_recipe(draft)
+    astor_event = str(draft.get("event_id", "")).startswith(ASTOR_EVENT_PREFIX)
+    if (sum((eccc, rain, imerg, astor)) > 1 or astor != astor_event
+            or (draft.get("type") == NWS_RAIN_KIND and not rain)):
         raise ValueError("scheduled_graphic_identity_conflict")
     if eccc:
         return ScheduledCard(eccc_area_card.enabled, eccc_area_card.for_scheduled_send)
@@ -25,4 +29,6 @@ def select(draft: dict) -> ScheduledCard | None:
         return ScheduledCard(nws_rain_card.enabled, nws_rain_card.for_scheduled_send)
     if imerg:
         return ScheduledCard(imerg_grid_card.enabled, imerg_grid_card.for_scheduled_send)
+    if astor:
+        return ScheduledCard(astor_river_card.enabled, astor_river_card.for_scheduled_send)
     return None

@@ -303,6 +303,12 @@ def build_writer_user_prompt(
                    "sample_date_utc (day plus month), and preserve preliminary status when present. "
                    "Describe the observed reading in one sentence. Do not imply present conditions, a weather "
                    "forecast, flooding, storm cause or a record. The exact NOAA link is appended before checks.")
+    if bundle.signal_kind == "observed_river_stage":
+        from src.data.nwps_observed_stage import astor_copy
+
+        if astor_body := astor_copy(bundle):
+            prompt += ("\n\nUse the exact sentence below or decline. It gives one dated actual gauge "
+                       "reading relative to its official major flood threshold. The source link is appended.\n" + astor_body)
     if bundle.signal_kind == "ina_observed_river":
         from src.editorial.ina_river_story import expected_body
 

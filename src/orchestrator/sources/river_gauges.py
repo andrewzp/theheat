@@ -47,6 +47,8 @@ def _run_v1_review(snapshot, bot_state: BotState, current_run: dict | None, star
         matched += 1
         if state.is_duplicate(bot_state, bundle.event_id):
             continue
+        if observed.astor_history_hold(bundle, bot_state):
+            continue
         category = bundle.raw_signal_dump[observed.EVIDENCE_KEY]["noaa"]["category"]
         score = score_river_flood(bundle.headline_metric["value"], observed_category=category)
         if not _should_draft(score, bundle.event_id):
@@ -76,13 +78,21 @@ def run_river_gauges(bot_state: BotState, current_run: dict | None) -> None:
     print("[alerts] Checking river flood stages...")
     river_start = time.perf_counter()
     try:
-        if os.environ.get("THEHEAT_USGS_WATER_DATA_V1") == "1":
-            from collections import Counter
-            from src.data import nwps_observed_stage, usgs_water_data
+        from src.data import nwps_observed_stage
 
-            compare_stage = nwps_observed_stage.enabled()
-            roster = (nwps_observed_stage.observed_stage_stations() if compare_stage
-                      else river_gauges.MAJOR_STATIONS)
+        astor = nwps_observed_stage.automatic_enabled()
+        if astor or os.environ.get("THEHEAT_USGS_WATER_DATA_V1") == "1":
+            from collections import Counter
+            from src.data import usgs_water_data
+
+            compare_stage = astor or nwps_observed_stage.enabled()
+            roster: tuple[tuple[str, str, str], ...]
+            if astor:
+                roster = (nwps_observed_stage.ASTOR_STATION,)
+            elif compare_stage:
+                roster = nwps_observed_stage.observed_stage_stations()
+            else:
+                roster = tuple(river_gauges.MAJOR_STATIONS)
             stations = [site_id for site_id, _river, _place in roster]
             snapshot = usgs_water_data.fetch_latest_gage_heights(stations, clock=_utc_now)
             details = {"product": usgs_water_data.PRODUCT, "stations_requested": len(stations),

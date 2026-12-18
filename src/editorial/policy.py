@@ -125,7 +125,7 @@ POLICY_FILES = (
     "src/data/nwps_major_forecasts.py", "src/two_bot/intern/nwps_forecast.py",
     "src/media/nwps_capture.py", "src/media/gist_nwps_media.py", "src/media/nwps_forecast_png.py",
     "src/data/river_gauges.py", "src/orchestrator/sources/river_gauges.py", "src/editorial/scoring/disasters.py",
-    "src/data/nwps_observed_stage.py", "src/data/usgs_water_data.py",
+    "src/data/nwps_observed_stage.py", "src/data/usgs_water_data.py", "src/media/astor_river_card.py",
     "src/data/ina_river.py", "src/editorial/ina_river_story.py",
     "src/data/eccc_daily_records.py", "src/editorial/eccc_area_story.py", "src/media/eccc_area_card.py",
     "src/data/cge_flood_bulletin.py", "src/editorial/cge_flood_story.py",

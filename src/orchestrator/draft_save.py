@@ -64,7 +64,8 @@ def can_draft_candidate(bot_state: BotState, candidate) -> tuple[bool, str]:
         if (bundle is None or getattr(bundle, "signal_kind", None) != nwps_observed_stage.KIND
                 or candidate.legacy_type != nwps_observed_stage.KIND or candidate.event_id != bundle.event_id):
             return False, "nwps_observed_stage_identity_changed"
-        if stage_hold := nwps_observed_stage.generation_hold(bundle, _utc_now()):
+        if stage_hold := (nwps_observed_stage.generation_hold(bundle, _utc_now())
+                          or nwps_observed_stage.astor_history_hold(bundle, bot_state)):
             return False, stage_hold
 
     event_id = getattr(candidate, "event_id", "") or ""
@@ -177,6 +178,7 @@ def save_draft(
     from src.editorial import cge_flood_story, eccc_area_story, ina_river_story, nws_rain_story
     scoped_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context}
     from src.data import nwps_observed_stage
+    astor_eligible = False
     if nwps_observed_stage.review_only(scoped_draft):
         from src.two_bot.types import StoryBundle
         if tweet_type != nwps_observed_stage.KIND:
@@ -186,8 +188,20 @@ def save_draft(
         except (KeyError, TypeError, ValueError):
             return False
         if (bundle.event_id != event_id or nwps_observed_stage.generation_hold(bundle, clock)
-                or nwps_observed_stage.copy_hold(bundle, tweet_text)):
+                or nwps_observed_stage.copy_hold(bundle, tweet_text)
+                or nwps_observed_stage.astor_history_hold(bundle, bot_state)):
             return False
+        if bundle.event_id.startswith(nwps_observed_stage.ASTOR_EVENT_PREFIX):
+            from src.media import astor_river_card
+
+            if astor_river_card.has_recipe(scoped_draft) or nwps_observed_stage.astor_live_hold(bundle, _utc_now):
+                return False
+            try:
+                chart = astor_river_card.prepare(bundle, tweet_text)
+            except (TypeError, ValueError, OSError, OverflowError, RecursionError):
+                return False
+            review_context = {**(review_context or {}), astor_river_card.RECIPE: chart}
+            astor_eligible = True
     for story in (ina_river_story, eccc_area_story, cge_flood_story, nws_rain_story):
         if story.draft_hold(scoped_draft, now=_utc_now, live=True, prior_drafts=bot_state.get("drafts", [])):
             return False
@@ -336,6 +350,8 @@ def save_draft(
     from src.editorial.automatic_text import automatic_text_hold
     text_hold = automatic_text_hold(tweet_text)
     source_hold = air_quality_admission or imerg_graphic_hold
+    if tweet_type == nwps_observed_stage.KIND and not astor_eligible:
+        source_hold = "nwps_observed_stage_review_only"
     if source_hold is None and publication_policy["enabled"] and autoship_on_critic_pass_enabled():
         from src.data.ghcn_publication import automatic_calendar_hold
         source_hold = automatic_calendar_hold(draft, now=clock, minimum_delay=timedelta(minutes=90))
@@ -358,7 +374,7 @@ def save_draft(
         and not citation.forced
         and history_status != "ambiguous"
         and autoship_on_critic_pass_enabled()
-        and tweet_type in AUTOSHIP_ALLOWLIST
+        and (tweet_type in AUTOSHIP_ALLOWLIST or astor_eligible)
         and not routine_airport_hold(tweet_type)
     ):
         # Phase B: when the flag is ON, this branch governs ALL auto-shipping for the

@@ -55,7 +55,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication, nwps_observed_stage
 
     if nwps_observed_stage.review_only(draft):
-        return "nwps_observed_stage_review_only"
+        return nwps_observed_stage.current_astor_draft_hold(draft, bot_state or {}, clock=_utc_now, live=live)
     calendar_hold = _current_calendar_automatic(draft, bot_state)
     if calendar_hold:
         return calendar_hold
@@ -184,6 +184,7 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "ina_observed_river": "Observed river level",
+                                       "observed_river_stage": "Observed river stage",
                                        "eccc_area_heat_records": "Environment Canada area record",
                                        "cge_observed_city_flood": "São Paulo flood bulletin",
                                        "nws_observed_rain_statement": "NWS reported storm rainfall",
@@ -762,7 +763,20 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     def imerg_authority_current() -> bool:
         return rain_revision_current() and not rainfall_observed.current_draft_hold(snapshot, now=_utc_now)
 
+    from src.data import nwps_observed_stage as river_stage
+
+    def astor_authority_current() -> bool:
+        return rain_revision_current() and not river_stage.current_astor_draft_hold(
+            snapshot, bot_state, clock=_utc_now, live=False)
+
     def graphic_write_allowed(stage: str) -> bool:
+        if event_id.startswith(river_stage.ASTOR_EVENT_PREFIX):
+            if not astor_authority_current():
+                return False
+            if stage != "create":
+                return True
+            return (not river_stage.current_astor_draft_hold(snapshot, bot_state, clock=_utc_now, live=True)
+                    and _reported_rain_intent_current(snapshot, event_id, row, mode) and astor_authority_current())
         if snapshot.get("type") == rainfall_observed.KIND:
             if not imerg_authority_current():
                 return False
