@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 import re
 from typing import Any
 
+from src.data.cyclone_wind import (
+    CycloneWindAnalysis,
+    matches_advisory,
+    rapid_wind_window,
+    wind_instant,
+)
+
 
 SAFFIR_SIMPSON_THRESHOLDS_KT = (64, 83, 96, 113, 137)
-RI_THRESHOLD_KT_24H = 30
 
 
 @dataclass(frozen=True)
@@ -45,6 +51,7 @@ class CycloneAdvisory:
     advisory_text: str = ""
     source_leg: str | None = None
     forecast_points: tuple[ForecastPoint, ...] = ()
+    wind_analysis: CycloneWindAnalysis | None = None
 
     @property
     def category(self) -> int:
@@ -73,6 +80,8 @@ class RapidIntensificationEvent:
     lon: float | None = None
     public_advisory_url: str = ""
     event_id: str = ""
+    previous_wind_analysis: dict[str, Any] | None = None
+    current_wind_analysis: dict[str, Any] | None = None
 
     @property
     def kind(self) -> str:
@@ -427,39 +436,49 @@ def parse_int(value: Any) -> int | None:
 
 
 def detect_rapid_intensification(advisories: list[CycloneAdvisory]) -> list[RapidIntensificationEvent]:
-    """Detect >=30 kt strengthening over roughly 24 hours."""
+    """Detect strengthening from two corroborated, time-bound wind analyses."""
 
-    by_storm: dict[str, list[CycloneAdvisory]] = {}
+    by_storm: dict[str, list[tuple[datetime, CycloneAdvisory]]] = {}
     for advisory in advisories:
-        by_storm.setdefault(advisory.tracking_key, []).append(advisory)
+        issue = wind_instant(advisory.issued_at)
+        if issue is not None:
+            by_storm.setdefault(advisory.tracking_key, []).append((issue, advisory))
 
     events: list[RapidIntensificationEvent] = []
     for storm_advisories in by_storm.values():
-        ordered = sorted(
-            storm_advisories,
-            key=lambda item: parse_issued_at(item.issued_at) or datetime.min.replace(tzinfo=UTC),
-        )
-        if len(ordered) < 2:
+        ordered = sorted(storm_advisories, key=lambda item: item[0])
+        current_issue, current = ordered[-1]
+        current_analysis = current.wind_analysis
+        if current_analysis is None or not matches_advisory(current_analysis, current):
             continue
-        current = ordered[-1]
-        current_ts = parse_issued_at(current.issued_at)
-        if current_ts is None:
+        if any(issue == current_issue and (advisory.wind_analysis != current_analysis
+                                           or not matches_advisory(current_analysis, advisory))
+               for issue, advisory in ordered):
             continue
-        target_start = current_ts - timedelta(hours=30)
-        target_end = current_ts - timedelta(hours=18)
+        issue_winds: dict[datetime, set[int]] = {}
+        issue_analyses: dict[datetime, set[CycloneWindAnalysis]] = {}
+        for issue, advisory in ordered:
+            issue_winds.setdefault(issue, set()).add(advisory.wind_kt)
+            if advisory.wind_analysis is not None and matches_advisory(advisory.wind_analysis, advisory):
+                issue_analyses.setdefault(issue, set()).add(advisory.wind_analysis)
+        verified = [next(iter(analyses)) for issue, analyses in issue_analyses.items()
+                    if len(analyses) == 1 and len(issue_winds[issue]) == 1]
+        winds_by_clock: dict[datetime | None, set[int]] = {}
+        for analysis in verified:
+            winds_by_clock.setdefault(wind_instant(analysis.analyzed_at), set()).add(analysis.wind_kt)
+        if len(winds_by_clock[wind_instant(current_analysis.analyzed_at)]) != 1:
+            continue
         candidates = []
-        for prior in ordered[:-1]:
-            prior_ts = parse_issued_at(prior.issued_at)
-            if prior_ts is None:
+        for analysis in verified:
+            if len(winds_by_clock[wind_instant(analysis.analyzed_at)]) != 1:
                 continue
-            if target_start <= prior_ts <= target_end:
-                candidates.append((abs((current_ts - prior_ts) - timedelta(hours=24)), prior))
+            minutes = rapid_wind_window(analysis, current_analysis)
+            if minutes is not None:
+                candidates.append((minutes, analysis))
         if not candidates:
             continue
-        prior = sorted(candidates, key=lambda item: item[0])[0][1]
+        _, prior = max(candidates, key=lambda item: (item[0], item[1].issued_at, item[1].product_url))
         delta = current.wind_kt - prior.wind_kt
-        if delta < RI_THRESHOLD_KT_24H:
-            continue
         events.append(RapidIntensificationEvent(
             source=current.source,
             storm_id=current.storm_id,
@@ -471,7 +490,9 @@ def detect_rapid_intensification(advisories: list[CycloneAdvisory]) -> list[Rapi
             previous_wind_kt=prior.wind_kt,
             delta_kt_24h=delta,
             current_category=current.category,
-            previous_category=prior.category,
+            previous_category=saffir_simpson_category(prior.wind_kt),
+            previous_wind_analysis=asdict(prior),
+            current_wind_analysis=asdict(current_analysis),
             pressure_mb=current.pressure_mb,
             lat=current.lat,
             lon=current.lon,

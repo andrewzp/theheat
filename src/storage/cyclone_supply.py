@@ -5,13 +5,14 @@ metadata remains unknown; read-back never reacquires a source product.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, fields, replace
 from datetime import datetime, timezone
 import re
 from uuid import UUID
 
 from src.commands.preview_ingress import safe_environment
 from src.data.cyclones import CycloneAdvisory, ForecastPoint
+from src.data.cyclone_wind import decode_wind_analysis, matches_advisory
 from src.storage import postgres_projection as p
 
 NAMESPACE = "cyclone-supply-nhc-v1"
@@ -73,14 +74,16 @@ def environment(repository):
 
 def advisory_row(advisory):
     require(type(advisory) is CycloneAdvisory)
-    require({f.name for f in fields(CycloneAdvisory)} == ADVISORY_FIELDS, "unsupported_cyclone_codec")
+    require({field.name for field in fields(CycloneAdvisory)} == ADVISORY_FIELDS | {"wind_analysis"},
+            "unsupported_cyclone_codec")
     row = asdict(advisory)
+    row.pop("wind_analysis")
     row["forecast_points"] = [asdict(point) for point in advisory.forecast_points]
     decode_advisory(row)
     return freeze(row)
 
 
-def decode_advisory(row):
+def decode_advisory(row, metadata=None):
     require(type(row) is dict and set(row) == ADVISORY_FIELDS)
     for key in ADVISORY_FIELDS - {"wind_kt", "pressure_mb", "lat", "lon", "source_leg", "forecast_points"}:
         require(type(row[key]) is str and len(row[key]) <= (8000 if key == "advisory_text" else 2048))
@@ -102,13 +105,20 @@ def decode_advisory(row):
             require(point[key] is None or (type(point[key]) is int and 0 <= point[key] <= 1000))
         points.append(ForecastPoint(**point))
     freeze(row)
-    return CycloneAdvisory(**{**row, "forecast_points": tuple(points)})
+    advisory = CycloneAdvisory(**{**row, "forecast_points": tuple(points)})
+    if metadata is not None and "wind_analysis" in metadata:
+        analysis = decode_wind_analysis(metadata["wind_analysis"])
+        require(analysis is not None and matches_advisory(analysis, advisory), "wind_analysis_binding_invalid")
+        advisory = replace(advisory, wind_analysis=analysis)
+    return advisory
 
 
 def sidecar(value, row):
     if value is None:
         value = dict.fromkeys(SIDECAR_FIELDS)
-    require(type(value) is dict and set(value) == SIDECAR_FIELDS)
+    require(type(value) is dict and set(value) in (SIDECAR_FIELDS, SIDECAR_FIELDS | {"wind_analysis"}))
+    if "wind_analysis" in value:
+        decode_advisory(row, value)
     for key in ("source_row_sha256", "forecast_points_sha256"):
         if value[key] is not None:
             sha(value[key])
@@ -152,7 +162,11 @@ class CycloneSupplySession:
         rows = []
         for advisory in advisories:
             row = advisory_row(advisory)
-            rows.append({"advisory": row, "metadata": sidecar(observed.get(digest(row)), row)})
+            metadata = observed.get(digest(row))
+            if advisory.wind_analysis is not None:
+                defaults = dict.fromkeys(SIDECAR_FIELDS) if metadata is None else metadata
+                metadata = {**defaults, "wind_analysis": asdict(advisory.wind_analysis)}
+            rows.append({"advisory": row, "metadata": sidecar(metadata, row)})
         require(len({digest(row) for row in rows}) == len(rows), "duplicate_source_row")
         value = freeze(dict(schema_version=1, source="nhc", supply_run_id=self.supply_run_id,
             captured_at=self.captured_at, producer_revision=self.producer_revision,
@@ -176,7 +190,7 @@ class CycloneSupplySession:
             raise CycloneSupplyError("cyclone_supply_unavailable") from None
         validate_envelope(value, self.supply_run_id)
         require(expected_sha is None or receipt.canonical_sha256 == sha(expected_sha), "cyclone_supply_changed")
-        return receipt, [decode_advisory(row["advisory"]) for row in value["rows"]], value
+        return receipt, [decode_advisory(row["advisory"], row["metadata"]) for row in value["rows"]], value
 
     def read_on_connection(self, connection, *, expected_sha=None):
         """Use the caller's validated transaction; never hide storage uncertainty."""
@@ -185,7 +199,7 @@ class CycloneSupplySession:
         receipt, value = self.repository._read(connection, NAMESPACE, "run:"+self.supply_run_id)
         validate_envelope(value, self.supply_run_id)
         require(expected_sha is None or receipt.canonical_sha256 == sha(expected_sha), "cyclone_supply_changed")
-        return receipt, [decode_advisory(row["advisory"]) for row in value["rows"]], value
+        return receipt, [decode_advisory(row["advisory"], row["metadata"]) for row in value["rows"]], value
 
 
 def validate_envelope(value, run_id):

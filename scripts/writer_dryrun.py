@@ -57,7 +57,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from src.data.air_quality import DUST_TIERS, DustEvent, _tier  # noqa: E402
 from src.data.coral_dhw import CoralBleachingEvent  # noqa: E402
-from src.data.cyclones import BasinRecordEvent, LandThreatEvent, RapidIntensificationEvent  # noqa: E402
+from src.data.cyclones import BasinRecordEvent, LandThreatEvent  # noqa: E402
 from src.data.fire_footprint import FireComplex, _classify_tier  # noqa: E402
 from src.data.firms import FireEvent  # noqa: E402
 from src.data.gpm_imerg import PrecipExtremeEvent  # noqa: E402
@@ -223,29 +223,41 @@ def _build_bundle(args: argparse.Namespace) -> StoryBundle:
         )
         return build_marine_heatwave_bundle(event)
     if args.type == "cyclone_rapid_intensification":
-        # Never attaches human_impact — an observed intensity jump carries
-        # no human toll of its own. Real fields per
-        # src/data/cyclones.py RapidIntensificationEvent: current_wind_kt,
-        # previous_wind_kt, delta_kt_24h, current_category, previous_category
-        # (categories derived via saffir_simpson_category, NOT hand-picked).
-        from src.data.cyclones import saffir_simpson_category
+        from dataclasses import asdict
 
-        previous_wind_kt = args.ri_previous_wind_kt
-        current_wind_kt = args.ri_current_wind_kt
+        from src.data.cyclones import RapidIntensificationEvent, saffir_simpson_category
+        from src.data.jtwc import parse_warning_text
+
+        prior_wind = args.ri_previous_wind_kt
+        current_wind = args.ri_current_wind_kt
+        end = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+        analyses = []
+        url = "https://www.metoc.navy.mil/jtwc/products/wp0526web.txt"
+        for when, number, wind in ((end - timedelta(days=1), 20, prior_wind), (end, 24, current_wind)):
+            bulletin = (
+                f"WTPN31 PGTW {when:%d%H%M}\n"
+                f"TROPICAL CYCLONE 05W ({args.ri_storm_name}) WARNING NR {number:03d}\n"
+                f"WARNING POSITION:\n{when:%d%H%M}Z --- NEAR 15.4N 128.2E\n"
+                f"PRESENT WIND DISTRIBUTION:\nMAX SUSTAINED WINDS - {wind} KT.\n"
+                "FORECASTS:\n"
+            )
+            row = parse_warning_text(bulletin, fallback_issued_at=when.isoformat(), fallback_url=url)
+            analyses.append(asdict(row.wind_analysis) if row is not None and row.wind_analysis is not None else None)
         event = RapidIntensificationEvent(
             source="jtwc", storm_id="05W", storm_name=args.ri_storm_name,
-            basin="WP", advisory_number="024",
-            issued_at=datetime.now(UTC).isoformat(),
-            current_wind_kt=current_wind_kt,
-            previous_wind_kt=previous_wind_kt,
-            delta_kt_24h=current_wind_kt - previous_wind_kt,
-            current_category=saffir_simpson_category(current_wind_kt),
-            previous_category=saffir_simpson_category(previous_wind_kt),
+            basin="WP", advisory_number="024", issued_at=end.isoformat(),
+            current_wind_kt=current_wind, previous_wind_kt=prior_wind,
+            delta_kt_24h=current_wind - prior_wind,
+            current_category=saffir_simpson_category(current_wind),
+            previous_category=saffir_simpson_category(prior_wind),
             pressure_mb=925, lat=15.4, lon=128.2,
             public_advisory_url="https://www.metoc.navy.mil/jtwc/jtwc.html",
             event_id="dryrun_ri_05w",
+            previous_wind_analysis=analyses[0], current_wind_analysis=analyses[1],
         )
-        return build_cyclone_rapid_intensification_bundle(event)
+        bundle = build_cyclone_rapid_intensification_bundle(event)
+        bundle.raw_signal_dump["fixture_only"] = True
+        return bundle
     if args.type == "cyclone_basin_record":
         # Never attaches human_impact. Real fields per
         # src/data/cyclones.py BasinRecordEvent: record_label, record_scope

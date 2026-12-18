@@ -110,8 +110,17 @@ def _claim(event):
     return dict(kind=event.kind, forecast_country=event.landmass_country)
 
 
+def _advisory_content(item):
+    """Digest the legacy advisory and metadata independently of wind proof."""
+    return digest({
+        "advisory": item["advisory"],
+        "metadata": {key: value for key, value in item["metadata"].items() if key != "wind_analysis"},
+    })
+
+
 def _detect(episode, items, previous_opportunities, cities, now):
-    history = [replace(decode_advisory(item["advisory"]), storm_id=episode.rsplit(":", 1)[1]) for item in items]
+    history = [replace(decode_advisory(item["advisory"], item["metadata"]), storm_id=episode.rsplit(":", 1)[1])
+               for item in items]
     current = max(history, key=lambda advisory: instant(advisory.issued_at))
     prior_categories = [decode_advisory(item["advisory"]).category for item in items
                         if instant(item["advisory"]["issued_at"]) < instant(current.issued_at)]
@@ -426,10 +435,14 @@ class PhysicalEpisodeSession:
             holds.append("source_advisory_number_unresolved")
         assertions: dict = {}
         times: dict = {}
+        wind_proofs: dict = {}
         for item in items:
-            assertions.setdefault(assertion_key(item["advisory"]), set()).add(digest(item))
-            times.setdefault(instant(item["advisory"]["issued_at"]), set()).add(digest(item))
-        if any(len(values) > 1 for values in (*assertions.values(), *times.values())):
+            fact = _advisory_content(item)
+            assertions.setdefault(assertion_key(item["advisory"]), set()).add(fact)
+            times.setdefault(instant(item["advisory"]["issued_at"]), set()).add(fact)
+            if "wind_analysis" in item["metadata"]:
+                wind_proofs.setdefault(fact, set()).add(digest(item["metadata"]["wind_analysis"]))
+        if any(len(values) > 1 for values in (*assertions.values(), *times.values(), *wind_proofs.values())):
             holds.append("identity_or_revision_conflict")
         old_max = max((instant(item["advisory"]["issued_at"]) for item in previous_items), default=None)
         previous_content = {digest(item) for item in previous_items}
@@ -438,7 +451,14 @@ class PhysicalEpisodeSession:
         if previous and previous["detection_context"]["cities"] != payload["cities"]:
             holds.append("geography_context_changed")
         seen = list(previous["seen_opportunities"]) if previous else []
-        opportunities, areas, forecast_holds = ([], [], []) if holds else _detect(episode, list(qualified.values()),
+        # An exact legacy item and its proof-bearing re-capture remain separate
+        # retained versions. Use the bound evidence only from a successful run.
+        detection_items: dict = {}
+        for item in qualified.values():
+            fact = _advisory_content(item)
+            if fact not in detection_items or "wind_analysis" in item["metadata"]:
+                detection_items[fact] = item
+        opportunities, areas, forecast_holds = ([], [], []) if holds else _detect(episode, list(detection_items.values()),
             previous["last_qualified_opportunities"] if previous else [], payload["cities"], payload["now"])
         notices = list(previous["correction_notices"]) if previous else []
         if "identity_or_revision_conflict" in holds:

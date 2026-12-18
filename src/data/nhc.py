@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from dataclasses import replace
+from datetime import UTC, datetime
 import hashlib
 from html.parser import HTMLParser
 import json
@@ -14,6 +15,12 @@ import requests
 
 from src.data._freshness import assert_freshness, newest_freshness_date
 from src.data._http import fetch_with_retry
+from src.data.cyclone_wind import (
+    CycloneWindAnalysis,
+    capture_wind_analysis,
+    resolve_analysis_time,
+    wind_instant,
+)
 from src.data.cyclones import (
     BasinRecordEvent,
     CycloneAdvisory,
@@ -33,6 +40,53 @@ from src.data.source_status import SourceFetchError, assert_response_schema
 
 NHC_CURRENT_STORMS_URL = "https://www.nhc.noaa.gov/CurrentStorms.json"
 NHC_BASE_URL = "https://www.nhc.noaa.gov/"
+
+
+_TCM_ID = re.compile(
+    r"^[^\n]*\bFORECAST/ADVISORY NUMBER[ \t]+([0-9]{1,4}[A-Z]?)\b[^\n]*\r?\n"
+    r"NWS (?:NATIONAL HURRICANE CENTER MIAMI FL|CENTRAL PACIFIC HURRICANE CENTER HONOLULU HI)"
+    r"[ \t]+((?:AL|EP|CP)[0-9]{6})[ \t]*\r?\n([0-9]{4} UTC [A-Z]{3} [A-Z]{3} [0-9]{1,2} [0-9]{4})[ \t]*\r?$",
+    re.MULTILINE,
+)
+_TCM_CURRENT_POSITION = re.compile(
+    r"^[ \t]*[A-Z][A-Z -]* CENTER LOCATED NEAR [0-9.]+[NS][ \t]+[0-9.]+[EW]"
+    r"[ \t]+AT ([0-9]{2}/[0-9]{4}Z)[ \t]*\r?$",
+    re.MULTILINE,
+)
+_TCM_CURRENT_WIND = re.compile(
+    r"^[ \t]*MAX SUSTAINED WINDS[ \t]+([0-9]{1,3}) KT WITH GUSTS TO[ \t]+[0-9]{1,3} KT\.[ \t]*\r?$",
+    re.MULTILINE,
+)
+_TCM_FORECAST = re.compile(r"^[ \t]*FORECAST VALID[ \t]", re.MULTILINE)
+
+
+def _tcm_wind_analysis(advisory: CycloneAdvisory, text: str, url: str,
+                       forecast: dict) -> CycloneWindAnalysis | None:
+    """Read only the present TCM block when the storm, version and value match."""
+    forecast_start = _TCM_FORECAST.search(text)
+    if forecast_start is None:
+        return None
+    current = text[:forecast_start.start()]
+    identities = _TCM_ID.findall(current)
+    times = _TCM_CURRENT_POSITION.findall(current)
+    winds = _TCM_CURRENT_WIND.findall(current)
+    if len(identities) != 1 or len(times) != 1 or len(winds) != 1:
+        return None
+    number, storm_id, issue_text = identities[0]
+    if (storm_id != advisory.storm_id.upper() or number.lstrip("0") != advisory.advisory_number.lstrip("0").upper()
+            or _advisory_number(forecast.get("advNum"), allow_integer=True).lstrip("0") != number.lstrip("0")
+            or int(winds[0]) != advisory.wind_kt):
+        return None
+    try:
+        issue = datetime.strptime(issue_text, "%H%M UTC %a %b %d %Y").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    if issue != wind_instant(advisory.issued_at) or issue != wind_instant(_issue_time(forecast.get("issuance"))):
+        return None
+    analyzed = resolve_analysis_time(times[0], issue)
+    if analyzed is None:
+        return None
+    return capture_wind_analysis(advisory, analyzed=analyzed, url=url, analysis_text=current)
 
 
 def fetch_active_cyclones(*, strict: bool = False, retention_observer=None) -> list[CycloneAdvisory]:
@@ -146,6 +200,7 @@ def _parse_active_storm(raw: dict[str, Any], *, retention_observer=None) -> Cycl
     forecast_points: tuple[ForecastPoint, ...] = ()
     tcm_obj = raw.get("forecastAdvisory")
     tcm_url = ""
+    tcm_text = ""
     acquisition: dict = {}
     if isinstance(tcm_obj, dict):
         tcm_url = _normalize_url(tcm_obj.get("url"))
@@ -170,6 +225,11 @@ def _parse_active_storm(raw: dict[str, Any], *, retention_observer=None) -> Cycl
         advisory_text=advisory_text,
         forecast_points=forecast_points,
     )
+
+    if isinstance(tcm_obj, dict) and tcm_text:
+        analysis = _tcm_wind_analysis(advisory, tcm_text, tcm_url, tcm_obj)
+        if analysis is not None:
+            advisory = replace(advisory, wind_analysis=analysis)
 
     if retention_observer is not None:
         # Canonical parsed JSON row, not raw wire bytes. Do not infer product

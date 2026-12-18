@@ -1,6 +1,7 @@
 """State management via pluggable durable backends."""
 
 from copy import deepcopy
+from dataclasses import asdict
 import json
 import os
 import re
@@ -25,6 +26,7 @@ from src.state_schema import (
 )
 from src.storage import sqlite_store
 from src.data.metric_history import merge_metric_rows
+from src.data.cyclone_wind import CycloneWindAnalysis, retained_wind_analysis, wind_instant
 from src.two_bot.json_utils import json_default
 from src.two_bot.usage_observations import merge_observations
 from src.editorial.publication import automatic_approval_allowed, merge_publication_control
@@ -715,7 +717,21 @@ def _merge_cyclone_wind_history(
                 wind_kt = int(row.get("wind_kt", 0))
             except (TypeError, ValueError):
                 continue
-            by_time[issued_at] = {"issued_at": issued_at, "wind_kt": wind_kt}
+            instant = wind_instant(issued_at)
+            key = instant.isoformat() if instant is not None else issued_at
+            previous = by_time.get(key, {})
+            observation: CycloneWindObservation = {"issued_at": issued_at, "wind_kt": wind_kt}
+            new_analysis = retained_wind_analysis(storm_id, issued_at, wind_kt, row.get("wind_analysis"))
+            old_analysis = retained_wind_analysis(storm_id, previous.get("issued_at", ""),
+                                                   previous.get("wind_kt", 0), previous.get("wind_analysis"))
+            if (previous.get("analysis_conflict") is True or row.get("analysis_conflict") is True
+                    or (new_analysis is not None and old_analysis is not None and new_analysis != old_analysis)
+                    or (previous and previous.get("wind_kt") != wind_kt
+                        and (new_analysis is not None or old_analysis is not None))):
+                observation["analysis_conflict"] = True
+            elif chosen := new_analysis or old_analysis:
+                observation["wind_analysis"] = asdict(chosen)
+            by_time[key] = observation
         rows = list(by_time.values())
         rows.sort(key=lambda row: _parse_state_timestamp(row.get("issued_at")))
         merged[storm_id] = rows[-max_items:]
@@ -2804,19 +2820,19 @@ def record_cyclone_wind_observation(
     wind_kt: int,
     *,
     max_items: int = 16,
+    wind_analysis: CycloneWindAnalysis | None = None,
 ) -> BotState:
     """Retain a small wind history for rapid-intensification detection."""
 
     if not storm_id or not issued_at:
         return state
     history = state.setdefault("cyclone_wind_history", {})
-    rows = [
-        row for row in history.get(storm_id, [])
-        if isinstance(row, dict) and row.get("issued_at") != issued_at
-    ]
-    rows.append({"issued_at": issued_at, "wind_kt": int(wind_kt)})
-    rows.sort(key=lambda row: _parse_state_timestamp(row.get("issued_at")))
-    history[storm_id] = rows[-max_items:]
+    observation: CycloneWindObservation = {"issued_at": issued_at, "wind_kt": int(wind_kt)}
+    if wind_analysis is not None:
+        observation["wind_analysis"] = asdict(wind_analysis)
+    history[storm_id] = _merge_cyclone_wind_history(
+        {storm_id: history.get(storm_id, [])}, {storm_id: [observation]}, max_items,
+    )[storm_id]
     return state
 
 

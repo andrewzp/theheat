@@ -14,7 +14,8 @@ from src.storage.physical_events import EVENTS, PhysicalEpisodeSession
 
 def prepare_episode_requests(session, episode_id, revision_sha256, snapshot, *, now, report_context=None):
     """Resolve current authority, then consume the actual intern/audit/memory seam."""
-    from src.data.cyclones import LandThreatEvent
+    from src.data.cyclones import LandThreatEvent, RapidIntensificationEvent
+    from src.data.cyclone_wind import verified_wind_window
     from src.orchestrator.cyclones import _bundle_for_cyclone_event
     from src.two_bot.bundle_capture import capture_bundle
     from src.two_bot.evidence_contract import audit_story_bundle
@@ -38,6 +39,9 @@ def prepare_episode_requests(session, episode_id, revision_sha256, snapshot, *, 
         cls = EVENTS.get(opportunity["event_type"])
         if cls is None:
             raise ValueError("unsupported_episode_event")
+        if cls is RapidIntensificationEvent and verified_wind_window(opportunity["event"]) is None:
+            # An older retained opportunity cannot supply a verified interval.
+            continue
         event = cls(**opportunity["event"])
         bundle = (build_cyclone_land_threat_bundle(event) if isinstance(event, LandThreatEvent)
                   else _bundle_for_cyclone_event(event))

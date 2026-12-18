@@ -19,6 +19,7 @@ from src.data.cyclones import LandfallEvent
 
 from src.data.cyclones import LandThreatEvent
 
+from src.data.cyclone_wind import RI_THRESHOLD_KT_24H, verified_wind_window
 from src.data.cyclones import RapidIntensificationEvent
 
 from src.data.cyclones import TierCrossingEvent
@@ -244,12 +245,27 @@ def _cyclone_where(storm_name: str, basin: str) -> str:
     return f"{storm_name}, {basin}" if basin else storm_name
 
 def build_cyclone_rapid_intensification_bundle(event: RapidIntensificationEvent) -> StoryBundle:
-    """A tropical cyclone gained at least 30 kt in roughly 24 hours."""
+    """Contextualize a wind gain using its documented analysis interval."""
+    raw = asdict(event)
+    window = verified_wind_window(raw)
+    facts: list[dict] = []
+    history = {"rapid_intensification_threshold_kt": RI_THRESHOLD_KT_24H}
+    analyzed_at = event.issued_at
+    if window is not None:
+        previous, current, minutes = window
+        analyzed_at = current.analyzed_at
+        facts = [
+            {"label": "previous_analysis_at", "value": previous.analyzed_at},
+            {"label": "current_analysis_at", "value": current.analyzed_at},
+            {"label": "previous_wind_product_url", "value": previous.product_url},
+            {"label": "current_wind_product_url", "value": current.product_url},
+        ]
+        history["window_minutes"] = minutes
 
     return StoryBundle(
         signal_kind="cyclone_rapid_intensification",
         where=_cyclone_where(event.storm_name, event.basin),
-        when=event.issued_at or date.today().isoformat(),
+        when=analyzed_at,
         event_id=event.event_id,
         headline_metric={
             "label": "delta_kt_24h",
@@ -272,12 +288,10 @@ def build_cyclone_rapid_intensification_bundle(event: RapidIntensificationEvent)
             {"label": "previous_wind_kt", "value": event.previous_wind_kt, "unit": "kt"},
             {"label": "previous_category", "value": event.previous_category},
             {"label": "delta_kt_24h", "value": event.delta_kt_24h, "unit": "kt"},
+            *facts,
         ],
-        historical_context={
-            "window_hours": 24,
-            "rapid_intensification_threshold_kt": 30,
-        },
-        raw_signal_dump=asdict(event),
+        historical_context=history,
+        raw_signal_dump=raw,
     )
 
 def build_cyclone_tier_crossing_bundle(event: TierCrossingEvent) -> StoryBundle:

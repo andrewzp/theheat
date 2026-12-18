@@ -20,6 +20,7 @@ import responses
 
 from src.data import nhc
 from src.data.cyclones import CycloneAdvisory
+from src.data.cyclone_wind import capture_wind_analysis
 from src.orchestrator.cyclone_episodes import CycloneEpisodeLane, prepare_episode_requests
 from src.orchestrator.cyclones import _process_cyclone_source
 from src.state import DEFAULT_STATE
@@ -169,20 +170,57 @@ def test_late_source_history_held_without_reversing_current(repository):
     assert episodes._items(value["members"])[-1]["advisory"]["lat"] == 10.0
 
 
-def test_actual_ri_uses_retained_prior_wind_location_and_time(repository):
+@pytest.mark.parametrize("prior_analysis", ["captured", "missing", "augmented", "conflicting"])
+def test_actual_ri_uses_retained_prior_wind_location_and_time(repository, prior_analysis):
     repo = repository[1]
     episodes = PhysicalEpisodeSession(repo)
-    initial, initial_receipt, _ = capture(repo, [advisory(issued_at="2026-10-10T06:00:00Z", wind_kt=60, lat=10.0, lon=-70.0)])
+    prior = advisory(issued_at="2026-10-10T06:00:00Z", wind_kt=65, lat=10.0, lon=-70.0)
+    current = advisory(advisory_number="5", issued_at="2026-10-11T06:00:00Z", wind_kt=100)
+    url = "https://www.nhc.noaa.gov/text/MIATCMAT1.shtml"
+    proof = capture_wind_analysis(prior, analyzed=datetime(2026, 10, 10, 6, tzinfo=UTC), url=url,
+                                  analysis_text="Invented prior TCM product")
+    assert proof is not None
+    if prior_analysis in {"captured", "conflicting"}:
+        prior = replace(prior, wind_analysis=proof)
+    current = replace(current, wind_analysis=capture_wind_analysis(
+        current, analyzed=datetime(2026, 10, 11, 3, tzinfo=UTC), url=url,
+        analysis_text="Invented current TCM product",
+    ))
+    assert current.wind_analysis is not None
+    initial, initial_receipt, _ = capture(repo, [prior])
     first_head = apply(initial, initial_receipt, episodes, {EPISODE: None})["episodes"][0]["revision_sha256"]
-    latest, latest_receipt, _ = capture(repo, [advisory(advisory_number="5", issued_at="2026-10-11T06:00:00Z", wind_kt=100)])
+    if prior_analysis in {"augmented", "conflicting"}:
+        if prior_analysis == "conflicting":
+            proof = replace(proof, analyzed_at="2026-10-10T03:00:00+00:00", analysis_sha256="0" * 64)
+        duplicate, duplicate_receipt, _ = capture(repo, [replace(prior, wind_analysis=proof)])
+        repeated = apply(duplicate, duplicate_receipt, episodes, {EPISODE: first_head})["episodes"][0]
+        first_head = repeated["revision_sha256"]
+        assert initial.read()[1] == [prior]
+        assert repeated["status"] == ("committed" if prior_analysis == "augmented" else "held")
+    latest, latest_receipt, _ = capture(repo, [current])
     head = apply(latest, latest_receipt, episodes, {EPISODE: first_head})["episodes"][0]["revision_sha256"]
+    if prior_analysis == "conflicting":
+        assert "identity_or_revision_conflict" in episodes.read_current(EPISODE)[1]["holds"]
+        with pytest.raises(CycloneSupplyError, match="episode_consumer_held"):
+            prepare_episode_requests(episodes, EPISODE, head, {}, now=NOW)
+        return
     result = prepare_episode_requests(episodes, EPISODE, head, {}, now=NOW)
-    ri = next(row for row in result if row["bundle"]["signal_kind"] == "cyclone_rapid_intensification")
-    assert ri["bundle"]["raw_signal_dump"]["previous_wind_kt"] == 60
-    assert ri["bundle"]["raw_signal_dump"]["delta_kt_24h"] == 40
+    intensifications = [row for row in result if row["bundle"]["signal_kind"] == "cyclone_rapid_intensification"]
+    if prior_analysis != "missing":
+        ri, = intensifications
+        assert ri["bundle"]["historical_context"]["window_minutes"] == 21 * 60
+        assert ri["bundle"]["raw_signal_dump"]["previous_wind_kt"] == 65
+        assert ri["bundle"]["raw_signal_dump"]["delta_kt_24h"] == 35
+    else:
+        assert not intensifications
+        assert any(row["bundle"]["signal_kind"] == "cyclone_tier_crossing" for row in result)
     _, value = episodes.read_current(EPISODE)
     history = episodes._items(value["members"])
-    assert history[0]["advisory"]["lat"] == 10.0 and history[1]["advisory"]["lat"] == 15.0
+    assert history[0]["advisory"]["lat"] == 10.0 and history[-1]["advisory"]["lat"] == 15.0
+    if prior_analysis == "augmented":
+        assert len(history) == 3
+        assert "wind_analysis" not in history[0]["metadata"]
+        assert "wind_analysis" in history[1]["metadata"]
 
 
 def test_episode_changes_during_request_construction_are_refused(repository, monkeypatch):

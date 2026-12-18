@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, timedelta
 from email.utils import parsedate_to_datetime
 from html import unescape
@@ -13,6 +14,7 @@ import requests
 from src.data._freshness import assert_freshness, newest_freshness_date
 from src.data._http import fetch_with_retry
 from src.data._witness import tag_source_leg, with_witness
+from src.data.cyclone_wind import capture_wind_analysis, resolve_analysis_time, wind_instant
 from src.data.cyclones import (
     BasinRecordEvent,
     CycloneAdvisory,
@@ -45,6 +47,19 @@ _ANALYZED_WIND = re.compile(
     r"(?:-|ARE[ \t]+ESTIMATED[ \t]+AT)?[ \t]*([0-9]{1,3})[ \t]*(?:KNOTS|KTS?)"
     r"(?:[ \t]*,?[ \t]+GUSTS?[ \t]+(?:TO[ \t]+)?[0-9]{1,3}[ \t]*(?:KNOTS|KTS?))?"
     r"[ \t]*\.?[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+
+_WARNING_STORM = re.compile(
+    r"^[ \t]*(?:(?P<subject>SUBJ/)|(?P<body>[0-9]{1,2}\.)[ \t]+)?"
+    r"(?:TROPICAL[ \t]+)?(?:CYCLONE|DEPRESSION|STORM|TYPHOON|SUPER TYPHOON)[ \t]+"
+    r"(?P<storm>[0-9]{2}[A-Z])[ \t]*\((?P<name>[^()\r\n]+)\)"
+    r"[ \t]+WARNING[ \t]+NR[ \t]+(?P<number>[0-9]+)[ \t]*(?://)?[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_WARNING_POSITION_TIME = re.compile(
+    r"^[ \t]*WARNING POSITION:[ \t]*\r?\n[ \t]*([0-9]{6}Z)[ \t]+---[ \t]+NEAR\b[^\r\n]*\r?$",
     re.IGNORECASE | re.MULTILINE,
 )
 
@@ -189,7 +204,7 @@ def parse_warning_text(
     if not storm_name:
         storm_name = storm_id or "JTWC storm"
 
-    return CycloneAdvisory(
+    advisory = CycloneAdvisory(
         source="jtwc",
         storm_id=storm_id or storm_name,
         storm_name=storm_name,
@@ -205,6 +220,27 @@ def parse_warning_text(
         advisory_text=clean[:8000],
         forecast_points=parse_jtwc_forecast_sections(clean),
     )
+
+    positions = list(_WARNING_POSITION_TIME.finditer(sections[0]))
+    issue = wind_instant(issued_at)
+    if issue is not None and len(positions) == 1 and not _NONCURRENT_WIND_SECTION.search(analysis):
+        preceding = sections[0][:positions[0].start()]
+        identities = list(_WARNING_STORM.finditer(preceding))
+        markers = [(bool(match.group("subject")), bool(match.group("body"))) for match in identities]
+        # GENADMIN repeats the same warning in the subject and numbered body.
+        # A plain legacy subject may appear once. All current identities must agree.
+        if (len(_WMO_HEADER.findall(analysis)) != 1 or _WMO_HEADER.search(preceding) is None
+                or markers not in ([(False, False)], [(True, False), (False, True)])
+                or len(re.findall(r"WARNING\s+NR\s+\d+", analysis, re.IGNORECASE)) != len(identities)
+                or any((match.group("storm").upper(), match.group("name").title(), match.group("number"))
+                       != (storm_id, storm_name, advisory_number) for match in identities)):
+            return advisory
+        analyzed = resolve_analysis_time(positions[0].group(1), issue)
+        if analyzed is not None:
+            evidence = capture_wind_analysis(advisory, analyzed=analyzed, url=fallback_url, analysis_text=analysis)
+            if evidence is not None:
+                advisory = replace(advisory, wind_analysis=evidence)
+    return advisory
 
 
 def _warning_issued_at(header: re.Match[str] | None, text: str, rss_time: str) -> str | None:

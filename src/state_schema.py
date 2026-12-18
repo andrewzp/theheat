@@ -56,6 +56,8 @@ class CycloneWindObservation(TypedDict, total=False):
 
     issued_at: str
     wind_kt: int
+    wind_analysis: dict[str, str | int]
+    analysis_conflict: bool
 
 
 class MemoryState(TypedDict, total=False):

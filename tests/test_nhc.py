@@ -4,11 +4,15 @@ import responses
 import pytest
 import requests
 from copy import deepcopy
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 from src.data import nhc
 from src.data.cyclones import CycloneAdvisory, saffir_simpson_category
+from src.data.cyclone_wind import capture_wind_analysis
+from src.two_bot.evidence_contract import audit_story_bundle
+from src.two_bot.intern import build_cyclone_rapid_intensification_bundle
 
 
 def _advisory(
@@ -33,6 +37,17 @@ def _advisory(
         public_advisory_url="https://www.nhc.noaa.gov/text/MIATCPAT1.shtml",
         advisory_text=text,
     )
+
+
+def _analyzed_advisory(*, analyzed_at=None, **kwargs):
+    advisory = _advisory(**kwargs)
+    analyzed = datetime.fromisoformat(analyzed_at or advisory.issued_at)
+    analysis = capture_wind_analysis(
+        advisory, analyzed=analyzed, url="https://www.nhc.noaa.gov/text/MIATCMAT1.shtml",
+        analysis_text=f"Invented test analysis {analyzed.isoformat()} {advisory.wind_kt} kt",
+    )
+    assert analysis is not None
+    return replace(advisory, wind_analysis=analysis)
 
 
 class TestFetchActiveCyclones:
@@ -112,8 +127,8 @@ class TestCycloneDetection:
 
     def test_rapid_intensification_detects_30kt_24h_jump(self):
         events = nhc.detect_rapid_intensification([
-            _advisory(issued_at="2026-07-01T00:00:00Z", wind_kt=65, advisory_number="8"),
-            _advisory(issued_at="2026-07-02T00:00:00Z", wind_kt=100, advisory_number="12"),
+            _analyzed_advisory(issued_at="2026-07-01T00:00:00Z", wind_kt=65, advisory_number="8"),
+            _analyzed_advisory(issued_at="2026-07-02T00:00:00Z", wind_kt=100, advisory_number="12"),
         ])
 
         assert len(events) == 1
@@ -125,11 +140,55 @@ class TestCycloneDetection:
 
     def test_rapid_intensification_ignores_small_changes(self):
         events = nhc.detect_rapid_intensification([
-            _advisory(issued_at="2026-07-01T00:00:00Z", wind_kt=65, advisory_number="8"),
-            _advisory(issued_at="2026-07-02T00:00:00Z", wind_kt=90, advisory_number="12"),
+            _analyzed_advisory(issued_at="2026-07-01T00:00:00Z", wind_kt=65, advisory_number="8"),
+            _analyzed_advisory(issued_at="2026-07-02T00:00:00Z", wind_kt=90, advisory_number="12"),
         ])
 
         assert events == []
+
+    def test_rapid_intensification_binds_actual_wind_clock_not_issue_clock(self):
+        prior = _analyzed_advisory(
+            issued_at="2026-07-01T03:00:00Z", analyzed_at="2026-07-01T00:00:00Z",
+            wind_kt=65, advisory_number="8",
+        )
+        latest = _analyzed_advisory(
+            issued_at="2026-07-02T05:00:00Z", analyzed_at="2026-07-01T21:00:00Z",
+            wind_kt=105, advisory_number="12",
+        )
+        event, = nhc.detect_rapid_intensification([latest, prior])
+        bundle = build_cyclone_rapid_intensification_bundle(event)
+        assert bundle.when == "2026-07-01T21:00:00+00:00"
+        assert bundle.historical_context["window_minutes"] == 21 * 60
+        assert "window_hours" not in bundle.historical_context
+        assert audit_story_bundle(bundle).prompt_ready
+
+        bundle.historical_context["window_minutes"] = 24 * 60
+        assert not audit_story_bundle(bundle).prompt_ready
+        bundle.historical_context["window_minutes"] = 21 * 60
+        next(fact for fact in bundle.current_facts if fact["label"] == "wind_speed_kt")["unit"] = "mph"
+        assert not audit_story_bundle(bundle).prompt_ready
+
+    def test_rapid_intensification_rejects_late_unbound_or_disagreeing_analysis(self):
+        prior = _analyzed_advisory(
+            issued_at="2026-07-01T03:00:00Z", analyzed_at="2026-07-01T00:00:00Z",
+            wind_kt=65, advisory_number="8",
+        )
+        at_30_hours = _analyzed_advisory(
+            issued_at="2026-07-02T06:00:00Z", wind_kt=110, advisory_number="12",
+        )
+        at_24_hours = _analyzed_advisory(
+            issued_at="2026-07-02T00:00:00Z", wind_kt=105, advisory_number="11",
+        )
+        conflict = _analyzed_advisory(
+            issued_at="2026-07-01T01:00:00Z", analyzed_at="2026-07-01T00:00:00Z",
+            wind_kt=70, advisory_number="7",
+        )
+        assert nhc.detect_rapid_intensification([prior, at_30_hours]) == []
+        assert nhc.detect_rapid_intensification([replace(prior, wind_analysis=None), at_24_hours]) == []
+        assert nhc.detect_rapid_intensification([prior, conflict, at_24_hours]) == []
+        discrepant_prior = replace(prior, wind_kt=80, wind_analysis=None)
+        assert nhc.detect_rapid_intensification([prior, discrepant_prior, at_24_hours]) == []
+        assert nhc.detect_rapid_intensification([prior, at_24_hours, replace(at_24_hours, wind_kt=110)]) == []
 
     def test_tier_crossing_uses_prior_state(self):
         events = nhc.detect_tier_crossings(
@@ -230,6 +289,107 @@ def test_nested_products_preserve_exact_urls_number_forecast_and_evidence(nested
     assert facts["advisory_number"] == "012" and facts["public_advisory_url"] == public_url
     desk = _cyclone_review_context(event, source_label="NHC", source_key="nhc", current_run=None)
     assert next(x["value"] for x in desk["facts"] if x["label"] == "Public advisory") == public_url
+
+
+@pytest.mark.parametrize("mismatch", [None, "storm", "issue", "advisory", "wind", "forecast_only"])
+@responses.activate
+def test_nhc_tcm_current_wind_uses_product_analysis_and_agrees_with_storm(nested_storm, mismatch):
+    issue = "2026-10-12T03:00:00Z"
+    nested_storm["lastUpdate"] = issue
+    nested_storm["publicAdvisory"]["issuance"] = issue
+    tcm = nested_storm["forecastAdvisory"]
+    tcm.update(advNum=12, issuance=issue)
+    product = (
+        "HURRICANE FIXTURE FORECAST/ADVISORY NUMBER  12\n"
+        "NWS NATIONAL HURRICANE CENTER MIAMI FL AL012026\n"
+        "0300 UTC MON OCT 12 2026\n\n"
+        "HURRICANE CENTER LOCATED NEAR 20.0N 60.0W AT 12/0000Z\n"
+        "MAX SUSTAINED WINDS 100 KT WITH GUSTS TO 125 KT.\n\n"
+        "FORECAST VALID 12/1200Z 20.5N 61.0W\n"
+        "MAX WIND 130 KT...GUSTS 160 KT.\n"
+    )
+    if mismatch == "storm":
+        product = product.replace("AL012026", "AL022026")
+    elif mismatch == "issue":
+        tcm["issuance"] = "2026-10-12T00:00:00Z"
+    elif mismatch == "advisory":
+        tcm["advNum"] = 13
+    elif mismatch == "wind":
+        product = product.replace("WINDS 100 KT", "WINDS 105 KT")
+    elif mismatch == "forecast_only":
+        product = product.replace("MAX SUSTAINED WINDS 100 KT WITH GUSTS TO 125 KT.\n", "")
+
+    public_url = "https://www.nhc.noaa.gov/text/MIATCPAT1.shtml"
+    responses.get(public_url, body="Invented public advisory.")
+    responses.get(tcm["url"], body=f"<html><pre>{product}</pre></html>")
+    advisory = nhc._parse_active_storm(nested_storm)
+    assert advisory is not None and advisory.wind_kt == 100
+    assert [call.request.url for call in responses.calls] == [public_url, tcm["url"]]
+    if mismatch is not None:
+        assert advisory.wind_analysis is None
+    else:
+        assert advisory.wind_analysis is not None
+        assert advisory.wind_analysis.analyzed_at == "2026-10-12T00:00:00+00:00"
+        assert advisory.wind_analysis.issued_at == "2026-10-12T03:00:00+00:00"
+        assert advisory.wind_analysis.product_url == tcm["url"]
+
+
+def test_retained_wind_rehydrates_and_conflicting_revision_cannot_supply_prior():
+    from src.state import record_cyclone_wind_observation
+    from src.orchestrator.cyclones import _cyclone_history_advisories
+
+    prior = _analyzed_advisory(issued_at="2026-07-01T00:00:00Z", wind_kt=65, advisory_number="8")
+    current = _analyzed_advisory(issued_at="2026-07-02T00:00:00Z", wind_kt=105, advisory_number="12")
+    state = {}
+    key = prior.tracking_key
+    record_cyclone_wind_observation(state, key, prior.issued_at, prior.wind_kt)
+    assert nhc.detect_rapid_intensification(_cyclone_history_advisories(state, [current])) == []
+    record_cyclone_wind_observation(state, key, prior.issued_at, prior.wind_kt, wind_analysis=prior.wind_analysis)
+    historical, live = _cyclone_history_advisories(state, [current])
+    assert live == current and historical.wind_analysis == prior.wind_analysis
+    assert historical.lat is None and historical.lon is None
+    assert len(nhc.detect_rapid_intensification([historical, live])) == 1
+
+    disputed = deepcopy(state)
+    record_cyclone_wind_observation(disputed, key, current.issued_at, 100)
+    assert nhc.detect_rapid_intensification(_cyclone_history_advisories(disputed, [current])) == []
+
+    record_cyclone_wind_observation(state, key, "2026-06-30T20:00:00-04:00", 70)
+    record_cyclone_wind_observation(state, key, prior.issued_at, prior.wind_kt, wind_analysis=prior.wind_analysis)
+    assert len(state["cyclone_wind_history"][key]) == 1
+    assert state["cyclone_wind_history"][key][0]["analysis_conflict"] is True
+    assert nhc.detect_rapid_intensification(_cyclone_history_advisories(state, [current])) == []
+
+
+@pytest.mark.parametrize("prior_wind_evidence", [True, False])
+def test_cyclone_collector_admits_only_bound_interval_to_writer_queue(monkeypatch, prior_wind_evidence):
+    from src.state import DEFAULT_STATE, record_cyclone_wind_observation
+    from src.orchestrator.cyclones import _process_cyclone_source
+
+    prior = _analyzed_advisory(issued_at="2026-07-01T00:00:00Z", wind_kt=85, advisory_number="8")
+    latest = _analyzed_advisory(
+        issued_at="2026-07-02T00:00:00Z", analyzed_at="2026-07-01T21:00:00Z",
+        wind_kt=155, advisory_number="12",
+    )
+    key = latest.tracking_key
+    state = deepcopy(DEFAULT_STATE)
+    state["cyclone_tiers"] = {key: latest.category}
+    record_cyclone_wind_observation(
+        state, key, prior.issued_at, prior.wind_kt,
+        wind_analysis=prior.wind_analysis if prior_wind_evidence else None,
+    )
+    monkeypatch.setattr("src.orchestrator.cyclones.load_cities", lambda: [])
+    _process_cyclone_source(state, {"sources": []}, source_key="nhc", source_label="NHC",
+                            fetch_fn=lambda: [latest], detect_module=nhc)
+
+    candidates = state.get("_triage_queue", [])
+    if prior_wind_evidence:
+        candidate, = candidates
+        assert candidate.bundle.signal_kind == "cyclone_rapid_intensification"
+        assert candidate.bundle.historical_context["window_minutes"] == 21 * 60
+        assert audit_story_bundle(candidate.bundle).prompt_ready
+    else:
+        assert not candidates
 
 
 @pytest.mark.parametrize("value,expected", [
