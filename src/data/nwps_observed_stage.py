@@ -15,18 +15,18 @@ from requests import RequestException
 from src.data import river_gauges
 from src.data.source_status import SourceFetchError
 from src.data.usgs_water_data import GaugeObservation, GaugeSnapshot, fetch_latest_gage_heights, read_gauge_document
+from src.editorial.observed_scope import ASTOR_AUTO_FLAG as ASTOR_AUTO_FLAG, ASTOR_EVENT_PREFIX as ASTOR_EVENT_PREFIX
+from src.editorial.observed_scope import NWPS_STAGE_CAPTURE_SHA as CAPTURE_SHA
+from src.editorial.observed_scope import NWPS_STAGE_EVIDENCE_KEY as EVIDENCE_KEY
+from src.editorial.observed_scope import NWPS_STAGE_KIND as KIND
+from src.editorial.observed_scope import astor_automatic_enabled as automatic_enabled
+from src.editorial.observed_scope import is_nwps_observed_stage as is_stage_bundle
 from src.editorial.revisions import fingerprint
 
 if TYPE_CHECKING:
     from src.two_bot.types import StoryBundle
 
 FLAG = "THEHEAT_NWPS_OBSERVED_STAGE_REVIEW"
-ASTOR_AUTO_FLAG = "THEHEAT_NWPS_ASTOR_AUTOMATIC"
-AUTO_DELAY_MINUTES = 1
-ASTOR_EVENT_PREFIX = "astor_major_stage_"
-KIND = "observed_river_stage"
-EVIDENCE_KEY = "nwps_observed_stage"
-CAPTURE_SHA = "nwps_observed_stage_capture_sha256"
 PRODUCT = "noaa_nwps.gauge_observed_stage"
 MAX_AGE = timedelta(hours=6)
 _SHA = re.compile(r"[0-9a-f]{64}")
@@ -66,15 +66,6 @@ def enabled() -> bool:
 
     return (observed_only() and os.environ.get("THEHEAT_USGS_WATER_DATA_V1") == "1"
             and os.environ.get(FLAG) == "1")
-
-
-def automatic_enabled() -> bool:
-    from src.editorial.observed_scope import enabled as observed_only
-
-    return (observed_only() and os.environ.get(ASTOR_AUTO_FLAG) == "1"
-            and os.environ.get("GITHUB_EVENT_NAME") == "schedule"
-            and os.environ.get("GITHUB_REF") == "refs/heads/main"
-            and os.environ.get("THEHEAT_PRODUCTION_PAUSED") != "1")
 
 
 def astor_publication_enabled(bot_state: Mapping[str, Any]) -> bool:
@@ -435,14 +426,6 @@ def astor_live_hold(bundle: StoryBundle, clock: Callable[[], datetime]) -> str |
     except (KeyError, TypeError, ValueError, AttributeError, OverflowError, RecursionError,
             RequestException, SourceFetchError):
         return "nwps_astor_current_source_unavailable"
-
-
-def is_stage_bundle(bundle: StoryBundle | dict | None) -> bool:
-    kind = bundle.get("signal_kind") if isinstance(bundle, dict) else getattr(bundle, "signal_kind", None)
-    raw = bundle.get("raw_signal_dump") if isinstance(bundle, dict) else getattr(bundle, "raw_signal_dump", None)
-    event_id = bundle.get("event_id") if isinstance(bundle, dict) else getattr(bundle, "event_id", None)
-    return (kind == KIND or str(event_id).startswith(ASTOR_EVENT_PREFIX)
-            or isinstance(raw, dict) and (EVIDENCE_KEY in raw or CAPTURE_SHA in raw))
 
 
 def review_only(draft: dict) -> bool:

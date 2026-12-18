@@ -128,11 +128,11 @@ def recommend_approval_policy(
                               recommended_delay_minutes=None, can_auto_approve=False,
                               reason="Review the completed-month record and its previous NOAA series high.")
     if tweet_type == "observed_river_stage":
-        from src.data import nwps_observed_stage as river
+        from src.editorial.observed_scope import ASTOR_AUTO_DELAY_MINUTES, astor_automatic_enabled
 
-        armed = river.automatic_enabled() and autoship_on_critic_pass_enabled()
+        armed = astor_automatic_enabled() and autoship_on_critic_pass_enabled()
         return ApprovalPolicy(key="nwps_astor_crossing", mode="armed_auto" if armed else "manual_only",
-            recommended_delay_minutes=river.AUTO_DELAY_MINUTES if armed else None, can_auto_approve=armed,
+            recommended_delay_minutes=ASTOR_AUTO_DELAY_MINUTES if armed else None, can_auto_approve=armed,
             reason="Exact new Astor flood crossing with USGS and NOAA evidence, current checks and a source-owned chart.")
     if tweet_type == "coastal_observed_report":
         armed = enabled() and autoship_on_critic_pass_enabled()

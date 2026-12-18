@@ -79,6 +79,12 @@ assert not audit.prompt_ready
 assert any(i.code == "mapped_fire_unqualified" for i in audit.issues)
 assert "src.storage.fire_episodes" not in sys.modules
 assert "src.two_bot.intern.fire_perimeter" not in sys.modules
+assert "src.data.nwps_observed_stage" not in sys.modules
+bundle.event_id = "astor_major_stage_invented"
+audit = audit_story_bundle(bundle)
+assert not audit.prompt_ready
+assert any(i.code == "river_stage_unqualified" for i in audit.issues)
+assert "src.data.nwps_observed_stage" not in sys.modules
 assert all(str(getattr(m, "__file__", "")).startswith(sys.argv[1] + "/")
            for key,m in sys.modules.items() if key == "src" or key.startswith("src."))
 print(json.dumps({"held": True, "local_resolver_imported": False}))

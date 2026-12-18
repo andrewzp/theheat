@@ -825,7 +825,7 @@
     "src/data/nino12_monthly_contract.py": "d2fb0b7d8ff4bd76ec2ac35c5572581dac9a98ab3fb7051c7aff3120f40373b5",
     "src/data/nsidc_snow.py": "ab75c73ec88130ae5805b1c5cf33a9b3912922c74da72b281b34d9cb9c7ae535",
     "src/data/nwps_major_forecasts.py": "2ca37dd5e8f7162c4b9feb1c49ab1804fae38c8183d50fe3c02850308c72fef5",
-    "src/data/nwps_observed_stage.py": "433078698d636941514c7a2f5fe4d1f5371f5a309ada4f21fb792d59b03f2da9",
+    "src/data/nwps_observed_stage.py": "0242a64248001d0d4e51ee4a0dc9697bb52fbc9bacc2e58e7ff2a1ef28f3d7e8",
     "src/data/nws_alerts.py": "9ef63f03250055f5f9c5baab22885f16aa873fbfd176edf1985a1fd6617099bf",
     "src/data/nws_precipitation_statement.py": "8b47d39b3fb6147af1b120684c458a48d05a415b4b09eb117cd1e97e3c9d384b",
     "src/data/ocean.py": "46987453207a69d4b6772d46de0c61235d4825eaa85b544ca5b61d340c669891",
@@ -895,5 +895,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "f8789772495c702da95a17ed34161a4230409bc3170a429aac7c2184e661f9b9"
+  "registry_sha256": "823717b221d25cbc1503696f843ad3f734704eadff38ce46abdfac37fca7f90a"
 }
