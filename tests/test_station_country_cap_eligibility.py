@@ -15,6 +15,7 @@ from src.two_bot.evidence_contract import audit_story_bundle
 from tests.ghcn_graphic_helpers import graphic_bundles
 from tests.test_awc_observed_automatic import world as world
 from tests.test_ghcn_time_integrity import dly
+from tests.test_gist_temperature_posting import fake_transport as fake_transport
 
 DAY = date(2026, 11, 16)
 NOW = "2026-11-17T10:00:00Z"
@@ -26,15 +27,23 @@ FIELDS = ("all_time_high", "all_time_low", "monthly_high", "monthly_low",
 def supply_inputs(tmp_path, request):
     # Entirely invented station identifiers and complete engineered archives.
     # No named historical point values or source packets are reused here.
+    options = getattr(request, "param", {})
+    daily_only = isinstance(options, dict) and options.get("daily_only", False)
+    element = options.get("element", "TMAX") if isinstance(options, dict) else "TMAX"
+    sign = 1 if element == "TMAX" else -1
     start = date(1990, 1, 1)
-    history = [(day, "TMAX", 319 if day == date(2000, 1, 1) else 280, "", "T")
+    other_november_day = date(2000, 11, 15)
+    # In the daily-only case a more extreme November date defeats the month and
+    # archive comparisons without defeating the November 16 comparison.
+    history = [(day, element, sign * (420 if daily_only and day == other_november_day else
+                319 if day == date(2000, 1, 1) else 280), "", "T")
                for offset in range((DAY-start).days) if (day := start+timedelta(days=offset))]
     stations, observations, payloads = [], {}, {}
     path = tmp_path / "invented-stations.sqlite"
-    options = getattr(request, "param", {})
     countries = options if isinstance(options, list) else options.get("countries", ["US"]*9)
     days = options.get("days", [DAY]*9) if isinstance(options, dict) else [DAY]*9
-    values = options.get("values", [39.9]*9) if isinstance(options, dict) else [39.9]*9
+    default_values = [39.9]*9 if element == "TMAX" else [-39.9]*7 + [-25.0, -39.9]
+    values = options.get("values", default_values) if isinstance(options, dict) else default_values
     sparse = options.get("sparse", True) if isinstance(options, dict) else True
     if sparse:
         # Explicit source missing cells, not omitted days. Accepted samples cover
@@ -50,19 +59,19 @@ def supply_inputs(tmp_path, request):
                 country_code=country, country_name="United States" if country == "US" else "Canada",
                 state="UT" if country == "US" else "",
                 lat=(40 if country == "US" else 50)+index*0.05, lon=-111.0))
-            threshold = compute_thresholds([DailyObs(sid, date(2000, 1, 1), "TMAX", 31.9)])
+            threshold = compute_thresholds([DailyObs(sid, date(2000, 1, 1), element, sign*31.9)])
             assert threshold is not None
             upsert_thresholds(conn, threshold)
             valid = days[index]
-            observations[(sid, valid)] = [DailyObs(sid, valid, "TMAX", float("nan") if index == 8 else values[index])]
+            observations[(sid, valid)] = [DailyObs(sid, valid, element, float("nan") if index == 8 else values[index])]
             rows = history if index != 7 else [history[0], history[-1]]
             rows = [row for row in rows if row[0] != valid]
-            payloads[sid] = dly(rows+[(valid, "TMAX", round(values[index]*10), "S" if index == 6 else "", "T")], sid)
+            payloads[sid] = dly(rows+[(valid, element, round(values[index]*10), "S" if index == 6 else "", "T")], sid)
     return dict(stations=stations, db_path=path, _fetch_obs_fn=lambda _: observations,
                 _fetch_archive_fn=payloads.__getitem__, _now_fn=lambda: NOW)
 
 
-def run_source(monkeypatch, supply_inputs, state, *, transform=None):
+def run_source(monkeypatch, supply_inputs, state, *, transform=None, provider="ghcn"):
     qualify = ghcn.check_extreme_signals_for_stations
     calls = []
 
@@ -74,7 +83,7 @@ def run_source(monkeypatch, supply_inputs, state, *, transform=None):
         return bundles, countries
 
     monkeypatch.setattr(ghcn, "check_extreme_signals_for_stations", station_source)
-    monkeypatch.setenv("THEHEAT_SIGNALS_PROVIDER", "ghcn")
+    monkeypatch.setenv("THEHEAT_SIGNALS_PROVIDER", provider)
     # Discovery-cache receipt for the engineered SQLite fixture only; claim
     # qualification still uses the real parser and complete retained archives.
     monkeypatch.setenv("THEHEAT_GHCN_THRESHOLD_VERIFICATION", "success")
@@ -179,7 +188,116 @@ def test_current_manual_fallback_is_kept_only_for_its_existing_intent(monkeypatc
         assert [row.legacy_type for row in queue] == ["anomaly_hot", "anomaly_hot"]
     else:
         assert [row.legacy_type for row in queue] == ["all_time_high", "all_time_high"]
-        assert run["sources"][0]["details"]["pipeline_metrics"]["individual_station_preflight_holds"] == {"automatic_policy": 2}
+        assert run["sources"][0]["details"]["pipeline_metrics"]["individual_station_preflight_holds"] == {
+            "automatic_policy": 2, "station_observation": 2,
+        }
+
+
+@pytest.mark.parametrize("supply_inputs", [
+    {"daily_only": True, "countries": ["CA"]*9, "element": element} for element in ("TMAX", "TMIN")
+], ids=["high", "low"], indirect=True)
+@pytest.mark.parametrize("case", ["scheduled", "manual", "already_used", "direct_posted", "unresolved", "stale",
+                                  "changed_record", "wrong_station"])
+def test_daily_record_survives_manual_anomaly_only_with_current_unused_evidence(monkeypatch, supply_inputs, case):
+    from src.editorial.observed_scope import FLAG
+
+    bundles, _ = ghcn.check_extreme_signals_for_stations(**supply_inputs)
+    assert len(bundles) == 6
+    direction = "high" if bundles[0].calendar_date_high else "low"
+    records = [getattr(b, f"calendar_date_{direction}") for b in bundles]
+    assert all(records) and all(not (b.all_time_high or b.all_time_low or b.monthly_high or b.monthly_low) for b in bundles)
+    assert all(b.anomaly_hot if direction == "high" else b.anomaly_cold for b in bundles)
+    state = deepcopy(dict(DEFAULT_STATE))
+    if case == "already_used":
+        # An earlier comparison of this same underlying station-day already
+        # appeared. The daily comparator must not become a second story.
+        for bundle in bundles:
+            state["posted_events"].append(f"monthly_{direction}_{bundle.station_id.lower()}_11_{DAY.isoformat()}")
+    elif case == "direct_posted":
+        # The normal priority list skips a posted anomaly before it gets to
+        # the daily record. That direct route must check the same station-day.
+        consume_events(state, bundles, count=len(bundles), fields=("absolute_extreme", "anomaly_hot", "anomaly_cold"))
+    elif case == "unresolved":
+        state["publish_ledger"] = {(b.anomaly_hot or b.anomaly_cold).event_id: {"phase": "submitted"} for b in bundles}
+    for key, value in {FLAG: "1", "GITHUB_EVENT_NAME": "workflow_dispatch" if case == "manual" else "schedule",
+                       "GITHUB_REF": "refs/heads/main", "THEHEAT_AUTOMATIC_PUBLICATION_ENABLED": "1",
+                       "THEHEAT_AUTOMATIC_PUBLICATION_EPOCH": "invented-release-20261117",
+                       "THEHEAT_AUTOSHIP_ON_CRITIC_PASS": "1", "THEHEAT_AUTOMATIC_SELECTION_ONLY": "0"}.items():
+        monkeypatch.setenv(key, value)
+    if case == "stale":
+        monkeypatch.setenv("THEHEAT_AUTOSHIP_MAX_AGE_H", "24")
+
+    def transform(source_bundles):
+        if case == "changed_record":
+            for bundle in source_bundles:
+                getattr(bundle, f"calendar_date_{direction}").old_record_c += 1
+        elif case == "wrong_station":
+            field = f"calendar_date_{direction}"
+            records = [getattr(bundle, field) for bundle in source_bundles]
+            for bundle, other in zip(source_bundles, records[1:] + records[:1], strict=True):
+                setattr(bundle, field, other)
+
+    run_source(monkeypatch, supply_inputs, state, transform=transform, provider="both_global")
+    queue = state.get("_triage_queue", [])
+    if case == "scheduled":
+        kind = "record" if direction == "high" else "record_low"
+        assert [row.legacy_type for row in queue] == [kind, kind]
+        assert all(audit_story_bundle(row.bundle).prompt_ready for row in queue)
+        assert {row.event_id for row in queue} <= {record.event_id for record in records}
+    elif case == "manual":
+        kind = "anomaly_hot" if direction == "high" else "absolute_extreme"
+        assert [row.legacy_type for row in queue] == [kind, kind]
+    else:
+        assert not queue
+    assert not state["drafts"]
+
+
+@pytest.mark.parametrize("supply_inputs", [{"daily_only": True, "countries": ["CA"]*9}], indirect=True)
+def test_recovered_daily_record_uses_one_writer_opportunity_and_reaches_the_due_sender(
+    monkeypatch, supply_inputs, fake_transport,
+):
+    from src.data import _http
+    from src.editorial.revisions import approval_is_current
+    from src.orchestrator import posting, triage_queue
+    from src.orchestrator.candidate_budget import CandidateBudget
+    from tests.test_ghcn_publication_currentness import ArchiveResponse
+    from tests.test_observed_copy_guard_journey import _models
+
+    models = _models(monkeypatch)
+    for key, value in {"GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+                       "THEHEAT_AUTOMATIC_SELECTION_ONLY": "0", "THEHEAT_TRIAGE_ENABLED": "1"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setattr(caps, "GHCN_INDIVIDUALS_PER_COUNTRY", 1)
+    state = deepcopy(dict(DEFAULT_STATE))
+    run = run_source(monkeypatch, supply_inputs, state, provider="both_global")
+    [selected] = state["_triage_queue"]
+    assert selected.legacy_type == "record"
+    text = (f"{selected.city} reached 39.9°C on 16 November, a record for 16 November "
+            "in the available GHCN archive through 2026-11-15.")
+    models.copy = text
+    budget = CandidateBudget("invented-noaa-calendar", 1)
+    with freeze_time(NOW, tick=True):
+        assert triage_queue._drain_and_write_triage_queue(state, run, candidate_budget=budget) == 1
+    assert models.stages() == ["writer", "safety", "fact_check", "critic"] and budget.attempts == 1
+    [draft] = state["drafts"]
+    assert draft["text"] == text and approval_is_current(draft, "auto")
+    assert not fake_transport.calls
+
+    station = selected.bundle.raw_signal_dump["evidence"]["station_id"]
+    archive_reads = []
+
+    def fetch(url, **kwargs):
+        assert url.endswith(f"/{station}.dly") and kwargs["attempts"] == 1
+        archive_reads.append(url)
+        return ArchiveResponse(supply_inputs["_fetch_archive_fn"](station), url)
+
+    monkeypatch.setattr(_http, "fetch_with_retry", fetch)
+    with freeze_time("2026-11-17T11:35:00Z"):
+        posting.process_due_drafts(state)
+        posting.process_due_drafts(state)
+    assert len(archive_reads) == 2
+    assert fake_transport.calls == [("create", text, {})]
+    assert state["publish_ledger"][selected.event_id]["phase"] == "confirmed"
 
 
 @pytest.mark.parametrize("corruption", ["source_product", "new_temp_c"])
