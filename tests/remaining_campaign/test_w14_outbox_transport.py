@@ -15,7 +15,7 @@ import pytest
 import requests
 import tweepy
 
-from src.editorial.revisions import has_unresolved_publish
+from src.editorial.revisions import approval_is_current, has_unresolved_publish
 from src.orchestrator import posting
 from src.posting import outbox_outcome, twitter
 from src.state import DEFAULT_STATE
@@ -61,14 +61,17 @@ class FakeX:
         return SimpleNamespace(data={"id": "990001"})
 
 
-def _draft():
-    draft = {"id": "w14-outbox", "event_id": "w14-outbox-event", "type": "monthly_high",
-             "text": "Invented Fenwick Hollow reached 41 C, a monthly high.",
+def _draft(*, mode="manual", place="Fenwick Hollow", suffix=""):
+    event_id = "w14-outbox-event" + suffix
+    draft = {"id": "w14-outbox" + suffix, "event_id": event_id, "type": "monthly_high",
+             "text": f"Invented {place} reached 41 C, a monthly high.",
              "created_at": posting._utc_now_iso(), "updated_at": posting._utc_now_iso(),
              "approval_policy": {"mode": "armed_auto", "can_auto_approve": True},
-             "review_context": {"two_bot": {"bundle": {"event_id": "w14-outbox-event", "signal_kind": "monthly_high",
+             "review_context": {"two_bot": {"bundle": {"event_id": event_id, "signal_kind": "monthly_high",
                                                        "current_facts": [{"label": "temperature", "value": 41}]}}}}
-    return bind_reviewed_draft(draft, "manual", "w14-intent")
+    if mode == "auto":
+        draft.update(auto_approve_at=posting._utc_now_iso(), autoship_on_critic_pass=True)
+    return bind_reviewed_draft(draft, mode, "w14-intent" if mode == "manual" else None)
 
 
 @pytest.fixture
@@ -156,6 +159,47 @@ def test_complete_platform_rejections_before_a_post_exists_are_not_sent(world, s
     row = world.state["publish_ledger"]["w14-outbox-event"]
     assert row["phase"] == "not_sent" and world.draft["publish_outcome"] == "not_sent"
     assert row["delivery_outcome"]["stage"] == stage and len(world.fake.x.calls) == calls
+
+
+@pytest.mark.parametrize("limited_stage", ["create", "upload", "alt"])
+def test_create_rate_limit_defers_the_next_due_draft_before_its_final_check(world, monkeypatch, capsys, limited_stage):
+    monkeypatch.setenv("THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "1")
+    first = _draft(mode="auto")
+    second = _draft(mode="auto", place="Willow Reach", suffix="-second")
+    second_at_admission = deepcopy(second)
+    world.state["drafts"] = [first, second]
+    world.fake.x.fail = {limited_stage: tweepy.TooManyRequests(Reply(429))}
+    safety = MagicMock(return_value=(True, None))
+    monkeypatch.setattr(posting, "run_safety_pipeline", safety)
+    def fixture_media(draft):
+        return (PNG, ALT) if limited_stage != "create" and draft["id"] == first["id"] else (None, None)
+
+    monkeypatch.setattr(posting, "_hot10_media_for_draft", fixture_media)
+
+    posting.process_due_drafts(world.state)
+
+    ledger = world.state["publish_ledger"]
+    assert ledger[first["event_id"]]["phase"] == "not_sent"
+    assert outbox_outcome.retry_permitted(ledger[first["event_id"]])
+    assert approval_is_current(first, "auto") and not first.get("autoship_attempted")
+    if limited_stage in ("upload", "alt"):
+        media_phases = ["upload", "alt"] if limited_stage == "alt" else ["upload"]
+        assert [call[0] for call in world.fake.x.calls] == [*media_phases, "create"]
+        assert safety.call_count == 2 and second["status"] == "posted"
+        assert "create_rate_limit_deferred=" not in capsys.readouterr().out
+        return
+
+    assert [call[0] for call in world.fake.x.calls] == ["create"]
+    safety.assert_called_once_with(first["text"])
+    assert second == second_at_admission and second["event_id"] not in ledger
+    assert "create_rate_limit_deferred=1" in capsys.readouterr().out
+
+    # A future pass follows the existing retry and spacing rules.
+    world.fake.x = FakeX()
+    posting.process_due_drafts(world.state)
+    assert first["status"] == "posted" and second == second_at_admission
+    assert [call[0] for call in world.fake.x.calls] == ["create"]
+    assert safety.call_count == 2
 
 
 @pytest.mark.parametrize("stage,error,reason", [

@@ -1,3 +1,9 @@
+## 0.9.109.221 — 2026-12-17
+
+- If X rate-limits post creation, defer the rest of the automatic sender
+  pass before paying for their final checks. Keep unchanged drafts due for a
+  later pass. An upload or description limit can still leave text posting open.
+
 ## 0.9.109.220 — 2026-12-17
 
 - Prefer the strongest contextual NASA rainfall report within each inland
