@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from contextlib import contextmanager
 import threading
 
@@ -937,6 +937,28 @@ def _select_individual_signal(bot_state, bundle, records_cluster_suppressed_ids,
         strongest_headline, strongest_facts, strongest_type, strongest_city, signal_counts, simultaneous_record_stations)
 
 
+def _daily_station_selection_hold(bot_state, bundle, selection):
+    """Keep one automatic story per observed GHCN station and source date."""
+    day = bundle.signal_date
+    station = bundle.station_id.casefold()
+    direction = "high" if selection.legacy_type == "record" else "low"
+    if (day is None or not isinstance(selection.event_id, str)
+            or selection.event_id.casefold() != f"cal_{direction}_{station}_{day}"):
+        return "station_observation_identity_changed"
+    # Use the GHCN event keys even if a source revision has since removed
+    # another comparator from this bundle. Ambiguous sends count as used.
+    sibling_ids = {f"{kind}_{station}_{day}" for kind in (
+        "all_time_high", "all_time_low", "cal_high", "cal_low", "anomaly_hot", "anomaly_cold",
+        "absextreme_hot", "absextreme_cold",
+    )}
+    sibling_ids.update(f"{kind}_{station}_{day.month:02d}_{day}" for kind in ("monthly_high", "monthly_low"))
+    used_ids = [*bot_state.get("posted_events", ()), *bot_state.get("publish_ledger", {}),
+                *(draft.get("event_id") for draft in bot_state.get("drafts", ()))]
+    if any(isinstance(event_id, str) and event_id.casefold() in sibling_ids for event_id in used_ids):
+        return "station_observation_already_used"
+    return None
+
+
 def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed_ids, city_elevations, *, observed_labels):
     """Apply existing free gates before country diversity; final admission still rechecks.
 
@@ -968,17 +990,7 @@ def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed
                 summary=getattr(bundle, "city", None),
             )
 
-    for bundle in bundles:
-        if not bundle.station_id:
-            eligible.append(bundle)
-            continue
-        selection = _select_individual_signal(
-            bot_state, bundle, suppressed_ids, city_elevations,
-            observed_labels=observed_labels,
-        )
-        if selection.signal is None:
-            hold(bundle, selection, "no_live_signal", "No unconsumed qualifying station signal")
-            continue
+    def preflight(bundle, selection):
         result: dict = {}
         packet = _two_bot_bundle_for_extreme_signal(
             selection.legacy_type, selection.signal, result_out=result, source="ghcn",
@@ -986,24 +998,24 @@ def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed
         if packet is None:
             hold(bundle, selection, result.get("kill_stage", "bundle_build"),
                  result.get("kill_reason", "Bundle build failed"))
-            continue
+            return None, False
         scope_hold = story_hold(packet)
         if scope_hold:
             hold(bundle, selection, "editorial_scope", scope_hold)
-            continue
+            return None, False
         audit = audit_story_bundle(packet)
         if not audit.prompt_ready:
             hold(bundle, selection, "evidence_contract", "; ".join(
                 f"{issue.code} ({issue.field}): {issue.message}"
                 for issue in audit.issues if issue.severity == "error"))
-            continue
+            return None, False
         from src.two_bot.ghcn_readable_warrant import WarrantError, prepare_bundle
         try:
             packet = prepare_bundle(packet)
             capture_bundle(packet)
         except (BundleCaptureError, WarrantError) as exc:
             hold(bundle, selection, "bundle_retention", str(exc))
-            continue
+            return None, False
         if automatic_only:
             # Use the drain's existing intent/type/source rules; this grants
             # neither a check nor an approval, and the drain repeats its fences.
@@ -1016,10 +1028,41 @@ def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed
             )
             if not _automatic_type_may_arm(selection.legacy_type, selection.score.total):
                 hold(bundle, selection, "automatic_policy", "type_has_no_automatic_arming_route")
-                continue
+                return None, selection.legacy_type in {"anomaly_hot", "anomaly_cold", "absolute_extreme"}
+            if selection.legacy_type in {"record", "record_low"}:
+                if reason := _daily_station_selection_hold(bot_state, bundle, selection):
+                    hold(bundle, selection, "station_observation", reason)
+                    return None, False
             if reason := _automatic_source_hold(candidate):
                 hold(bundle, selection, "automatic_source", reason)
+                return None, False
+        return packet, False
+
+    for bundle in bundles:
+        if not bundle.station_id:
+            eligible.append(bundle)
+            continue
+        selection = _select_individual_signal(
+            bot_state, bundle, suppressed_ids, city_elevations,
+            observed_labels=observed_labels,
+        )
+        if selection.signal is None:
+            hold(bundle, selection, "no_live_signal", "No unconsumed qualifying station signal")
+            continue
+        packet, may_use_daily = preflight(bundle, selection)
+        if may_use_daily and (bundle.calendar_date_high or bundle.calendar_date_low):
+            # Give the country cap only the comparator that can compete here.
+            bundle = replace(bundle, all_time_high=None, all_time_low=None, monthly_high=None, monthly_low=None,
+                             absolute_extreme=None, anomaly_hot=None, anomaly_cold=None)
+            selection = _select_individual_signal(
+                bot_state, bundle, suppressed_ids, city_elevations,
+                observed_labels=observed_labels,
+            )
+            if selection.signal is None:
                 continue
+            packet, _ = preflight(bundle, selection)
+        if packet is None:
+            continue
         eligible.append(bundle)
         prepared[id(bundle)] = (selection, packet)
 

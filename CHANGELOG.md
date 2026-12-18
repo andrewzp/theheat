@@ -1,3 +1,11 @@
+## 0.9.109.219 — 2026-12-17
+
+- Let a verified NOAA calendar-date record reach automatic selection when
+  the same station's temperature anomaly or absolute extreme requires
+  manual review. Keep the original source, score and required checks.
+- Hold an automatic calendar-date record if the station and observation
+  date disagree, or if another comparison already used that observation.
+
 ## 0.9.109.218 — 2026-12-17
 
 - Add an opt-in graphic for the existing contextual NASA IMERG report.
