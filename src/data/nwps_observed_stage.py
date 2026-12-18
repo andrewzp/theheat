@@ -73,7 +73,16 @@ def automatic_enabled() -> bool:
 
     return (observed_only() and os.environ.get(ASTOR_AUTO_FLAG) == "1"
             and os.environ.get("GITHUB_EVENT_NAME") == "schedule"
-            and os.environ.get("GITHUB_REF") == "refs/heads/main")
+            and os.environ.get("GITHUB_REF") == "refs/heads/main"
+            and os.environ.get("THEHEAT_PRODUCTION_PAUSED") != "1")
+
+
+def astor_publication_enabled(bot_state: Mapping[str, Any]) -> bool:
+    from src.editorial.approval import autoship_on_critic_pass_enabled
+    from src.editorial.publication import automatic_publication_policy
+
+    return (automatic_enabled() and autoship_on_critic_pass_enabled()
+            and automatic_publication_policy(bot_state)["enabled"])
 
 
 def _matches(pattern: re.Pattern[str], value: object) -> bool:
@@ -361,9 +370,11 @@ def astor_copy(bundle: StoryBundle) -> str | None:
             f"with a preliminary reading of {stage:g} ft against a {threshold:g}-ft threshold.")
 
 
-def astor_history_hold(bundle: StoryBundle, bot_state: Mapping[str, Any]) -> str | None:
+def astor_operation_hold(bundle: StoryBundle, bot_state: Mapping[str, Any]) -> str | None:
     if not bundle.event_id.startswith(ASTOR_EVENT_PREFIX):
         return None
+    if not astor_publication_enabled(bot_state):
+        return "nwps_astor_publication_disabled"
     reset = _astor_rows(bundle.raw_signal_dump[EVIDENCE_KEY]["astor_series"]["rows"])[0][0]
     prefix = ASTOR_EVENT_PREFIX
     known = [draft["event_id"] for draft in bot_state.get("drafts", [])
@@ -388,6 +399,10 @@ def current_astor_draft_hold(
     if (not str(draft.get("event_id", "")).startswith(ASTOR_EVENT_PREFIX) or not automatic_enabled()
             or draft.get("approval_mode") != "auto" or draft.get("autoship_on_critic_pass") is not True):
         return "nwps_observed_stage_review_only"
+    policy = draft.get("approval_policy")
+    if (not isinstance(policy, dict) or policy.get("key") != "nwps_astor_crossing"
+            or policy.get("mode") != "armed_auto" or policy.get("can_auto_approve") is not True):
+        return "nwps_astor_automatic_approval_disabled"
     from src.two_bot.types import StoryBundle
 
     try:
@@ -395,7 +410,7 @@ def current_astor_draft_hold(
         if bundle.signal_kind != KIND or draft.get("type") != KIND or bundle.event_id != draft["event_id"]:
             return "nwps_observed_stage_identity_changed"
         if hold := (generation_hold(bundle, clock()) or copy_hold(bundle, draft["text"])
-                    or astor_history_hold(bundle, bot_state)):
+                    or astor_operation_hold(bundle, bot_state)):
             return hold
         if not live:
             return None

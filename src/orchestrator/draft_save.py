@@ -65,7 +65,7 @@ def can_draft_candidate(bot_state: BotState, candidate) -> tuple[bool, str]:
                 or candidate.legacy_type != nwps_observed_stage.KIND or candidate.event_id != bundle.event_id):
             return False, "nwps_observed_stage_identity_changed"
         if stage_hold := (nwps_observed_stage.generation_hold(bundle, _utc_now())
-                          or nwps_observed_stage.astor_history_hold(bundle, bot_state)):
+                          or nwps_observed_stage.astor_operation_hold(bundle, bot_state)):
             return False, stage_hold
 
     event_id = getattr(candidate, "event_id", "") or ""
@@ -189,7 +189,7 @@ def save_draft(
             return False
         if (bundle.event_id != event_id or nwps_observed_stage.generation_hold(bundle, clock)
                 or nwps_observed_stage.copy_hold(bundle, tweet_text)
-                or nwps_observed_stage.astor_history_hold(bundle, bot_state)):
+                or nwps_observed_stage.astor_operation_hold(bundle, bot_state)):
             return False
         if bundle.event_id.startswith(nwps_observed_stage.ASTOR_EVENT_PREFIX):
             from src.media import astor_river_card

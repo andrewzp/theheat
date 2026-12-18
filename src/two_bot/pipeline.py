@@ -473,8 +473,9 @@ def generate_draft(
         from src.orchestrator.common import _utc_now
 
         if bundle.signal_kind == "observed_river_stage":
-            from src.data.nwps_observed_stage import generation_hold as river_generation_hold
-            if stage_hold := river_generation_hold(bundle, _utc_now()):
+            from src.data import nwps_observed_stage
+            if stage_hold := (nwps_observed_stage.generation_hold(bundle, _utc_now())
+                              or nwps_observed_stage.astor_operation_hold(bundle, state)):
                 _record_kill("river_stage_source", stage_hold)
                 return None
 

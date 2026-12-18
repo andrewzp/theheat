@@ -47,7 +47,7 @@ def _run_v1_review(snapshot, bot_state: BotState, current_run: dict | None, star
         matched += 1
         if state.is_duplicate(bot_state, bundle.event_id):
             continue
-        if observed.astor_history_hold(bundle, bot_state):
+        if observed.astor_operation_hold(bundle, bot_state):
             continue
         category = bundle.raw_signal_dump[observed.EVIDENCE_KEY]["noaa"]["category"]
         score = score_river_flood(bundle.headline_metric["value"], observed_category=category)
@@ -81,6 +81,10 @@ def run_river_gauges(bot_state: BotState, current_run: dict | None) -> None:
         from src.data import nwps_observed_stage
 
         astor = nwps_observed_stage.automatic_enabled()
+        if astor and not nwps_observed_stage.astor_publication_enabled(bot_state):
+            _record_source_run(current_run, bot_state, "river_gauges", river_start,
+                               status="skipped", note="Astor automatic publication is unavailable.")
+            return
         if astor or os.environ.get("THEHEAT_USGS_WATER_DATA_V1") == "1":
             from collections import Counter
             from src.data import usgs_water_data

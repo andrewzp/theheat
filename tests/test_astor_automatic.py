@@ -120,7 +120,8 @@ def send(monkeypatch, world, *, at=NOW + timedelta(minutes=2)):
         posting.process_due_drafts(state, {"sources": []})
 
 
-@pytest.mark.parametrize("case", ["confirmed", "changed_after_upload", "withdrawn_after_upload", "missing_recipe", "duplicate"])
+@pytest.mark.parametrize("case", ["confirmed", "changed_after_upload", "withdrawn_after_upload", "missing_recipe", "duplicate",
+                                  "new_episode_in_store", "removed_marker_in_store", "no_longer_pending", "paused_after_upload", "policy_disabled_in_store"])
 def test_crossing_reaches_checked_automatic_send_and_bound_graphic(monkeypatch, world, case, tmp_path):
     from src.two_bot.types import StoryBundle
 
@@ -144,6 +145,22 @@ def test_crossing_reaches_checked_automatic_send_and_bound_graphic(monkeypatch, 
         transport.update_during_description = lambda: transport.hydrograph["data"][1].update(primary=3.5)
     if case == "withdrawn_after_upload":
         transport.update_during_description = lambda: monkeypatch.setenv(story.ASTOR_AUTO_FLAG, "0")
+    if case == "paused_after_upload":
+        transport.update_during_description = lambda: monkeypatch.setenv("THEHEAT_PRODUCTION_PAUSED", "1")
+    if case in {"new_episode_in_store", "removed_marker_in_store", "no_longer_pending", "policy_disabled_in_store"}:
+        def change_persisted_state():
+            stored = json.loads(transport.gist["state.json"])
+            if case == "new_episode_in_store":
+                stored["posted_events"].append("astor_major_stage_20261201T200500000000Z")
+            elif case == "removed_marker_in_store":
+                stored["drafts"][0].pop("autoship_on_critic_pass")
+            elif case == "no_longer_pending":
+                stored["drafts"][0]["status"] = "approved"
+            else:
+                stored["drafts"][0]["approval_policy"]["can_auto_approve"] = False
+            transport.gist["state.json"] = json.dumps(stored)
+
+        transport.update_during_description = change_persisted_state
     if case == "missing_recipe":
         draft["review_context"].pop(card.RECIPE)
     send(monkeypatch, world)
@@ -157,7 +174,7 @@ def test_crossing_reaches_checked_automatic_send_and_bound_graphic(monkeypatch, 
             assert models.stages().count("writer") == 1
             send(monkeypatch, world)
             assert transport.media_calls.count(h.X_CREATE) == 1
-    elif case in {"changed_after_upload", "withdrawn_after_upload"}:
+    elif case != "missing_recipe":
         assert transport.media_calls == [UPLOAD, DESCRIPTION]
         assert receipt["phase"] == "not_sent" and not transport.x_posts
         assert receipt["delivery_outcome"]["media_state"] == "uploaded_unattached"
@@ -165,9 +182,18 @@ def test_crossing_reaches_checked_automatic_send_and_bound_graphic(monkeypatch, 
         assert not receipt and not transport.media_calls
 
 
-@pytest.mark.parametrize("scenario", ["ongoing", "interrupted_reset", "forecast", "no_gauge_agreement", "explicit_off", "manual_dispatch"])
+@pytest.mark.parametrize("scenario", ["ongoing", "interrupted_reset", "forecast", "no_gauge_agreement", "explicit_off", "manual_dispatch",
+                                      "global_off", "autoship_off", "missing_epoch", "retired_epoch"])
 def test_story_refuses_weak_or_unauthorized_inputs_before_writer(world, monkeypatch, scenario):
     transport, state, models = world
+    if scenario == "global_off":
+        monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "0")
+    if scenario == "autoship_off":
+        monkeypatch.setenv("THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "0")
+    if scenario == "missing_epoch":
+        monkeypatch.delenv("THEHEAT_AUTOMATIC_PUBLICATION_EPOCH")
+    if scenario == "retired_epoch":
+        state["publication_control"] = {"retired_epochs": ["invented-astor-epoch"]}
     if scenario == "ongoing":
         for row in transport.hydrograph["data"][:-1]:
             row["primary"] = 4.1

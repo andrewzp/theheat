@@ -484,7 +484,7 @@ def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
         _log_publish_error("[post] Failed to record two-bot publish memory", exc)
 
 
-def _reported_rain_intent_current(snapshot: dict, event_id: str, row: dict, mode: str | None) -> bool:
+def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode: str | None) -> bool:
     """Reject a replaced draft or send intent immediately before X create."""
     try:
         latest = state.read_state()
@@ -499,6 +499,13 @@ def _reported_rain_intent_current(snapshot: dict, event_id: str, row: dict, mode
     if len(matches) != 1:
         return False
     current = matches[0]
+    from src.data import nwps_observed_stage
+
+    if event_id.startswith(nwps_observed_stage.ASTOR_EVENT_PREFIX):
+        if current.get("status") != "pending" or nwps_observed_stage.current_astor_draft_hold(
+            current, latest, clock=_utc_now, live=False,
+        ):
+            return False
     if snapshot.get("type") == "satellite_precipitation_report":
         from src.data.rainfall_observed import operation_hold
         if operation_hold(current, latest):
@@ -776,14 +783,14 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             if stage != "create":
                 return True
             return (not river_stage.current_astor_draft_hold(snapshot, bot_state, clock=_utc_now, live=True)
-                    and _reported_rain_intent_current(snapshot, event_id, row, mode) and astor_authority_current())
+                    and _source_chart_intent_current(snapshot, event_id, row, mode) and astor_authority_current())
         if snapshot.get("type") == rainfall_observed.KIND:
             if not imerg_authority_current():
                 return False
             if stage != "create":
                 return True
             return (not rainfall_observed.current_draft_hold(snapshot, now=_utc_now, live=True)
-                    and _reported_rain_intent_current(snapshot, event_id, row, mode)
+                    and _source_chart_intent_current(snapshot, event_id, row, mode)
                     and imerg_authority_current())
         if snapshot.get("type") != NWS_RAIN_KIND:
             return graphic_authority_current() and not eccc_draft_hold(
@@ -793,7 +800,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         if stage != "create":
             return True
         return (not nws_rain_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
-                and _reported_rain_intent_current(snapshot, event_id, row, mode) and rain_authority_current())
+                and _source_chart_intent_current(snapshot, event_id, row, mode) and rain_authority_current())
 
     with outbox_outcome.recording(authorize=graphic_write_allowed if automatic_graphic else None) as stage_report:
         try:
