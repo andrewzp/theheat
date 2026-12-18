@@ -491,6 +491,10 @@ def _reported_rain_intent_current(snapshot: dict, event_id: str, row: dict, mode
     if len(matches) != 1:
         return False
     current = matches[0]
+    if snapshot.get("type") == "satellite_precipitation_report":
+        from src.data.rainfall_observed import operation_hold
+        if operation_hold(current, latest):
+            return False
     return (current.get("status") in ("pending", "approved") and current.get("event_id") == event_id
             and binding_matches(current, row) and current.get("approval_binding") == snapshot.get("approval_binding")
             and approval_is_current(current, mode) and automatic_approval_allowed(current, latest))
@@ -596,6 +600,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         draft["post_error"] = "Event already published or has unresolved delivery evidence"
         _touch_draft(draft)
         return "failed"
+    from src.data import rainfall_observed
     from src.media import scheduled_card
 
     try:
@@ -740,11 +745,25 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return (automatic_graphic is not None and automatic_graphic.enabled() and approval_is_current(snapshot, mode)
                 and automatic_approval_allowed(snapshot, bot_state) and autoship_on_critic_pass_enabled())
 
+    def rain_revision_current() -> bool:
+        return graphic_authority_current() and approval_is_current(draft, mode) and binding_matches(draft, row)
+
     def rain_authority_current() -> bool:
-        return (graphic_authority_current() and approval_is_current(draft, mode) and binding_matches(draft, row)
+        return (rain_revision_current()
                 and not nws_rain_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior))
 
+    def imerg_authority_current() -> bool:
+        return rain_revision_current() and not rainfall_observed.current_draft_hold(snapshot, now=_utc_now)
+
     def graphic_write_allowed(stage: str) -> bool:
+        if snapshot.get("type") == rainfall_observed.KIND:
+            if not imerg_authority_current():
+                return False
+            if stage != "create":
+                return True
+            return (not rainfall_observed.current_draft_hold(snapshot, now=_utc_now, live=True)
+                    and _reported_rain_intent_current(snapshot, event_id, row, mode)
+                    and imerg_authority_current())
         if snapshot.get("type") != NWS_RAIN_KIND:
             return graphic_authority_current() and not eccc_draft_hold(
                 snapshot, now=_utc_now, live=False, prior_drafts=prior)

@@ -280,6 +280,21 @@ def save_draft(
                                    summary=None)
             return False
         review_context = {**(review_context or {}), nws_rain_card.RECIPE: graphic}
+    imerg_graphic_hold = None
+    if tweet_type == rainfall_observed.KIND:
+        from src.media import imerg_grid_card
+
+        if imerg_grid_card.has_recipe({"review_context": review_context}):
+            return False
+        bundle = (review_context or {}).get("two_bot", {}).get("bundle")
+        if (publication_policy["enabled"] and imerg_grid_card.admission_enabled()
+                and imerg_grid_card.contextual(bundle)):
+            try:
+                graphic = imerg_grid_card.prepare(bundle, tweet_text, now=clock)
+            except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
+                imerg_graphic_hold = "imerg_graphic_unavailable"
+            else:
+                review_context = {**(review_context or {}), imerg_grid_card.RECIPE: graphic}
     place_facts = resolve_admission_place_facts(planning_state, event_id)
     plan = plan_draft_admission(planning_state, text=tweet_text, tweet_type=tweet_type, place_facts=place_facts,
         event_id=event_id, draft_id=f"draft_{clock.strftime('%Y%m%d_%H%M%S')}_{len(bot_state.get('drafts', []))}",
@@ -300,7 +315,7 @@ def save_draft(
     # complete draft is saved for ordinary manual review, never shortened.
     from src.editorial.automatic_text import automatic_text_hold
     text_hold = automatic_text_hold(tweet_text)
-    source_hold = air_quality_admission
+    source_hold = air_quality_admission or imerg_graphic_hold
     if source_hold is None and publication_policy["enabled"] and autoship_on_critic_pass_enabled():
         from src.data.ghcn_publication import automatic_calendar_hold
         source_hold = automatic_calendar_hold(draft, now=clock, minimum_delay=timedelta(minutes=90))

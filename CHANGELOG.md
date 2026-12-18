@@ -1,3 +1,11 @@
+## 0.9.109.218 — 2026-12-17
+
+- Add an opt-in graphic for the existing contextual NASA IMERG report.
+  Map the checked 24-hour lead and neighboring satellite estimates on
+  a north-up grid with one precipitation scale and a bound description.
+- Recheck the saved image, current approval and NASA frame before
+  the existing automatic sender creates the post.
+
 ## 0.9.109.217 — 2026-12-17
 
 - Require two time-stamped agency wind analyses before drafting rapid
