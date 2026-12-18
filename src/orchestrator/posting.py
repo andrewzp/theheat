@@ -1048,7 +1048,8 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
     def defer_pending(deferral: str, remaining_drafts: list[dict]) -> None:
         deferred = sum(1 for draft in remaining_drafts if draft.get("status") == "pending")
         guard = {"spacing_deferred": "spacing", "daily_cadence_deferred": "Eastern daily cadence",
-                 "uncertain_delivery_deferred": "recent unresolved delivery"}[deferral]
+                 "uncertain_delivery_deferred": "recent unresolved delivery",
+                 "create_rate_limit_deferred": "X post creation rate limit"}[deferral]
         print(f"[posting] {guard} guard: deferring {deferred} due drafts")
         outcomes[deferral] += deferred
 
@@ -1239,6 +1240,15 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             if draft.get("autoship_attempted"):
                 draft.pop("autoship_attempted", None)
             record_hold("rate_limited", f"{draft.get('id')}: rate limited")
+            row = _publish_ledger(bot_state).get(_publish_event_id(draft, ensure=False), {})
+            if (idx + 1 < len(due_drafts) and recorded_no_send(row)
+                    and (row.get("delivery_outcome") or {}).get("proof") == "complete_create_rate_limit_response"):
+                # Do not buy final checks for other drafts in the same pass when
+                # X has just refused the shared Create endpoint. An upload-only
+                # limit can leave that endpoint open for a text draft.
+                _touch_draft(draft)
+                defer_pending("create_rate_limit_deferred", due_drafts[idx + 1:])
+                break
         else:
             draft["post_error"] = draft.get("post_error") or "Failed to post to X"
             outcome = "delivery_unresolved" if has_unresolved_publish(draft, bot_state) else "send_stopped"
