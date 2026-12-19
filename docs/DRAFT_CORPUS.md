@@ -11,6 +11,117 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-19 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 19 14:06Z, `_state_rev` 3924,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–18: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~204.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 32 gist revisions read (Dec 18 14:59Z to Dec 19 14:06Z), since the
+suppression log holds one run.
+
+**Why there's nothing fresh:** six alert runs since the Dec 18 pull (Dec 18 17:43Z, 20:29Z; Dec 19 01:40Z,
+04:59Z, 11:54Z, 14:03Z) and two writer attempts, both coastal. One was killed at the critic. The other passed,
+auto-approved and posted 86 seconds after it was drafted, so it was never in the queue at a pull. That post
+ends the gap: the account had been silent since Shepherd Bay (Dec 10 08:19Z), ~209.5h.
+
+Auto-posted (not graded; logged as a voice observation):
+- Virginia Key, FL `coastal_observed_report`, drafted Dec 19 01:47:30Z, posted 01:48:56Z (`publish_outcome:
+  confirmed`, score 67 against 60, label `borderline`): "Virginia Key, FL gauge (NOAA preliminary): about 3 ft
+  above the predicted tide at 01:36 UTC, 19 Dec." 100 characters before the link.
+
+Killed pre-pending with text (not graded; logged as a voice observation):
+- Anchorage, AK `coastal_observed_report`, killed at the critic on `weak_signal` (64 against 60; Dec 18
+  17:44Z): "Anchorage, AK gauge (NOAA preliminary): about 2 ft above the predicted tide at 17:30 UTC, 18 Dec."
+
+Virginia Key is the first coastal text to pass the critic since #906 (1 of 8) and the first time the new frame
+has reached the timeline; the last coastal post before it was the old datum-first frame (Baltimore, Dec 7).
+The sentence is the house sentence unchanged: gauge label, difference from the predicted tide, clock, date.
+What changed is the number. 0.902 m is the largest difference in the eight texts (the seven killed ones run
+0.505 to 0.645 m), and the critic that returned `weak_signal` six times at 62–64 passed this at 67. So the
+gate is tracking magnitude, not wording. "about 3 ft" is honest here (2.96 ft), again with no metric beside
+it. The figure carries more at this gauge than it did at Anchorage: the predicted tide was 0.079 m and the
+water stood at 0.981 m, so nearly all of the water on the gauge was the difference. The text cannot say that,
+and by its claim scope (no cause, no flood impact, no record) it is not allowed to say much else. It is a
+clean data card: one figure, attributed, no hedge stack. It has no second beat and was not built to have one.
+
+Anchorage is the same gauge and the same reporting day as yesterday's killed text (event
+`coastal_report_9455920_2026-12-18`), 15.5 hours on: 0.645 m at 17:30 UTC against 0.521 m at 02:00 UTC. The
+sentence is identical except for the clock, because both round to "about 2 ft". Second writer call on one
+event, second `weak_signal`.
+
+No rain text, second cycle running. IMERG is back: served on all six runs (grid route ×4, 633 readings;
+OPeNDAP ×2, 73 readings), nothing promoted. One release in the window, 0.9.109.222 (#941, first observed
+major-flood crossings at Astor), live from the Dec 19 01:40Z run; `river_gauges` observed 12, promoted 0 every
+run, so not exercised. #927, #932, #936 and #939 still not exercised: no rain cell cleared.
+
+Held without writer text:
+- `anomaly`, `bundle_capture_too_large`: 0, 0, 0, 11, 13, 3 rows a run. Still the warm spell over Maine, New
+  Brunswick and Quebec, 74–82 against 74 (Topsfield 82, Edmundston 80, Turner 80), plus Assiniboia, SK (77).
+  Third cycle the highest-scoring signals are held on capture size (infra, logged only).
+- `absolute_extreme`, `bundle_capture_too_large`: 4 rows in the first run, SNOTEL cold in New Mexico and Utah
+  for 14 and 16 Dec (Taos Powderhorn ×2, Santa Fe, Beaver Dams; 83–84 against 78). None after.
+- `monthly_record`: Bethel, ME (80 against 76) and Topsfield (81 against 76) December highs,
+  `autoship_source_stale`, second cycle. `record_low` Eden (74 against 72), same hold.
+- `usgs_earthquake`: M7.1 east of Hokkaido, 71 against 70, `type_has_no_automatic_arming_route` in five runs,
+  gone in the sixth.
+- `fire`: 2, 2, 0, 0, 3, 5 FIRMS rows a run, no arming route. FIRMS fetch failed twice (HTTP 404, Dec 19
+  01:46Z and 05:04Z; both runs closed `partial_failure`), then served via MODIS_NRT. `fire_footprint`: one
+  Oregon complex (38,029 ha), 60 against 72.
+- METAR: one pair nominated every run and one gust in the last, all held before the writer on
+  `awc_contrast_reader_context_unavailable` / `awc_gust_reader_context_unavailable`. Ninth day without a pair
+  or gust text.
+- GHCN still `degraded`: 10–20 observations a run, 0 of 4 diff dates fetched. No cyclone candidate (NHC and
+  JTWC observed 0).
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** eighth cycle in a row with nothing to grade, but the first with a post. The coastal
+house sentence went out at the one gauge where the difference was large enough for the critic, and went out
+too fast to be graded. Same sentence, eighth gauge-reading; the only variable that moved was the metres.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~204.5h (created Dec 11 02:35Z), reports "9 Dec UTC", ten days back. Strict stale,
+  7th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, ninth
+  cycle. Still `pending` a day and a half past the 7-day TTL, `updated_at` unchanged, nine alert runs since.
+  The auto-publish sweep ran 20 times in the window and reported "No drafts due" each time it had nothing
+  else, so nothing is going to touch this draft without a hand.
+
+### Patterns
+1. **P_coastal_lead (archived): stays archived, and is now confirmed on the timeline.** Virginia Key and
+   Anchorage both lead with the difference, 8/8 since #906, no gauge height, no "MLLW". The archive note's one
+   gap (nothing had posted) is closed. Residue unchanged, now on eight texts: "about N ft" with no metric,
+   covering 0.505 to 0.902 m.
+2. **P_event_sat +1 (26 cycles, weak, observational).** Anchorage took the writer slot twice on one event id,
+   Dec 18 02:15Z and 17:44Z, and produced one sentence twice with the clock changed. Killed both times. Small:
+   two calls, nothing posted from it. It is the retry shape #927 addressed for rain cells, on a coastal gauge,
+   where #927 does not reach.
+3. **P_sat_rain: no rain text.** Second cycle without one, and this time IMERG was serving, so it is scores,
+   not an outage. Not a fourth confirming cycle and not a counter-instance. Named-place branch still unseen.
+4. **P_close not counted.** No graded draft, 8th cycle. Both coastal texts end on the timestamp.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in either text. No
+   Wodehouse violation: "about 3 ft" for 2.96 ft and "about 2 ft" for 2.12 ft are the bundle's
+   `difference_ft_rounded`, and the first is as near exact as a whole foot gets. No stranded mechanic; neither
+   sentence has a second beat. No A-grade mechanic to log.
+
+### Followups
+- Operator: the account posted again (Virginia Key, Dec 19 01:48Z) after ~209.5h. 19 writer texts since
+  Dec 11: one posted, 17 killed at the critic, one at fact-check, none pending.
+- Operator: coastal is 1 for 8 since #906. Six of the seven kills are critic `weak_signal`, 0.505–0.645 m at 62–64 against 60 (the
+  seventh was a fact-check); the pass is
+  0.902 m at 67. The effective bar sits somewhere between 64 and 67 while the score gate admits at 60, so
+  each gauge in that band costs a writer call and a critic call for a text that will not post. Anchorage paid
+  twice in one day.
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: auto-posts cannot be graded here. Virginia Key was pending for 86 seconds. The A-rate has had no
+  input since Dec 11 and will not get any from types that auto-approve.
+- Operator: the cycle's strongest signals (Maine/Maritimes December warmth, 74–82; SNOTEL cold, 83–84) are
+  still held `bundle_capture_too_large`, 31 rows; two monthly records still `autoship_source_stale`.
+- Operator: GHCN `degraded` a third day (10–20 observations a run). FIRMS HTTP 404 twice.
+- Operator: state gist is 8.57 MB (8.54 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before its send is reconciled in any case. `ROUTINE_BEACON` write 403 (Actions paths blocked at the proxy).
+
 ## 2026-12-18 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 18 14:59Z, `_state_rev` 3897,
