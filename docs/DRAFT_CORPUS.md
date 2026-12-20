@@ -11,6 +11,89 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-20 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 20 14:33Z, `_state_rev` 3951,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–19: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~228.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 31 gist revisions read (Dec 19 14:03Z to Dec 20 14:33Z), since the
+suppression log holds one run.
+
+**Why there's nothing fresh:** six alert runs since the Dec 19 pull (Dec 19 17:02Z, 19:47Z, 22:58Z; Dec 20
+04:49Z, 11:08Z, 14:25Z) and no writer attempt in any of them. The funnel reads `writer_attempted: 0`,
+`drafted: 0` six times. First cycle with no writer text at all since Dec 13. Nothing posted either: the last
+post is still Virginia Key (Dec 19 01:48Z), ~37h back. The auto-publish sweep ran 22 times and reported "No
+drafts due" each time.
+
+No text of any kind this cycle, so there is nothing to log as a voice observation.
+
+What the runs saw and did not write:
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 95, 90, 95 rows in the three Dec 20 runs, 96
+  stations in all, every one cold, 16–18 Dec. Colorado high country mostly (Fraser, Crested Butte, Taylor
+  Park, Park Cone at 91 against 78; Antero Reservoir 90; Gunnison, Dillon, Independence Pass 87), 70 of the 96
+  SNOTEL sites. Range 83–91 against 78. These are the cycle's highest scores by a wide margin and the type has
+  no route to the writer. In the three Dec 19 runs the same source produced one row a run (Taos Powderhorn,
+  84), held `bundle_capture_too_large`.
+- The jump is GHCN coming back: 20 observations a run through Dec 19 22:58Z, 5,281 from Dec 20 04:49Z (1 of 4
+  diff dates fetched, up from 0). Still labelled `degraded`.
+- `anomaly`: the Maine/Maritimes warm spell is nearly out of the log. Three rows held
+  `bundle_capture_too_large` (Blue Hill Coop, MA 76; Fredericton, NB 75; Leverett, MA 75; against 74, all
+  16 Dec), four more rows missed the score gate at 71–73. Down from 27 rows yesterday.
+- `record`: Boston/Norton NWS calendar high for 16 Dec, 72 against 72, `autoship_source_stale`.
+- `usgs_earthquake`: M5.8, PAGER yellow, 60 against 70, score gate, four runs. The M7.1 east of Hokkaido is
+  gone from the log.
+- `fire`: 5, 5, 5, 1, 1, 1 FIRMS rows a run with no arming route (the last three near Kigali), plus 2–4 a
+  run under the score gate (South Sudan, Mozambique, Australia). FIRMS served via MODIS_NRT in two runs (Dec 20 04:49Z, 11:08Z).
+  `fire_footprint`: the Oregon complex again (38,029 ha), 60 against 72.
+- METAR: a pair nominated every run and a gust in four of six, all held before the writer on
+  `awc_contrast_reader_context_unavailable` / `awc_gust_reader_context_unavailable`. Tenth day without a pair
+  or gust text.
+- Rain: IMERG served the first five runs (633 readings each) and promoted nothing; the sixth failed (HTTP 503
+  ×3 fetching 19 Dec). Third cycle without a rain text.
+- `ocean_sst_anomaly`: fell back for all 13 regions at Dec 19 22:58Z, then failed outright (0 of 13) at Dec 20
+  11:08Z and 14:25Z. Both of those runs closed `partial_failure`; the last carries two failures (SST, IMERG).
+- No coastal, river-gauge (12 observed, 0 promoted every run), NWS or cyclone candidate.
+
+No release in the window: main and the runtime are both at 0.9.109.222 (#941). #927, #932, #936, #939 and
+#941 still not exercised.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** ninth cycle in a row with nothing to grade, and the first of the nine with no writer
+text to read either. The strongest signals in the log, 96 cold stations at 83–91, are a type with no automatic
+route, so the writer was never called. Not a voice finding; there was no voice.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~228.5h (created Dec 11 02:35Z), reports "9 Dec UTC", eleven days back. Strict stale,
+  8th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, tenth
+  cycle. Still `pending` two and a half days past the 7-day TTL, `updated_at` unchanged, fifteen alert runs
+  since the TTL passed.
+
+### Patterns
+1. **No text, so no pattern evidence.** P_close not counted (9th cycle without a graded draft). P_event_sat
+   not counted: no writer call, so no repeat. Anchorage did not come back a third time. P_sat_rain: no rain
+   text, third cycle; not a confirming cycle and not a counter-instance.
+2. **P_coastal_lead (archived): nothing to check.** No coastal text. 8/8 stands.
+3. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations are possible on zero texts. No A-grade mechanic to log.
+
+### Followups
+- Operator: zero writer calls in six runs. The gap since the last post is ~37h and will keep growing unless a
+  coastal gauge, a rain cell or a METAR pair clears, because those are the only types that have reached the
+  writer since Dec 11.
+- Operator: 96 cold `absolute_extreme` stations (83–91 against 78) are held on
+  `type_has_no_automatic_arming_route`. Yesterday the same type was held on `bundle_capture_too_large`. If the
+  type is meant to stay manual-only that is fine, but it is the top of the score table three runs running.
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: `ocean_sst_anomaly` failed 0 of 13 regions twice (Dec 20 11:08Z, 14:25Z). IMERG HTTP 503 ×3 at
+  14:25Z, the second 503 episode in four days.
+- Operator: GHCN is back to 5,281 observations a run but still `degraded` (1 of 4 diff dates).
+- Operator: METAR pairs and gusts still held on reader context, tenth day.
+- Operator: state gist is 8.61 MB (8.57 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before its send is reconciled in any case.
+
 ## 2026-12-19 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 19 14:06Z, `_state_rev` 3924,
