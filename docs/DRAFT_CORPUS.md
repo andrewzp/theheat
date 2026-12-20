@@ -92,7 +92,7 @@ route, so the writer was never called. Not a voice finding; there was no voice.
 - Operator: METAR pairs and gusts still held on reader context, tenth day.
 - Operator: state gist is 8.61 MB (8.57 MB yesterday), "approaching gist inline cliff" on every write.
 - Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
-  before its send is reconciled in any case.
+  before its send is reconciled in any case. `ROUTINE_BEACON` write 403 (Actions paths blocked at the proxy).
 
 ## 2026-12-19 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
