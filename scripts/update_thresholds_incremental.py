@@ -102,6 +102,9 @@ def _fetch_diff(start: date, end: date, timeout: int = 120) -> bytes | None:
 
 def _complete_recovery_archive(payload: bytes) -> bool:
     """Require an intact gzip stream and the tar terminator after the final member."""
+    # Two zero blocks can cross a 20-block record boundary and leave another
+    # 19 blocks of padding after them.
+    max_trailer_size = tarfile.RECORDSIZE + tarfile.BLOCKSIZE
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(payload)) as stream, tarfile.open(fileobj=stream, mode="r:") as archive:
             for _ in archive:
@@ -109,11 +112,11 @@ def _complete_recovery_archive(payload: bytes) -> bool:
             # tarfile accepts some broken later headers as the end of the archive.
             # Verify the zero records at the offset where the next header belongs.
             stream.seek(archive.offset)
-            trailer = stream.read(tarfile.RECORDSIZE + 1)
+            trailer = stream.read(max_trailer_size + 1)
     except (EOFError, OSError, tarfile.TarError, zlib.error):
         return False
     return (
-        2 * tarfile.BLOCKSIZE <= len(trailer) <= tarfile.RECORDSIZE
+        2 * tarfile.BLOCKSIZE <= len(trailer) <= max_trailer_size
         and len(trailer) % tarfile.BLOCKSIZE == 0
         and not trailer.strip(b"\x00")
     )

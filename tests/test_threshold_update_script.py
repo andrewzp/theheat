@@ -579,6 +579,14 @@ def test_recovery_refuses_a_partial_archive_even_when_the_first_member_parses(
     assert calls == [first, bridge] and baseline.read_bytes() == before
 
 
+def test_recovery_accepts_a_valid_tar_terminator_crossing_a_record_boundary():
+    payload = _make_diff_tar({
+        "insert.csv": "SYNTHETIC,20260929,TMAX,0300,,,0700\n" * 214,
+        "delete.csv": "SYNTHETIC,20260926,TMAX,0200,,,0700\n",
+    })
+    assert updater._complete_recovery_archive(payload)
+
+
 def test_recovery_refuses_a_different_checkpoint_plan_before_new_source_requests(
     baseline, tmp_path, monkeypatch, capsys, branching_diff_source,
 ):
