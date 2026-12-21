@@ -49,6 +49,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.data.c3s_monthly import current_draft_hold
     from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
     from src.editorial.ina_river_story import draft_hold as ina_draft_hold
+    from src.editorial.asuncion_river_story import draft_hold as asuncion_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
     from src.editorial.jma_snow_story import draft_hold as jma_snow_draft_hold
@@ -70,6 +71,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
             or current_draft_hold(draft, live=live, now=_utc_now())
             or nino12_draft_hold(draft, live=live, clock=_utc_now)
+            or asuncion_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or ina_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or eccc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or cge_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
@@ -191,6 +193,7 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "ina_observed_river": "Observed river level",
+                                       "asuncion_observed_river": "Observed Asunción river level",
                                        "observed_river_stage": "Observed river stage",
                                        "eccc_area_heat_records": "Environment Canada area record",
                                        "cge_observed_city_flood": "São Paulo flood bulletin",
@@ -239,6 +242,17 @@ def _autoship_freshness_anchor(draft: dict):
                 raise ValueError("c3s_queue_time_invalid")
             return min(created, captured)
         except (ValueError, KeyError, TypeError):
+            return datetime.min.replace(tzinfo=UTC)
+    if draft.get("type") == "asuncion_observed_river":
+        from src.editorial import asuncion_river_story
+
+        try:
+            stage = asuncion_river_story.validate_bundle(bundle)
+            created = _parse_iso_utc(draft.get("created_at"))
+            if created is None or not stage.retrieved_at <= created <= _utc_now():
+                raise ValueError("asuncion_queue_time_invalid")
+            return min(created, asuncion_river_story.earliest_possible_observation(stage))
+        except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
             return datetime.min.replace(tzinfo=UTC)
     if draft.get("type") == "eccc_area_heat_records":
         # The local calendar day stays in the claim. The dated agency issue
@@ -518,6 +532,11 @@ def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode:
         from src.data.rainfall_observed import operation_hold
         if operation_hold(current, latest):
             return False
+    from src.editorial import asuncion_river_story
+    if snapshot.get("type") == asuncion_river_story.KIND and asuncion_river_story.draft_hold(
+        current, now=_utc_now, prior_drafts=latest.get("drafts", []),
+    ):
+        return False
     if snapshot.get("type") == "jma_observed_snow_record":
         from src.editorial.jma_snow_story import draft_hold as jma_snow_draft_hold
 
@@ -790,7 +809,20 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return rain_revision_current() and not river_stage.current_astor_draft_hold(
             snapshot, bot_state, clock=_utc_now, live=False)
 
+    from src.editorial import asuncion_river_story
+
+    def asuncion_authority_current() -> bool:
+        return rain_revision_current() and not asuncion_river_story.draft_hold(
+            snapshot, now=_utc_now, prior_drafts=prior)
+
     def graphic_write_allowed(stage: str) -> bool:
+        if snapshot.get("type") == asuncion_river_story.KIND:
+            if not asuncion_authority_current():
+                return False
+            if stage != "create":
+                return True
+            return (not asuncion_river_story.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+                    and _source_chart_intent_current(snapshot, event_id, row, mode) and asuncion_authority_current())
         if event_id.startswith(river_stage.ASTOR_EVENT_PREFIX):
             if not astor_authority_current():
                 return False

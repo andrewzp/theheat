@@ -127,6 +127,7 @@ POLICY_FILES = (
     "src/data/river_gauges.py", "src/orchestrator/sources/river_gauges.py", "src/editorial/scoring/disasters.py",
     "src/data/nwps_observed_stage.py", "src/data/usgs_water_data.py", "src/media/astor_river_card.py",
     "src/data/ina_river.py", "src/editorial/ina_river_story.py",
+    "src/data/asuncion_river.py", "src/editorial/asuncion_river_story.py", "src/media/asuncion_river_card.py",
     "src/data/eccc_daily_records.py", "src/editorial/eccc_area_story.py", "src/media/eccc_area_card.py",
     "src/data/cge_flood_bulletin.py", "src/editorial/cge_flood_story.py",
     "src/data/nws_precipitation_statement.py", "src/editorial/nws_rain_story.py",

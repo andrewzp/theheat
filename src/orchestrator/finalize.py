@@ -51,6 +51,7 @@ _PRUNE_SOURCE_KEY_BY_TYPE = {
     "storm_surge": "water_levels",
     "river_flood": "river_gauges",
     "ina_observed_river": "ina_river",
+    "asuncion_observed_river": "asuncion_river",
     "eccc_area_heat_records": "eccc_daily_records",
     "cge_observed_city_flood": "cge_flood_bulletin",
     "nws_observed_rain_statement": "nws_precipitation_statement",

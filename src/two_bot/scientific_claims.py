@@ -129,6 +129,9 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
 
     from src.data import coastal_observed
     failures.extend(coastal_observed.claim_failures(tweet, bundle))
+    from src.editorial import asuncion_river_story
+    if asuncion_river_story.is_family(bundle) and (hold := asuncion_river_story.claims_hold(tweet, bundle)):
+        failures.append(hold)
     from src.editorial.observed_scope import is_ina_river
     if is_ina_river(bundle):
         from src.editorial.ina_river_story import claims_hold

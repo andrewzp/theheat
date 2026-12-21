@@ -5,6 +5,11 @@ import os
 from typing import Any
 
 FLAG = "THEHEAT_OBSERVED_WEATHER_ONLY"
+ASUNCION_FLAG = "THEHEAT_ASUNCION_OBSERVED_STAGE_ENABLED"
+ASUNCION_KIND = "asuncion_observed_river"
+ASUNCION_SCHEMA = "mades-asuncion-daily-stage-v1"
+ASUNCION_PRODUCT = "mades.asuncion_daily_stage"
+ASUNCION_PREFIX = "asuncion_stage_2000086218_"
 INA_FLAG = "THEHEAT_INA_RIVER_ENABLED"
 INA_KIND = "ina_observed_river"
 INA_SCHEMA = "ina-pna-observed-river-v1"
@@ -82,6 +87,10 @@ def _bulletin_family(value: Any, kind: str, prefix: str, schema: str, product: s
     raw = _field(value, "raw_signal_dump")
     return (_field(value, "signal_kind") == kind or str(_field(value, "event_id")).startswith(prefix)
             or isinstance(raw, dict) and (raw.get("report_schema") == schema or raw.get("source_product") == product))
+
+
+def is_asuncion_river(value: Any) -> bool:
+    return _bulletin_family(value, ASUNCION_KIND, ASUNCION_PREFIX, ASUNCION_SCHEMA, ASUNCION_PRODUCT)
 
 
 def is_eccc_area_record(value: Any) -> bool:

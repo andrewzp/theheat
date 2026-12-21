@@ -309,6 +309,12 @@ def build_writer_user_prompt(
         if astor_body := astor_copy(bundle):
             prompt += ("\n\nUse the exact sentence below or decline. It gives one dated actual gauge "
                        "reading relative to its official major flood threshold. The source link is appended.\n" + astor_body)
+    if bundle.signal_kind == "asuncion_observed_river":
+        from src.editorial import asuncion_river_story
+
+        prompt += ("\n\nUse this exact sentence or decline. Preserve the dates, same-gauge change and MADES "
+                   "attribution. The exact station URL is appended before checks.\n"
+                   + asuncion_river_story.body(asuncion_river_story.validate_bundle(bundle)))
     if bundle.signal_kind == "ina_observed_river":
         from src.editorial.ina_river_story import expected_body
 

@@ -495,6 +495,11 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
 
         return observed_stage.generation_hold(bundle, _utc_now() + timedelta(minutes=ASTOR_AUTO_DELAY_MINUTES))
     from src.editorial import ina_river_story
+    from src.editorial import asuncion_river_story
+    if candidate.legacy_type == asuncion_river_story.KIND or asuncion_river_story.is_family(bundle):
+        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
+            return "asuncion_candidate_identity_changed"
+        return asuncion_river_story.source_hold(bundle, now=_utc_now, minimum_delay=asuncion_river_story.AUTO_DELAY)
     if candidate.legacy_type == ina_river_story.KIND or ina_river_story.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "ina_candidate_identity_changed"
@@ -1071,7 +1076,7 @@ def _drain_and_write_triage_queue(
     from src.data import rainfall_observed
     from src.editorial import ina_river_story
 
-    from src.editorial import cge_flood_story, eccc_area_story, jma_snow_story, nws_rain_story
+    from src.editorial import asuncion_river_story, cge_flood_story, eccc_area_story, jma_snow_story, nws_rain_story
 
     # Classify identity without serializing optional context: malformed peer
     # context must still reach the existing hold instead of crashing the drain.
@@ -1091,6 +1096,7 @@ def _drain_and_write_triage_queue(
                  "raw_signal_dump": candidate.bundle.raw_signal_dump}
         outer = {"signal_kind": candidate.legacy_type, "event_id": candidate.event_id}
         if not (rainfall_observed.is_family(inner) or rainfall_observed.is_family(outer)
+                or asuncion_river_story.is_family(inner) or asuncion_river_story.is_family(outer)
                 or ina_river_story.is_family(inner) or ina_river_story.is_family(outer)
                 or eccc_area_story.is_family(inner) or eccc_area_story.is_family(outer)
                 or cge_flood_story.is_family(inner) or cge_flood_story.is_family(outer)

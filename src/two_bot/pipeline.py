@@ -509,6 +509,23 @@ def generate_draft(
         if source_hold := rainfall_observed.current_bundle_hold(bundle, live=True):
             _record_kill("rainfall_source", source_hold)
             return None
+        from src.editorial import asuncion_river_story
+        asuncion = asuncion_river_story.is_family(bundle)
+        if asuncion:
+            if not _critic_enabled():
+                _record_kill("asuncion_source", "asuncion_critic_required")
+                return None
+            if source_hold := (asuncion_river_story.nomination_hold(bundle, state.get("drafts", []))
+                               or asuncion_river_story.source_hold(bundle, now=_utc_now, live=True)):
+                _record_kill("asuncion_source", source_hold)
+                return None
+            from src.media import asuncion_river_card
+
+            try:
+                asuncion_river_card.render(bundle.to_dict())
+            except (ValueError, TypeError, OSError, OverflowError, RecursionError):
+                _record_kill("asuncion_source", "asuncion_graphic_unavailable")
+                return None
         from src.editorial import ina_river_story
         ina = ina_river_story.is_family(bundle)
         if ina:
@@ -602,7 +619,7 @@ def generate_draft(
             return None
         from src.two_bot.intern.nwps_forecast import forecast_clock, forecast_source_hold, is_nwps_forecast
         nwps = is_nwps_forecast(bundle)
-        strict_source = (nwps or ina or eccc or cge or nws_rain or jma_snow or monthly_nino12
+        strict_source = (nwps or asuncion or ina or eccc or cge or nws_rain or jma_snow or monthly_nino12
                          or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",
                                                    rainfall_observed.KIND, "observed_river_stage"})
