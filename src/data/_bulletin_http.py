@@ -14,6 +14,7 @@ from src.two_bot.call_inventory import consume
 
 _CGE = re.compile(r"https://www4\.cgesp\.org/v3/noticias\.jsp\?(?:data=[0-9]{4}-[0-9]{2}-[0-9]{2}|id=[1-9][0-9]{0,7})")
 NWS_PRODUCTS = "https://api.weather.gov/products"
+NWS_SEATTLE_DAILY_INDEX = f"{NWS_PRODUCTS}/types/CLI/locations/SEA"
 _NWS_PRODUCT = re.compile(re.escape(NWS_PRODUCTS) + r"/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 _UTC_MINUTE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z")
 ECCC_SUMMARY_URL = "https://weather.gc.ca/warnings/weathersummaries_e.html"
@@ -41,6 +42,9 @@ def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | No
         return
     if not 0 < limit <= _MAX_BYTES:
         raise BulletinReadError("limit")
+    if (media_type == "application/ld+json" and params is None
+            and (url == NWS_SEATTLE_DAILY_INDEX or _NWS_PRODUCT.fullmatch(url))):
+        return
     if (media_type == "text/html" and params is None and (url == ECCC_SUMMARY_URL or _CGE.fullmatch(url))
             or media_type == "text/plain" and params is None and _DATAMART.fullmatch(url)):
         return
@@ -64,7 +68,7 @@ def _request_inprocess(url: str, timeout: float, *, media_type: str, limit: int,
                        params: dict[str, str] | None) -> bytes:
     _validate(url, media_type, limit, params)
     types = {media_type}
-    if media_type == "application/geo+json":
+    if media_type in {"application/geo+json", "application/ld+json"}:
         types.add("application/json")
     if media_type == "text/plain":
         # Datamart omits this header on its fixed archive paths. The

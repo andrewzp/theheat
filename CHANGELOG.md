@@ -1,3 +1,10 @@
+## 0.9.109.227 — 2026-12-21
+
+- Add a default-off Seattle snowfall source for a completed local date that
+  substantially exceeds the same airport’s previous record for that date.
+  Require the current National Weather Service issue, the existing editorial
+  checks and an original chart bound to the checked copy through sending.
+
 ## 0.9.109.226 — 2026-12-21
 
 - Prepare an individual automatic NOAA temperature record using its

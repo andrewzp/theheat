@@ -56,6 +56,7 @@ _PRUNE_SOURCE_KEY_BY_TYPE = {
     "cge_observed_city_flood": "cge_flood_bulletin",
     "nws_observed_rain_statement": "nws_precipitation_statement",
     "jma_observed_snow_record": "jma_snow_records",
+    "nws_observed_snow_record": "nws_seattle_daily_snow",
     "marine_heatwave": "ocean_sst",
     "ice_mass_record": "ice_mass",
     "cyclone_rapid_intensification": "nhc",

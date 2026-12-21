@@ -154,11 +154,11 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
 def test_asuncion_product_extends_the_registry_without_changing_the_release():
     from hashlib import sha256
 
-    from src.data.source_product_contracts import JMA_SNOW_CONTRACT_SCHEMA, product_contract_document
+    from src.data.source_product_contracts import NWS_SNOW_CONTRACT_SCHEMA, product_contract_document
 
-    previous = product_contract_document(schema=JMA_SNOW_CONTRACT_SCHEMA)
+    previous = product_contract_document(schema=NWS_SNOW_CONTRACT_SCHEMA)
     encoded = json.dumps(previous, sort_keys=True, separators=(",", ":")).encode()
-    assert sha256(encoded).hexdigest() == "53806573565e0087510c4e4652d681829d2f9cd51222108a176a66b778b43efb"
+    assert sha256(encoded).hexdigest() == "c240fa9f2d96ed0369dc19f9dcc3fdd45e5c3ee496f494fed7480ade2d5aff99"
     current = product_contract_document()
     assert [row for row in current["adapters"] if row["source_id"] != story.SOURCE] == previous["adapters"]
     assert [row for row in current["products"] if row["source_id"] != story.SOURCE] == previous["products"]

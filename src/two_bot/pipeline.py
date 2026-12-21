@@ -572,21 +572,27 @@ def generate_draft(
             except (ValueError, TypeError, OSError, OverflowError, RecursionError):
                 _record_kill("nws_rain_source", "nws_rain_graphic_unavailable")
                 return None
-        from src.editorial import jma_snow_story
-        jma_snow = jma_snow_story.is_family(bundle)
-        if jma_snow:
+        from src.editorial import jma_snow_story, nws_snow_story
+        from src.media import jma_snow_card, nws_snow_card
+        snow_record = False
+        for snow, snow_card, source in (
+            (jma_snow_story, jma_snow_card, "jma_snow"),
+            (nws_snow_story, nws_snow_card, "nws_snow"),
+        ):
+            if not snow.is_family(bundle):
+                continue
+            snow_record = True
             if not _critic_enabled():
-                _record_kill("jma_snow_source", "jma_snow_critic_required")
+                _record_kill(f"{source}_source", f"{source}_critic_required")
                 return None
-            if source_hold := (jma_snow_story.episode_hold(bundle, state.get("drafts", []))
-                               or jma_snow_story.source_hold(bundle, now=_utc_now, live=True)):
-                _record_kill("jma_snow_source", source_hold)
+            if source_hold := (snow.episode_hold(bundle, state.get("drafts", []))
+                               or snow.source_hold(bundle, now=_utc_now, live=True)):
+                _record_kill(f"{source}_source", source_hold)
                 return None
-            from src.media import jma_snow_card
             try:
-                jma_snow_card.render(bundle.to_dict())
+                snow_card.render(bundle.to_dict())
             except (ValueError, TypeError, OSError, OverflowError, RecursionError):
-                _record_kill("jma_snow_source", "jma_snow_graphic_unavailable")
+                _record_kill(f"{source}_source", f"{source}_graphic_unavailable")
                 return None
         from src.data.c3s_monthly import KIND as C3S_KIND, current_bundle_hold
         if bundle.signal_kind == C3S_KIND and (source_hold := current_bundle_hold(bundle, live=True)):
@@ -619,7 +625,7 @@ def generate_draft(
             return None
         from src.two_bot.intern.nwps_forecast import forecast_clock, forecast_source_hold, is_nwps_forecast
         nwps = is_nwps_forecast(bundle)
-        strict_source = (nwps or asuncion or ina or eccc or cge or nws_rain or jma_snow or monthly_nino12
+        strict_source = (nwps or asuncion or ina or eccc or cge or nws_rain or snow_record or monthly_nino12
                          or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",
                                                    rainfall_observed.KIND, "observed_river_stage"})
