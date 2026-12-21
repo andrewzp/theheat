@@ -6,7 +6,7 @@ const FLAG_KEYS = [
   "observed_weather_only",
   "awc_observed_contrast", "awc_observed_gust", "eccc_area_records_enabled", "eccc_automatic_graphic", "cge_sao_paulo_enabled",
   "nws_rain_statement_enabled", "nws_snow_record_enabled", "imerg_automatic_graphic",
-  "asuncion_observed_stage_enabled",
+  "asuncion_observed_stage_enabled", "gwis_wildfire_area_enabled", "wis2_french_synop_enabled", "ghcn_automatic_graphic_enabled",
   "automatic_publication_enabled", "automatic_publication_epoch", "automatic_publication_reason",
   "autoship_on_critic_pass", "autoship_max_age_hours", "critic_enabled",
   "critic_revise_enabled", "writer_samples", "triage_enabled", "refill_enabled",

@@ -16,7 +16,7 @@ CYCLONE_LINK_KINDS = frozenset({
 OBSERVED_LINK_KINDS = frozenset({
     "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast",
     "observed_metar_gust", "satellite_precipitation_report", "ina_observed_river", "observed_river_stage",
-    "asuncion_observed_river",
+    "asuncion_observed_river", "gwis_observed_wildfire_area", "wis2_observed_coastal_wind",
 })
 _TERMINAL_DISPLAY = re.compile(
     r"(?<!\S)(?P<link>(?:https?://)?[A-Za-z0-9.-]+(?::[0-9]+)?/"

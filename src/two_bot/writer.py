@@ -309,6 +309,18 @@ def build_writer_user_prompt(
         if astor_body := astor_copy(bundle):
             prompt += ("\n\nUse the exact sentence below or decline. It gives one dated actual gauge "
                        "reading relative to its official major flood threshold. The source link is appended.\n" + astor_body)
+    if bundle.signal_kind == "wis2_observed_coastal_wind":
+        from src.editorial import wis2_wind_story
+
+        prompt += ("\n\nUse this exact sentence or decline. Retain the one-hour gust scope and "
+                   "measured station spread. The source link is appended before checks.\n"
+                   + wis2_wind_story.body(wis2_wind_story.validate_bundle(bundle)))
+    if bundle.signal_kind == "gwis_observed_wildfire_area":
+        from src.editorial import gwis_wildfire_story
+
+        prompt += ("\n\nUse this exact sentence or decline. Preserve the affected-area estimate, "
+                   "country names and attribution. The exact GDACS report is appended before checks.\n"
+                   + gwis_wildfire_story.body(gwis_wildfire_story.validate_bundle(bundle)))
     if bundle.signal_kind == "asuncion_observed_river":
         from src.editorial import asuncion_river_story
 

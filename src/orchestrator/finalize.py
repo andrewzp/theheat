@@ -52,6 +52,8 @@ _PRUNE_SOURCE_KEY_BY_TYPE = {
     "river_flood": "river_gauges",
     "ina_observed_river": "ina_river",
     "asuncion_observed_river": "asuncion_river",
+    "gwis_observed_wildfire_area": "gwis_wildfire_area",
+    "wis2_observed_coastal_wind": "wis2_french_synop",
     "eccc_area_heat_records": "eccc_daily_records",
     "cge_observed_city_flood": "cge_flood_bulletin",
     "nws_observed_rain_statement": "nws_precipitation_statement",

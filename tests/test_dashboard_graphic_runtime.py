@@ -94,6 +94,24 @@ assert not audit.prompt_ready
 assert any(i.code == "asuncion_source_unqualified" for i in audit.issues)
 assert "src.editorial.asuncion_river_story" not in sys.modules
 assert "src.data.asuncion_river" not in sys.modules
+from src.editorial.observed_scope import GWIS_KIND, GWIS_PREFIX
+bundle.signal_kind = GWIS_KIND
+bundle.event_id = GWIS_PREFIX + "123"
+audit = audit_story_bundle(bundle)
+assert not audit.prompt_ready
+assert any(i.code == "gwis_source_unqualified" for i in audit.issues)
+assert "src.editorial.gwis_wildfire_story" not in sys.modules
+assert "src.data.gwis_wildfire_area" not in sys.modules
+from src.editorial.approval import recommend_approval_policy
+from src.editorial.observed_scope import WIS2_KIND, WIS2_PREFIX
+bundle.signal_kind = WIS2_KIND
+bundle.event_id = WIS2_PREFIX + "20261122T00"
+audit = audit_story_bundle(bundle)
+assert not audit.prompt_ready
+assert any(i.code == "wis2_source_unqualified" for i in audit.issues)
+assert not recommend_approval_policy(WIS2_KIND, signal_total=95).can_auto_approve
+assert "src.editorial.wis2_wind_story" not in sys.modules
+assert "src.data.wis2_french_synop" not in sys.modules
 assert all(str(getattr(m, "__file__", "")).startswith(sys.argv[1] + "/")
            for key,m in sys.modules.items() if key == "src" or key.startswith("src."))
 print(json.dumps({"held": True, "local_resolver_imported": False}))

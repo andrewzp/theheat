@@ -129,6 +129,21 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
 
     from src.data import coastal_observed
     failures.extend(coastal_observed.claim_failures(tweet, bundle))
+    from src.editorial.observed_scope import is_gwis_wildfire, is_wis2_french
+
+    if is_wis2_french(bundle):
+        from src.editorial.wis2_wind_story import claims_hold as wis2_claims_hold
+
+        if hold := wis2_claims_hold(tweet, bundle):
+            failures.append(hold)
+    if is_gwis_wildfire(bundle):
+        try:
+            from src.editorial.gwis_wildfire_story import claims_hold as gwis_claims_hold
+
+            if hold := gwis_claims_hold(tweet, bundle):
+                failures.append(hold)
+        except ImportError:
+            failures.append("gwis_story_evidence_invalid")
     from src.editorial import asuncion_river_story
     if asuncion_river_story.is_family(bundle) and (hold := asuncion_river_story.claims_hold(tweet, bundle)):
         failures.append(hold)

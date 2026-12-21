@@ -5,6 +5,15 @@ import os
 from typing import Any
 
 FLAG = "THEHEAT_OBSERVED_WEATHER_ONLY"
+WIS2_KIND = "wis2_observed_coastal_wind"
+WIS2_SCHEMA = "meteofrance-wis2-coastal-hour-v1"
+WIS2_PRODUCT = "meteofrance.wis2_core_hourly_synop"
+WIS2_PREFIX = "wis2_fr_coastal_wind_"
+GWIS_FLAG = "THEHEAT_GWIS_WILDFIRE_AREA_ENABLED"
+GWIS_KIND = "gwis_observed_wildfire_area"
+GWIS_SCHEMA = "gdacs-gwis-affected-area-v1"
+GWIS_PRODUCT = "gdacs.gwis_wildfire_affected_area"
+GWIS_PREFIX = "gwis_wildfire_"
 ASUNCION_FLAG = "THEHEAT_ASUNCION_OBSERVED_STAGE_ENABLED"
 ASUNCION_KIND = "asuncion_observed_river"
 ASUNCION_SCHEMA = "mades-asuncion-daily-stage-v1"
@@ -92,6 +101,14 @@ def _bulletin_family(value: Any, kind: str, prefix: str, schema: str, product: s
     raw = _field(value, "raw_signal_dump")
     return (_field(value, "signal_kind") == kind or str(_field(value, "event_id")).startswith(prefix)
             or isinstance(raw, dict) and (raw.get("report_schema") == schema or raw.get("source_product") == product))
+
+
+def is_wis2_french(value: Any) -> bool:
+    return _bulletin_family(value, WIS2_KIND, WIS2_PREFIX, WIS2_SCHEMA, WIS2_PRODUCT)
+
+
+def is_gwis_wildfire(value: Any) -> bool:
+    return _bulletin_family(value, GWIS_KIND, GWIS_PREFIX, GWIS_SCHEMA, GWIS_PRODUCT)
 
 
 def is_asuncion_river(value: Any) -> bool:

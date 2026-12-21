@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 import re
 from zoneinfo import ZoneInfo
@@ -50,6 +51,8 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
     from src.editorial.ina_river_story import draft_hold as ina_draft_hold
     from src.editorial.asuncion_river_story import draft_hold as asuncion_draft_hold
+    from src.editorial.gwis_wildfire_story import draft_hold as gwis_draft_hold
+    from src.editorial.wis2_wind_story import draft_hold as wis2_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
     from src.editorial.jma_snow_story import draft_hold as jma_snow_draft_hold
@@ -73,6 +76,8 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or current_draft_hold(draft, live=live, now=_utc_now())
             or nino12_draft_hold(draft, live=live, clock=_utc_now)
             or asuncion_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
+            or gwis_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
+            or wis2_draft_hold(draft, live=live, now=_utc_now, bot_state=bot_state)
             or ina_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or eccc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or cge_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
@@ -196,6 +201,8 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "ina_observed_river": "Observed river level",
                                        "asuncion_observed_river": "Observed Asunción river level",
+                                       "gwis_observed_wildfire_area": "GWIS wildfire area estimate",
+                                       "wis2_observed_coastal_wind": "Observed French coastal gusts",
                                        "observed_river_stage": "Observed river stage",
                                        "eccc_area_heat_records": "Environment Canada area record",
                                        "cge_observed_city_flood": "São Paulo flood bulletin",
@@ -245,6 +252,28 @@ def _autoship_freshness_anchor(draft: dict):
                 raise ValueError("c3s_queue_time_invalid")
             return min(created, captured)
         except (ValueError, KeyError, TypeError):
+            return datetime.min.replace(tzinfo=UTC)
+    if draft.get("type") == "wis2_observed_coastal_wind":
+        from src.editorial import wis2_wind_story
+
+        try:
+            capture = wis2_wind_story.validate_bundle(bundle)
+            created = _parse_iso_utc(draft.get("created_at"))
+            if created is None or not capture.observed_at <= created <= _utc_now():
+                raise ValueError("wis2_queue_time_invalid")
+            return capture.observed_at
+        except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
+            return datetime.min.replace(tzinfo=UTC)
+    if draft.get("type") == "gwis_observed_wildfire_area":
+        from src.editorial import gwis_wildfire_story
+
+        try:
+            estimate = gwis_wildfire_story.validate_bundle(bundle)
+            created = _parse_iso_utc(draft.get("created_at"))
+            if created is None or not estimate.captured_at <= created <= _utc_now():
+                raise ValueError("gwis_queue_time_invalid")
+            return min(created, estimate.episode.latest_detection_day)
+        except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
             return datetime.min.replace(tzinfo=UTC)
     if draft.get("type") == "asuncion_observed_river":
         from src.editorial import asuncion_river_story
@@ -416,7 +445,7 @@ def _draft_post_times(bot_state: BotState):
             yield _cadence_receipt_id(draft.get("tweet_id")), posted_at
 
 
-def _ledger_attempts(bot_state: BotState):
+def _ledger_attempts(bot_state: BotState, *, exclude_attempt: dict | None = None):
     ledger = bot_state.get("publish_ledger") or {}
     if not isinstance(ledger, dict):
         return
@@ -427,7 +456,7 @@ def _ledger_attempts(bot_state: BotState):
         if not isinstance(row, dict) or id(row) in seen:
             continue
         seen.add(id(row))
-        if row.get("preserved_evidence_only") is not True:
+        if row is not exclude_attempt and row.get("preserved_evidence_only") is not True:
             yield row
         conflicts = row.get("attempt_conflicts")
         if isinstance(conflicts, list):
@@ -468,10 +497,10 @@ def _eastern_day(value: datetime) -> date:
     return value.astimezone(_PUBLISH_TIME_ZONE).date()
 
 
-def _daily_slots_used(bot_state: BotState, day: date) -> int:
+def _daily_slots_used(bot_state: BotState, day: date, *, exclude_attempt: dict | None = None) -> int:
     receipts = {tweet_id for tweet_id, at in _draft_post_times(bot_state) if tweet_id and _eastern_day(at) == day}
     resolved, possible = set(), set()
-    for row in _ledger_attempts(bot_state):
+    for row in _ledger_attempts(bot_state, exclude_attempt=exclude_attempt):
         intent = row.get("intent_id")
         submitted = _cadence_time(row.get("at"))
         key = (intent, submitted) if isinstance(intent, str) and intent and submitted is not None else id(row)
@@ -488,14 +517,18 @@ def _daily_slots_used(bot_state: BotState, day: date) -> int:
     return len(receipts) + len(possible - resolved)
 
 
-def _automatic_cadence_deferral(bot_state: BotState, now: datetime) -> str | None:
+def _automatic_cadence_deferral(
+    bot_state: BotState, now: datetime, *, exclude_attempt: dict | None = None,
+) -> str | None:
     spacing = _min_tweet_spacing()
     last_post = _last_posted_at(bot_state)
     if last_post is not None and now - last_post < spacing:
         return "spacing_deferred"
-    if any(now - clock < spacing for row in _ledger_attempts(bot_state) for clock in _possible_create_times(row)):
+    if any(now - clock < spacing
+           for row in _ledger_attempts(bot_state, exclude_attempt=exclude_attempt)
+           for clock in _possible_create_times(row)):
         return "uncertain_delivery_deferred"
-    if _daily_slots_used(bot_state, _eastern_day(now)) >= _MAX_EASTERN_DAILY_POSTS:
+    if _daily_slots_used(bot_state, _eastern_day(now), exclude_attempt=exclude_attempt) >= _MAX_EASTERN_DAILY_POSTS:
         return "daily_cadence_deferred"
     return None
 
@@ -517,51 +550,84 @@ def _automatic_policy_permits(draft: dict) -> bool:
     return mode == "armed_auto" or (mode == "suggested_auto" and draft.get("approval_mode") == "auto")
 
 
-def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode: str | None) -> bool:
-    """Reject a replaced draft or send intent immediately before X create."""
+def _source_chart_create_hold(snapshot: dict, event_id: str, row: dict, mode: str | None) -> str | None:
+    """Recheck the saved chart intent and cadence immediately before X Create."""
+    withdrawn = "publication_authority_withdrawn"
     try:
         latest = state.read_state()
     except state.StateReadError:
-        return False
-    stored = (latest.get("publish_ledger") or {}).get(event_id)
+        return withdrawn
+    ledger = latest.get("publish_ledger") or {}
+    if not isinstance(ledger, dict):
+        return withdrawn
+    stored = ledger.get(event_id)
     attempt_fields = ("intent_id", "at", "content_revision", "text", "text_sha256",
                       "evidence_sha256", "delivery_identity")
-    if (not isinstance(stored, dict) or stored.get("phase") != "submitted" or stored.get("tweet_id") is not None
+    if (not isinstance(stored, dict) or stored.get("phase") != "submitted"
+            or any(stored.get(key) is not None for key in (
+                "tweet_id", "confirmed_at", "delivery_observed_at", "delivery_outcome",
+            ))
             or any(stored.get(key) != row.get(key) for key in attempt_fields)
             or event_id in (latest.get("posted_events") or [])):
-        return False
+        return withdrawn
     matches = [draft for draft in latest.get("drafts", []) if draft.get("id") == snapshot.get("id")]
     if len(matches) != 1:
-        return False
+        return withdrawn
     current = matches[0]
     if (current.get("type") != snapshot.get("type") or current.get("status") != snapshot.get("status")
-            or current.get("last_publish_attempt_at") != stored.get("at")):
-        return False
+            or current.get("publish_outcome") != "submitted" or current.get("last_publish_attempt_at") != stored.get("at")):
+        return withdrawn
     if mode == "auto" and (not _automatic_policy_permits(current)
                            or any(current.get(key) != snapshot.get(key)
                                   for key in ("auto_approve_at", "auto_approve_requested_at"))):
-        return False
+        return withdrawn
     from src.data import nwps_observed_stage
 
     if event_id.startswith(nwps_observed_stage.ASTOR_EVENT_PREFIX):
         if current.get("status") != "pending" or nwps_observed_stage.current_astor_draft_hold(
             current, latest, clock=_utc_now, live=False,
         ):
-            return False
+            return withdrawn
     if snapshot.get("type") == "satellite_precipitation_report":
         from src.data.rainfall_observed import operation_hold
         if operation_hold(current, latest):
-            return False
-    from src.editorial import asuncion_river_story, eccc_area_story, jma_snow_story, nws_snow_story
+            return withdrawn
+    from src.editorial import (
+        asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story, nws_snow_story, wis2_wind_story,
+    )
 
-    for source_story in (asuncion_river_story, eccc_area_story, jma_snow_story, nws_snow_story):
+    from src.media import ghcn_record_card
+
+    if ghcn_record_card.has_recipe(snapshot) and (
+        _current_calendar_automatic(current, latest) or ghcn_record_card.hold(current, now=_utc_now)
+    ):
+        return withdrawn
+    if snapshot.get("type") == wis2_wind_story.KIND and wis2_wind_story.draft_hold(
+        current, now=_utc_now, live=False, bot_state=latest,
+    ):
+        return withdrawn
+    for source_story in (asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story, nws_snow_story):
         if snapshot.get("type") == source_story.KIND and source_story.draft_hold(
             current, now=_utc_now, live=False, prior_drafts=latest.get("drafts", []),
         ):
-            return False
-    return (current.get("status") in ("pending", "approved") and current.get("event_id") == event_id
-            and binding_matches(current, stored) and current.get("approval_binding") == snapshot.get("approval_binding")
-            and approval_is_current(current, mode) and automatic_approval_allowed(current, latest))
+            return withdrawn
+    if (current.get("status") not in ("pending", "approved") or current.get("event_id") != event_id
+            or not binding_matches(current, stored) or current.get("approval_binding") != snapshot.get("approval_binding")
+            or not approval_is_current(current, mode) or not automatic_approval_allowed(current, latest)):
+        return withdrawn
+    # Project only this exact reservation as unsent for the ordinary
+    # prior-delivery check. Never write this view or drop its conflict rows.
+    prior_delivery = {"phase": "not_sent", "attempt_conflicts": stored.get("attempt_conflicts", [])}
+    if has_unresolved_publish(
+        {**current, "publish_outcome": "not_sent"},
+        {**latest, "publish_ledger": {**ledger, event_id: prior_delivery}},
+    ):
+        return withdrawn
+    if mode == "auto":
+        # This reservation has not called Create. Keep all other ledger
+        # entries, including unresolved conflicts nested under this intent.
+        return _automatic_cadence_deferral(latest, _utc_now(), exclude_attempt=stored)
+    return None
 
 
 def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
@@ -665,10 +731,10 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         _touch_draft(draft)
         return "failed"
     from src.data import rainfall_observed
-    from src.media import scheduled_card
+    from src.media import ghcn_record_card, scheduled_card
 
     try:
-        automatic_graphic = scheduled_card.select(snapshot)
+        automatic_graphic = scheduled_card.select(snapshot, mode)
     except ValueError:
         draft["publish_outcome"] = "not_sent"
         _demote_autoship_to_manual(draft, "The saved automatic graphic needs fresh source approval")
@@ -826,35 +892,67 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return rain_revision_current() and not river_stage.current_astor_draft_hold(
             snapshot, bot_state, clock=_utc_now, live=False)
 
-    from src.editorial import asuncion_river_story
+    from src.editorial import asuncion_river_story, gwis_wildfire_story, wis2_wind_story
 
-    def asuncion_authority_current() -> bool:
-        return rain_revision_current() and not asuncion_river_story.draft_hold(
-            snapshot, now=_utc_now, prior_drafts=prior)
+    late_cadence: str | None = None
+
+    def chart_create_allowed(authority_current: Callable[[], bool]) -> bool:
+        nonlocal late_cadence
+        hold = _source_chart_create_hold(snapshot, event_id, row, mode)
+        if hold == "publication_authority_withdrawn" or not authority_current():
+            return False
+        late_cadence = hold
+        return hold is None
 
     def graphic_write_allowed(stage: str) -> bool:
-        if snapshot.get("type") == asuncion_river_story.KIND:
-            if not asuncion_authority_current():
+        if ghcn_record_card.has_recipe(snapshot):
+            def ghcn_authority_current() -> bool:
+                return rain_revision_current() and not ghcn_record_card.hold(snapshot, now=_utc_now)
+
+            if not ghcn_authority_current():
+                return False
+            return (stage != "create"
+                    or (not ghcn_record_card.hold(snapshot, now=_utc_now, live=True)
+                        and chart_create_allowed(ghcn_authority_current)))
+        if snapshot.get("type") == wis2_wind_story.KIND:
+            def wis2_authority_current() -> bool:
+                return rain_revision_current() and not wis2_wind_story.draft_hold(
+                    snapshot, now=_utc_now, bot_state=bot_state,
+                )
+
+            if not wis2_authority_current():
+                return False
+            return (stage != "create"
+                    or (not wis2_wind_story.draft_hold(snapshot, now=_utc_now, live=True, bot_state=bot_state)
+                        and chart_create_allowed(wis2_authority_current)))
+        for story in (asuncion_river_story, gwis_wildfire_story):
+            if snapshot.get("type") != story.KIND:
+                continue
+
+            def authority_current() -> bool:
+                return rain_revision_current() and not story.draft_hold(
+                    snapshot, now=_utc_now, prior_drafts=prior)
+
+            if not authority_current():
                 return False
             if stage != "create":
                 return True
-            return (not asuncion_river_story.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
-                    and _source_chart_intent_current(snapshot, event_id, row, mode) and asuncion_authority_current())
+            return (not story.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+                    and chart_create_allowed(authority_current))
         if event_id.startswith(river_stage.ASTOR_EVENT_PREFIX):
             if not astor_authority_current():
                 return False
             if stage != "create":
                 return True
             return (not river_stage.current_astor_draft_hold(snapshot, bot_state, clock=_utc_now, live=True)
-                    and _source_chart_intent_current(snapshot, event_id, row, mode) and astor_authority_current())
+                    and chart_create_allowed(astor_authority_current))
         if snapshot.get("type") == rainfall_observed.KIND:
             if not imerg_authority_current():
                 return False
             if stage != "create":
                 return True
             return (not rainfall_observed.current_draft_hold(snapshot, now=_utc_now, live=True)
-                    and _source_chart_intent_current(snapshot, event_id, row, mode)
-                    and imerg_authority_current())
+                    and chart_create_allowed(imerg_authority_current))
         if snapshot.get("type") in {jma_snow_story.KIND, nws_snow_story.KIND}:
             snow = jma_snow_story if snapshot["type"] == jma_snow_story.KIND else nws_snow_story
 
@@ -867,19 +965,19 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             if stage != "create":
                 return True
             return (not snow.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
-                    and _source_chart_intent_current(snapshot, event_id, row, mode) and snow_authority_current())
+                    and chart_create_allowed(snow_authority_current))
         if snapshot.get("type") != NWS_RAIN_KIND:
             if not rain_revision_current() or eccc_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior):
                 return False
             return stage != "create" or (
                 not eccc_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
-                and _source_chart_intent_current(snapshot, event_id, row, mode) and rain_revision_current())
+                and chart_create_allowed(rain_revision_current))
         if not rain_authority_current():
             return False
         if stage != "create":
             return True
         return (not nws_rain_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
-                and _source_chart_intent_current(snapshot, event_id, row, mode) and rain_authority_current())
+                and chart_create_allowed(rain_authority_current))
 
     with outbox_outcome.recording(authorize=graphic_write_allowed if automatic_graphic else None) as stage_report:
         try:
@@ -895,6 +993,10 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         draft["publish_outcome"] = "not_sent"
         draft.pop("autoship_attempted", None)
         if outcome["reason"] == "publication_authority_withdrawn":
+            if late_cadence and outcome["proof"] == "create_not_attempted":
+                draft["post_error"] = f"Automatic publication deferred before Create ({late_cadence})"
+                _touch_draft(draft)
+                return late_cadence
             _demote_autoship_to_manual(draft, "Chart publication authority changed before post creation. Review again.")
         elif not outcome["rate_limited"] and outcome["proof"] != "legacy_rate_limited_contract":
             draft["post_error"] = f"Nothing was sent ({outcome['reason']}); a new attempt is allowed"
@@ -1291,10 +1393,11 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
                 record_hold("source_hold", f"{draft.get('id')}: {warning_hold}")
                 continue
 
-        from src.media import scheduled_card
+        from src.media import ghcn_record_card, scheduled_card
         try:
-            card = scheduled_card.select(draft)
-            card_available = card is None or card.enabled()
+            card = scheduled_card.select(draft, "auto")
+            card_available = ((card is None or card.enabled())
+                              and not (ghcn_record_card.has_recipe(draft) and ghcn_record_card.hold(draft, now=_utc_now)))
         except ValueError:
             card_available = False
         if not card_available:

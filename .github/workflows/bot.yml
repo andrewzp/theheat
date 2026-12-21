@@ -453,6 +453,15 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      - name: Install optional public wind decoder
+        if: >-
+          github.event_name == 'schedule' && github.ref == 'refs/heads/main'
+          && vars.THEHEAT_OBSERVED_WEATHER_ONLY == '1' && vars.THEHEAT_WIS2_FRENCH_SYNOP_ENABLED == '1'
+        continue-on-error: true
+        timeout-minutes: 1
+        run: |
+          pip install --disable-pip-version-check --retries 0 --timeout 8 --only-binary=:all: -r requirements-wis2.txt
+
       - name: Validate exact Gist route mode
         id: route-mode
         env:
@@ -589,6 +598,9 @@ jobs:
           THEHEAT_OBSERVED_WEATHER_ONLY: ${{ vars.THEHEAT_OBSERVED_WEATHER_ONLY || '0' }}
           THEHEAT_INA_RIVER_ENABLED: ${{ vars.THEHEAT_INA_RIVER_ENABLED || '0' }}
           THEHEAT_ASUNCION_OBSERVED_STAGE_ENABLED: ${{ vars.THEHEAT_ASUNCION_OBSERVED_STAGE_ENABLED || '0' }}
+          THEHEAT_GWIS_WILDFIRE_AREA_ENABLED: ${{ vars.THEHEAT_GWIS_WILDFIRE_AREA_ENABLED || '0' }}
+          THEHEAT_WIS2_FRENCH_SYNOP_ENABLED: ${{ vars.THEHEAT_WIS2_FRENCH_SYNOP_ENABLED || '0' }}
+          THEHEAT_GHCN_AUTOMATIC_GRAPHIC: ${{ vars.THEHEAT_GHCN_AUTOMATIC_GRAPHIC || '0' }}
           THEHEAT_USGS_WATER_DATA_V1: ${{ vars.THEHEAT_USGS_WATER_DATA_V1 || '0' }}
           THEHEAT_NWPS_OBSERVED_STAGE_REVIEW: ${{ vars.THEHEAT_NWPS_OBSERVED_STAGE_REVIEW || '0' }}
           THEHEAT_NWPS_ASTOR_AUTOMATIC: ${{ vars.THEHEAT_NWPS_ASTOR_AUTOMATIC || '0' }}

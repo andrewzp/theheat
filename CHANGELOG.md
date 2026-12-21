@@ -1,3 +1,12 @@
+## 0.9.109.229 — 2026-12-22
+
+- Add optional checked stories and original graphics for major observed
+  wildfire area estimates and measured French coastal wind clusters.
+- Add optional original historical comparison graphics to qualified
+  NOAA temperature records.
+- Recheck the spacing, daily quota and same-story delivery history after
+  upload and before creating an automatic graphic post.
+
 ## 0.9.109.228 — 2026-12-21
 
 - Add a default-off Asunción flood route for a newly observed crossing of

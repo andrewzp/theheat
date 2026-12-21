@@ -525,6 +525,26 @@
       ]
     },
     {
+      "source_id": "gwis_wildfire_area",
+      "health_keys": [
+        "gwis_wildfire_area"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/gwis_wildfire.py:run_gwis_wildfire",
+      "scope": "One bounded GDACS wildfire search page and its selected current GWIS estimate.",
+      "data_family": "satellite_analysis",
+      "provenance": "Copernicus GWIS affected-area estimate and exact dated GDACS map.",
+      "collection_rule": "Default off; one search and at most two exact follow-up GETs under a shared 12-second deadline.",
+      "time_rule": "Recent detection UTC day and same current edition across search, report and map.",
+      "claim_limit": "Affected-area estimate only; no physical burn scar, continuously burning area, impact or global census.",
+      "evidence_files": [
+        "src/orchestrator/sources/gwis_wildfire.py",
+        "src/data/gwis_wildfire_area.py",
+        "src/data/_bulletin_http.py",
+        "src/editorial/gwis_wildfire_story.py"
+      ]
+    },
+    {
       "source_id": "asuncion_river",
       "health_keys": [
         "asuncion_river"
@@ -655,6 +675,25 @@
         "src/orchestrator/sources/nws_snow_records.py",
         "src/data/nws_completed_snow.py",
         "src/editorial/nws_snow_story.py"
+      ]
+    },
+    {
+      "source_id": "wis2_french_synop",
+      "health_keys": [
+        "wis2_french_synop"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/wis2_french_synop.py:run_wis2_french_synop",
+      "scope": "Five named coastal stations in western France, from Ouessant to Socoa.",
+      "data_family": "station_points",
+      "provenance": "Météo-France WIS2 hourly observations via the Met Office–NOAA Global Cache.",
+      "collection_rule": "Default off. At most ten bounded public reads per source check on the ordinary schedule.",
+      "time_rule": "Use one hour at least 15 minutes complete. Separate observed time from cache modification.",
+      "claim_limit": "Exact 10-minute and 1-hour gust observations. No sustained wind, forecast, record or area average.",
+      "evidence_files": [
+        "src/orchestrator/sources/wis2_french_synop.py",
+        "src/data/wis2_french_synop.py",
+        "src/data/_bulletin_http.py"
       ]
     },
     {
@@ -847,6 +886,7 @@
     "auto_publish_due"
   ],
   "referenced_code_sha256": {
+    "src/data/_bulletin_http.py": "b3e51c0f26935ed4bd2624d572d3bdde500bdde159062c203582aa984635047f",
     "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
@@ -872,6 +912,7 @@
     "src/data/ghcn.py": "98a559e29d5800d3ead36a78c2a4f625fced6f522cf4ae3b296b2cfce1c2af23",
     "src/data/ghcn_discovery.py": "3806953a62265cc1788dcf3fc10b4bfc0cef9ec72da80bbb4f6554c35c44b291",
     "src/data/gpm_imerg.py": "7c9fc5b19ddc36db594c54525619afdbacc418607bd68911429942b6f441d5e6",
+    "src/data/gwis_wildfire_area.py": "3e8214b18e646a0dcb0159d6b89f2c8189a22dae7eada3228cf4afe526bcda60",
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
     "src/data/jma_snow.py": "53babe86adc7ae849b446386e10166009d03913b08da4b161b2eba53388578e6",
@@ -897,14 +938,16 @@
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "959bbf4b0fcd0545a09b397b1ca6704533398474c627094a95cf5792cd193f4a",
+    "src/data/source_registry.py": "80b667635892719b2428b8e19ae240eea4b68cd39aec7e89e0b8a79642e342d5",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
+    "src/data/wis2_french_synop.py": "3f01dece02e01253353ca69610b8be37e3f38d609dcd99da0d094b6d9bf36158",
     "src/editorial/asuncion_river_story.py": "23ff74b88981d080d70db98391aacc42dfb337277036df6c67fc6dd0b83bc0e7",
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
     "src/editorial/eccc_area_story.py": "11176571db20eea8dba976f70143cdd5890c0786e830eac7b86dfc73759ce911",
+    "src/editorial/gwis_wildfire_story.py": "18b3e19c09018fc44fcf9b76bb90842a668e19c0ecad1117a24a767882555369",
     "src/editorial/ina_river_story.py": "9d2ff74855cb88c22a86e47c548858f7943efa35c478cf4e380815064b00484e",
     "src/editorial/jma_snow_story.py": "a76122eb3e3a2dad598d3001e52f36051955f4de306f994c5afc59fdf258708b",
     "src/editorial/nhc_advisory.py": "ffa814251ed31011de5642d9fc3fc1a4aec92ea7ddd82d0a733ce49741400f7b",
@@ -918,7 +961,7 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "47d2814ec7626cd40c20a5ac95ce26e5db13dfebc3ace7264b0ad1ab17c85c24",
+    "src/orchestrator/run_alerts.py": "be29c1a8db63ae2b12538d07a6597ae337f0f44009816de13c0df6e12dab859d",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/asuncion_gauge.py": "44252c1e3daef6873230953e232a2a595d35a9a506f7512b1245ba77a81af586",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
@@ -934,6 +977,7 @@
     "src/orchestrator/sources/firms.py": "c137e74a8f5a1a1f4ee9eacd5c2c7d43eb136642adf86b246affb652e81d8e4d",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
     "src/orchestrator/sources/gpm_imerg.py": "afda60112a3c2c017386d1e06e734f090db47169504aed48e385908093e4e283",
+    "src/orchestrator/sources/gwis_wildfire.py": "eeacc4da3a83f8e42deeaa262b417d24769165c76badeddc9f2c1b8f3545dd75",
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
     "src/orchestrator/sources/jma_snow_records.py": "eddc826473e13b3fdb822b98999bca42df71c39a8f19f1a4a61da85137d2f413",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
@@ -956,10 +1000,11 @@
     "src/orchestrator/sources/sea_ice.py": "5160beb235d00b6dcc91653bd41712c165d6c713ea9b76af08e3ca13ac2057dd",
     "src/orchestrator/sources/synthesis.py": "e1e101948dde8a2ac07be65d78e37ed0cd8e080c43523ea0ded1b1071cd31522",
     "src/orchestrator/sources/usgs_quakes.py": "8ce82d003a52235fb92750c9f1e5450a672ff942ab71268a78d77f2ac8aa5c05",
+    "src/orchestrator/sources/wis2_french_synop.py": "28052882af7247e47964223fa50671f74f9d7c9da88aab7a8da33bb0c85b9b7a",
     "src/two_bot/intern/nhc_advisory.py": "61ffb8d8de787ecb0e7b9841ab3e25edafd45d4bafaf1a6fa54f8a329665793f",
     "src/two_bot/intern/nwps_forecast.py": "d35210ea570b9f15dd74ea2e8e0278d06804e8c4053da00996648f740d54df5e",
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "919df507deffac5bfb76d53ea8e04ddc284e2c9b1da5423ecdab0443b14bce7c"
+  "registry_sha256": "141687508a009a902d881ee9859c71f42caf04be28f5cf7ec3d606f2517abf53"
 }

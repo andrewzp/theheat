@@ -495,7 +495,17 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
 
         return observed_stage.generation_hold(bundle, _utc_now() + timedelta(minutes=ASTOR_AUTO_DELAY_MINUTES))
     from src.editorial import ina_river_story
-    from src.editorial import asuncion_river_story
+    from src.editorial import asuncion_river_story, gwis_wildfire_story
+    from src.editorial import wis2_wind_story
+
+    if candidate.legacy_type == wis2_wind_story.KIND or wis2_wind_story.is_family(bundle):
+        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
+            return "wis2_candidate_identity_changed"
+        return wis2_wind_story.source_hold(bundle, now=_utc_now, minimum_delay=wis2_wind_story.AUTO_DELAY)
+    if candidate.legacy_type == gwis_wildfire_story.KIND or gwis_wildfire_story.is_family(bundle):
+        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
+            return "gwis_candidate_identity_changed"
+        return gwis_wildfire_story.source_hold(bundle, now=_utc_now, minimum_delay=gwis_wildfire_story.AUTO_DELAY)
     if candidate.legacy_type == asuncion_river_story.KIND or asuncion_river_story.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "asuncion_candidate_identity_changed"
@@ -1078,7 +1088,8 @@ def _drain_and_write_triage_queue(
     from src.editorial import ina_river_story
 
     from src.editorial import (
-        asuncion_river_story, cge_flood_story, eccc_area_story, jma_snow_story, nws_rain_story, nws_snow_story,
+        asuncion_river_story, cge_flood_story, eccc_area_story, gwis_wildfire_story,
+        jma_snow_story, nws_rain_story, nws_snow_story, wis2_wind_story,
     )
 
     # Classify identity without serializing optional context: malformed peer
@@ -1100,6 +1111,8 @@ def _drain_and_write_triage_queue(
         outer = {"signal_kind": candidate.legacy_type, "event_id": candidate.event_id}
         if not (rainfall_observed.is_family(inner) or rainfall_observed.is_family(outer)
                 or asuncion_river_story.is_family(inner) or asuncion_river_story.is_family(outer)
+                or gwis_wildfire_story.is_family(inner) or gwis_wildfire_story.is_family(outer)
+                or wis2_wind_story.is_family(inner) or wis2_wind_story.is_family(outer)
                 or ina_river_story.is_family(inner) or ina_river_story.is_family(outer)
                 or eccc_area_story.is_family(inner) or eccc_area_story.is_family(outer)
                 or cge_flood_story.is_family(inner) or cge_flood_story.is_family(outer)

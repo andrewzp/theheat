@@ -1,5 +1,6 @@
 """Bounded public HTTPS reads for official weather bulletin feeds."""
 
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,12 @@ import requests
 from src.two_bot.call_inventory import consume
 
 _CGE = re.compile(r"https://www4\.cgesp\.org/v3/noticias\.jsp\?(?:data=[0-9]{4}-[0-9]{2}-[0-9]{2}|id=[1-9][0-9]{0,7})")
+GDACS_API = "https://www.gdacs.org/gdacsapi/api"
+GWIS_SEARCH = f"{GDACS_API}/events/geteventlist/SEARCH"
+_GWIS_DETAIL = re.compile(re.escape(GDACS_API) + r"/events/geteventdata\?eventtype=WF&eventid=[1-9][0-9]{0,9}")
+_GWIS_MAP = re.compile(re.escape(GDACS_API) + r"/polygons/getgeometry\?eventtype=WF&eventid=[1-9][0-9]{0,9}&episodeid=[1-9][0-9]{0,9}")
+_GWIS_FILTER = {"eventlist": "WF", "alertlevel": "red;orange;green", "pagesize": "30"}
+_ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 NWS_PRODUCTS = "https://api.weather.gov/products"
 NWS_SEATTLE_DAILY_INDEX = f"{NWS_PRODUCTS}/types/CLI/locations/SEA"
 _NWS_PRODUCT = re.compile(re.escape(NWS_PRODUCTS) + r"/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
@@ -30,8 +37,32 @@ JMA_STATION_CATALOG = "https://www.jma.go.jp/bosai/amedas/const/amedastable.json
 _JMA_SNOW_DAILY = re.compile(re.escape(JMA_SNOW_BASE) + r"/snd24h[0-9]{4}\.csv")
 
 
+WIS2_BUCKET = "https://wis2globalcache.s3.us-east-1.amazonaws.com/"
+WIS2_FRENCH_PREFIX = "data/fr-meteofrance/data/core/weather/surface-based-observations/synop/WIGOS_0-20000-0-"
+_WIS2_FRENCH_KEY = re.escape(WIS2_FRENCH_PREFIX) + r"(?:07100|07203|07314|07503|07600)_[0-9]{8}T[0-9]{2}0000"
+_WIS2_FRENCH_LIST = re.compile(_WIS2_FRENCH_KEY)
+_WIS2_FRENCH_BUFR = re.compile(re.escape(WIS2_BUCKET) + _WIS2_FRENCH_KEY + r"\.bufr4")
+
+
 class BulletinReadError(ValueError):
     """A fixed public read refused before returning qualified bytes."""
+
+
+def _gwis_read(url: str, params: dict[str, str] | None) -> bool:
+    if params is None:
+        return bool(_GWIS_DETAIL.fullmatch(url) or _GWIS_MAP.fullmatch(url))
+    if url != GWIS_SEARCH or set(params) != {*_GWIS_FILTER, "fromdate", "todate"}:
+        return False
+    if any(params.get(key) != expected for key, expected in _GWIS_FILTER.items()):
+        return False
+    start, end = params["fromdate"], params["todate"]
+    if not (isinstance(start, str) and isinstance(end, str)
+            and _ISO_DATE.fullmatch(start) and _ISO_DATE.fullmatch(end)):
+        return False
+    try:
+        return (date.fromisoformat(end) - date.fromisoformat(start)).days == 4
+    except ValueError:
+        return False
 
 
 def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | None) -> None:
@@ -39,6 +70,15 @@ def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | No
         (media_type == "text/csv" and _JMA_SNOW_DAILY.fullmatch(url) and 0 < limit <= 80 * 1024)
         or (media_type == "application/json" and url == JMA_STATION_CATALOG and 0 < limit <= 240 * 1024)
     ):
+        return
+    if (url == WIS2_BUCKET and media_type == "application/xml" and 0 < limit <= 8192
+            and isinstance(params, dict) and set(params) == {"list-type", "prefix", "max-keys"}
+            and params["list-type"] == "2" and params["max-keys"] == "3"
+            and isinstance(params["prefix"], str) and _WIS2_FRENCH_LIST.fullmatch(params["prefix"])):
+        return
+    if (media_type == "application/octet-stream" and 0 < limit <= 2048 and _WIS2_FRENCH_BUFR.fullmatch(url)
+            and isinstance(params, dict) and set(params) == {"etag"}
+            and isinstance(params["etag"], str) and re.fullmatch(r'"[0-9a-f]{32}"', params["etag"])):
         return
     if not 0 < limit <= _MAX_BYTES:
         raise BulletinReadError("limit")
@@ -54,6 +94,8 @@ def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | No
             and params["limit"] == "8" and re.fullmatch(r"[0-9TZ:/-]{41}", params["datetime"])):
         return
     if media_type == "application/geo+json":
+        if _gwis_read(url, params):
+            return
         if params is None and _NWS_PRODUCT.fullmatch(url):
             return
         if (url == NWS_PRODUCTS and isinstance(params, dict)
@@ -68,7 +110,13 @@ def _request_inprocess(url: str, timeout: float, *, media_type: str, limit: int,
                        params: dict[str, str] | None) -> bytes:
     _validate(url, media_type, limit, params)
     types = {media_type}
-    if media_type in {"application/geo+json", "application/ld+json"}:
+    headers = {"Accept": media_type, "Accept-Encoding": "identity", "User-Agent": "(theheat-bot, contact@theheat.app)"}
+    etag = None
+    if media_type == "application/octet-stream" and params is not None:
+        types.add("binary/octet-stream")
+        etag = headers["If-Match"] = params["etag"]
+        params = None
+    if media_type == "application/geo+json":
         types.add("application/json")
     if media_type == "text/plain":
         # Datamart omits this header on its fixed archive paths. The
@@ -80,7 +128,8 @@ def _request_inprocess(url: str, timeout: float, *, media_type: str, limit: int,
         # with redirects disabled. Refuse the status in the response hook.
         received = response.headers.get("Content-Type", "").split(";")[0].strip().casefold()
         encoding = response.headers.get("Content-Encoding", "identity").casefold()
-        if response.status_code != 200 or received not in types or encoding != "identity":
+        if (response.status_code != 200 or received not in types or encoding != "identity"
+                or etag is not None and response.headers.get("ETag") != etag):
             response.close()
             raise BulletinReadError("response")
         length = response.headers.get("Content-Length")
@@ -92,9 +141,8 @@ def _request_inprocess(url: str, timeout: float, *, media_type: str, limit: int,
     try:
         with requests.Session() as session:
             session.trust_env = False
-            with session.get(url, params=params, headers={
-                "Accept": media_type, "Accept-Encoding": "identity", "User-Agent": "(theheat-bot, contact@theheat.app)",
-            }, timeout=timeout, allow_redirects=False, stream=True, hooks={"response": check_headers}) as response:
+            with session.get(url, params=params, headers=headers, timeout=timeout, allow_redirects=False,
+                             stream=True, hooks={"response": check_headers}) as response:
                 body = response.raw.read(limit + 1)
                 if len(body) > limit:
                     raise BulletinReadError("limit")
@@ -144,7 +192,7 @@ def _request_page(url: str, timeout: float, *, media_type: str, limit: int,
 
 def fetch_page(url: str, *, deadline: float, media_type: str, limit: int,
                params: dict[str, str] | None = None) -> bytes:
-    """Use one source call from the caller's shared two-read deadline."""
+    """Use one source call from the caller's shared deadline."""
     _validate(url, media_type, limit, params)
     remaining = deadline - monotonic()
     if remaining <= 0:
