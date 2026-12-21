@@ -32,6 +32,8 @@ YESTERDAY        1.25 34.0 1998
 SNOWFALL (IN)
 YESTERDAY        6.2 R         2.3  1995                   0.0
 MONTH TO DATE    9.5
+SINCE OCT 1      9.5
+SINCE JUL 1      9.5
 SNOW DEPTH       5
 DEGREE DAYS
 HEATING
@@ -66,7 +68,7 @@ def test_completed_snow_distinguishes_amount_from_depth_precipitation_and_month_
         ("THU FEB 12", "WED FEB 12", "product_invalid"),
         ("TACOMA WA AIRPORT", "TACOMA WA CITY", "station_invalid"),
         ("SNOWFALL (IN)", "SNOWFALL (CM)", "table_invalid"),
-        ("6.2 R         2.3  1995", "6.2 R         2.3  1995\nTODAY        6.1 R         2.3  1995", "row_invalid"),
+        ("6.2 R         2.3  1995", "6.2 R         2.3  1995\nTODAY        6.1 R         2.3  1995", "table_invalid"),
         ("SNOW DEPTH", "SNOWFALL (IN)\nSNOW DEPTH", "table_invalid"),
     ],
 )
@@ -123,3 +125,20 @@ def test_source_reader_refuses_an_ambiguous_latest_index_before_the_second_read(
     with pytest.raises(snow.SnowReportHeld, match="^nws_snow_latest_ambiguous$"):
         snow.read_current(lambda: PRESENT)
     assert calls == [snow.http.NWS_SEATTLE_DAILY_INDEX]
+
+
+def test_snow_depth_or_another_subsection_cannot_supply_the_snowfall_record():
+    body = BODY.replace("SNOWFALL (IN)\n", "SNOWFALL (IN)\nSNOW DEPTH (IN)\n")
+    with pytest.raises(snow.SnowReportHeld, match="^nws_snow_table_invalid$"):
+        snow.qualify(*source(body), now=PRESENT)
+
+
+def test_february_29_record_requires_a_previous_year_with_february_29():
+    metadata = {**METADATA, "issuanceTime": "2028-03-01T09:22:00Z"}
+    body = (BODY.replace("120922", "010922").replace("THU FEB 12 2026", "WED MAR 1 2028")
+            .replace("FEBRUARY 11 2026", "FEBRUARY 29 2028").replace("TO 2026", "TO 2028"))
+    moment = datetime(2028, 3, 1, 16, tzinfo=UTC)
+    with pytest.raises(snow.SnowReportHeld, match="^nws_snow_comparator_invalid$"):
+        snow.qualify(*source(body, metadata=metadata, rows=[metadata]), now=moment)
+    report = snow.qualify(*source(body.replace("1995", "1996"), metadata=metadata, rows=[metadata]), now=moment)
+    assert report.prior_year == 1996

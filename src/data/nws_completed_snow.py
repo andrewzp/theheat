@@ -147,19 +147,29 @@ def qualify(product_bytes: bytes, index_bytes: bytes, *, now: datetime) -> SnowR
     if lines.count(_SNOW) != 1 or lines.count("DEGREE DAYS") != 1:
         raise SnowReportHeld("nws_snow_table_invalid")
     start, stop = lines.index(_SNOW), lines.index("DEGREE DAYS")
-    rows = [line for line in lines[start + 1:stop] if line.startswith(("YESTERDAY", "TODAY"))]
-    if len(rows) != 1 or not (match := _ROW.fullmatch(rows[0])):
+    section = lines[start + 1:stop]
+    other_rows = ("MONTH TO DATE", "SINCE OCT 1", "SINCE JUL 1", "SNOW DEPTH")
+    if len(section) != len(other_rows) + 1 or any(
+        not re.fullmatch(rf"{label}[ \t]{{2,}}[0-9.TM]+(?:[ \t]{{2,}}[0-9.TM]+)?", row)
+        for label, row in zip(other_rows, section[1:], strict=True)
+    ):
+        raise SnowReportHeld("nws_snow_table_invalid")
+    if not (match := _ROW.fullmatch(section[0])):
         raise SnowReportHeld("nws_snow_row_invalid")
     inches, prior = Decimal(match[1]), Decimal(match[2])
     prior_year, start_year, through = int(match[3]), int(period[1]), int(period[2])
     if not 1800 <= start_year <= prior_year < day.year == through:
         raise SnowReportHeld("nws_snow_comparator_invalid")
+    try:
+        day.replace(year=prior_year)
+    except ValueError as exc:
+        raise SnowReportHeld("nws_snow_comparator_invalid") from exc
     # Large enough to be an editorial candidate even before consequence is known.
     if not Decimal(3) <= inches <= Decimal(30) or not Decimal(1) <= prior < inches or inches - prior < Decimal("1.5"):
         raise SnowReportHeld("nws_snow_record_unqualified")
     return SnowReport(url, sha256(product_bytes).hexdigest(), sha256(index_bytes).hexdigest(),
                       issued, day, inches, prior, prior_year, start_year,
-                      (lines[1], lines[5], lines[7], periods[0], _SNOW, rows[0]))
+                      (lines[1], lines[5], lines[7], periods[0], _SNOW, section[0]))
 
 
 def read_current(now: Callable[[], datetime]) -> SnowReport:
