@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "f47e7dd20ca8fb16cf727f28885666f6b8a1033969c64fa16953bac82e8ecabc",
+    "archive_sha256": "97017cae623688f4639f7720bea1e9b02f9c79e8160cf9269faa748dc9b3eb34",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -117,7 +117,7 @@
       "src/media/viirs_map_graphic_adapter.py": "657db3caef8503a4e0b9c9596bad8d28c029c3711e1d974f153fc1b60d3dd8d3",
       "src/state_schema.py": "73cdd75141b4fc8f1aadfe1fac7282b7882942b0e32f03fc22ec8c60386a63f7",
       "src/two_bot/__init__.py": "57333e1314a97e2fc83e03db569e03b0199c67ff52fad71770853226b9a68f00",
-      "src/two_bot/evidence_contract.py": "3aa2780d35ab0547e7509b049b927bb6a60e89cf071f3fb6cfa85d8a88808b36",
+      "src/two_bot/evidence_contract.py": "033a93567a89c1a06d0ee0b180bed011b895a208ba32d8035020fd0129a0f3fa",
       "src/two_bot/ghcn_claim_contract.py": "749443ad87f4caac9726200dcc8f0e0aa3c662d5b5aee20f9b0f3dff8fa48bcc",
       "src/two_bot/ghcn_readable_warrant.py": "f0b3fecd6350145627b80db087d8681c7a35899f76e9615d15ef385da6cf24bb",
       "src/two_bot/intern/__init__.py": "2e34d6b9975fb831edbad10ed06d66aad2e8569a29cfd4cf17784177b91205e0",
@@ -129,7 +129,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "a1d20da02f982a39cb1e84a626218748b95addef931baacc831ece5648a282dc",
+    "policy_source_sha256": "8ca4f3e0f2146f938f4081a5dad8f9a74242273292ba64486cc61fb5e9c1ff7b",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -140,5 +140,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "9336d05fe59bd1859ad4135f0320f0c9a6ee180f860b178b79d7cdd274a19afa"
+  "runtime_sha256": "2bd6660c200aefb4b52f6f0ee215bb0f6ac20855922fb0773cb0601348bc6833"
 }

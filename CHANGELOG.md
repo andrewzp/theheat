@@ -4,6 +4,8 @@
   the local disaster level. Match the report to the official gauge, avoid
   drafting the same flood twice, and bind the original chart to the checked
   copy through sending.
+- Keep the isolated graphic preview available for existing story types when
+  the live Asunción gauge reader is absent.
 
 ## 0.9.109.227 — 2026-12-21
 
