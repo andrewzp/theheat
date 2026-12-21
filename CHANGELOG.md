@@ -1,3 +1,10 @@
+## 0.9.109.228 — 2026-12-21
+
+- Add a default-off Asunción flood route for a newly observed crossing of
+  the local disaster level. Match the report to the official gauge, avoid
+  drafting the same flood twice, and bind the original chart to the checked
+  copy through sending.
+
 ## 0.9.109.227 — 2026-12-21
 
 - Add a default-off Seattle snowfall source for a completed local date that
