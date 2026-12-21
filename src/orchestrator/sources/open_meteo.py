@@ -603,7 +603,12 @@ def replay_retained_ghcn_supply(session: ScientificSupplySession, snapshot: dict
             return result | {"status": "unavailable", "error": "retained_supply_unavailable"}
 
 
-def _verified_ghcn_signals(bot_state: BotState, metrics: dict, *, ghcn_supply: ScientificSupplySession | None = None, current_run: dict | None = None) -> tuple[list, list]:
+def _verified_ghcn_signals(
+    bot_state: BotState, metrics: dict, *,
+    ghcn_supply: ScientificSupplySession | None = None,
+    current_run: dict | None = None,
+    publication_record_context: dict[str, dict] | None = None,
+) -> tuple[list, list]:
     """Contain this source unless the invoking workflow verified its exact baseline.
 
     Direct invocations without that receipt also withhold GHCN. The receipt is
@@ -622,13 +627,16 @@ def _verified_ghcn_signals(bot_state: BotState, metrics: dict, *, ghcn_supply: S
         result = ([], [])
     else:
         try:
-            if ghcn_supply is None and os.environ.get("THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT") == "1":
-                result = ghcn.check_extreme_signals_for_stations(
-                    metrics_out=metrics, bot_state=bot_state, include_current_snapshot=True,
-                )
-            else:
-                result = ghcn.check_extreme_signals_for_stations(metrics_out=metrics, bot_state=bot_state)
+            collect_options: dict = {}
+            if ghcn_supply is None:
+                if os.environ.get("THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT") == "1":
+                    collect_options["include_current_snapshot"] = True
+                if publication_record_context is not None:
+                    collect_options["publication_record_context"] = publication_record_context
+            result = ghcn.check_extreme_signals_for_stations(metrics_out=metrics, bot_state=bot_state, **collect_options)
         except Exception:
+            if publication_record_context is not None:
+                publication_record_context.clear()
             metrics.update(status="failed", error="ghcn_fetch_failed")
             print("[alerts] GHCN unavailable: source fetch failed")
             result = ([], [])
@@ -959,7 +967,10 @@ def _daily_station_selection_hold(bot_state, bundle, selection):
     return None
 
 
-def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed_ids, city_elevations, *, observed_labels):
+def _prepare_live_station_candidates(
+    bot_state, current_run, bundles, suppressed_ids, city_elevations, *,
+    observed_labels, publication_record_context: dict[str, dict] | None = None,
+):
     """Apply existing free gates before country diversity; final admission still rechecks.
 
     The complete scientific prepass has already run. This local plan neither
@@ -992,8 +1003,13 @@ def _prepare_live_station_candidates(bot_state, current_run, bundles, suppressed
 
     def preflight(bundle, selection):
         result: dict = {}
+        signal = selection.signal
+        if publication_record_context and isinstance(signal, (RecordEvent, MonthlyRecord, AllTimeRecord)):
+            evidence = publication_record_context.get(signal.evidence.get("revision_id", ""))
+            if evidence is not None:
+                signal = replace(signal, evidence=evidence)
         packet = _two_bot_bundle_for_extreme_signal(
-            selection.legacy_type, selection.signal, result_out=result, source="ghcn",
+            selection.legacy_type, signal, result_out=result, source="ghcn",
         )
         if packet is None:
             hold(bundle, selection, result.get("kill_stage", "bundle_build"),
@@ -1102,6 +1118,11 @@ def run_extreme_signals(bot_state: BotState, current_run: dict | None, cities: l
     simultaneous_record_stations: list[dict] = []
     ghcn_pipeline_metrics: dict = {}
     open_meteo_pipeline_metrics: dict = {}
+    from src.orchestrator.triage_queue import _scheduled_automatic_drain
+
+    publication_record_context: dict[str, dict] | None = (
+        {} if observed_only and ghcn_supply is None and _scheduled_automatic_drain(bot_state, current_run) else None
+    )
     # Per-bundle decision log for the dashboard drill-down. Each row records
     # which bundle was processed, what its strongest signal was (if any), and
     # whether it ended up as a draft, rejection, duplicate, or no-signal.
@@ -1122,7 +1143,10 @@ def run_extreme_signals(bot_state: BotState, current_run: dict | None, cities: l
             )
             return
         if _signals_provider == "ghcn":
-            bundles, country_records = _verified_ghcn_signals(bot_state, ghcn_pipeline_metrics, ghcn_supply=ghcn_supply, current_run=current_run)
+            bundles, country_records = _verified_ghcn_signals(
+                bot_state, ghcn_pipeline_metrics, ghcn_supply=ghcn_supply, current_run=current_run,
+                publication_record_context=publication_record_context,
+            )
         elif _signals_provider == "open_meteo":
             bundles, country_records = _check_city_extreme_signals(
                 cities,
@@ -1131,7 +1155,10 @@ def run_extreme_signals(bot_state: BotState, current_run: dict | None, cities: l
         else:
             # Both modes share the same source calls. The global mode retains
             # qualified non-US stations alongside the separate world forecast lane.
-            ghcn_bundles, ghcn_country = _verified_ghcn_signals(bot_state, ghcn_pipeline_metrics, ghcn_supply=ghcn_supply, current_run=current_run)
+            ghcn_bundles, ghcn_country = _verified_ghcn_signals(
+                bot_state, ghcn_pipeline_metrics, ghcn_supply=ghcn_supply, current_run=current_run,
+                publication_record_context=publication_record_context,
+            )
             # Open-Meteo only needs the non-US cities — the US comes from GHCN —
             # so skip the US city fetches entirely.
             world_cities = [c for c in cities if not is_us_location(c.get("country"))]
@@ -1155,8 +1182,10 @@ def run_extreme_signals(bot_state: BotState, current_run: dict | None, cities: l
          records_cluster_candidates, individual_bundles, _) = _scientific_prepass(bot_state, bundles, cap_individuals=False)
         individual_bundles, prepared_stations, station_holds, cap_excluded = _prepare_live_station_candidates(
             bot_state, current_run, individual_bundles, records_cluster_suppressed_ids,
-            city_elevations, observed_labels=global_stations,
+            city_elevations, observed_labels=global_stations, publication_record_context=publication_record_context,
         )
+        if publication_record_context is not None:
+            ghcn_pipeline_metrics["narrowed_record_contexts"] = len(publication_record_context)
         ghcn_pipeline_metrics["individual_station_candidates"] = sum(bool(b.station_id) for b in individual_bundles)
         ghcn_pipeline_metrics["individual_station_cap_excluded"] = cap_excluded
         ghcn_pipeline_metrics["individual_station_preflight_holds"] = station_holds

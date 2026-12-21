@@ -830,7 +830,7 @@
     "src/data/fire_source_contract.py": "851fcf3800b742f89f0780b8c8348bd9aa701b1cc93771fd5433cd6fee3c3d72",
     "src/data/firms.py": "92d1623e0c3bc5244cbb1896c70dc5e02dfa1be51086543426ff2f4eec254a9e",
     "src/data/gdacs.py": "acd12ae1dd53550d5a377b8adc3f8f6179ae9b86239aa606717a0d07f0875457",
-    "src/data/ghcn.py": "45914eb88fef57c1f2836dc3415bf07df5585fd2d6fbb7463cfeffb76e01f1e1",
+    "src/data/ghcn.py": "98a559e29d5800d3ead36a78c2a4f625fced6f522cf4ae3b296b2cfce1c2af23",
     "src/data/ghcn_discovery.py": "3806953a62265cc1788dcf3fc10b4bfc0cef9ec72da80bbb4f6554c35c44b291",
     "src/data/gpm_imerg.py": "7c9fc5b19ddc36db594c54525619afdbacc418607bd68911429942b6f441d5e6",
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
@@ -904,7 +904,7 @@
     "src/orchestrator/sources/ocean_sst.py": "2d7f803dfe21695b1595053ef9b7f9d17c37f5b4563bfda6dcd5fcfc52cc0a39",
     "src/orchestrator/sources/ocean_sst_anomaly.py": "495657e1684d67d9b56076084aa29c3bc6262108498ffd966839c74b6679757f",
     "src/orchestrator/sources/official_warning.py": "469554a569f33365b55e919c62438fc6f1cea41fe31c6aecb7681029512d5679",
-    "src/orchestrator/sources/open_meteo.py": "dbb3842dd3e23bb15d070c406bfef376a180df12e55316d12fd4ea3c8b91b22e",
+    "src/orchestrator/sources/open_meteo.py": "8a03d1c647f5e48f701f45d87e9dde15d52f65b2ea24c319a6cfd38de1a30c36",
     "src/orchestrator/sources/ozone_hole.py": "2eb954d7c1a529c5a04c27711888eabb5df814f791feb2ec0885c75bdcadf623",
     "src/orchestrator/sources/reanalysis_anomaly.py": "4d69825455870e1adeddbd106d3cccb5875cbd0ea36305bd9a01ae7d1518dde8",
     "src/orchestrator/sources/regional_observed.py": "ed3eb40b8f5d167262c3cf6bbfe706b2bbd68cf318804dfb817f5171178b65b2",
@@ -917,5 +917,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "668d6ba91ee74eb624d8498100f12f6f902db287c7fa6a1a1857747ce8eae222"
+  "registry_sha256": "0e4c76d605e70eef633c0383732ec1c0a9789e7e6588db01eb4608f146a364f8"
 }

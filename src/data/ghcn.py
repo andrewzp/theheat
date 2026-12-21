@@ -793,6 +793,7 @@ def check_extreme_signals_for_stations(
     _fetch_archive_fn: Callable | None = None,
     _now_fn: Callable | None = None,
     include_current_snapshot: bool = False,
+    publication_record_context: dict[str, dict] | None = None,
     _runtime=None,
 ) -> tuple[list[ExtremeSignalBundle], list[CountryRecord]]:
     """Check active GHCN-Daily stations for extreme signals.
@@ -816,6 +817,10 @@ def check_extreme_signals_for_stations(
         _fetch_archive_fn: offline test seam returning original .dly bytes.
         _now_fn: explicit UTC retrieval clock seam, never an observation date.
         include_current_snapshot: also probe for a published diff ending today.
+        publication_record_context: optional per-collection evidence for new
+            individual record stories, keyed by the original evidence revision.
+            Scientific bundles, country comparisons and retained observations
+            always carry the original evidence.
         metrics_out: if provided, populated in-place with funnel counts
             (stations_active, stations_with_obs, station_obs_pairs,
             stations_checked, raw_signals, bundles_after_dedup,
@@ -827,6 +832,8 @@ def check_extreme_signals_for_stations(
                       "diff_dates_missing", "diff_missing_dates", "diff_fetch_failed", "station_archive_intake",
                       "station_discovery"):
             metrics_out.pop(field, None)
+    if publication_record_context is not None:
+        publication_record_context.clear()
     resolved_db = Path(db_path) if db_path else _db_path()
 
     if not resolved_db.exists():
@@ -1078,6 +1085,10 @@ def check_extreme_signals_for_stations(
             signal_bundles.append(bundle)
         if snapshot is not None:
             metrics["material_revisions"] += _retain_record_points(state, bundle, snapshot, sink=sink)
+            if publication_record_context is not None and _runtime is None:
+                evidence = _individual_record_context(station, obs_list, checked_obs, snapshot, bundle)
+                if evidence is not None:
+                    publication_record_context[bundle.evidence["revision_id"]] = evidence
 
     log.info(
         "GHCN: %d stations checked, %d fired signals",
@@ -1404,6 +1415,28 @@ def _thresholds_from_verified_archive(station_id, obs, snapshot):
         ))
     thresholds.provenance["revision_id"] = fingerprint({key: value for key, value in thresholds.provenance.items() if key != "retrieved_at"})
     return thresholds, reconciled
+
+
+def _individual_record_context(station, observations, checked, snapshot, bundle) -> dict | None:
+    """Rebuild the sender-replayable station claim using its verified reading."""
+    if (len(observations) != 2 or {row.element for row in observations} != {"TMAX", "TMIN"}
+            or not any((bundle.all_time_high, bundle.all_time_low, bundle.monthly_high, bundle.monthly_low,
+                        bundle.calendar_date_high, bundle.calendar_date_low))):
+        return None
+    scopes = bundle.evidence["baseline"]["variables"]
+    matched = [
+        row for row in checked
+        if row.source_revision == snapshot["source_revision"]
+        and scopes.get("temperature_2m_max" if row.element == "TMAX" else "temperature_2m_min", {})
+        .get("candidate_accepted") is True
+    ]
+    if len(matched) != 1:
+        return None
+    # Reuse the ordinary comparison construction so the nested revision IDs
+    # match the sender's replay from the same archived row and history.
+    thresholds, verified = _thresholds_from_verified_archive(bundle.station_id, matched, snapshot)
+    record_context = _detect_signals_for_station(station, verified, thresholds)
+    return record_context.evidence if record_context else None
 
 
 def _retain_snapshot_revisions(state, station_id, snapshot, claims, points, *, sink=None):
