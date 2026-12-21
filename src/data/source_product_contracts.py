@@ -33,11 +33,12 @@ ECCC_SCHEMA = "theheat.source-product-contracts/v13"
 CGE_SCHEMA = "theheat.source-product-contracts/v14"
 ECCC_PUBLIC_SCHEMA = "theheat.source-product-contracts/v15"
 NWS_RAIN_SCHEMA = "theheat.source-product-contracts/v16"
-SCHEMA = "theheat.source-product-contracts/v17"
+RIVER_OBSERVED_SCHEMA = "theheat.source-product-contracts/v17"
+SCHEMA = "theheat.source-product-contracts/v18"
 _SCHEMAS = frozenset({LEGACY_SCHEMA, PREVIOUS_SCHEMA, GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA,
-                      CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA})
+                      CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA})
 _EXPANDED_INVENTORY_SCHEMAS = frozenset({NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                                       FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA})
+                                       FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA})
 _OBSERVED_RIVER_PRODUCTS = frozenset({"river_gauges.usgs_v1_gage_height", "river_gauges.nwps_observed_stage"})
 _DISCOVERY_PRODUCT = "open_meteo_extreme_signals.ghcn_daily_access_hints"
 _ARCHIVE_OBSERVATIONS = "open_meteo_extreme_signals.ghcn_archive_observations"
@@ -139,7 +140,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "No affirmative reuse license for every contributing dataset or base map is established by this metadata.",
             _NIFC_ITEM_DOC)
     elif schema in {GPM_SCHEMA, GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in {"gpm_imerg.imerg_late_opendap", "gpm_imerg.imerg_late_grid_datapool"}:
+                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA} and product_id in {"gpm_imerg.imerg_late_opendap", "gpm_imerg.imerg_late_grid_datapool"}:
         if (leg.provider, leg.upstream) != ("nasa_gesdisc", "nasa_gesdisc.gpm_3imergdl_07"):
             return fields
         fields["provider_cadence"] = _provider_fact(
@@ -155,7 +156,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "third-party maps, logos or imagery are not cleared here.",
             _GPM_DAILY_DOC, _GPM_POLICY_DOC, checked_at=_GPM_CHECKED_AT)
     elif schema in {GHCN_SCHEMA, NOMINATION_SCHEMA, CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA,
-                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in {"open_meteo_extreme_signals.ghcn_daily",
+                    FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA} and product_id in {"open_meteo_extreme_signals.ghcn_daily",
                                              "open_meteo_extreme_signals.ghcn_station_history", _ARCHIVE_OBSERVATIONS}:
         upstream = ("noaa_ncei.ghcn_daily_superghcnd_diff" if product_id.endswith(".ghcn_daily")
                     else "noaa_ncei.ghcn_daily_station_archive")
@@ -166,7 +167,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "Dataset processing, not each station's reporting clock or an availability/freshness guarantee. "
             "Values and QC flags can change after archive-quality inputs arrive; no publication-time certainty.",
             _GHCN_DAILY_DOC, checked_at=_GHCN_CHECKED_AT)
-        if schema in {GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}:
+        if schema in {GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA}:
             fields["reuse_rights"] = _provider_fact(
                 "partial", "GHCN-Daily requests citation of the dataset version, subset and access date. "
                 "Its hosted documentation describes non-commercial use alongside international commercial-use/re-export restrictions.",
@@ -175,7 +176,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
                 "or commercial reuse clearance, nor clearance of third-party images. No route access, quota, cost, "
                 "source truth, claim permission or publication activation is established.",
                 _GHCN_USE_DOC, _GHCN_README_DOC, checked_at=_GHCN_USE_CHECKED_AT)
-    elif schema in {CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in {"ocean_sst_anomaly.coastwatch_erddap", "ocean_sst_anomaly.noaa_star_nc"}:
+    elif schema in {CRW_CADENCE_SCHEMA, CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA} and product_id in {"ocean_sst_anomaly.coastwatch_erddap", "ocean_sst_anomaly.noaa_star_nc"}:
         if (leg.provider, leg.upstream) != ("noaa_crw", "noaa_crw.ssta_daily_v3_1"):
             return fields
         fields["provider_cadence"] = _provider_fact(
@@ -183,7 +184,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "Product production frequency, not a route delivery clock, each cell's observation time "
             "or a freshness, access or uptime guarantee.",
             _CRW_SSTA_DOC, checked_at=_CRW_CHECKED_AT)
-    if (schema in {CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in _CRW_REUSE_PRODUCTS
+    if (schema in {CRW_REUSE_SCHEMA, FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA} and product_id in _CRW_REUSE_PRODUCTS
             and (leg.provider, leg.upstream) == ("noaa_crw", _CRW_REUSE_PRODUCTS[product_id])):
         fields["reuse_rights"] = _provider_fact(
             "partial", "CRW internet data are freely available to the public; "
@@ -193,7 +194,7 @@ def _provider_fields(leg: ProductLeg, *, schema=SCHEMA) -> dict[str, Any]:
             "No independent clearance of third-party layers, logos or linked publications. "
             "No service access, quota, cost, scientific qualification or publication activation is established.",
             _CRW_REUSE_DOC, checked_at=_CRW_REUSE_CHECKED_AT)
-    if (schema in {FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA} and product_id in _FIRMS_AREA_PRODUCTS
+    if (schema in {FIRMS_QUOTA_SCHEMA, GHCN_REUSE_SCHEMA, NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA} and product_id in _FIRMS_AREA_PRODUCTS
             and (leg.provider, leg.upstream) == ("nasa_firms", _FIRMS_AREA_PRODUCTS[product_id])):
         fields["provider_quota"] = _provider_fact(
             "partial", "The FIRMS area API documents a default MAP_KEY allowance of 5000 transactions "
@@ -227,6 +228,7 @@ PROVIDER_KINDS = {
     "nifc_wfigs": frozenset({"official_event_report", "source_reported_impact"}),
     "noaa_gml": frozenset({"observed_station", "derived_index"}),
     "nws": frozenset({"official_warning", "official_event_report"}),
+    "jma": frozenset({"observed_station"}),
     "nhc": frozenset({"official_warning"}),
     "jtwc": frozenset({"official_warning"}),
     "gdacs": frozenset({"official_event_report"}),
@@ -266,7 +268,7 @@ PROVIDER_KINDS = {
 PROVIDER_NAMESPACES = {
     "open_meteo": "open_meteo", "noaa_ncei_ghcn": "noaa_ncei", "noaa_ncei_discovery": "noaa_ncei", "nasa_firms": "nasa_firms",
     "noaa_nesdis_hms": "noaa_nesdis", "us_drought_monitor": "usdm", "nifc_wfigs": "nifc", "noaa_gml": "noaa_gml",
-    "nws": "nws", "nhc": "nhc", "jtwc": "jtwc", "gdacs": "gdacs", "usgs_earthquake": "usgs",
+    "nws": "nws", "jma": "jma", "nhc": "nhc", "jtwc": "jtwc", "gdacs": "gdacs", "usgs_earthquake": "usgs",
     "copernicus_ems": "copernicus_ems", "copernicus_c3s": "copernicus_c3s", "nsidc": "nsidc", "osi_saf": "osi_saf", "noaa_cpc": "noaa_cpc",
     "noaa_psl": "noaa_psl", "climate_reanalyzer": "climate_reanalyzer", "noaa_crw": "noaa_crw", "openaq": "openaq",
     "noaa_coops": "noaa_coops", "noaa_awc": "noaa_awc", "usgs_nwis": "usgs_nwis", "noaa_nwps": "noaa_nwps", "nasa_gesdisc": "nasa_gesdisc",
@@ -854,6 +856,13 @@ LEGS += (
             status="conditional", disposition="Default off. Observed-only scheduled collection and source checks before sending.",
             time_limit="Current issue within 20 hours; individual observation clocks are retained.",
             bound="One index and at most three report requests per check within a shared deadline."),
+    _single("jma_snow_records", "amedas_24h_snowfall", "jma", "jma.amedas_24h_snowfall",
+            "observed_station", "Completed 24-hour snowfall and historical station comparison", "Named stations in Japan.",
+            "cm of snowfall in a 24-hour window", "Official dated JMA CSV and matching AMeDAS station catalog.",
+            ("src/data/jma_snow.py:fetch_records",), restrictions=("record_needs_qualified_history",),
+            status="conditional", disposition="Default off. Exact approved bulletin, prior-winter record and source attribution.",
+            time_limit="Completed Japan calendar day; observed interval ends within 36 hours.",
+            bound="At most two fixed public HTTPS reads per source check, with one shared deadline."),
     _single("nwps_major_forecasts", "verified_stage_forecast", "noaa_nwps", "noaa_nwps.official_point_stage",
             "forecast_model", "Official issued point forecast", "At most two verified gauges from the 72-hour shortlist.",
             "ft gauge stage", "NOAA NWPS major-stage point forecast and conditional thresholds.",
@@ -955,16 +964,18 @@ LEGS += (
 
 
 def _schema_source(source_id, schema):
+    if source_id == "jma_snow_records":
+        return schema == SCHEMA
     if source_id == "nws_precipitation_statement":
-        return schema in {NWS_RAIN_SCHEMA, SCHEMA}
+        return schema in {NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA}
     if source_id == "cge_flood_bulletin":
-        return schema in {CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}
+        return schema in {CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA}
     if source_id == "eccc_daily_records":
-        return schema in {ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}
+        return schema in {ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA}
     if source_id == "ina_river":
-        return schema in {INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}
+        return schema in {INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA}
     if source_id == _NINO12_SOURCE:
-        return schema in {NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}
+        return schema in {NINO12_SCHEMA, INA_SCHEMA, ECCC_SCHEMA, CGE_SCHEMA, ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA}
     return True
 
 
@@ -974,8 +985,8 @@ def _schema_registry(registry, schema):
 
 def _inventory_legs(schema):
     legs = tuple(leg for leg in LEGS if _schema_source(leg.source_id, schema)
-                 and (schema == SCHEMA or leg.product_id not in _OBSERVED_RIVER_PRODUCTS))
-    if schema in {ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, SCHEMA}:
+                 and (schema in {RIVER_OBSERVED_SCHEMA, SCHEMA} or leg.product_id not in _OBSERVED_RIVER_PRODUCTS))
+    if schema in {ECCC_PUBLIC_SCHEMA, NWS_RAIN_SCHEMA, RIVER_OBSERVED_SCHEMA, SCHEMA}:
         return legs
     return tuple(replace(leg, provenance="Environment Canada AWCN14 CWHX issue and archived body.",
                          request_bound="At most two bounded public HTTPS reads per source check; no retries or redirects.")
@@ -997,7 +1008,7 @@ def validate_legs(legs=LEGS, registry=REGISTRY_CONTRACTS, *, schema=SCHEMA) -> N
     for leg in legs:
         if not isinstance(leg, ProductLeg) or not _PRODUCT_ID.fullmatch(leg.product_id) or leg.product_id in seen:
             raise ValueError("source_product_identity")
-        if schema != SCHEMA and leg.product_id in _OBSERVED_RIVER_PRODUCTS:
+        if schema not in {RIVER_OBSERVED_SCHEMA, SCHEMA} and leg.product_id in _OBSERVED_RIVER_PRODUCTS:
             raise ValueError("source_product_export_inventory")
         seen.add(leg.product_id)
         parent = parents.get(leg.source_id)

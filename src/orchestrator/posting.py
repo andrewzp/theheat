@@ -51,6 +51,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.ina_river_story import draft_hold as ina_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
+    from src.editorial.jma_snow_story import draft_hold as jma_snow_draft_hold
     from src.editorial.nws_rain_story import draft_hold as nws_rain_draft_hold
     from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication, nwps_observed_stage
 
@@ -73,6 +74,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or eccc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or cge_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or nws_rain_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
+            or jma_snow_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or coastal_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or coastal_observed.legacy_station_day_hold(draft, bot_state)
             or awc_observed.current_draft_hold(draft, live=live, now=_utc_now)
@@ -193,6 +195,7 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "eccc_area_heat_records": "Environment Canada area record",
                                        "cge_observed_city_flood": "São Paulo flood bulletin",
                                        "nws_observed_rain_statement": "NWS reported storm rainfall",
+                                       "jma_observed_snow_record": "JMA observed snowfall",
                                        "observed_metar_contrast": "Observed airport report",
                                        "observed_metar_gust": "Observed airport gust",
                                        "nino12_monthly_sst_record": "NOAA monthly ocean record"}
@@ -515,6 +518,11 @@ def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode:
         from src.data.rainfall_observed import operation_hold
         if operation_hold(current, latest):
             return False
+    if snapshot.get("type") == "jma_observed_snow_record":
+        from src.editorial.jma_snow_story import draft_hold as jma_snow_draft_hold
+
+        if jma_snow_draft_hold(current, now=_utc_now, prior_drafts=latest.get("drafts", [])):
+            return False
     return (current.get("status") in ("pending", "approved") and current.get("event_id") == event_id
             and binding_matches(current, row) and current.get("approval_binding") == snapshot.get("approval_binding")
             and approval_is_current(current, mode) and automatic_approval_allowed(current, latest))
@@ -754,7 +762,8 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     prior = bot_state.get("drafts", [])
     from src.editorial.nws_rain_story import KIND as NWS_RAIN_KIND, draft_hold as nws_rain_draft_hold
-    for check in (eccc_draft_hold, cge_draft_hold, nws_rain_draft_hold):
+    from src.editorial.jma_snow_story import KIND as JMA_SNOW_KIND, draft_hold as jma_snow_draft_hold
+    for check in (eccc_draft_hold, cge_draft_hold, nws_rain_draft_hold, jma_snow_draft_hold):
         if hold := check(snapshot, now=_utc_now, live=False, prior_drafts=prior):
             row["phase"] = "not_sent"
             draft["publish_outcome"] = "not_sent"
@@ -797,6 +806,17 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             return (not rainfall_observed.current_draft_hold(snapshot, now=_utc_now, live=True)
                     and _source_chart_intent_current(snapshot, event_id, row, mode)
                     and imerg_authority_current())
+        if snapshot.get("type") == JMA_SNOW_KIND:
+            def snow_authority_current() -> bool:
+                return rain_revision_current() and not jma_snow_draft_hold(
+                    snapshot, now=_utc_now, live=False, prior_drafts=prior)
+
+            if not snow_authority_current():
+                return False
+            if stage != "create":
+                return True
+            return (not jma_snow_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+                    and _source_chart_intent_current(snapshot, event_id, row, mode) and snow_authority_current())
         if snapshot.get("type") != NWS_RAIN_KIND:
             return graphic_authority_current() and not eccc_draft_hold(
                 snapshot, now=_utc_now, live=False, prior_drafts=prior)

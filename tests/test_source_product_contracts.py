@@ -21,7 +21,7 @@ BY_ID = products.legs_by_id()
 def test_observed_river_comparison_extends_only_the_new_inventory():
     previous = products.product_contract_document(schema=products.NWS_RAIN_SCHEMA)
     assert previous["contracts_sha256"] == "bdbf42bcc9dd568cac14df97e679ba054ccbe85ef4af8e90dde0c68ba358aa24"
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.RIVER_OBSERVED_SCHEMA)
     old_ids = {leg["product_id"] for leg in previous["products"]}
     new_ids = {leg["product_id"] for leg in current["products"]}
     assert new_ids - old_ids == {"river_gauges.usgs_v1_gage_height", "river_gauges.nwps_observed_stage"}
@@ -70,7 +70,7 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 41
+    assert len(CONTRACTS) == 42
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison and owner-supplied regional observed packets (W05) are explicit,
     # default-absent adapters, not autonomous feeds.
@@ -78,7 +78,7 @@ def test_every_wired_adapter_and_health_key_has_product_legs():
                 if row.source_id not in ("official_warning", "nhc_advisory", "regional_observed",
                                          "nwps_major_forecasts", "c3s_monthly", "awc_observed",
                                          "nino12_monthly_record", "ina_river", "eccc_daily_records", "cge_flood_bulletin",
-                                         "nws_precipitation_statement")]) == 30
+                                         "nws_precipitation_statement", "jma_snow_records")]) == 30
     for row in CONTRACTS:
         legs = [leg for leg in products.LEGS if leg.source_id == row.source_id]
         assert legs and {key for leg in legs for key in leg.health_keys} == set(row.health_keys)

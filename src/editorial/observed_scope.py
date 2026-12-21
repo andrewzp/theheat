@@ -31,6 +31,11 @@ NWS_RAIN_KIND = "nws_observed_rain_statement"
 NWS_RAIN_PRODUCT = "nws.tbw_storm_gauge_totals"
 NWS_RAIN_SCHEMA = "nws-tbw-reported-storm-gauges-v1"
 NWS_RAIN_PREFIX = "tbw_storm_rain_"
+JMA_SNOW_FLAG = "THEHEAT_JMA_SNOW_RECORD_ENABLED"
+JMA_SNOW_KIND = "jma_observed_snow_record"
+JMA_SNOW_PRODUCT = "jma.amedas_24h_snowfall"
+JMA_SNOW_SCHEMA = "jma-same-station-snow-record-v1"
+JMA_SNOW_PREFIX = "jma_snow_record_"
 HOLD = "editorial_forecast_excluded"
 MESSAGE = "TheHeat reports observed events and factual context; forecast stories are outside the current editorial scope."
 FORECAST_KINDS = frozenset({
@@ -89,6 +94,10 @@ def is_cge_flood(value: Any) -> bool:
 
 def is_nws_rain(value: Any) -> bool:
     return _bulletin_family(value, NWS_RAIN_KIND, NWS_RAIN_PREFIX, NWS_RAIN_SCHEMA, NWS_RAIN_PRODUCT)
+
+
+def is_jma_snow(value: Any) -> bool:
+    return _bulletin_family(value, JMA_SNOW_KIND, JMA_SNOW_PREFIX, JMA_SNOW_SCHEMA, JMA_SNOW_PRODUCT)
 
 
 def _forecast(value: Any) -> bool:

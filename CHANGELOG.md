@@ -1,3 +1,10 @@
+## 0.9.109.225 — 2026-12-21
+
+- Add a default-off source for substantial observed 24-hour snowfall in
+  Japan. Compare the same station and calendar month with the previous
+  winters, preserve the normal quality flags, and bind the original
+  chart to the checked copy through the scheduled sender.
+
 ## 0.9.109.224 — 2026-12-21
 
 - Reserve one existing NOAA station-archive check for a strong, recent

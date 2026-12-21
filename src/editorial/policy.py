@@ -132,6 +132,7 @@ POLICY_FILES = (
     "src/data/nws_precipitation_statement.py", "src/editorial/nws_rain_story.py",
     "src/media/nws_rain_card.py", "src/media/imerg_grid_card.py", "src/media/scheduled_card.py",
     "src/data/_bulletin_http.py",
+    "src/data/jma_snow.py", "src/editorial/jma_snow_story.py", "src/media/jma_snow_card.py",
     "src/data/regional_observations.py", "src/orchestrator/sources/regional_observed.py",
     "src/data/ghcn.py", "src/data/ghcn_discovery.py", "src/data/ghcn_format.py", "src/data/ghcn_publication.py", "src/data/gdacs.py", "src/data/nhc.py", "src/data/cyclones.py",
     "src/data/gdacs_intake.py", "src/orchestrator/sources/gdacs.py",

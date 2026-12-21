@@ -24,6 +24,9 @@ _DATAMART = re.compile(
 )
 _READ_FAILURES = {2: "response", 3: "limit", 4: "unavailable"}
 _MAX_BYTES = 160 * 1024
+JMA_SNOW_BASE = "https://www.data.jma.go.jp/stats/data/mdrr/snc_rct/alltable"
+JMA_STATION_CATALOG = "https://www.jma.go.jp/bosai/amedas/const/amedastable.json"
+_JMA_SNOW_DAILY = re.compile(re.escape(JMA_SNOW_BASE) + r"/snd24h[0-9]{4}\.csv")
 
 
 class BulletinReadError(ValueError):
@@ -31,6 +34,11 @@ class BulletinReadError(ValueError):
 
 
 def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | None) -> None:
+    if params is None and (
+        (media_type == "text/csv" and _JMA_SNOW_DAILY.fullmatch(url) and 0 < limit <= 80 * 1024)
+        or (media_type == "application/json" and url == JMA_STATION_CATALOG and 0 < limit <= 240 * 1024)
+    ):
+        return
     if not 0 < limit <= _MAX_BYTES:
         raise BulletinReadError("limit")
     if (media_type == "text/html" and params is None and (url == ECCC_SUMMARY_URL or _CGE.fullmatch(url))
