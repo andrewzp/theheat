@@ -165,3 +165,12 @@ def test_asuncion_product_extends_the_registry_without_changing_the_release():
     [product] = [row for row in current["products"] if row["source_id"] == story.SOURCE]
     assert product["upstream"] == observed_scope.ASUNCION_PRODUCT
     assert product["data_kind"] == "observed_station" and not product["claim_permission_granted"]
+
+
+
+def test_native_graphic_names_both_years_when_the_comparison_spans_new_year():
+    latest = DAY.replace(year=2027, month=1, day=2)
+    now = NOW.replace(year=2027, month=1, day=2)
+    record = river.parse_stage(descriptor(), json.dumps(payload(latest=latest)).encode(), now=now)
+    _, alt = card.render(story.build_bundle(record).to_dict())
+    assert "from Dec. 19, 2026 to Jan. 2, 2027" in alt

@@ -24,7 +24,10 @@ def render(bundle: dict) -> tuple[bytes, str]:
     levels = [row.metres for row in stage.recent]
     bottom_m = floor(min(levels)) - 1
     top_m = ceil(max(levels)) + 1
-    start, end = story.label(stage.recent[0].day), story.label(stage.latest.day)
+    first_day, last_day = stage.recent[0].day, stage.latest.day
+    start, end = story.label(first_day), story.label(last_day)
+    if first_day.year != last_day.year:
+        start = f"{start}, {first_day.year}"
     cyan, white, grey, amber = "#80e4ff", "#f7fbff", "#c4d2df", "#ffc282"
     canvas = _Canvas("#101d2b")
     canvas.text((70, 123), "THEHEAT / RIVER FLOODING", size=45, fill=cyan)
@@ -56,7 +59,7 @@ def render(bundle: dict) -> tuple[bytes, str]:
     canvas.text((70, 1300), f"{end}, {stage.latest.day.year} · {story.quantity(stage.latest.metres)} m",
                 size=51, fill=white)
     canvas.text((70, 1406), "MADES / DMH-DINAC · CC BY 4.0", size=42, fill=grey)
-    alt = (f"Daily Paraguay River gauge readings at Asunción, {start}–{end}, {stage.latest.day.year}. "
+    alt = (f"Daily Paraguay River gauge readings at Asunción from {start} to {end}, {last_day.year}. "
            f"The readings rose from {story.quantity(levels[0])} to {story.quantity(levels[-1])} metres. "
            f"The amber line marks the local disaster threshold of {story.quantity(stage.disaster_stage_m)} metres. "
            f"Chart by TheHeat from MADES data, gauge {river.STATION_CODE}, CC BY 4.0. {river.STATION_URL}")

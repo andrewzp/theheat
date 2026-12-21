@@ -195,7 +195,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/main.py": "0217c814c0f4e5d34031450211226d08cda3c9e5ac7acff8fa13b1cadfa6716b",
     "src/media/air_quality_graphic_adapter.py": "fb5a1e59526e64141f7aa745ac0f297b0edc159d2398f8e67d60c1ed18dd2aa7",
     "src/media/astor_river_card.py": "151b2c092a873177a43916673660589b18b9f2695d6afbb4aab1bc28a9072b00",
-    "src/media/asuncion_river_card.py": "5265005740855eede6e4d5b9b07d0c269e28a94124d0f7a1e9a8cfd8b03df989",
+    "src/media/asuncion_river_card.py": "085d358062fb77d9633f41c4c71b7f7e11e38516fe73a055354722b37fb54146",
     "src/media/attachment.py": "119515f4136f9bfa35c9eb3dc2b6f4c9f5ba938cf70e9002d9ae7f9d7bdb8d12",
     "src/media/awc_graphic_adapter.py": "e04c110b3ff54f4b44b1250e572838309531ae17cf74f49323e246fa66481e23",
     "src/media/canonical_png.py": "75e6a4c6d512e7f1c6b8c8b9fa616445dd08d203a6825d5d01e76adb3c74a636",
@@ -353,5 +353,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "5b2102327852e45c69ac04ca536805a1ecb80060fb124dfca53eba0ef918560a"
+  "source_sha256": "e8a545e8b1fa175e24aa26fad967f654d69799b1724dad8ac117f77cb3fafeb5"
 }
