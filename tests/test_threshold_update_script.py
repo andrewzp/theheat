@@ -3,6 +3,7 @@
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+import gzip
 import sqlite3
 
 import pytest
@@ -552,6 +553,30 @@ def test_recovery_never_commits_the_prefix_when_a_named_diff_is_missing_or_unusa
     assert "no update applied" in capsys.readouterr().err
     assert calls == [first, bridge]
     assert baseline.read_bytes() == before and read_watermark(baseline) == "2026-09-25"
+
+
+@pytest.mark.parametrize("damage", ["checksum", "truncated_header", "gzip_end", "tail"])
+def test_recovery_refuses_a_partial_archive_even_when_the_first_member_parses(
+    baseline, tmp_path, capsys, branching_diff_source, damage,
+):
+    calls, listed = branching_diff_source
+    first, _, bridge, _ = list(listed)
+    full = _make_diff_tar({
+        "insert.csv": "SYNTHETIC,20260929,TMAX,0300,,,0700\n",
+        "delete.csv": "SYNTHETIC,20260926,TMAX,0200,,,0700\n",
+    })
+    raw = gzip.decompress(full)
+    listed[bridge] = {
+        "checksum": gzip.compress(raw[:1024] + b"x" + raw[1025:]),
+        "truncated_header": gzip.compress(raw[:1094]),
+        "gzip_end": full[:-8],
+        "tail": gzip.compress(raw + b"invalid trailing bytes"),
+    }[damage]
+    before = baseline.read_bytes()
+    assert updater.main(["--db", str(baseline), "--resume-dir", str(tmp_path / "checkpoint"),
+                         *RECOVERY_INTERVALS]) == 1
+    assert "not a complete NOAA archive" in capsys.readouterr().err
+    assert calls == [first, bridge] and baseline.read_bytes() == before
 
 
 def test_recovery_refuses_a_different_checkpoint_plan_before_new_source_requests(

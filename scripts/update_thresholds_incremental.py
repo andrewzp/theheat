@@ -34,10 +34,14 @@ from collections import deque
 from collections.abc import Generator
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import ExitStack, closing
+import gzip
 from hashlib import sha256
+import io
 import sqlite3
 import sys
+import tarfile
 import time
+import zlib
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -94,6 +98,25 @@ def _fetch_diff(start: date, end: date, timeout: int = 120) -> bytes | None:
     if resp.status_code != 200:
         raise ArtifactError("unexpected_threshold_diff_response")
     return resp.content
+
+
+def _complete_recovery_archive(payload: bytes) -> bool:
+    """Require an intact gzip stream and the tar terminator after the final member."""
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(payload)) as stream, tarfile.open(fileobj=stream, mode="r:") as archive:
+            for _ in archive:
+                pass
+            # tarfile accepts some broken later headers as the end of the archive.
+            # Verify the zero records at the offset where the next header belongs.
+            stream.seek(archive.offset)
+            trailer = stream.read(tarfile.RECORDSIZE + 1)
+    except (EOFError, OSError, tarfile.TarError, zlib.error):
+        return False
+    return (
+        2 * tarfile.BLOCKSIZE <= len(trailer) <= tarfile.RECORDSIZE
+        and len(trailer) % tarfile.BLOCKSIZE == 0
+        and not trailer.strip(b"\x00")
+    )
 
 
 def _fetch_station_thresholds(station_id: str, *, through: date, timeout: int = 120):
@@ -315,6 +338,10 @@ def _update(args: argparse.Namespace, watermark: date, active_ids: frozenset[str
             return 1
 
         if args.recovery_interval:
+            if not _complete_recovery_archive(content):
+                print(f"ERROR: Recovery interval {cursor} to {d} is not a complete NOAA archive; no update applied.",
+                      file=sys.stderr)
+                return 1
             diagnostics: dict[str, bool] = {}
             records = parse_superghcnd_diff_records_bytes(content, diagnostics_out=diagnostics)
             if not diagnostics.get("recognized_archive"):
