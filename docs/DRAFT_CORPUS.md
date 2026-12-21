@@ -11,6 +11,101 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-21 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 21 07:13Z, `_state_rev` 3972,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–20: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~252.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 24 gist revisions read (Dec 20 14:25Z to Dec 21 07:13Z).
+
+**Why there's nothing fresh:** four alert runs since the Dec 20 pull (Dec 20 17:19Z, 19:58Z, 23:26Z; Dec 21
+05:23Z), one writer attempt, and it posted before any pull could see it:
+
+> Seattle, WA gauge (NOAA preliminary): about 2 ft above the predicted tide at 05:18 UTC, 21 Dec.
+
+Drafted Dec 21 05:27:04Z, auto-posted 05:28:36Z (92s), `publish_outcome: confirmed`. 62 against 60; critic
+PASS (`focus: single`, `consequence: none`). Never pending at a pull, so not graded. Ends a ~51.5h gap since
+Virginia Key (Dec 19 01:48Z). The gist has not been written since 07:13Z, so no alert run in the ~9.5h before
+this pull.
+
+Voice observation only (ungraded):
+- The #906 frame again: gauge label, source and quality in the parenthesis, the difference first, one
+  amount, the clock. 0.523 m written "about 2 ft", no metric. Ninth coastal text in the frame, second on the
+  timeline. Pure data delivery; no mechanic, no close, nothing trying.
+- It is the Anchorage sentence. Anchorage Dec 18 (0.521 m, 62 against 60) and Dec 18 17:30Z (0.645 m, 64
+  against 60) produced "about 2 ft above the predicted tide" and were killed `weak_signal`. Seattle at 0.523 m
+  and 62 against 60 passes. Same score, amounts 2 mm apart, opposite critic verdicts. The copy
+  did not change between a kill and a post; the critic did.
+- The writer's own reasoning notes the overlap with the feed: "Same gauge, same magnitude (0.5 m / 2 ft above
+  predicted tide) as the 30 Nov Seattle tweet already shipped; however, that is a different event date." So
+  the timeline now has Seattle at 2 ft twice in three weeks (Nov 30 in the old datum-first frame, Dec 21 in the
+  new one). Two feet over prediction at Seattle is evidently not rare; the score sits two points over the
+  floor both times.
+
+What the runs saw and did not write:
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 94, 95, 92, 92 rows a run, all cold, 83–91
+  against 78, the same Colorado high-country set as Dec 20 (Park Cone and Taylor Park 91; Middle Fork Camp 90;
+  Crested Butte, Nast Lake 89). Dates have moved on a day: 17 Dec ×50, 18 Dec ×41, 19 Dec ×1 in the last run.
+  Seven runs in a row at the top of the score table with no route to the writer.
+- `fire`: one FIRMS row a run with no arming route (near Kigali, 77 against 64), 1–3 a run under the score
+  gate. FIRMS via MODIS_NRT at Dec 21 05:23Z. `fire_footprint`: the Oregon complex (38,029 ha) under the gate.
+- `severe_weather`: 4 then 3 NWS alerts, `editorial_forecast_excluded`. Working as designed.
+- `anomaly`: one row, +8.6°C, under the score gate. The Maine/Maritimes warm spell is out of the log.
+- `usgs_earthquake`: M5.8 under the gate, two runs, then gone.
+- `marine_heatwave` and `sea_ice_record`: one each, held at the evidence contract (`missing_provenance`).
+- METAR: a pair and 1–2 gusts nominated every run, all held on `awc_contrast_reader_context_unavailable` /
+  `awc_gust_reader_context_unavailable`. Eleventh day without a pair or gust text.
+- Rain: IMERG served all four runs (633 readings each), nothing promoted. Fourth cycle without a rain text.
+- `ocean_sst_anomaly`: 0 of 13 regions in all four runs, six runs in a row now. Every alert run this cycle
+  closed `partial_failure` on it. `river_gauges` timed out once (Dec 20 17:19Z), then 12 observed, 0 promoted.
+- GHCN still `degraded`: 5,281 observations for three runs, 4,516 in the last (2 of 4 diff dates, up from 1).
+
+No release in the window: main and the runtime are both at 0.9.109.222 (#941). #927, #932, #936, #939 and
+#941 still not exercised.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** tenth cycle in a row with nothing to grade. One text in four runs, and it went from
+writer to timeline in 92 seconds. The sentence that posted from Seattle is the sentence the critic killed
+twice from Anchorage on Dec 18, at the same score. That is a critic-consistency note, not a voice one.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~252.5h (created Dec 11 02:35Z), reports "9 Dec UTC", twelve days back. Strict stale,
+  9th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, eleventh
+  cycle. Still `pending` three and a half days past the 7-day TTL, `updated_at` unchanged, nineteen alert runs
+  since the TTL passed.
+
+### Patterns
+1. **P_coastal_lead (archived): holds, 9/9.** Seattle leads with the difference, one amount, no gauge height,
+   no "MLLW". Second new-frame coastal on the timeline after Virginia Key.
+2. **P_event_sat: not counted.** One writer text, no retry of an event inside the cycle. Seattle repeats its
+   own Nov 30 post in station and amount, 21 days apart and a new event id. That is outside every window the
+   proposal names (24h, 48h), so it is logged here and not as evidence. If Seattle comes back at 2 ft a third
+   time it is worth a line in the proposal.
+3. **P_close: not counted** (10th cycle without a graded draft). **P_sat_rain:** no rain text, fourth cycle;
+   not a confirming cycle and not a counter-instance.
+4. **Critic verdict split on one sentence.** Anchorage ×2 killed `weak_signal`, Seattle passed, all at 62–64
+   against 60 with the same words. Logging only. No proposal: the copy is not the variable.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations. No graded text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: `ocean_sst_anomaly` has failed 0 of 13 regions six runs in a row (since Dec 20 11:08Z). Every
+  alert run this cycle is `partial_failure` because of it.
+- Operator: no gist write between Dec 21 07:13Z and this pull (~8h), and no alert run since 05:23Z (~9.5h).
+  Longer than the usual spacing; worth a look at the Actions schedule.
+- Operator: ~92 cold `absolute_extreme` stations (83–91 against 78) held on
+  `type_has_no_automatic_arming_route`, seven runs running. Same note as yesterday.
+- Operator: METAR pairs and gusts still held on reader context, eleventh day.
+- Operator: coastal texts at 62–64 against 60 are passing or dying on the critic's mood (Anchorage ×2 killed,
+  Seattle posted, same sentence). If "about 2 ft" at a gauge that does it every few weeks is not worth a
+  post, the floor is the place to say so, not the critic.
+- Operator: state gist is 8.70 MB (8.61 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before its send is reconciled in any case. `ROUTINE_BEACON` write 403 (Actions paths blocked at the proxy).
+
 ## 2026-12-20 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 20 14:33Z, `_state_rev` 3951,
