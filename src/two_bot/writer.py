@@ -331,6 +331,12 @@ def build_writer_user_prompt(
         prompt += ("\n\nUse this exact sentence or decline. Keep the 24-hour snowfall and pre-winter "
                    "station comparison distinct from snow depth, countrywide ranks or a forecast.\n"
                    + snow_body(validate_snow(bundle)))
+    if bundle.signal_kind == "nws_observed_snow_record":
+        from src.editorial import nws_snow_story
+
+        prompt += ("\n\nUse this exact sentence or decline. It covers the airport's completed local calendar day "
+                   "and the previous record for that date only. Do not add an impact or broader record.\n"
+                   + nws_snow_story.body(nws_snow_story.validate_bundle(bundle)))
     if bundle.signal_kind == "nws_observed_rain_statement":
         from src.editorial.nws_rain_story import body, validate_bundle
 

@@ -509,11 +509,12 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "cge_candidate_identity_changed"
         return cge_flood_story.source_hold(bundle, now=_utc_now, minimum_delay=cge_flood_story.AUTO_DELAY)
-    from src.editorial import jma_snow_story, nws_rain_story
-    if candidate.legacy_type == jma_snow_story.KIND or jma_snow_story.is_family(bundle):
-        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
-            return "jma_snow_candidate_identity_changed"
-        return jma_snow_story.source_hold(bundle, now=_utc_now, minimum_delay=jma_snow_story.AUTO_DELAY)
+    from src.editorial import jma_snow_story, nws_rain_story, nws_snow_story
+    for snow in (jma_snow_story, nws_snow_story):
+        if candidate.legacy_type == snow.KIND or snow.is_family(bundle):
+            if candidate.legacy_type != snow.KIND or bundle.signal_kind != snow.KIND or candidate.event_id != bundle.event_id:
+                return f"{'jma' if snow is jma_snow_story else 'nws'}_snow_candidate_identity_changed"
+            return snow.source_hold(bundle, now=_utc_now, minimum_delay=snow.AUTO_DELAY)
     if candidate.legacy_type == nws_rain_story.KIND or nws_rain_story.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "nws_rain_candidate_identity_changed"
@@ -1071,7 +1072,7 @@ def _drain_and_write_triage_queue(
     from src.data import rainfall_observed
     from src.editorial import ina_river_story
 
-    from src.editorial import cge_flood_story, eccc_area_story, jma_snow_story, nws_rain_story
+    from src.editorial import cge_flood_story, eccc_area_story, jma_snow_story, nws_rain_story, nws_snow_story
 
     # Classify identity without serializing optional context: malformed peer
     # context must still reach the existing hold instead of crashing the drain.
@@ -1095,7 +1096,8 @@ def _drain_and_write_triage_queue(
                 or eccc_area_story.is_family(inner) or eccc_area_story.is_family(outer)
                 or cge_flood_story.is_family(inner) or cge_flood_story.is_family(outer)
                 or nws_rain_story.is_family(inner) or nws_rain_story.is_family(outer)
-                or jma_snow_story.is_family(inner) or jma_snow_story.is_family(outer)):
+                or jma_snow_story.is_family(inner) or jma_snow_story.is_family(outer)
+                or nws_snow_story.is_family(inner) or nws_snow_story.is_family(outer)):
             continue
         withheld_rows.add(id(candidate))
         withheld_ids.update(identities)

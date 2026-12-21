@@ -94,12 +94,12 @@ def test_table_rejects_wrong_day_bad_header_and_duplicate_station():
 def test_source_contract_keeps_released_inventory_bytes():
     from hashlib import sha256
 
-    from src.data.source_product_contracts import RIVER_OBSERVED_SCHEMA, product_contract_document
+    from src.data.source_product_contracts import JMA_SNOW_CONTRACT_SCHEMA, RIVER_OBSERVED_SCHEMA, product_contract_document
 
     previous = product_contract_document(schema=RIVER_OBSERVED_SCHEMA)
     encoded = json.dumps(previous, sort_keys=True, separators=(",", ":")).encode()
     assert sha256(encoded).hexdigest() == "27277f4993aefad913b372be0fc1a9e374f01033b689aefb44bc0ee53f1432b7"
-    current = product_contract_document()
+    current = product_contract_document(schema=JMA_SNOW_CONTRACT_SCHEMA)
     assert [row for row in current["adapters"] if row["source_id"] != story.SOURCE] == previous["adapters"]
     assert [row for row in current["products"] if row["source_id"] != story.SOURCE] == previous["products"]
     [new] = [row for row in current["products"] if row["source_id"] == story.SOURCE]

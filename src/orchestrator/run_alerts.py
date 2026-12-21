@@ -47,6 +47,8 @@ from src.editorial.cge_flood_story import enabled as cge_flood_enabled
 from src.orchestrator.sources.cge_flood_bulletin import run_cge_flood_bulletin
 from src.editorial.jma_snow_story import enabled as jma_snow_enabled
 from src.orchestrator.sources.jma_snow_records import run_jma_snow_records
+from src.editorial.nws_snow_story import enabled as nws_snow_enabled
+from src.orchestrator.sources.nws_snow_records import run_nws_snow_records
 from src.editorial.nws_rain_story import enabled as nws_rain_enabled
 from src.orchestrator.sources.nws_precipitation_statement import run_nws_precipitation_statement
 
@@ -200,6 +202,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                   if nws_rain_enabled() else []),
                 *([SourceRunner("jma_snow_records", lambda bs, run: run_jma_snow_records(bs, run))]
                   if jma_snow_enabled() else []),
+                *([SourceRunner("nws_seattle_daily_snow", lambda bs, run: run_nws_snow_records(bs, run))]
+                  if nws_snow_enabled() else []),
                 *([SourceRunner("nwps_major_forecasts", lambda bs, run: run_nwps_major_forecasts(bs, run))]
                   if os.environ.get(NWPS_FORECAST_FLAG) == "1" else []),
                 SourceRunner(
@@ -275,6 +279,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
             run_nws_precipitation_statement(bot_state, current_run)
         if jma_snow_enabled():
             run_jma_snow_records(bot_state, current_run)
+        if nws_snow_enabled():
+            run_nws_snow_records(bot_state, current_run)
         run_nwps_major_forecasts(bot_state, current_run)
         run_ice_mass(bot_state, current_run)
         run_gpm_imerg(bot_state, current_run, cities)
