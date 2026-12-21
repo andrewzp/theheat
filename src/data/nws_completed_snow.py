@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from src.data import _bulletin_http as http
 
 MAX_BYTES = 160 * 1024
+MAX_AGE = timedelta(hours=18)
 LOCAL = ZoneInfo("America/Los_Angeles")
 _ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 _TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00(?:Z|\+00:00)")
@@ -112,6 +113,11 @@ def _report_day(line: str) -> date:
         raise SnowReportHeld("nws_snow_station_invalid") from exc
 
 
+def qualifies_amounts(inches: Decimal, prior: Decimal) -> bool:
+    return (Decimal(3) <= inches <= Decimal(30) and Decimal(1) <= prior < inches
+            and inches - prior >= Decimal("1.5"))
+
+
 def qualify(product_bytes: bytes, index_bytes: bytes, *, now: datetime) -> SnowReport:
     """Require an exact fresh, completed local day and a marked snowfall record.
 
@@ -122,7 +128,7 @@ def qualify(product_bytes: bytes, index_bytes: bytes, *, now: datetime) -> SnowR
     url, issued = _identity(product)
     if (url, issued) != _latest(_object(index_bytes)):
         raise SnowReportHeld("nws_snow_product_superseded")
-    if now.utcoffset() is None or not timedelta() <= now - issued <= timedelta(hours=18):
+    if now.utcoffset() is None or not timedelta() <= now - issued <= MAX_AGE:
         raise SnowReportHeld("nws_snow_product_stale")
     body = product.get("productText")
     if not isinstance(body, str) or not body.isascii():
@@ -165,7 +171,7 @@ def qualify(product_bytes: bytes, index_bytes: bytes, *, now: datetime) -> SnowR
     except ValueError as exc:
         raise SnowReportHeld("nws_snow_comparator_invalid") from exc
     # Large enough to be an editorial candidate even before consequence is known.
-    if not Decimal(3) <= inches <= Decimal(30) or not Decimal(1) <= prior < inches or inches - prior < Decimal("1.5"):
+    if not qualifies_amounts(inches, prior):
         raise SnowReportHeld("nws_snow_record_unqualified")
     return SnowReport(url, sha256(product_bytes).hexdigest(), sha256(index_bytes).hexdigest(),
                       issued, day, inches, prior, prior_year, start_year,
@@ -180,7 +186,7 @@ def read_current(now: Callable[[], datetime]) -> SnowReport:
                                 media_type="application/ld+json", limit=MAX_BYTES)
         url, issued = _latest(_object(index))
         moment = now()
-        if moment.utcoffset() is None or not timedelta() <= moment - issued <= timedelta(hours=18):
+        if moment.utcoffset() is None or not timedelta() <= moment - issued <= MAX_AGE:
             raise SnowReportHeld("nws_snow_product_stale")
         product = http.fetch_page(url, deadline=deadline, media_type="application/ld+json", limit=MAX_BYTES)
         return qualify(product, index, now=now())

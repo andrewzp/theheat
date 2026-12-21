@@ -162,6 +162,15 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
                 failures.append(hold)
         except ImportError:
             failures.append("jma_snow_bundle_invalid")
+    from src.editorial.observed_scope import is_nws_snow
+    if is_nws_snow(bundle):
+        try:
+            from src.editorial.nws_snow_story import claims_hold as nws_snow_claims
+
+            if hold := nws_snow_claims(tweet, bundle):
+                failures.append(hold)
+        except ImportError:
+            failures.append("nws_snow_bundle_invalid")
     from src.data.awc_observed import claim_failures as awc_claims
     from src.data.rainfall_observed import claim_failures as rainfall_report_claims
     failures.extend(rainfall_report_claims(tweet, bundle))

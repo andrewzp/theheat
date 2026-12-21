@@ -175,7 +175,7 @@ def save_draft(
     from src.editorial.policy import current_editorial_policy
 
     clock = _utc_now()
-    from src.editorial import cge_flood_story, eccc_area_story, ina_river_story, jma_snow_story, nws_rain_story
+    from src.editorial import cge_flood_story, eccc_area_story, ina_river_story, jma_snow_story, nws_rain_story, nws_snow_story
     scoped_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context}
     from src.data import nwps_observed_stage
     astor_eligible = False
@@ -202,7 +202,7 @@ def save_draft(
                 return False
             review_context = {**(review_context or {}), astor_river_card.RECIPE: chart}
             astor_eligible = True
-    for story in (ina_river_story, eccc_area_story, cge_flood_story, nws_rain_story, jma_snow_story):
+    for story in (ina_river_story, eccc_area_story, cge_flood_story, nws_rain_story, jma_snow_story, nws_snow_story):
         if story.draft_hold(scoped_draft, now=_utc_now, live=True, prior_drafts=bot_state.get("drafts", [])):
             return False
     from src.data import rainfall_observed
@@ -314,20 +314,22 @@ def save_draft(
                                    summary=None)
             return False
         review_context = {**(review_context or {}), nws_rain_card.RECIPE: graphic}
-    if tweet_type == jma_snow_story.KIND:
-        from src.media import jma_snow_card
+    if tweet_type in {jma_snow_story.KIND, nws_snow_story.KIND}:
+        from src.media import jma_snow_card, nws_snow_card
 
-        if jma_snow_card.has_recipe({"review_context": review_context}):
+        snow_card = jma_snow_card if tweet_type == jma_snow_story.KIND else nws_snow_card
+        source = "jma_snow" if snow_card is jma_snow_card else "nws_snow"
+        if any(card.has_recipe({"review_context": review_context}) for card in (jma_snow_card, nws_snow_card)):
             return False
         try:
             bundle = (review_context or {})["two_bot"]["bundle"]
-            graphic = jma_snow_card.prepare(bundle, tweet_text)
+            graphic = snow_card.prepare(bundle, tweet_text)
         except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
             _record_save_rejection(bot_state=bot_state, event_id=event_id, score=score,
-                                   kill_stage="jma_snow_graphic_prepare", kill_reason="jma_snow_graphic_unavailable",
+                                   kill_stage=f"{source}_graphic_prepare", kill_reason=f"{source}_graphic_unavailable",
                                    summary=None)
             return False
-        review_context = {**(review_context or {}), jma_snow_card.RECIPE: graphic}
+        review_context = {**(review_context or {}), snow_card.RECIPE: graphic}
     imerg_graphic_hold = None
     if tweet_type == rainfall_observed.KIND:
         from src.media import imerg_grid_card
