@@ -277,6 +277,15 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
         except (ImportError, TypeError, ValueError, OverflowError, RecursionError):
             issues.append(_issue("error", "nws_rain_source_unqualified", "raw_signal_dump",
                                  "Reported gauge evidence is incomplete or changed."))
+    from src.editorial.observed_scope import is_jma_snow
+    if is_jma_snow(bundle):
+        try:
+            from src.editorial.jma_snow_story import validate_bundle as validate_jma_snow
+
+            validate_jma_snow(bundle)
+        except (ImportError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
+            issues.append(_issue("error", "jma_snow_source_unqualified", "raw_signal_dump",
+                                 "Observed snowfall evidence is incomplete or changed."))
     from src.data.awc_observed import bundle_failures as awc_failures
     for reason in awc_failures(bundle):
         issues.append(_issue("error", "awc_observation_unqualified", "raw_signal_dump", reason))

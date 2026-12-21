@@ -325,6 +325,12 @@ def build_writer_user_prompt(
 
         prompt += ("\n\nUse this exact text or decline. Keep the citywide rainfall cutoff and the "
                    "full-month comparison distinct. Do not add a URL, forecast or causal claim.\n" + cge_body(bundle))
+    if bundle.signal_kind == "jma_observed_snow_record":
+        from src.editorial.jma_snow_story import body as snow_body, validate_bundle as validate_snow
+
+        prompt += ("\n\nUse this exact sentence or decline. Keep the 24-hour snowfall and pre-winter "
+                   "station comparison distinct from snow depth, countrywide ranks or a forecast.\n"
+                   + snow_body(validate_snow(bundle)))
     if bundle.signal_kind == "nws_observed_rain_statement":
         from src.editorial.nws_rain_story import body, validate_bundle
 
