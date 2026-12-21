@@ -62,6 +62,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     # An NHC advisory needs this process's own owner: static before intent,
     # a fresh fixed read at the live boundaries (manual entry, after intent).
     return (_airport_automatic_hold(draft)
+            or coastal_observed.automatic_draft_hold(draft)
             or current_warning_source(draft) or current_advisory_source(draft, live=live)
             or _retained_nws_source(draft, live=live) or _current_hot10_source(draft)
             or _current_air_quality_source(draft, live=live) or _current_warning_auto_source(draft)
@@ -178,6 +179,10 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
     draft["approval_mode"] = "manual"
     if reason == "nwps_observed_stage_review_only":
         draft["post_error"] = "This gauge comparison is available for review only."
+        _touch_draft(draft)
+        return
+    if reason == "coastal_automatic_context_unverified":
+        draft["post_error"] = "Automatic coastal coverage needs a separately verified level and supported context."
         _touch_draft(draft)
         return
     source_names: dict[object, str] = {"official_warning": "Official warning", "nhc_advisory": "NHC advisory",

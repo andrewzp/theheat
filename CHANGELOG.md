@@ -1,3 +1,10 @@
+## 0.9.109.223 — 2026-12-21
+
+- Keep tide-gauge residual reports in manual review until independently
+  checked water levels and supported significance are available. Skip these
+  reports before automatic writing and hold older automatic approvals before
+  final safety checks or X delivery.
+
 ## 0.9.109.222 — 2026-12-18
 
 - Add a default-off Astor, Florida, route for a newly observed major flood

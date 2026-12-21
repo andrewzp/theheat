@@ -54,6 +54,14 @@ class MixedTransport(DatedTransport):
 
 
 def stage(monkeypatch, state, *, mode="triage", pair=True, event=True, event_age=timedelta(0)):
+    from src.orchestrator import triage_queue
+
+    # These downstream ranking cases exercise two candidates already eligible
+    # for selection. Actual source and draft validation still run, with the
+    # coastal fixture remaining manual at save time.
+    may_arm = triage_queue._automatic_type_may_arm
+    monkeypatch.setattr(triage_queue, "_automatic_type_may_arm",
+                        lambda kind, score, *, mode=None: kind == coastal.KIND or may_arm(kind, score, mode=mode))
     models = _models(monkeypatch, copies={awc.KIND: PAIR_COPY, coastal.KIND: EVENT_COPY})
     for key, value in {
         "THEHEAT_TRIAGE_ENABLED": "0" if mode == "legacy" else "1",
@@ -110,7 +118,10 @@ def assert_private_pending(transport, models, state, budget, kind):
     [draft] = state["drafts"]
     assert draft["type"] == kind and draft["status"] == "pending"
     assert draft["review_binding"]["kind"] == "model"
-    assert draft["approval_binding"]["mode"] == "auto"
+    if kind == coastal.KIND:
+        assert draft["approval_policy"]["mode"] == "manual_only" and not draft.get("approval_binding")
+    else:
+        assert draft["approval_binding"]["mode"] == "auto"
     assert "tweet_id" not in draft and "posted_at" not in draft
     assert len(draft["text"]) <= 200
     assert transport.x_posts == [] and transport.gist_patches == 0

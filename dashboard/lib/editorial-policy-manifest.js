@@ -105,7 +105,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/awc_observed.py": "4b85ea0b156b82014314eaf0d034b050c7f2c065f7a72370e30b8523b790e558",
     "src/data/c3s_monthly.py": "babc1416c324b4edda24bdd0a7bd7a8a39ceda2bee7bf826ae4b5f54302d16c1",
     "src/data/cge_flood_bulletin.py": "bf12ee7c55c50cb0d3d8011283f0f430170eaba0be4f9b25aa650d5498fcff7b",
-    "src/data/coastal_observed.py": "6d5f56258134602bd199b16f43f061cd2a53212dc999bfc87307cc23950516be",
+    "src/data/coastal_observed.py": "876a2f0b50b884082e486d01921a529a2ace92563d9bb8480f43fffc13dee1da",
     "src/data/coral_dhw.py": "fc9357d1019e67e69e66a24d90aa1771e05097a99db1f042f4adfee2e8fb9560",
     "src/data/coral_evidence.py": "723b04dc720538b5dab0ab6290f2f774c877796963a69aa46eb541e00bbf84ee",
     "src/data/coral_regional_contract.py": "4d1bd7871d50c9e32036a338597184e76b7ffc3d0db018a40093c65f99db78d4",
@@ -157,7 +157,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
     "src/data/world_thresholds.py": "a817f8feabe3e41dac69ff3fef07ad9ac264843daa075caef2484fcf7fc5fe09",
-    "src/editorial/approval.py": "ad8fc686a50e089a3e97438a86d5fb48aea56c83fc1c66ed8759de287f5e88e2",
+    "src/editorial/approval.py": "1580e352b89051fc04f71bc44ad70dabc3e1afb19c9d14f9f840514d1bb99cbb",
     "src/editorial/automatic_text.py": "907744454a6fcc4b1977446a4038a2c1d1120a6504a2a2e7cbaef884ad0031f5",
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
     "src/editorial/delegated_media_review.py": "9f8c0c1b73854b856b833a3bf93cb2222ede1b6c7043422723b45e37307bbeec",
@@ -238,7 +238,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/nws_publication.py": "36874ce12091624ddd37f607685d7137f3e64fb1ceae6ec1fa9c8476936460e7",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
     "src/orchestrator/portfolio_selection.py": "1ffd9496e71b155e250255e90664410637474d708b9951a863f08b4e9dd99d4c",
-    "src/orchestrator/posting.py": "5f056c5cbc61df2a628db297224c2e4122baf2db06ee3ec1cd273ecde535b094",
+    "src/orchestrator/posting.py": "bae3e445c54103d2dd8c270ef2e598d07ea628cc48dc9b7b1d804da86eb9e35f",
     "src/orchestrator/run_alerts.py": "b692a1b3610e84cb58db91a31c5d2428e18263b53c2f3d696ab113836c08f3ae",
     "src/orchestrator/source_result_client.py": "c1c8ae63f62169dcc26f87c8746b1994302cd36e26d6cb2146ff8a803fe089fb",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
@@ -347,5 +347,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "81a6bb7bc681fd2f74238c387116a514333fae33454d674c5ba0f6ee90b67bca"
+  "source_sha256": "f2224b4f8214ebe27dee9b276e83b578a23334402f18cdeb8e4b148229938195"
 }
