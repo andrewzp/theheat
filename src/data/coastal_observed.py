@@ -17,6 +17,7 @@ from src.two_bot.types import StoryBundle
 
 KIND = "coastal_observed_report"
 SCHEMA = "noaa-coops-observed-point-v1"
+AUTOMATIC_CONTEXT_HOLD = "coastal_automatic_context_unverified"
 AUTO_DELAY_MINUTES = 1
 MAX_AGE = timedelta(hours=6)
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -174,6 +175,20 @@ def _family(value):
             or anchored and value.get("signal_kind") != "storm_surge"
             or isinstance(raw, dict) and raw.get("report_schema") == SCHEMA
             or str(value.get("event_id", "")).startswith("coastal_report_"))
+
+
+def automatic_draft_hold(draft: dict) -> str | None:
+    """Old automatic approvals cannot supply the missing coastal context."""
+    approval = draft.get("approval_binding")
+    if not isinstance(approval, dict) or approval.get("mode") != "auto":
+        return None
+    context = draft.get("review_context")
+    two_bot = context.get("two_bot") if isinstance(context, dict) else None
+    bundle = two_bot.get("bundle") if isinstance(two_bot, dict) else None
+    if (draft.get("type") == KIND or str(draft.get("event_id", "")).startswith("coastal_report_")
+            or isinstance(bundle, dict) and _family(bundle)):
+        return AUTOMATIC_CONTEXT_HOLD
+    return None
 
 
 def current_bundle_hold(value, *, live=False, now=None, minimum_delay=timedelta(0)):

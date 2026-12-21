@@ -1,3 +1,17 @@
+## 0.9.109.224 — 2026-12-21
+
+- Reserve one existing NOAA station-archive check for a strong, recent
+  monthly or all-time temperature record lead when the regular selection
+  is full. Keep the tracked-station rotation and verify the observation
+  and its exact historical comparison before using them.
+
+## 0.9.109.223 — 2026-12-21
+
+- Keep tide-gauge residual reports in manual review until independently
+  checked water levels and supported significance are available. Skip these
+  reports before automatic writing and hold older automatic approvals before
+  final safety checks or X delivery.
+
 ## 0.9.109.222 — 2026-12-18
 
 - Add a default-off Astor, Florida, route for a newly observed major flood

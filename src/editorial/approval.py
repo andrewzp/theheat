@@ -35,7 +35,7 @@ from src.editorial.observed_scope import enabled, FORECAST_KINDS, MESSAGE
 # The THEHEAT_AUTOSHIP_ON_CRITIC_PASS flag and the critic remain the
 # kill-switches; flag OFF is byte-for-byte the manual behavior.
 AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
-    "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast", "satellite_precipitation_report",
+    "monthly_climate_report", "observed_metar_contrast", "satellite_precipitation_report",
     "ina_observed_river", "eccc_area_heat_records", "cge_observed_city_flood", "nws_observed_rain_statement",
     "hot10", "co2_milestone", "ch4_milestone",
     "all_time_high", "all_time_low",
@@ -135,10 +135,9 @@ def recommend_approval_policy(
             recommended_delay_minutes=ASTOR_AUTO_DELAY_MINUTES if armed else None, can_auto_approve=armed,
             reason="Exact new Astor flood crossing with USGS and NOAA evidence, current checks and a source-owned chart.")
     if tweet_type == "coastal_observed_report":
-        armed = enabled() and autoship_on_critic_pass_enabled()
-        return ApprovalPolicy(key="coastal_observed_point", mode="armed_auto" if armed else "manual_only",
-            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
-            reason="One attributed observed gauge residual; exact source, preliminary label, critic and current-source rechecks remain required.")
+        return ApprovalPolicy(key="coastal_observed_point", mode="manual_only",
+            recommended_delay_minutes=None, can_auto_approve=False,
+            reason="Automatic coastal stories require independently checked water levels and supported significance.")
     if tweet_type == "ina_observed_river":
         from src.editorial.observed_scope import INA_FLAG
 

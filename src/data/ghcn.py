@@ -957,8 +957,14 @@ def check_extreme_signals_for_stations(
                                 for value in (prior.all_time_max_c, prior.all_time_min_c))):
                     sampling_pool.add(sid)
             candidates.update(sampling_pool)
+    record_nominations: tuple[str, ...] | None = None
+    if _runtime is None and latest_obs:
+        record_nominations = _rank_record_nominations(
+            latest_obs, cached, candidates, today=date.fromisoformat(now[:10]),
+        )
     selected, selection = _select_archive_stations(
         tracked_stations, candidates, now=now, limit=archive_verification_limit,
+        **({"record_nominations": record_nominations} if record_nominations is not None else {}),
     )
     metrics["archive_selection"] = selection
     metrics["archive_verification_attempted"] = len(selected)
@@ -1151,6 +1157,7 @@ def _verified_archive_observations(snapshots, active_ids, *, now, max_age_days):
 
 def _select_archive_stations(
     tracked_ids: set[str], candidate_ids: set[str], *, now: str, limit: int,
+    record_nominations: tuple[str, ...] | None = None,
 ) -> tuple[list[str], dict]:
     """Allocate consecutive circular lane windows for each UTC four-hour bucket.
 
@@ -1160,6 +1167,9 @@ def _select_archive_stations(
     Deduplicating overlapping windows and filling spare slots never drops a
     reserved station. Missing buckets, pool churn, or failed requests do not
     inherit this selection-only coverage bound. No cross-run state is kept.
+    With an oversubscribed fresh record pool, one candidate slot selects a
+    ranked nomination. The tracked window and the remaining candidate slots
+    keep their own circular sweeps.
     """
     if isinstance(limit, bool) or not isinstance(limit, int):
         raise ValueError("GHCN archive verification limit must be an integer")
@@ -1185,16 +1195,24 @@ def _select_archive_stations(
         return tracked, candidate
 
     allocations = (allocation(0), allocation(1))
+    nominations = tuple(sid for sid in (record_nominations or ()) if sid in candidate_ids)
+    candidate_slots = [pair[1] for pair in allocations]
+    use_nomination = bool(nominations) and 2 <= min(candidate_slots) and len(candidate_ids) > max(candidate_slots)
+    nominated = nominations[bucket % len(nominations)] if use_nomination else None
+    rotation_allocations = (
+        tuple((tracked, candidate - 1) for tracked, candidate in allocations)
+        if nominated else allocations
+    )
     windows: list[list[str]] = []
     tails: list[list[str]] = []
     lane_metrics = []
     for index, ordered in enumerate(lanes):
-        even, odd = (row[index] for row in allocations)
-        reserved = allocations[phase][index]
+        even, odd = (row[index] for row in rotation_allocations)
+        rotation_slots = rotation_allocations[phase][index]
         offset = (cycles * (even + odd) + (even if phase else 0)) % len(ordered) if ordered else 0
         rotated = ordered[offset:] + ordered[:offset]
-        windows.append(rotated[:reserved])
-        tails.append(rotated[reserved:])
+        windows.append(rotated[:rotation_slots])
+        tails.append(rotated[rotation_slots:])
         # Worst starting parity: complete pairs plus the slower final pair.
         if not ordered:
             sweep = 0
@@ -1204,13 +1222,13 @@ def _select_archive_stations(
             pairs, remainder = divmod(len(ordered) - 1, even + odd)
             sweep = pairs * 2 + (1 if remainder + 1 <= min(even, odd) else 2)
         lane_metrics.append({
-            "pool_stations": len(ordered), "reserved_slots": reserved,
+            "pool_stations": len(ordered), "reserved_slots": allocations[phase][index],
             "stable_sweep_opportunities": sweep,
             "verified_stations": None, "unverified_stations": None,
         })
 
-    selected: list[str] = []
-    seen: set[str] = set()
+    selected: list[str] = [nominated] if nominated else []
+    seen = set(selected)
     for lists in (windows, tails):
         for pair in zip_longest(*lists):
             for sid in pair:
@@ -1222,7 +1240,7 @@ def _select_archive_stations(
     for metrics, ids in zip(lane_metrics, (tracked_ids, candidate_ids)):
         metrics["selected_stations"] = len(ids & seen)
         metrics["unselected_stations"] = len(ids - seen)
-    return selected, {
+    details = {
         "schema_version": 1,
         "strategy": "four_hour_cumulative_lane_windows",
         "bucket_start": instant.replace(hour=bucket_hour, minute=0, second=0, microsecond=0).isoformat().replace("+00:00", "Z"),
@@ -1238,6 +1256,19 @@ def _select_archive_stations(
         "same_bucket_retries_reuse_selection": True,
         "timely_verification_guaranteed": False,
     }
+    if record_nominations is not None:
+        details.update(
+            schema_version=2,
+            strategy="four_hour_cumulative_lane_windows_with_record_nomination",
+            candidate_record_nomination_slots=int(nominated is not None),
+            candidate_record_pool_stations=len(nominations),
+            coverage_bound_scope=(
+                "Selection only; stable lane membership, limit and nomination availability, "
+                "with a run in every consecutive four-hour bucket. "
+                "Source failures and news freshness are not covered."
+            ),
+        )
+    return selected, details
 
 
 def _empty_pipeline_metrics() -> dict:
@@ -1295,6 +1326,41 @@ def _could_need_baseline(obs, thresholds):
         if finite(mean) and abs(row.value_c - mean) >= min(ANOMALY_HOT_THRESHOLD_C, ANOMALY_COLD_THRESHOLD_C):
             return True
     return False
+
+
+def _rank_record_nominations(
+    observations: dict[tuple[str, date], list[DailyObs]],
+    cached: dict[str, StationThresholds | None],
+    candidates: set[str],
+    *,
+    today: date,
+) -> tuple[str, ...]:
+    """Rank up to four fresh full-period record hints for archive acquisition only."""
+    priority: dict[str, tuple[int, int, float, int]] = {}
+    for (sid, day), rows in observations.items():
+        station = cached.get(sid)
+        if sid not in candidates or station is None or not 0 <= (today - day).days <= MAX_OBS_AGE_DAYS:
+            continue
+        for row in rows:
+            if row.qflag.strip() or not finite(row.value_c) or row.element not in ("TMAX", "TMIN"):
+                continue
+            high = row.element == "TMAX"
+            years = station.tmax_archive_years if high else station.tmin_archive_years
+            if years < MIN_ARCHIVE_YEARS:
+                continue
+            all_time = station.all_time_max_c if high else station.all_time_min_c
+            monthly = (station.monthly_max if high else station.monthly_min).get(day.month)
+            for tier, comparator in ((2, all_time), (1, monthly[0] if monthly else None)):
+                if comparator is None or not finite(comparator):
+                    continue
+                margin = row.value_c - comparator if high else comparator - row.value_c
+                if margin > RECORD_MARGIN_C:
+                    key = day.toordinal(), tier, margin, years
+                    priority[sid] = max(priority.get(sid, key), key)
+                    break
+    ordered = sorted(priority)
+    ordered.sort(key=priority.__getitem__, reverse=True)
+    return tuple(ordered[:4])
 
 
 def _archive_snapshot(station_id, payload, retrieved_at):

@@ -234,14 +234,25 @@ def test_scheduled_grid_selection_uses_exact_critic_history_as_a_preference(
 @pytest.mark.parametrize(("outcome", "runner"), [
     ("qualified", "schedule"), ("stale", "schedule"), ("critic_kill", "schedule"),
     ("qualified", "sentinel"),
+    ("coastal_manual", "schedule"), ("coastal_manual", "sentinel"),
 ])
 def test_ordinary_single_slot_prefers_a_current_event_with_context(monkeypatch, ordinary_grid_world, outcome, runner):
     if runner == "sentinel":
         verified_sentinel(monkeypatch)
     from src.data import coastal_observed, water_levels
+    from src.orchestrator import triage_queue
     from src.orchestrator.sources import co_ops
     from tests.test_coastal_observed_automatic import COPY as COASTAL_COPY, Transport as CoastalTransport
     from tests.test_coastal_observed_provenance import NOW as COASTAL_NOW, STATION
+
+    # The ranking cases need a hypothetical eligible comparator. Exercise
+    # the real automatic coast hold in the separate unpatched cases below.
+    if outcome != "coastal_manual":
+        may_arm = triage_queue._automatic_type_may_arm
+        monkeypatch.setattr(
+            triage_queue, "_automatic_type_may_arm",
+            lambda kind, score, *, mode=None: kind == coastal_observed.KIND or may_arm(kind, score, mode=mode),
+        )
 
     transport, state, run, models, module = ordinary_grid_world
     gauge = CoastalTransport()
@@ -277,11 +288,16 @@ def test_ordinary_single_slot_prefers_a_current_event_with_context(monkeypatch, 
     assert collect(ordinary_grid_world) is state
     assert models.stages() == ["writer", "safety", "fact_check", "critic"]
     assert transport.x_posts == [] and state.get("publish_ledger", {}) == {}
-    if outcome == "stale":
+    if outcome in {"stale", "coastal_manual"}:
         [draft] = state["drafts"]
         assert draft["text"] == COPY + "\n" + gpm_public_url()
         assert len(transport.nasa_calls) == 3
         assert not any("standalone_rainfall_cell_fallback" in row["reasons"] for row in state["suppressions"])
+        assert draft["approval_binding"]["mode"] == "auto"
+        if outcome == "coastal_manual":
+            [policy_hold] = [row for row in state["suppressions"] if row["stage"] == "automatic_policy"]
+            assert policy_hold["event_id"].startswith("coastal_report_")
+            assert policy_hold["reasons"] == ["pre-writer: type_has_no_automatic_arming_route"]
     else:
         assert len(transport.nasa_calls) == 1
         [displaced] = [row for row in state["suppressions"]
@@ -293,7 +309,8 @@ def test_ordinary_single_slot_prefers_a_current_event_with_context(monkeypatch, 
         else:
             [draft] = state["drafts"]
             assert draft["text"] == coastal_copy + "\n" + coastal_observed.citation(STATION[0])
-            assert draft["status"] == "pending" and draft["approval_binding"]["mode"] == "auto"
+            assert draft["status"] == "pending" and draft["review_binding"]["kind"] == "model"
+            assert draft["approval_policy"]["mode"] == "manual_only" and not draft.get("approval_binding")
 
 
 def send(monkeypatch, world, at=NOW + timedelta(minutes=2)):
