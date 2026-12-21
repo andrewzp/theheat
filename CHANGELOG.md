@@ -6,6 +6,8 @@
   copy through sending.
 - Keep the isolated graphic preview available for existing story types when
   the live Asunción gauge reader is absent.
+- Recheck the saved attempt and current posting policy after graphic upload
+  and before creating a post.
 
 ## 0.9.109.227 — 2026-12-21
 

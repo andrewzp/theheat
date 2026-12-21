@@ -516,14 +516,25 @@ def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode:
     except state.StateReadError:
         return False
     stored = (latest.get("publish_ledger") or {}).get(event_id)
-    if (not isinstance(stored, dict) or stored.get("phase") != "submitted" or stored.get("tweet_id")
-            or any(stored.get(key) != row.get(key) for key in ("intent_id", "delivery_identity"))
+    attempt_fields = ("intent_id", "at", "content_revision", "text", "text_sha256",
+                      "evidence_sha256", "delivery_identity")
+    if (not isinstance(stored, dict) or stored.get("phase") != "submitted" or stored.get("tweet_id") is not None
+            or any(stored.get(key) != row.get(key) for key in attempt_fields)
             or event_id in (latest.get("posted_events") or [])):
         return False
     matches = [draft for draft in latest.get("drafts", []) if draft.get("id") == snapshot.get("id")]
     if len(matches) != 1:
         return False
     current = matches[0]
+    if (current.get("type") != snapshot.get("type") or current.get("status") != snapshot.get("status")
+            or current.get("last_publish_attempt_at") != stored.get("at")):
+        return False
+    if mode == "auto":
+        policy = current.get("approval_policy") or {}
+        if (not isinstance(policy, dict) or policy.get("can_auto_approve") is False
+                or any(current.get(key) != snapshot.get(key)
+                       for key in ("auto_approve_at", "auto_approve_requested_at"))):
+            return False
     from src.data import nwps_observed_stage
 
     if event_id.startswith(nwps_observed_stage.ASTOR_EVENT_PREFIX):
@@ -535,15 +546,15 @@ def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode:
         from src.data.rainfall_observed import operation_hold
         if operation_hold(current, latest):
             return False
-    from src.editorial import asuncion_river_story, jma_snow_story, nws_snow_story
+    from src.editorial import asuncion_river_story, eccc_area_story, jma_snow_story, nws_snow_story
 
-    for source_story in (asuncion_river_story, jma_snow_story, nws_snow_story):
+    for source_story in (asuncion_river_story, eccc_area_story, jma_snow_story, nws_snow_story):
         if snapshot.get("type") == source_story.KIND and source_story.draft_hold(
-            current, now=_utc_now, prior_drafts=latest.get("drafts", []),
+            current, now=_utc_now, live=False, prior_drafts=latest.get("drafts", []),
         ):
             return False
     return (current.get("status") in ("pending", "approved") and current.get("event_id") == event_id
-            and binding_matches(current, row) and current.get("approval_binding") == snapshot.get("approval_binding")
+            and binding_matches(current, stored) and current.get("approval_binding") == snapshot.get("approval_binding")
             and approval_is_current(current, mode) and automatic_approval_allowed(current, latest))
 
 
@@ -852,8 +863,11 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             return (not snow.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
                     and _source_chart_intent_current(snapshot, event_id, row, mode) and snow_authority_current())
         if snapshot.get("type") != NWS_RAIN_KIND:
-            return graphic_authority_current() and not eccc_draft_hold(
-                snapshot, now=_utc_now, live=False, prior_drafts=prior)
+            if not rain_revision_current() or eccc_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior):
+                return False
+            return stage != "create" or (
+                not eccc_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+                and _source_chart_intent_current(snapshot, event_id, row, mode) and rain_revision_current())
         if not rain_authority_current():
             return False
         if stage != "create":

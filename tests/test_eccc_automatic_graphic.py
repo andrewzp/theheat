@@ -19,7 +19,8 @@ from tests.test_rainfall_grid_pipeline import (
 
 @pytest.mark.parametrize("scenario", ("confirmed", "flag_off", "tampered", "render_changed", "upload_refused",
                                       "create_lost", "old_text", "disabled_after_intent", "source_changed",
-                                      "disabled_during_upload", "disabled_during_alt"))
+                                      "disabled_during_upload", "disabled_during_alt",
+                                      "source_changed_during_alt", "policy_denied_during_alt"))
 def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
     monkeypatch, ordinary_grid_world, scenario,  # noqa: F811 — imported pytest fixture
 ):
@@ -46,6 +47,7 @@ def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
     nasa_send = transport.send
 
     def send_sources(adapter, request, **options):
+        nonlocal payload
         if request.url == eccc_daily_records.ECCC_SUMMARY_URL:
             return h._reply(request, 200, public_page(payload), {"content-type": "text/html"})
         if request.url in ("https://api.x.com/2/media/upload", "https://api.x.com/2/media/metadata", h.X_CREATE):
@@ -72,6 +74,11 @@ def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
                     assert body == {"id": media_id, "metadata": {"alt_text": {"text": alt}}}
                     if scenario == "disabled_during_alt":
                         monkeypatch.setenv(card.FLAG, "0")
+                    if scenario == "source_changed_during_alt":
+                        payload = payload.replace(b"10.1", b"10.2")
+                    if scenario == "policy_denied_during_alt":
+                        current_gist["drafts"][0]["approval_policy"]["can_auto_approve"] = False
+                        transport.gist["state.json"] = json.dumps(current_gist)
                     return h._reply(request, 200, json.dumps({"data": {"id": media_id}}).encode())
                 assert body == {"text": text, "media": {"media_ids": [media_id]}}
         return nasa_send(adapter, request, **options)
@@ -125,7 +132,7 @@ def test_scheduled_image_keeps_exact_recipe_and_uses_real_sender(
         if scenario == "source_changed":
             assert "eccc_source_changed" in draft["post_error"]
         return
-    if scenario in ("disabled_during_upload", "disabled_during_alt"):
+    if scenario in ("disabled_during_upload", "disabled_during_alt", "source_changed_during_alt", "policy_denied_during_alt"):
         assert calls == (["upload"] if scenario == "disabled_during_upload" else ["upload", "metadata"])
         assert not transport.x_posts and draft["status"] == "pending" and not approval_is_current(draft, "auto")
         assert row["phase"] == "not_sent"

@@ -20,8 +20,19 @@ from tests.test_asuncion_river import DAY, NOW, descriptor, payload
 from tests.test_rainfall_grid_pipeline import enabled, grid_world, ordinary_grid_world, send  # noqa: F401
 
 
+SAVED_INTENT_CHANGES = {
+    "revision": ("content_revision", 100),
+    "attempt_time": ("at", "2026-08-09T19:00:00+00:00"),
+    "submitted_text": ("text", "Invented replacement"),
+    "text_hash": ("text_sha256", "f" * 64),
+    "evidence_hash": ("evidence_sha256", "f" * 64),
+}
+AFTER_ALT_CHANGES = {*SAVED_INTENT_CHANGES, "policy_denied", "status_replaced",
+                     "draft_attempt_time", "schedule_moved"}
+
+
 @pytest.mark.parametrize("case", [
-    "published", "default_off", "manual", "changed_before_writer", "changed_before_sender",
+    *sorted(AFTER_ALT_CHANGES), "published", "default_off", "manual", "changed_before_writer", "changed_before_sender",
     "changed_during_upload", "revoked_after_alt", "disabled_during_upload", "missing_graphic", "pending_next_reading",
 ])
 def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordinary_grid_world, case):  # noqa: F811
@@ -94,6 +105,18 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
                 assert body == {"id": "98765", "metadata": {"alt_text": {"text": alt}}}
                 if case == "revoked_after_alt":
                     revoke_approval(retained["drafts"][0])
+                elif case in SAVED_INTENT_CHANGES:
+                    key, value = SAVED_INTENT_CHANGES[case]
+                    submitted[key] = value
+                elif case == "policy_denied":
+                    retained["drafts"][0]["approval_policy"]["can_auto_approve"] = False
+                elif case == "status_replaced":
+                    retained["drafts"][0]["status"] = "approved"
+                elif case == "draft_attempt_time":
+                    retained["drafts"][0]["last_publish_attempt_at"] = "2026-08-09T19:00:00+00:00"
+                elif case == "schedule_moved":
+                    retained["drafts"][0]["auto_approve_at"] = (NOW + timedelta(hours=1)).isoformat()
+                if case == "revoked_after_alt" or case in AFTER_ALT_CHANGES:
                     transport.gist["state.json"] = json.dumps(retained)
                 return h._reply(request, 200, b'{"data":{"id":"98765"}}')
             assert body == {"text": text, "media": {"media_ids": ["98765"]}}
@@ -142,7 +165,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
         assert media_calls == ["upload", "metadata", "tweets"]
     else:
         assert not transport.x_posts and draft["status"] == "pending"
-        if case in {"changed_during_upload", "revoked_after_alt", "disabled_during_upload"}:
+        if case in AFTER_ALT_CHANGES or case in {"changed_during_upload", "revoked_after_alt", "disabled_during_upload"}:
             assert row["phase"] == "not_sent" and row["delivery_outcome"]["proof"] == "create_not_attempted"
             assert media_calls == (["upload"] if case == "disabled_during_upload" else ["upload", "metadata"])
         else:
