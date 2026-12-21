@@ -1,8 +1,8 @@
 ## 0.9.109.226 — 2026-12-21
 
-- Prepare ordinary automatic NOAA temperature stories from the current
-  observations that match the station archive. Preserve all historical
-  comparison checks when an unrelated daily value is unavailable or revised.
+- Prepare an individual automatic NOAA temperature record using its
+  verified station reading when the companion reading cannot be verified.
+  Keep the full station sample for scientific and country comparisons.
 
 ## 0.9.109.225 — 2026-12-21
 

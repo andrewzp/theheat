@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "90dfc0d9e072a17b028eaf2205384da1f6fd3ce0d101e99e9ebc1281ba820acd",
+    "archive_sha256": "7c2fcf49bbd94310c392561b3945b4e49c55ba207bd452d2fb6a830cc3db61fc",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -39,7 +39,7 @@
       "src/data/fire_evidence.py": "cc270db0d383a5264270a001ba6a8e0ecdb1a7d22c808c4a09930fee7e86f7bf",
       "src/data/fire_identity.py": "badc8f086211c5ef2eb4cfb2812ce4bd3a70f0dee4c6340ed5d0d5ecf260b961",
       "src/data/fire_source_contract.py": "851fcf3800b742f89f0780b8c8348bd9aa701b1cc93771fd5433cd6fee3c3d72",
-      "src/data/ghcn.py": "1d38de2420803e42d6fbd7830ac49bacc45b9d8aec300def63972d859fa7feb9",
+      "src/data/ghcn.py": "98a559e29d5800d3ead36a78c2a4f625fced6f522cf4ae3b296b2cfce1c2af23",
       "src/data/ghcn_db.py": "ccec1ad5673354de3dbadb07c637c294122d7f7c0ffcdfb7e8fd3e5090ee81d5",
       "src/data/ghcn_format.py": "d1c7b728416369e6a67f60f964b17a8762990fed0794ab4a3214cd3e7b21fb30",
       "src/data/json_evidence.py": "06cfc76cbb5aaa39348a5d437742c2c37fc2f06b9f6489ff2ba6b6dbe16c1624",
@@ -129,7 +129,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "59f1e4f5d92a934d889d01e7671db6b3f6d2d04cd0990eb942cfa156284fdab3",
+    "policy_source_sha256": "34863a26e5559505c4993aa8c2f969ac8a071c0fd148d71efc33ada8db6b2a95",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -140,5 +140,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "f71affe48c3919e258c880f64944ef5d4da4d2745431addbfcdf64dad1a9477a"
+  "runtime_sha256": "a8b7849be1ef836d23ac1e86253787b7d0273b811ccc48c25be7034070970454"
 }

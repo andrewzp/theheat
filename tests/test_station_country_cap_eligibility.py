@@ -79,7 +79,7 @@ def run_source(monkeypatch, supply_inputs, state, *, transform=None, provider="g
         calls.append("source")
         bundles, countries = qualify(
             **supply_inputs, bot_state=kwargs["bot_state"], metrics_out=kwargs["metrics_out"],
-            verified_publication_context=kwargs.get("verified_publication_context", False),
+            publication_record_context=kwargs.get("publication_record_context"),
         )
         if transform:
             transform(bundles)
@@ -346,7 +346,7 @@ def test_ordinary_record_uses_only_the_archived_observation_set(
     assert selected.legacy_type == "record"
     evidence = selected.bundle.raw_signal_dump["evidence"]
     metrics = next(row for row in run["sources"] if row["source"] == "open_meteo_extreme_signals")
-    assert metrics["details"]["ghcn_pipeline_metrics"]["unmatched_current_archive_elements"] == int(other != "accepted")
+    assert metrics["details"]["ghcn_pipeline_metrics"]["narrowed_record_contexts"] == int(other != "accepted")
     expected_elements = {"TMAX", "TMIN"} if other == "accepted" else {"TMAX"}
     assert set(evidence["variables"]) == expected_elements
     scope = evidence["baseline"]["variables"]["temperature_2m_min"]
@@ -383,6 +383,38 @@ def test_ordinary_record_uses_only_the_archived_observation_set(
         assert len(archive_reads) == 2
         assert fake_transport.calls == [("create", text, {})]
         assert state["publish_ledger"][selected.event_id]["phase"] == "confirmed"
+
+
+@pytest.mark.parametrize("supply_inputs", [{"countries": ["CA"]*9, "sparse": False}], indirect=True)
+def test_narrow_station_story_keeps_unverified_member_in_country_comparison(supply_inputs):
+    stations = supply_inputs["stations"][:3]
+    first, second, third = (station["station_id"] for station in stations)
+    inputs = {**supply_inputs, "stations": stations}
+    observations = dict(supply_inputs["_fetch_obs_fn"](set()))
+    observations[(first, DAY)] = [*observations[(first, DAY)], DailyObs(first, DAY, "TMIN", -20.0)]
+    inputs["_fetch_obs_fn"] = lambda _: observations
+
+    check = ghcn.check_extreme_signals_for_stations
+    _, [comparison] = check(**inputs)
+    assert comparison.cities_sampled == 3 and comparison.event_id == f"country_high_CA_{DAY}"
+
+    fetch = supply_inputs["_fetch_archive_fn"]
+    # The diff has a November value, but the archive ends in October.
+    # Preserve that uncovered station in the original comparison group.
+    prior_months, last = fetch(third).rsplit(b"\n", 1)
+    assert last.startswith((third + "202611TMAX").encode())
+    archived = {first: fetch(first), second: fetch(second), third: prior_months}
+    inputs["_fetch_archive_fn"] = archived.__getitem__
+
+    scientific, countries = check(**inputs)
+    context: dict[str, dict] = {}
+    narrowed, narrowed_countries = check(**inputs, publication_record_context=context)
+    assert scientific == narrowed
+    assert countries == narrowed_countries == []
+    first_bundle, = (bundle for bundle in narrowed if bundle.station_id == first)
+    assert set(context) == {first_bundle.evidence["revision_id"]}
+    assert set(first_bundle.evidence["variables"]) == {"TMIN", "TMAX"}
+    assert set(context[first_bundle.evidence["revision_id"]]["variables"]) == {"TMAX"}
 
 
 @pytest.mark.parametrize("corruption", ["source_product", "new_temp_c"])
