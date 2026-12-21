@@ -62,7 +62,7 @@ def test_generator_refuses_an_oversized_allowlist_before_publishing_outputs(monk
     assert (ROOT / "dashboard/graphic-runtime.zip").read_bytes() == original
 
 
-def test_packaged_audit_refuses_mapped_fire_without_importing_local_resolver():
+def test_packaged_audit_refuses_live_only_families_without_importing_collectors():
     code = '''
 import json, socket, sys
 socket.socket.connect = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network"))
@@ -85,6 +85,15 @@ audit = audit_story_bundle(bundle)
 assert not audit.prompt_ready
 assert any(i.code == "river_stage_unqualified" for i in audit.issues)
 assert "src.data.nwps_observed_stage" not in sys.modules
+from src.editorial.observed_scope import ASUNCION_KIND
+bundle.signal_kind = ASUNCION_KIND
+bundle.event_id = "asuncion_river_invented"
+bundle.raw_signal_dump = {}
+audit = audit_story_bundle(bundle)
+assert not audit.prompt_ready
+assert any(i.code == "asuncion_source_unqualified" for i in audit.issues)
+assert "src.editorial.asuncion_river_story" not in sys.modules
+assert "src.data.asuncion_river" not in sys.modules
 assert all(str(getattr(m, "__file__", "")).startswith(sys.argv[1] + "/")
            for key,m in sys.modules.items() if key == "src" or key.startswith("src."))
 print(json.dumps({"held": True, "local_resolver_imported": False}))

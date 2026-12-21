@@ -37,7 +37,8 @@ from src.editorial.observed_scope import enabled, FORECAST_KINDS, MESSAGE
 AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
     "monthly_climate_report", "observed_metar_contrast", "satellite_precipitation_report",
     "ina_observed_river", "eccc_area_heat_records", "cge_observed_city_flood", "nws_observed_rain_statement",
-    "jma_observed_snow_record", "hot10", "co2_milestone", "ch4_milestone",
+    "jma_observed_snow_record", "nws_observed_snow_record", "asuncion_observed_river",
+    "hot10", "co2_milestone", "ch4_milestone",
     "all_time_high", "all_time_low",
     "monthly_high", "monthly_low",
     "record", "record_low",
@@ -138,6 +139,13 @@ def recommend_approval_policy(
         return ApprovalPolicy(key="coastal_observed_point", mode="manual_only",
             recommended_delay_minutes=None, can_auto_approve=False,
             reason="Automatic coastal stories require independently checked water levels and supported significance.")
+    if tweet_type == "asuncion_observed_river":
+        from src.editorial.asuncion_river_story import enabled as asuncion_enabled
+
+        armed = asuncion_enabled() and autoship_on_critic_pass_enabled()
+        return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
+            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
+            reason="New observed disaster-level episode at the Asunción gauge, with a current source and bound chart.")
     if tweet_type == "ina_observed_river":
         from src.editorial.observed_scope import INA_FLAG
 
@@ -157,13 +165,16 @@ def recommend_approval_policy(
         armed = enabled() and os.environ.get(flag) == "1" and autoship_on_critic_pass_enabled()
         return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed, reason=reason)
-    if tweet_type == "jma_observed_snow_record":
-        from src.editorial.jma_snow_story import enabled as jma_snow_enabled
+    if tweet_type in {"jma_observed_snow_record", "nws_observed_snow_record"}:
+        from src.editorial import jma_snow_story, nws_snow_story
 
-        armed = jma_snow_enabled() and autoship_on_critic_pass_enabled()
+        snow = jma_snow_story if tweet_type == jma_snow_story.KIND else nws_snow_story
+        armed = snow.enabled() and autoship_on_critic_pass_enabled()
+        reason = ("Observed 24-hour snowfall with a same-station historical comparison and source-owned chart."
+                  if snow is jma_snow_story else
+                  "Completed local calendar-day snowfall with a same-station date record and source-owned chart.")
         return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
-            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
-            reason="Observed 24-hour snowfall with a same-station historical comparison and source-owned chart.")
+            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed, reason=reason)
     if tweet_type == "nws_observed_rain_statement":
         from src.editorial.nws_rain_story import enabled as nws_rain_enabled
 

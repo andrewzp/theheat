@@ -249,7 +249,16 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
 
     for reason in coastal_observed.bundle_failures(bundle):
         issues.append(_issue("error", "coastal_source_unqualified", "raw_signal_dump", reason))
-    from src.editorial.observed_scope import is_ina_river
+    from src.editorial.observed_scope import is_asuncion_river, is_ina_river
+    if is_asuncion_river(bundle):
+        try:
+            # The sealed graphic preview omits the live gauge reader.
+            from src.editorial.asuncion_river_story import validate_bundle as validate_asuncion
+
+            validate_asuncion(bundle)
+        except (ImportError, TypeError, ValueError, OverflowError, RecursionError):
+            issues.append(_issue("error", "asuncion_source_unqualified", "raw_signal_dump",
+                                 "The dated Asunción gauge evidence is missing or has changed."))
     if is_ina_river(bundle):
         from src.editorial.ina_river_story import bundle_failures as ina_failures
         for reason in ina_failures(bundle):
@@ -285,6 +294,15 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
             validate_jma_snow(bundle)
         except (ImportError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
             issues.append(_issue("error", "jma_snow_source_unqualified", "raw_signal_dump",
+                                 "Observed snowfall evidence is incomplete or changed."))
+    from src.editorial.observed_scope import is_nws_snow
+    if is_nws_snow(bundle):
+        try:
+            from src.editorial.nws_snow_story import validate_bundle as validate_nws_snow
+
+            validate_nws_snow(bundle)
+        except (ImportError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
+            issues.append(_issue("error", "nws_snow_source_unqualified", "raw_signal_dump",
                                  "Observed snowfall evidence is incomplete or changed."))
     from src.data.awc_observed import bundle_failures as awc_failures
     for reason in awc_failures(bundle):

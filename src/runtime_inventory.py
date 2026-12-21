@@ -39,7 +39,10 @@ def collect_runtime_inventory(mode: str, *, now: datetime | None = None, bot_sta
     """
     from src import state
     from src.data import air_quality_current, firms, gpm_imerg, hot10_baselines, twitter_metrics
-    from src.editorial import approval, cge_flood_story, jma_snow_story, newsworthiness, nws_rain_story, warning_automatic
+    from src.editorial import (
+        approval, asuncion_river_story, cge_flood_story, jma_snow_story, newsworthiness,
+        nws_rain_story, nws_snow_story, warning_automatic,
+    )
     from src.editorial.publication import automatic_publication_policy
     from src.media import eccc_area_card, imerg_grid_card
     from src.orchestrator import caps, funnel, hot10, scheduler, triage_queue
@@ -93,6 +96,8 @@ def collect_runtime_inventory(mode: str, *, now: datetime | None = None, bot_sta
             "cge_sao_paulo_enabled": cge_flood_story.enabled(),
             "nws_rain_statement_enabled": nws_rain_story.enabled(),
             "jma_snow_record_enabled": jma_snow_story.enabled(),
+            "nws_snow_record_enabled": nws_snow_story.enabled(),
+            "asuncion_observed_stage_enabled": asuncion_river_story.enabled(),
             "post_collection_sender": os.environ.get("THEHEAT_POST_COLLECTION_SENDER") == "1",
             "automatic_publication_enabled": publication_policy["enabled"],
             "automatic_publication_epoch": publication_policy["epoch"],

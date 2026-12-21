@@ -1,3 +1,21 @@
+## 0.9.109.228 — 2026-12-21
+
+- Add a default-off Asunción flood route for a newly observed crossing of
+  the local disaster level. Match the report to the official gauge, avoid
+  drafting the same flood twice, and bind the original chart to the checked
+  copy through sending.
+- Keep the isolated graphic preview available for existing story types when
+  the live Asunción gauge reader is absent.
+- Recheck the saved attempt and current posting policy after graphic upload
+  and before creating a post.
+
+## 0.9.109.227 — 2026-12-21
+
+- Add a default-off Seattle snowfall source for a completed local date that
+  substantially exceeds the same airport’s previous record for that date.
+  Require the current National Weather Service issue, the existing editorial
+  checks and an original chart bound to the checked copy through sending.
+
 ## 0.9.109.226 — 2026-12-21
 
 - Prepare an individual automatic NOAA temperature record using its

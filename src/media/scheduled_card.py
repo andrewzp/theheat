@@ -11,19 +11,25 @@ class ScheduledCard:
 
 
 def select(draft: dict) -> ScheduledCard | None:
-    from src.editorial.observed_scope import JMA_SNOW_KIND, NWS_RAIN_KIND
+    from src.editorial.observed_scope import ASUNCION_KIND, JMA_SNOW_KIND, NWS_RAIN_KIND, NWS_SNOW_KIND
     from src.data.nwps_observed_stage import ASTOR_EVENT_PREFIX
-    from src.media import astor_river_card, eccc_area_card, imerg_grid_card, jma_snow_card, nws_rain_card
+    from src.media import (
+        asuncion_river_card, astor_river_card, eccc_area_card, imerg_grid_card, jma_snow_card, nws_rain_card, nws_snow_card,
+    )
 
     eccc = eccc_area_card.has_recipe(draft)
     rain = nws_rain_card.has_recipe(draft)
     imerg = imerg_grid_card.has_recipe(draft)
     astor = astor_river_card.has_recipe(draft)
     snow = jma_snow_card.has_recipe(draft)
+    asuncion = asuncion_river_card.has_recipe(draft)
+    nws_snow = nws_snow_card.has_recipe(draft)
     astor_event = str(draft.get("event_id", "")).startswith(ASTOR_EVENT_PREFIX)
-    if (sum((eccc, rain, imerg, astor, snow)) > 1 or astor != astor_event
+    if (sum((eccc, rain, imerg, astor, snow, nws_snow, asuncion)) > 1 or astor != astor_event
             or (draft.get("type") == NWS_RAIN_KIND and not rain)
-            or snow != (draft.get("type") == JMA_SNOW_KIND)):
+            or asuncion != (draft.get("type") == ASUNCION_KIND)
+            or snow != (draft.get("type") == JMA_SNOW_KIND)
+            or nws_snow != (draft.get("type") == NWS_SNOW_KIND)):
         raise ValueError("scheduled_graphic_identity_conflict")
     if eccc:
         return ScheduledCard(eccc_area_card.enabled, eccc_area_card.for_scheduled_send)
@@ -31,8 +37,12 @@ def select(draft: dict) -> ScheduledCard | None:
         return ScheduledCard(nws_rain_card.enabled, nws_rain_card.for_scheduled_send)
     if snow:
         return ScheduledCard(jma_snow_card.enabled, jma_snow_card.for_scheduled_send)
+    if nws_snow:
+        return ScheduledCard(nws_snow_card.enabled, nws_snow_card.for_scheduled_send)
     if imerg:
         return ScheduledCard(imerg_grid_card.enabled, imerg_grid_card.for_scheduled_send)
+    if asuncion:
+        return ScheduledCard(asuncion_river_card.enabled, asuncion_river_card.for_scheduled_send)
     if astor:
         return ScheduledCard(astor_river_card.enabled, astor_river_card.for_scheduled_send)
     return None

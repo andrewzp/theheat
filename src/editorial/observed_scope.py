@@ -5,6 +5,11 @@ import os
 from typing import Any
 
 FLAG = "THEHEAT_OBSERVED_WEATHER_ONLY"
+ASUNCION_FLAG = "THEHEAT_ASUNCION_OBSERVED_STAGE_ENABLED"
+ASUNCION_KIND = "asuncion_observed_river"
+ASUNCION_SCHEMA = "mades-asuncion-daily-stage-v1"
+ASUNCION_PRODUCT = "mades.asuncion_daily_stage"
+ASUNCION_PREFIX = "asuncion_stage_2000086218_"
 INA_FLAG = "THEHEAT_INA_RIVER_ENABLED"
 INA_KIND = "ina_observed_river"
 INA_SCHEMA = "ina-pna-observed-river-v1"
@@ -36,6 +41,11 @@ JMA_SNOW_KIND = "jma_observed_snow_record"
 JMA_SNOW_PRODUCT = "jma.amedas_24h_snowfall"
 JMA_SNOW_SCHEMA = "jma-same-station-snow-record-v1"
 JMA_SNOW_PREFIX = "jma_snow_record_"
+NWS_SNOW_FLAG = "THEHEAT_NWS_SNOW_RECORD_ENABLED"
+NWS_SNOW_KIND = "nws_observed_snow_record"
+NWS_SNOW_PRODUCT = "nws.seattle_cli_snowfall"
+NWS_SNOW_SCHEMA = "nws-seattle-completed-snow-record-v1"
+NWS_SNOW_PREFIX = "seattle_cli_snow_record_"
 HOLD = "editorial_forecast_excluded"
 MESSAGE = "TheHeat reports observed events and factual context; forecast stories are outside the current editorial scope."
 FORECAST_KINDS = frozenset({
@@ -84,6 +94,10 @@ def _bulletin_family(value: Any, kind: str, prefix: str, schema: str, product: s
             or isinstance(raw, dict) and (raw.get("report_schema") == schema or raw.get("source_product") == product))
 
 
+def is_asuncion_river(value: Any) -> bool:
+    return _bulletin_family(value, ASUNCION_KIND, ASUNCION_PREFIX, ASUNCION_SCHEMA, ASUNCION_PRODUCT)
+
+
 def is_eccc_area_record(value: Any) -> bool:
     return _bulletin_family(value, ECCC_KIND, ECCC_PREFIX, ECCC_SCHEMA, ECCC_PRODUCT)
 
@@ -98,6 +112,10 @@ def is_nws_rain(value: Any) -> bool:
 
 def is_jma_snow(value: Any) -> bool:
     return _bulletin_family(value, JMA_SNOW_KIND, JMA_SNOW_PREFIX, JMA_SNOW_SCHEMA, JMA_SNOW_PRODUCT)
+
+
+def is_nws_snow(value: Any) -> bool:
+    return _bulletin_family(value, NWS_SNOW_KIND, NWS_SNOW_PREFIX, NWS_SNOW_SCHEMA, NWS_SNOW_PRODUCT)
 
 
 def _forecast(value: Any) -> bool:

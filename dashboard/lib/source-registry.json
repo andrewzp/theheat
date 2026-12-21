@@ -525,6 +525,25 @@
       ]
     },
     {
+      "source_id": "asuncion_river",
+      "health_keys": [
+        "asuncion_river"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/asuncion_gauge.py:run_asuncion_river",
+      "scope": "One MADES surface-water gauge (2000086218) at Asunción, Paraguay.",
+      "data_family": "station_points",
+      "provenance": "MADES SIAGUAPY daily observed levels and the same gauge's published disaster threshold.",
+      "collection_rule": "Default off. Two fixed HTTPS GETs per check, no retries or redirects.",
+      "time_rule": "Today or yesterday in Paraguay, with an exact two-week comparison and a recent new crossing.",
+      "claim_limit": "Gauge-relative stage in metres. Daily labels do not locate the actual crossing within a day.",
+      "evidence_files": [
+        "src/orchestrator/sources/asuncion_gauge.py",
+        "src/data/asuncion_river.py",
+        "src/editorial/asuncion_river_story.py"
+      ]
+    },
+    {
       "source_id": "ina_river",
       "health_keys": [
         "ina_river"
@@ -617,6 +636,25 @@
         "src/orchestrator/sources/jma_snow_records.py",
         "src/data/jma_snow.py",
         "src/editorial/jma_snow_story.py"
+      ]
+    },
+    {
+      "source_id": "nws_seattle_daily_snow",
+      "health_keys": [
+        "nws_seattle_daily_snow"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/nws_snow_records.py:run_nws_snow_records",
+      "scope": "Observed daily snowfall and previous record for the date at Seattle–Tacoma International Airport.",
+      "data_family": "official_report",
+      "provenance": "NWS Seattle daily climate report with fixed product identity.",
+      "collection_rule": "Default off. Ordinary schedule only. At most two bounded public reads per check.",
+      "time_rule": "Completed local calendar day. Exact original issue within 18 hours.",
+      "claim_limit": "One airport's calendar date. No broader record, depth or impact claim.",
+      "evidence_files": [
+        "src/orchestrator/sources/nws_snow_records.py",
+        "src/data/nws_completed_snow.py",
+        "src/editorial/nws_snow_story.py"
       ]
     },
     {
@@ -812,6 +850,7 @@
     "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
+    "src/data/asuncion_river.py": "0d7c1260f4a2f2957f2c138d3b24bb69a7c48eac1343c189c86d7e4d62127d90",
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
     "src/data/awc_observed.py": "4b85ea0b156b82014314eaf0d034b050c7f2c065f7a72370e30b8523b790e558",
     "src/data/c3s_monthly.py": "babc1416c324b4edda24bdd0a7bd7a8a39ceda2bee7bf826ae4b5f54302d16c1",
@@ -847,6 +886,7 @@
     "src/data/nwps_major_forecasts.py": "2ca37dd5e8f7162c4b9feb1c49ab1804fae38c8183d50fe3c02850308c72fef5",
     "src/data/nwps_observed_stage.py": "0242a64248001d0d4e51ee4a0dc9697bb52fbc9bacc2e58e7ff2a1ef28f3d7e8",
     "src/data/nws_alerts.py": "9ef63f03250055f5f9c5baab22885f16aa873fbfd176edf1985a1fd6617099bf",
+    "src/data/nws_completed_snow.py": "cf8e8e2e73285d9b8355664b0583b94e038ba6f0331b7ee811c577741bac72d1",
     "src/data/nws_precipitation_statement.py": "8b47d39b3fb6147af1b120684c458a48d05a415b4b09eb117cd1e97e3c9d384b",
     "src/data/ocean.py": "46987453207a69d4b6772d46de0c61235d4825eaa85b544ca5b61d340c669891",
     "src/data/ocean_sst.py": "7d62eefb7a6c657f014c756a62adb53d2e231e4d113bf2cb210cb213bf3fbeda",
@@ -857,11 +897,12 @@
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "dfcb3c7e51c6ec5dc190157fb2817316c19b89501a5d6477de610ef4e46084ca",
+    "src/data/source_registry.py": "959bbf4b0fcd0545a09b397b1ca6704533398474c627094a95cf5792cd193f4a",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
+    "src/editorial/asuncion_river_story.py": "23ff74b88981d080d70db98391aacc42dfb337277036df6c67fc6dd0b83bc0e7",
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
     "src/editorial/eccc_area_story.py": "11176571db20eea8dba976f70143cdd5890c0786e830eac7b86dfc73759ce911",
     "src/editorial/ina_river_story.py": "9d2ff74855cb88c22a86e47c548858f7943efa35c478cf4e380815064b00484e",
@@ -870,14 +911,16 @@
     "src/editorial/nhc_advisory_runtime.py": "aae58135f5f89026b01b9bcfe0e873bc48bbf25694d412af80643be23c9d242c",
     "src/editorial/nino12_monthly_story.py": "6e199b9b84d37fae421bc0f64dc34a00d31089a2442888448a484e5fdf273610",
     "src/editorial/nws_rain_story.py": "0310d026cbd2a772f6d33037f442bf09450708f20985755199547a060e473f13",
+    "src/editorial/nws_snow_story.py": "d7d7894b78b5a2c6774d9164e508f46b320e71f46d8be6a2f3bf603ba5d7c598",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
     "src/editorial/warning_runtime.py": "7c000ae5cf65b06d063ff0ae5092c2b3711d0eaff166521b8bb70ff388171f1c",
     "src/orchestrator/cyclones.py": "be3723d6f1470d532b4111dfe17295504324db19fac05d627d4904c26a0402ec",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "40825ab500e6f561eaaa084970f97589924a4c30cb1636dc6c88ab7f988dbe4d",
+    "src/orchestrator/run_alerts.py": "47d2814ec7626cd40c20a5ac95ce26e5db13dfebc3ace7264b0ad1ab17c85c24",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
+    "src/orchestrator/sources/asuncion_gauge.py": "44252c1e3daef6873230953e232a2a595d35a9a506f7512b1245ba77a81af586",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/cge_flood_bulletin.py": "c29cf3c2f1a9781978638c8c00809ac41281a3fc721eb6cfd1bdbfa4a4511ff5",
     "src/orchestrator/sources/climate_indices.py": "e46485639d62d426b5d55b6f02191a47b0434bb31eb23e8f4a6bece33e980208",
@@ -901,6 +944,7 @@
     "src/orchestrator/sources/nsidc_snow.py": "ddd091dae3900c5bce378010aab09709186c0c6774813bf2766026d269119a5d",
     "src/orchestrator/sources/nws_alerts.py": "1990244b25454c4d5dc478494b02a580fd19634f3c79af13f8307739eaf94888",
     "src/orchestrator/sources/nws_precipitation_statement.py": "722d834d32ea1b1b580472785a24b86bb41c8ff30e8e4b616790344d9faf303f",
+    "src/orchestrator/sources/nws_snow_records.py": "a4d552da680486673473aef64fd0c9d7b766728b9b0a339354e695dfada3b9d5",
     "src/orchestrator/sources/ocean_sst.py": "2d7f803dfe21695b1595053ef9b7f9d17c37f5b4563bfda6dcd5fcfc52cc0a39",
     "src/orchestrator/sources/ocean_sst_anomaly.py": "495657e1684d67d9b56076084aa29c3bc6262108498ffd966839c74b6679757f",
     "src/orchestrator/sources/official_warning.py": "469554a569f33365b55e919c62438fc6f1cea41fe31c6aecb7681029512d5679",
@@ -917,5 +961,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "0e4c76d605e70eef633c0383732ec1c0a9789e7e6588db01eb4608f146a364f8"
+  "registry_sha256": "919df507deffac5bfb76d53ea8e04ddc284e2c9b1da5423ecdab0443b14bce7c"
 }

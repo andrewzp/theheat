@@ -49,10 +49,12 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.data.c3s_monthly import current_draft_hold
     from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
     from src.editorial.ina_river_story import draft_hold as ina_draft_hold
+    from src.editorial.asuncion_river_story import draft_hold as asuncion_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
     from src.editorial.jma_snow_story import draft_hold as jma_snow_draft_hold
     from src.editorial.nws_rain_story import draft_hold as nws_rain_draft_hold
+    from src.editorial.nws_snow_story import draft_hold as nws_snow_draft_hold
     from src.data import coastal_observed, awc_observed, rainfall_observed, ghcn_publication, nwps_observed_stage
 
     if nwps_observed_stage.review_only(draft):
@@ -70,11 +72,13 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
             or current_draft_hold(draft, live=live, now=_utc_now())
             or nino12_draft_hold(draft, live=live, clock=_utc_now)
+            or asuncion_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or ina_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or eccc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or cge_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or nws_rain_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or jma_snow_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
+            or nws_snow_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or coastal_observed.current_draft_hold(draft, live=live, now=_utc_now)
             or coastal_observed.legacy_station_day_hold(draft, bot_state)
             or awc_observed.current_draft_hold(draft, live=live, now=_utc_now)
@@ -191,11 +195,13 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "ina_observed_river": "Observed river level",
+                                       "asuncion_observed_river": "Observed Asunción river level",
                                        "observed_river_stage": "Observed river stage",
                                        "eccc_area_heat_records": "Environment Canada area record",
                                        "cge_observed_city_flood": "São Paulo flood bulletin",
                                        "nws_observed_rain_statement": "NWS reported storm rainfall",
                                        "jma_observed_snow_record": "JMA observed snowfall",
+                                       "nws_observed_snow_record": "NWS Seattle completed snowfall",
                                        "observed_metar_contrast": "Observed airport report",
                                        "observed_metar_gust": "Observed airport gust",
                                        "nino12_monthly_sst_record": "NOAA monthly ocean record"}
@@ -239,6 +245,17 @@ def _autoship_freshness_anchor(draft: dict):
                 raise ValueError("c3s_queue_time_invalid")
             return min(created, captured)
         except (ValueError, KeyError, TypeError):
+            return datetime.min.replace(tzinfo=UTC)
+    if draft.get("type") == "asuncion_observed_river":
+        from src.editorial import asuncion_river_story
+
+        try:
+            stage = asuncion_river_story.validate_bundle(bundle)
+            created = _parse_iso_utc(draft.get("created_at"))
+            if created is None or not stage.retrieved_at <= created <= _utc_now():
+                raise ValueError("asuncion_queue_time_invalid")
+            return min(created, asuncion_river_story.earliest_possible_observation(stage))
+        except (ValueError, KeyError, TypeError, OverflowError, RecursionError):
             return datetime.min.replace(tzinfo=UTC)
     if draft.get("type") == "eccc_area_heat_records":
         # The local calendar day stays in the claim. The dated agency issue
@@ -492,6 +509,14 @@ def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
         _log_publish_error("[post] Failed to record two-bot publish memory", exc)
 
 
+def _automatic_policy_permits(draft: dict) -> bool:
+    policy = draft.get("approval_policy")
+    if not isinstance(policy, dict) or policy.get("can_auto_approve") is False:
+        return False
+    mode = policy.get("mode")
+    return mode == "armed_auto" or (mode == "suggested_auto" and draft.get("approval_mode") == "auto")
+
+
 def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode: str | None) -> bool:
     """Reject a replaced draft or send intent immediately before X create."""
     try:
@@ -499,14 +524,23 @@ def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode:
     except state.StateReadError:
         return False
     stored = (latest.get("publish_ledger") or {}).get(event_id)
-    if (not isinstance(stored, dict) or stored.get("phase") != "submitted" or stored.get("tweet_id")
-            or any(stored.get(key) != row.get(key) for key in ("intent_id", "delivery_identity"))
+    attempt_fields = ("intent_id", "at", "content_revision", "text", "text_sha256",
+                      "evidence_sha256", "delivery_identity")
+    if (not isinstance(stored, dict) or stored.get("phase") != "submitted" or stored.get("tweet_id") is not None
+            or any(stored.get(key) != row.get(key) for key in attempt_fields)
             or event_id in (latest.get("posted_events") or [])):
         return False
     matches = [draft for draft in latest.get("drafts", []) if draft.get("id") == snapshot.get("id")]
     if len(matches) != 1:
         return False
     current = matches[0]
+    if (current.get("type") != snapshot.get("type") or current.get("status") != snapshot.get("status")
+            or current.get("last_publish_attempt_at") != stored.get("at")):
+        return False
+    if mode == "auto" and (not _automatic_policy_permits(current)
+                           or any(current.get(key) != snapshot.get(key)
+                                  for key in ("auto_approve_at", "auto_approve_requested_at"))):
+        return False
     from src.data import nwps_observed_stage
 
     if event_id.startswith(nwps_observed_stage.ASTOR_EVENT_PREFIX):
@@ -518,13 +552,15 @@ def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode:
         from src.data.rainfall_observed import operation_hold
         if operation_hold(current, latest):
             return False
-    if snapshot.get("type") == "jma_observed_snow_record":
-        from src.editorial.jma_snow_story import draft_hold as jma_snow_draft_hold
+    from src.editorial import asuncion_river_story, eccc_area_story, jma_snow_story, nws_snow_story
 
-        if jma_snow_draft_hold(current, now=_utc_now, prior_drafts=latest.get("drafts", [])):
+    for source_story in (asuncion_river_story, eccc_area_story, jma_snow_story, nws_snow_story):
+        if snapshot.get("type") == source_story.KIND and source_story.draft_hold(
+            current, now=_utc_now, live=False, prior_drafts=latest.get("drafts", []),
+        ):
             return False
     return (current.get("status") in ("pending", "approved") and current.get("event_id") == event_id
-            and binding_matches(current, row) and current.get("approval_binding") == snapshot.get("approval_binding")
+            and binding_matches(current, stored) and current.get("approval_binding") == snapshot.get("approval_binding")
             and approval_is_current(current, mode) and automatic_approval_allowed(current, latest))
 
 
@@ -762,8 +798,8 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     prior = bot_state.get("drafts", [])
     from src.editorial.nws_rain_story import KIND as NWS_RAIN_KIND, draft_hold as nws_rain_draft_hold
-    from src.editorial.jma_snow_story import KIND as JMA_SNOW_KIND, draft_hold as jma_snow_draft_hold
-    for check in (eccc_draft_hold, cge_draft_hold, nws_rain_draft_hold, jma_snow_draft_hold):
+    from src.editorial import jma_snow_story, nws_snow_story
+    for check in (eccc_draft_hold, cge_draft_hold, nws_rain_draft_hold, jma_snow_story.draft_hold, nws_snow_story.draft_hold):
         if hold := check(snapshot, now=_utc_now, live=False, prior_drafts=prior):
             row["phase"] = "not_sent"
             draft["publish_outcome"] = "not_sent"
@@ -790,7 +826,20 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return rain_revision_current() and not river_stage.current_astor_draft_hold(
             snapshot, bot_state, clock=_utc_now, live=False)
 
+    from src.editorial import asuncion_river_story
+
+    def asuncion_authority_current() -> bool:
+        return rain_revision_current() and not asuncion_river_story.draft_hold(
+            snapshot, now=_utc_now, prior_drafts=prior)
+
     def graphic_write_allowed(stage: str) -> bool:
+        if snapshot.get("type") == asuncion_river_story.KIND:
+            if not asuncion_authority_current():
+                return False
+            if stage != "create":
+                return True
+            return (not asuncion_river_story.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+                    and _source_chart_intent_current(snapshot, event_id, row, mode) and asuncion_authority_current())
         if event_id.startswith(river_stage.ASTOR_EVENT_PREFIX):
             if not astor_authority_current():
                 return False
@@ -806,20 +855,25 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             return (not rainfall_observed.current_draft_hold(snapshot, now=_utc_now, live=True)
                     and _source_chart_intent_current(snapshot, event_id, row, mode)
                     and imerg_authority_current())
-        if snapshot.get("type") == JMA_SNOW_KIND:
+        if snapshot.get("type") in {jma_snow_story.KIND, nws_snow_story.KIND}:
+            snow = jma_snow_story if snapshot["type"] == jma_snow_story.KIND else nws_snow_story
+
             def snow_authority_current() -> bool:
-                return rain_revision_current() and not jma_snow_draft_hold(
+                return rain_revision_current() and not snow.draft_hold(
                     snapshot, now=_utc_now, live=False, prior_drafts=prior)
 
             if not snow_authority_current():
                 return False
             if stage != "create":
                 return True
-            return (not jma_snow_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+            return (not snow.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
                     and _source_chart_intent_current(snapshot, event_id, row, mode) and snow_authority_current())
         if snapshot.get("type") != NWS_RAIN_KIND:
-            return graphic_authority_current() and not eccc_draft_hold(
-                snapshot, now=_utc_now, live=False, prior_drafts=prior)
+            if not rain_revision_current() or eccc_draft_hold(snapshot, now=_utc_now, live=False, prior_drafts=prior):
+                return False
+            return stage != "create" or (
+                not eccc_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+                and _source_chart_intent_current(snapshot, event_id, row, mode) and rain_revision_current())
         if not rain_authority_current():
             return False
         if stage != "create":
@@ -1128,13 +1182,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             record_hold("approval_hold", f"{draft.get('id')}: stale review or approval")
             continue
 
-        policy = draft.get("approval_policy", {})
-        is_policy_auto = policy.get("mode") == "armed_auto"
-        is_requested_auto = (
-            policy.get("mode") == "suggested_auto"
-            and draft.get("approval_mode") == "auto"
-        )
-        if policy.get("can_auto_approve") is False or not (is_policy_auto or is_requested_auto):
+        if not _automatic_policy_permits(draft):
             revoke_approval(draft)
             draft["post_error"] = "Auto-approval blocked by policy"
             _touch_draft(draft)
