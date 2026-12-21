@@ -509,6 +509,14 @@ def _record_published_two_bot_memory(bot_state: BotState, draft: dict) -> None:
         _log_publish_error("[post] Failed to record two-bot publish memory", exc)
 
 
+def _automatic_policy_permits(draft: dict) -> bool:
+    policy = draft.get("approval_policy")
+    if not isinstance(policy, dict) or policy.get("can_auto_approve") is False:
+        return False
+    mode = policy.get("mode")
+    return mode == "armed_auto" or (mode == "suggested_auto" and draft.get("approval_mode") == "auto")
+
+
 def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode: str | None) -> bool:
     """Reject a replaced draft or send intent immediately before X create."""
     try:
@@ -529,12 +537,10 @@ def _source_chart_intent_current(snapshot: dict, event_id: str, row: dict, mode:
     if (current.get("type") != snapshot.get("type") or current.get("status") != snapshot.get("status")
             or current.get("last_publish_attempt_at") != stored.get("at")):
         return False
-    if mode == "auto":
-        policy = current.get("approval_policy") or {}
-        if (not isinstance(policy, dict) or policy.get("can_auto_approve") is False
-                or any(current.get(key) != snapshot.get(key)
-                       for key in ("auto_approve_at", "auto_approve_requested_at"))):
-            return False
+    if mode == "auto" and (not _automatic_policy_permits(current)
+                           or any(current.get(key) != snapshot.get(key)
+                                  for key in ("auto_approve_at", "auto_approve_requested_at"))):
+        return False
     from src.data import nwps_observed_stage
 
     if event_id.startswith(nwps_observed_stage.ASTOR_EVENT_PREFIX):
@@ -1176,13 +1182,7 @@ def process_due_drafts(bot_state: BotState, current_run: dict | None = None) -> 
             record_hold("approval_hold", f"{draft.get('id')}: stale review or approval")
             continue
 
-        policy = draft.get("approval_policy", {})
-        is_policy_auto = policy.get("mode") == "armed_auto"
-        is_requested_auto = (
-            policy.get("mode") == "suggested_auto"
-            and draft.get("approval_mode") == "auto"
-        )
-        if policy.get("can_auto_approve") is False or not (is_policy_auto or is_requested_auto):
+        if not _automatic_policy_permits(draft):
             revoke_approval(draft)
             draft["post_error"] = "Auto-approval blocked by policy"
             _touch_draft(draft)

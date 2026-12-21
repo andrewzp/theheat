@@ -28,7 +28,8 @@ SAVED_INTENT_CHANGES = {
     "evidence_hash": ("evidence_sha256", "f" * 64),
 }
 AFTER_ALT_CHANGES = {*SAVED_INTENT_CHANGES, "policy_denied", "status_replaced",
-                     "draft_attempt_time", "schedule_moved"}
+                     "draft_attempt_time", "schedule_moved", "policy_mode_manual",
+                     "policy_removed", "policy_without_auto_request"}
 
 
 @pytest.mark.parametrize("case", [
@@ -110,6 +111,13 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
                     submitted[key] = value
                 elif case == "policy_denied":
                     retained["drafts"][0]["approval_policy"]["can_auto_approve"] = False
+                elif case == "policy_mode_manual":
+                    retained["drafts"][0]["approval_policy"]["mode"] = "manual_only"
+                elif case == "policy_removed":
+                    retained["drafts"][0].pop("approval_policy")
+                elif case == "policy_without_auto_request":
+                    retained["drafts"][0]["approval_policy"]["mode"] = "suggested_auto"
+                    retained["drafts"][0]["approval_mode"] = "manual"
                 elif case == "status_replaced":
                     retained["drafts"][0]["status"] = "approved"
                 elif case == "draft_attempt_time":
