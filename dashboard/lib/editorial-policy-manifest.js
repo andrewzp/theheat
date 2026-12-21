@@ -94,7 +94,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/commands/writer_fencing.py": "4c0f8ed842334307ecb65492936400ac655e3090d9d7dacdb266dc784906546d",
     "src/config.py": "90b6d9e6ffce88bfd08c990fccf899f0a046b353b61be7b612ba2498a2ca276b",
     "src/dashboard_preview/delivered_renderer.py": "3eca708512dc8c46b081be74e791aed22636c2511c999d827425111f14c41038",
-    "src/data/_bulletin_http.py": "30f53d66a6f42667f33865c8f17164e907413362d49ba8aaf2cd0a711943ae11",
+    "src/data/_bulletin_http.py": "39477ae6ce8d534db83727cf183d7d7e4c8e7816c5f93dd7402101cd3cc485df",
     "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality.py": "89975b423632d9d6a0b3db767df8dae8cc4e7e7c496a350d396d7e303e820e33",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
@@ -350,5 +350,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "34863a26e5559505c4993aa8c2f969ac8a071c0fd148d71efc33ada8db6b2a95"
+  "source_sha256": "8dab07587c6fa957730eb3c30b8ba43b9a64355869744d1a2590168c22d6385a"
 }
