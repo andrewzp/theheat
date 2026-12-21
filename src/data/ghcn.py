@@ -793,6 +793,7 @@ def check_extreme_signals_for_stations(
     _fetch_archive_fn: Callable | None = None,
     _now_fn: Callable | None = None,
     include_current_snapshot: bool = False,
+    verified_publication_context: bool = False,
     _runtime=None,
 ) -> tuple[list[ExtremeSignalBundle], list[CountryRecord]]:
     """Check active GHCN-Daily stations for extreme signals.
@@ -816,6 +817,8 @@ def check_extreme_signals_for_stations(
         _fetch_archive_fn: offline test seam returning original .dly bytes.
         _now_fn: explicit UTC retrieval clock seam, never an observation date.
         include_current_snapshot: also probe for a published diff ending today.
+        verified_publication_context: use only archive-matched current elements
+            for newly selected ordinary records. Retained replay keeps its historical form.
         metrics_out: if provided, populated in-place with funnel counts
             (stations_active, stations_with_obs, station_obs_pairs,
             stations_checked, raw_signals, bundles_after_dedup,
@@ -1052,13 +1055,19 @@ def check_extreme_signals_for_stations(
         raise RuntimeError("GHCN: no observations returned; check NOAA diff endpoints")
     all_bundles: list[ExtremeSignalBundle] = []
     signal_bundles: list[ExtremeSignalBundle] = []
+    archive_only = verified_publication_context and _runtime is None
+    unmatched_elements = 0
     for (station_id, _obs_date), obs_list in latest_obs.items():
         station = station_by_id.get(station_id)
         if station is None or not obs_list:
             continue
         snapshot = snapshots.get(station_id)
         if snapshot is not None:
-            thresholds, checked_obs = _thresholds_from_verified_archive(station_id, obs_list, snapshot)
+            thresholds, checked_obs = _thresholds_from_verified_archive(
+                station_id, obs_list, snapshot, archive_only=archive_only,
+            )
+            if archive_only:
+                unmatched_elements += len(obs_list) - len(checked_obs)
         else:
             thresholds = deepcopy(cached[station_id]) or StationThresholds(station_id=station_id)
             thresholds.provenance = {"reconciled": False, "comparison_scope": "unverified_cached_baseline",
@@ -1099,6 +1108,8 @@ def check_extreme_signals_for_stations(
     # detection. The individual-station country cap runs after clustering.
 
     if metrics_out is not None:
+        if archive_only:
+            metrics["unmatched_current_archive_elements"] = unmatched_elements
         metrics_out.update({
             **metrics,
             "stations_active": len(stations),
@@ -1378,7 +1389,7 @@ def _archive_snapshot(station_id, payload, retrieved_at):
     return {"records": grouped, "retrieved_at": retrieved_at, "source_revision": hashlib.sha256(payload).hexdigest()}
 
 
-def _thresholds_from_verified_archive(station_id, obs, snapshot):
+def _thresholds_from_verified_archive(station_id, obs, snapshot, *, archive_only=False):
     day = obs[0].obs_date
     accepted = [value for row in snapshot["records"].values() if (value := row.to_daily_obs()) is not None]
     thresholds = compute_thresholds(
@@ -1392,6 +1403,11 @@ def _thresholds_from_verified_archive(station_id, obs, snapshot):
         variable = "temperature_2m_max" if original.element == "TMAX" else "temperature_2m_min"
         scope = thresholds.provenance.setdefault("variables", {}).setdefault(variable, {})
         exact = current is not None and current.value_c == original.value_c
+        # A new source-bound story can replay only values it retains. Omit
+        # a rejected current claim, without touching the archive's historical
+        # table, the input observations or the separately tracked revisions.
+        if archive_only and not exact:
+            continue
         scope["candidate_accepted"] = exact
         if row is not None and (current is None or not exact):
             # A newer QC failure/value discrepancy cannot support the old value,

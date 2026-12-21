@@ -622,12 +622,16 @@ def _verified_ghcn_signals(bot_state: BotState, metrics: dict, *, ghcn_supply: S
         result = ([], [])
     else:
         try:
-            if ghcn_supply is None and os.environ.get("THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT") == "1":
-                result = ghcn.check_extreme_signals_for_stations(
-                    metrics_out=metrics, bot_state=bot_state, include_current_snapshot=True,
-                )
-            else:
-                result = ghcn.check_extreme_signals_for_stations(metrics_out=metrics, bot_state=bot_state)
+            from src.editorial.observed_scope import enabled as observed_only
+            from src.orchestrator.triage_queue import _scheduled_automatic_drain
+
+            collect_options: dict = {}
+            if ghcn_supply is None:
+                if os.environ.get("THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT") == "1":
+                    collect_options["include_current_snapshot"] = True
+                if observed_only() and _scheduled_automatic_drain(bot_state, current_run):
+                    collect_options["verified_publication_context"] = True
+            result = ghcn.check_extreme_signals_for_stations(metrics_out=metrics, bot_state=bot_state, **collect_options)
         except Exception:
             metrics.update(status="failed", error="ghcn_fetch_failed")
             print("[alerts] GHCN unavailable: source fetch failed")

@@ -1,3 +1,9 @@
+## 0.9.109.226 — 2026-12-21
+
+- Prepare ordinary automatic NOAA temperature stories from the current
+  observations that match the station archive. Preserve all historical
+  comparison checks when an unrelated daily value is unavailable or revised.
+
 ## 0.9.109.225 — 2026-12-21
 
 - Add a default-off source for substantial observed 24-hour snowfall in

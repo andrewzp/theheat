@@ -77,7 +77,10 @@ def run_source(monkeypatch, supply_inputs, state, *, transform=None, provider="g
 
     def station_source(**kwargs):
         calls.append("source")
-        bundles, countries = qualify(**supply_inputs, bot_state=kwargs["bot_state"], metrics_out=kwargs["metrics_out"])
+        bundles, countries = qualify(
+            **supply_inputs, bot_state=kwargs["bot_state"], metrics_out=kwargs["metrics_out"],
+            verified_publication_context=kwargs.get("verified_publication_context", False),
+        )
         if transform:
             transform(bundles)
         return bundles, countries
@@ -298,6 +301,88 @@ def test_recovered_daily_record_uses_one_writer_opportunity_and_reaches_the_due_
     assert len(archive_reads) == 2
     assert fake_transport.calls == [("create", text, {})]
     assert state["publish_ledger"][selected.event_id]["phase"] == "confirmed"
+
+
+@pytest.mark.parametrize("supply_inputs", [{"daily_only": True, "countries": ["CA"]*9}], indirect=True)
+@pytest.mark.parametrize("other", ["missing", "changed", "rejected", "accepted"])
+def test_ordinary_record_uses_only_the_archived_observation_set(
+    monkeypatch, supply_inputs, other, fake_transport,
+):
+    from src.data import _http
+    from src.editorial.revisions import approval_is_current
+    from src.orchestrator import posting, triage_queue
+    from src.orchestrator.candidate_budget import CandidateBudget
+    from src.two_bot.ghcn_readable_warrant import decode_wire
+    from tests.test_ghcn_publication_currentness import ArchiveResponse
+    from tests.test_observed_copy_guard_journey import _models
+
+    models = _models(monkeypatch)
+    for key, value in {"GITHUB_EVENT_NAME": "schedule", "GITHUB_REF": "refs/heads/main",
+                       "THEHEAT_AUTOMATIC_SELECTION_ONLY": "0", "THEHEAT_TRIAGE_ENABLED": "1"}.items():
+        monkeypatch.setenv(key, value)
+    station, *_ = supply_inputs["stations"]
+    sid = station["station_id"]
+    rows = supply_inputs["_fetch_obs_fn"]({sid})[(sid, DAY)]
+    observations = [*rows, DailyObs(sid, DAY, "TMIN", -20.0)]
+    archive = supply_inputs["_fetch_archive_fn"](sid)
+    if other != "missing":
+        other_value = -201 if other == "changed" else -200
+        other_flag = "S" if other == "rejected" else ""
+        archive += b"\n" + dly([(DAY, "TMIN", other_value, other_flag, "T")], sid)
+    inputs = {**supply_inputs, "stations": [station],
+              "_fetch_obs_fn": lambda _: {(sid, DAY): observations},
+              "_fetch_archive_fn": {sid: archive}.__getitem__}
+    qualify = ghcn.check_extreme_signals_for_stations
+    original, _ = qualify(**inputs)
+    [original] = original
+    original_reading = original.evidence["baseline"]["variables"]["temperature_2m_min"]
+    assert original_reading["candidate_accepted"] is (other == "accepted")
+    if other == "missing":
+        assert original.evidence["variables"]["TMIN"]["value_c"] == -20.0
+
+    state = deepcopy(dict(DEFAULT_STATE))
+    run = run_source(monkeypatch, inputs, state, provider="both_global")
+    [selected] = state["_triage_queue"]
+    assert selected.legacy_type == "record"
+    evidence = selected.bundle.raw_signal_dump["evidence"]
+    metrics = next(row for row in run["sources"] if row["source"] == "open_meteo_extreme_signals")
+    assert metrics["details"]["ghcn_pipeline_metrics"]["unmatched_current_archive_elements"] == int(other != "accepted")
+    expected_elements = {"TMAX", "TMIN"} if other == "accepted" else {"TMAX"}
+    assert set(evidence["variables"]) == expected_elements
+    scope = evidence["baseline"]["variables"]["temperature_2m_min"]
+    expected_flags = {"candidate_accepted": True} if other == "accepted" else {}
+    assert {key: val for key, val in scope.items() if key == "candidate_accepted"} == expected_flags
+    expected, _ = qualify(**{**inputs, "_fetch_obs_fn": lambda _: {
+        (sid, DAY): observations if other == "accepted" else rows}})
+    assert evidence == expected[0].calendar_date_high.evidence
+
+    if other == "missing":
+        # The same narrowed packet must pass the ordinary writer and verified
+        # source rereads. A changed archive still blocks the exact saved claim.
+        text = (f"{selected.city} reached 39.9°C on 16 November, a record for 16 November "
+                "in the available GHCN archive through 2026-11-15.")
+        models.copy = text
+        budget = CandidateBudget("invented-partial-station-context", 1)
+        with freeze_time(NOW, tick=True):
+            assert triage_queue._drain_and_write_triage_queue(state, run, candidate_budget=budget) == 1
+        assert models.stages() == ["writer", "safety", "fact_check", "critic"] and budget.attempts == 1
+        [draft] = state["drafts"]
+        assert approval_is_current(draft, "auto")
+        assert decode_wire(draft["review_context"]["two_bot"]["bundle"])["raw_signal_dump"]["evidence"] == evidence
+        archive_reads = []
+
+        def fetch(url, **kwargs):
+            assert url.endswith(f"/{sid}.dly") and kwargs["attempts"] == 1
+            archive_reads.append(url)
+            return ArchiveResponse(archive, url)
+
+        monkeypatch.setattr(_http, "fetch_with_retry", fetch)
+        with freeze_time("2026-11-17T11:35:00Z"):
+            posting.process_due_drafts(state)
+            posting.process_due_drafts(state)
+        assert len(archive_reads) == 2
+        assert fake_transport.calls == [("create", text, {})]
+        assert state["publish_ledger"][selected.event_id]["phase"] == "confirmed"
 
 
 @pytest.mark.parametrize("corruption", ["source_product", "new_temp_c"])
