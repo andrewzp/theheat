@@ -22,6 +22,9 @@ Usage:
   python -m scripts.update_thresholds_incremental [--db PATH] [--days N] [--dry-run]
 
   --days N   Look back N days (default: 12 — a full week, 4-day lag and buffer).
+  --recovery-interval START:END   Use an exact listed NOAA snapshot edge, in
+    chronological order from the saved watermark (repeat for each edge).
+    Use --dry-run to examine the plan. Writes require a private --resume-dir.
 """
 
 from __future__ import annotations
@@ -170,6 +173,26 @@ def _read_baseline(path: Path) -> tuple[str | None, frozenset[str]]:
     return watermark, frozenset(r[0] for r in rows)
 
 
+def _parse_recovery_interval(value: str) -> tuple[date, date]:
+    try:
+        start, end = (date.fromisoformat(part) for part in value.split(":"))
+        if value == f"{start.isoformat()}:{end.isoformat()}":
+            return start, end
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("expected YYYY-MM-DD:YYYY-MM-DD")
+
+
+def _validate_recovery_chain(
+    intervals: list[tuple[date, date]], watermark: date, eligible: list[date],
+) -> None:
+    cursor = watermark
+    for start, end in intervals:
+        if start != cursor or end <= start or end not in eligible:
+            raise ArtifactError("threshold_recovery_chain_outside_baseline_window")
+        cursor = end
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Incremental GHCN threshold update via superghcnd_diff."
@@ -186,9 +209,17 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--resume-dir", type=Path, help="Private checkpoint directory for an interrupted refresh")
+    parser.add_argument(
+        "--recovery-interval", action="append", type=_parse_recovery_interval, default=[],
+        metavar="START:END", help="Exact NOAA diff pair from the saved watermark (repeat for each edge)",
+    )
     args = parser.parse_args(argv)
     if args.resume_dir is not None and args.dry_run:
         parser.error("--resume-dir requires a writable refresh")
+    if args.recovery_interval and args.lag_days < 4:
+        parser.error("--recovery-interval requires at least the four-day lag")
+    if args.recovery_interval and not (args.dry_run or args.resume_dir):
+        parser.error("--recovery-interval requires --resume-dir for writes")
 
     if not args.db.exists():
         print(
@@ -223,6 +254,9 @@ def _locked_update(args: argparse.Namespace) -> int:
             lag_days=args.lag_days,
             today=today,
         )
+        if args.recovery_interval:
+            assert watermark_str is not None
+            _validate_recovery_chain(args.recovery_interval, date.fromisoformat(watermark_str), dates_to_fetch)
     except (ArtifactError, sqlite3.Error, OSError) as error:
         label = str(error) if isinstance(error, ArtifactError) else "threshold_database_unavailable"
         print(f"ERROR: {label}", file=sys.stderr)
@@ -233,13 +267,17 @@ def _locked_update(args: argparse.Namespace) -> int:
     if args.resume_dir is None:
         return _update(args, watermark, active_ids, dates_to_fetch)
     assert expected_digest is not None
+    recovery_scope = tuple((start.isoformat(), end.isoformat()) for start, end in args.recovery_interval)
     try:
         with open_checkpoint(args.resume_dir, args.db, today=today, days=args.days,
-                             lag_days=args.lag_days, updater=Path(__file__), expected_digest=expected_digest) as checkpoint:
+                             lag_days=args.lag_days, updater=Path(__file__), expected_digest=expected_digest,
+                             recovery_intervals=recovery_scope) as checkpoint:
             if checkpoint.today > today:
                 raise ArtifactError("threshold_checkpoint_future_date")
             frozen_dates = pending_diff_dates(watermark_str, days=args.days, lag_days=args.lag_days,
                                               today=checkpoint.today)
+            if args.recovery_interval:
+                _validate_recovery_chain(args.recovery_interval, watermark, frozen_dates)
             return _update(args, watermark, active_ids, frozen_dates, checkpoint)
     except (sqlite3.Error, OSError, ValueError) as error:
         label = str(error) if isinstance(error, ArtifactError) else "threshold_checkpoint_unavailable"
@@ -262,9 +300,13 @@ def _update(args: argparse.Namespace, watermark: date, active_ids: frozenset[str
     successful_intervals: list[tuple[date, date]] = []
     cursor = watermark
 
-    for d in dates_to_fetch:
+    endpoints = [end for _, end in args.recovery_interval] if args.recovery_interval else dates_to_fetch
+    for d in endpoints:
         content = _fetch_diff(cursor, d) if checkpoint is None else checkpoint.diff(cursor, d, _fetch_diff)
         if content is None:
+            if args.recovery_interval:
+                print(f"ERROR: Recovery interval {cursor} to {d} is missing; no update applied.", file=sys.stderr)
+                return 1
             # Probe later endpoints from the SAME predecessor, never silently
             # choose a later start that would skip unprocessed changes.
             continue
@@ -272,7 +314,15 @@ def _update(args: argparse.Namespace, watermark: date, active_ids: frozenset[str
             print(f"ERROR: Diff interval ending {d} is empty; no update applied.", file=sys.stderr)
             return 1
 
-        records = parse_superghcnd_diff_records_bytes(content)
+        if args.recovery_interval:
+            diagnostics: dict[str, bool] = {}
+            records = parse_superghcnd_diff_records_bytes(content, diagnostics_out=diagnostics)
+            if not diagnostics.get("recognized_archive"):
+                print(f"ERROR: Recovery interval {cursor} to {d} is not a NOAA archive; no update applied.",
+                      file=sys.stderr)
+                return 1
+        else:
+            records = parse_superghcnd_diff_records_bytes(content)
         relevant_records = [r for r in records if r.station_id in active_ids]
         successful_intervals.append((cursor, d))
         cursor = d
