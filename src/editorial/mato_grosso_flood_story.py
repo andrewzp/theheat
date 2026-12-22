@@ -51,7 +51,8 @@ def _decode(raw: object) -> source.Report:
     )
     if (type(ident) is not int or not 1 <= ident <= 999_999_999 or not isinstance(url, str)
             or not MATO_GROSSO_ARTICLE.fullmatch(url) or not isinstance(day, str) or len(day) != 25
-            or type(affected) is not int or type(emergency) is not int or not 25 <= emergency <= affected <= 79
+            or type(affected) is not int or type(emergency) is not int
+            or not 25 <= emergency <= affected <= source.TOTAL_MUNICIPALITIES
             or not isinstance(digest, str) or not _DIGEST.fullmatch(digest)):
         raise source.ReportHeld("mato_retained_evidence_invalid")
     published = datetime.fromisoformat(day)
@@ -74,6 +75,8 @@ def build_bundle(report: source.Report) -> StoryBundle:
     facts = {
         "approximately_municipalities_with_damage": report.municipalities_affected,
         "municipalities_with_emergency_or_calamity_decrees": report.municipalities_in_emergency,
+        "total_municipalities_in_state": source.TOTAL_MUNICIPALITIES,
+        "municipality_count_source_url": source.MUNICIPALITY_COUNT_SOURCE,
         "report_published_at": report.entry.published_at.isoformat(),
         "official_source": "Mato Grosso do Sul state government",
         "public_source_url": report.source_link,
@@ -103,8 +106,9 @@ def validate_bundle(bundle: object) -> source.Report:
 
 
 def _text(report: source.Report) -> str:
-    return (f"Heavy rain damaged about {report.municipalities_affected} municipalities in Mato Grosso do Sul, "
-            f"Brazil. The state says {report.municipalities_in_emergency} issued emergency or disaster declarations. "
+    return ("Brazil's Mato Grosso do Sul reports heavy rain damage in "
+            f"about {report.municipalities_affected} of {source.TOTAL_MUNICIPALITIES} municipalities, "
+            f"including {report.municipalities_in_emergency} under emergency or disaster declarations. "
             f"{report.source_link}")
 
 

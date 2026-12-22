@@ -18,6 +18,8 @@ from src.data._bulletin_http import (
 
 MAX_AGE = timedelta(hours=24)
 LOCAL_TZ = ZoneInfo("America/Campo_Grande")
+TOTAL_MUNICIPALITIES = 79
+MUNICIPALITY_COUNT_SOURCE = "https://www.turismo.ms.gov.br/conheca-mato-grosso-do-sul/"
 MAX_FEED_BYTES = 160 * 1024
 MAX_ARTICLE_BYTES = 768 * 1024
 _READ_SECONDS = 10
@@ -221,7 +223,7 @@ def parse_report(entry: FeedEntry, page: bytes) -> Report:
         raise ReportHeld("mato_observed_impact_unavailable")
     damage, emergency = (int(matches[0].group(name)) for name in ("damage", "emergency"))
     # Keep one statewide emergency-scale story in scope, with nested municipal counts.
-    if not 25 <= emergency <= damage <= 79:
+    if not 25 <= emergency <= damage <= TOTAL_MUNICIPALITIES:
         raise ReportHeld("mato_impact_below_gate_or_inconsistent")
     visible_body = " ".join(" ".join(parser.body_text).split())
     return Report(entry, damage, emergency, sha256(visible_body.encode()).hexdigest())

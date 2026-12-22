@@ -1,5 +1,6 @@
 """Ordinary writer and sender checks for a source-bound state flood report."""
 
+from dataclasses import replace
 from datetime import timedelta
 from email.utils import format_datetime
 
@@ -8,6 +9,7 @@ import pytest
 from src import state as state_module
 from src.data import _bulletin_http, mato_grosso_flood as source
 from src.editorial import mato_grosso_flood_story as story
+from src.editorial.automatic_text import automatic_text_hold
 from src.orchestrator.sources.mato_grosso_flood import run_mato_grosso_flood
 from src.two_bot.scientific_claims import scientific_claim_failures
 from tests import live_content_harness as h
@@ -178,3 +180,27 @@ def test_claims_and_neighboring_article_keep_one_episode():
     assert "mato_copy_outside_supported_claim" in scientific_claim_failures(
         story.expected_text(bundle).replace("about 65", "exactly 65"), bundle,
     )
+
+
+def test_statewide_context_keeps_the_damage_estimate_separate_from_the_decrees():
+    rss, page = case()
+    report = source.parse_report(source.newest_report(rss, NOW), page)
+    bundle = story.build_bundle(report)
+    copy = story.expected_text(bundle)
+    assert copy == (
+        "Brazil's Mato Grosso do Sul reports heavy rain damage in about 65 of 79 municipalities, "
+        "including 38 under emergency or disaster declarations. "
+        f"{report.source_link}"
+    )
+    facts = {fact["label"]: fact["value"] for fact in bundle.current_facts}
+    assert facts["total_municipalities_in_state"] == 79
+    assert facts["municipality_count_source_url"] == "https://www.turismo.ms.gov.br/conheca-mato-grosso-do-sul/"
+    assert not scientific_claim_failures(copy, bundle)
+    assert story.claims_hold(copy.replace("65 of 79", "65 of 80"), bundle)
+    assert story.claims_hold(copy.replace("38 under", "38 additional municipalities under"), bundle)
+    changed = bundle.to_dict()
+    [denominator] = [fact for fact in changed["current_facts"] if fact["label"] == "total_municipalities_in_state"]
+    denominator["value"] = 80
+    assert story.claims_hold(copy, changed) == "mato_bundle_invalid"
+    longest_source_link = replace(report, entry=replace(report.entry, article_id=999_999_999))
+    assert automatic_text_hold(story.expected_text(story.build_bundle(longest_source_link))) is None
