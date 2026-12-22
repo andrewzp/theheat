@@ -1,3 +1,9 @@
+## 0.9.109.233 — 2026-12-22
+
+- Let protected NOAA station maintenance follow an exact connected set of
+  source change files when the routine date walk stalls. Verify completeness
+  before applying the files and bind resumption to the same ordered set.
+
 ## 0.9.109.232 — 2026-12-22
 
 - Preserve the official daily sea-ice source and same-date comparison
