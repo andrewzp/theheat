@@ -1,3 +1,9 @@
+## 0.9.109.231 — 2026-12-22
+
+- Keep the last complete observed Asunción river series when the source
+  adds a blank row for the current local day. Recheck before publication
+  in case the new reading has arrived.
+
 ## 0.9.109.230 — 2026-12-22
 
 - Add an opt-in source for major observed flood impacts reported by the

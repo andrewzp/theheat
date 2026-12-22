@@ -85,6 +85,35 @@ def test_unusable_recent_stage_cannot_supply_comparison(value, reason):
         parse(data)
 
 
+def test_today_blank_keeps_the_last_complete_observed_day():
+    data = payload(latest=DAY - timedelta(days=1))
+    original = parse(data)
+    pending = [data["series_data"][-1][0] + river.DAILY_LABEL_MS, None]
+    data["series_data"].append(pending)
+
+    observed = parse(data)
+    assert observed.recent == original.recent
+    assert observed.crossing == original.crossing
+    assert observed.latest.day == DAY - timedelta(days=1)
+    assert observed.data_sha256 != original.data_sha256
+
+    pending[1] = 8.7
+    assert parse(data).latest == river.DailyStage(DAY, Decimal("8.7"))
+
+
+@pytest.mark.parametrize("latest,blank_days,reason", [
+    (DAY, 1, "asuncion_stale_or_future"),
+    (DAY - timedelta(days=2), 1, "asuncion_recent_stage_missing"),
+    (DAY - timedelta(days=2), 2, "asuncion_recent_stage_missing"),
+])
+def test_missing_latest_reading_is_not_backfilled(latest, blank_days, reason):
+    data = payload(latest=latest)
+    for _ in range(blank_days):
+        data["series_data"].append([data["series_data"][-1][0] + river.DAILY_LABEL_MS, None])
+    with pytest.raises(river.AsuncionSourceHeld, match=reason):
+        parse(data)
+
+
 def test_missing_repeated_or_non_midnight_labels_are_refused():
     original = payload()
     rows = original["series_data"]
