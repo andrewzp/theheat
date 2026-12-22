@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { formatDuration, timeAgo } from "../../lib/format.js"
 import { SourceStatusBadge } from "./Badge.js"
+import { SaNewsReportLeads, sanewsReportRows } from "./SaNewsReportLeads.js"
 import { clipText, draftOutcomeLabel, draftOutcomeTone, formatUtcStamp } from "./shared.js"
 import { collectionVolumes } from "../../lib/collection-history.js"
 import { summarizeSourceAttempts } from "../../lib/runtime-inventory.js"
@@ -27,7 +28,8 @@ function RichSourceRow({ source }) {
   const hasFunnel = details?.pipeline_metrics &&
     Object.values(details.pipeline_metrics).some((v) => typeof v === "number" && v > 0)
   const hasEvents = Array.isArray(details?.events) && details.events.length > 0
-  const expandable = hasFunnel || hasEvents
+  const reports = sanewsReportRows(source)
+  const expandable = hasFunnel || hasEvents || reports.length > 0
   return (
     <div className="source-row">
       <div className="source-head">
@@ -58,6 +60,7 @@ function RichSourceRow({ source }) {
         <div className="source-detail">
           {hasFunnel && <SourceFunnelInline metrics={details.pipeline_metrics} provider={details.provider} />}
           {hasEvents && <EventsTableInline events={details.events} />}
+          {reports.length > 0 && <SaNewsReportLeads reports={reports} />}
         </div>
       )}
     </div>

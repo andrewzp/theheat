@@ -37,6 +37,10 @@ _ECCC_ARCHIVE_FILTERS = (
 MATO_GROSSO_HOST = "https://agenciadenoticias.ms.gov.br"
 MATO_GROSSO_FEED = f"{MATO_GROSSO_HOST}/feed/"
 MATO_GROSSO_ARTICLE = re.compile(re.escape(MATO_GROSSO_HOST) + r"/[a-z0-9]+(?:-[a-z0-9]+){1,35}/")
+SANEWS_HOST = "https://www.sanews.gov.za"
+SANEWS_FEED = f"{SANEWS_HOST}/south-africa-news-stories.xml"
+SANEWS_INDEX = f"{SANEWS_HOST}/south-africa"
+SANEWS_ARTICLE = re.compile(re.escape(SANEWS_INDEX) + r"/[a-z0-9]+(?:-[a-z0-9]+){0,32}")
 _READ_FAILURES = {2: "response", 3: "limit", 4: "unavailable"}
 _MAX_BYTES = 160 * 1024
 JTWC_ACTIVE_FEED = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss?layout=enhanced"
@@ -102,6 +106,14 @@ def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | No
         return
     if not 0 < limit <= _MAX_BYTES:
         raise BulletinReadError("limit")
+    if params is None and (
+        (url == SANEWS_FEED and media_type == "application/rss+xml" and limit <= 100_000)
+        or (media_type == "text/html" and url in {SANEWS_INDEX, f"{SANEWS_INDEX}?page=1", f"{SANEWS_INDEX}?page=2"}
+            and limit <= 80_000)
+        or (media_type == "text/html" and len(url) <= 240 and SANEWS_ARTICLE.fullmatch(url)
+            and limit <= 96_000)
+    ):
+        return
     if (media_type == "application/ld+json" and params is None
             and (url == NWS_SEATTLE_DAILY_INDEX or _NWS_PRODUCT.fullmatch(url))):
         return
