@@ -731,6 +731,14 @@ def _merge_cyclone_wind_history(
                 observation["analysis_conflict"] = True
             elif chosen := new_analysis or old_analysis:
                 observation["wind_analysis"] = asdict(chosen)
+            if "south_pacific_position" in previous or "south_pacific_position" in row:
+                # A missing or conflicting issue cannot become verified when a
+                # stale copy of the same storm warning is merged back in.
+                position = row.get("south_pacific_position")
+                observation["south_pacific_position"] = (
+                    position if position is not None and (not previous or previous.get("south_pacific_position") == position)
+                    else None
+                )
             by_time[key] = observation
         rows = list(by_time.values())
         rows.sort(key=lambda row: _parse_state_timestamp(row.get("issued_at")))
@@ -2821,6 +2829,7 @@ def record_cyclone_wind_observation(
     *,
     max_items: int = 16,
     wind_analysis: CycloneWindAnalysis | None = None,
+    south_pacific_position: str | None = None,
 ) -> BotState:
     """Retain a small wind history for rapid-intensification detection."""
 
@@ -2830,6 +2839,8 @@ def record_cyclone_wind_observation(
     observation: CycloneWindObservation = {"issued_at": issued_at, "wind_kt": int(wind_kt)}
     if wind_analysis is not None:
         observation["wind_analysis"] = asdict(wind_analysis)
+    if storm_id.startswith("jtwc:") and storm_id.endswith("p"):
+        observation["south_pacific_position"] = south_pacific_position
     history[storm_id] = _merge_cyclone_wind_history(
         {storm_id: history.get(storm_id, [])}, {storm_id: [observation]}, max_items,
     )[storm_id]

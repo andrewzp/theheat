@@ -339,10 +339,27 @@ def _process_cyclone_source(
                 on_draft_success=_on_lt_success,
             )
 
+        verify_position = source_key == "jtwc" and detect_module is jtwc
+        for advisory in advisories:
+            position_analysis = None
+            if verify_position and advisory.wind_analysis is not None and jtwc.southern_pacific_center(advisory) is not None:
+                position_analysis = advisory.wind_analysis.analysis_sha256
+            state.record_cyclone_wind_observation(
+                bot_state,
+                advisory.tracking_key,
+                advisory.issued_at,
+                advisory.wind_kt,
+                wind_analysis=advisory.wind_analysis,
+                south_pacific_position=position_analysis,
+            )
+            if advisory.category >= 1:
+                state.update_cyclone_tier(bot_state, advisory.tracking_key, advisory.category)
+
         event_details = []
-        if source_key == "jtwc" and detect_module is jtwc and advisories:
-            # Reuse the current rows with any retained conflicts already disarmed.
-            event_details = cyclone_rarity.observed_events(advisory_history[-len(advisories):], now=datetime.now(UTC))
+        if verify_position:
+            event_details = cyclone_rarity.observed_events(
+                advisories, bot_state.get("cyclone_wind_history", {}), now=datetime.now(UTC),
+            )
         event_details.extend({
             "event_id": event.event_id,
             "kind": event.kind,
@@ -350,17 +367,6 @@ def _process_cyclone_source(
             "storm_name": event.storm_name,
             "basin": event.basin,
         } for event in events[:50])
-
-        for advisory in advisories:
-            state.record_cyclone_wind_observation(
-                bot_state,
-                advisory.tracking_key,
-                advisory.issued_at,
-                advisory.wind_kt,
-                wind_analysis=advisory.wind_analysis,
-            )
-            if advisory.category >= 1:
-                state.update_cyclone_tier(bot_state, advisory.tracking_key, advisory.category)
 
         degraded_note = degraded_via(advisories)
         _record_source_run(

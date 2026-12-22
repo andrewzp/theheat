@@ -76,6 +76,12 @@ _REPEAT_CENTER = re.compile(
 _CENTER_ACCURACY = re.compile(r"^[ \t]*POSITION ACCURATE TO WITHIN ([0-9]{1,3}) NM[ \t]*\r?$", re.MULTILINE)
 _SOUTH_PACIFIC = re.compile(r"^[ \t]*[0-9]{1,2} ACTIVE TROPICAL CYCLONES? IN SOUTHPAC[ \t]*\r?$", re.MULTILINE)
 _ONE_MINUTE_WIND = re.compile(r"^[ \t]*MAX SUSTAINED WINDS BASED ON ONE-MINUTE AVERAGE[ \t]*\r?$", re.MULTILINE)
+_DATED_REMARKS = re.compile(
+    r"^[ \t]*REMARKS:[ \t]*\r?\n[ \t]*(?P<clock>[0-9]{6}Z)[ \t]+POSITION NEAR[^\r\n]+\r?\n"
+    r"[ \t]*(?P<day>[0-9]{2})(?P<month>[A-Z]{3})(?P<year>[0-9]{2})\.",
+    re.MULTILINE,
+)
+_MONTHS = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split()
 
 
 @dataclass(frozen=True)
@@ -94,7 +100,18 @@ def southern_pacific_center(advisory: CycloneAdvisory) -> SouthernPacificCenter 
     """Bind the analyzed center and reported uncertainty to the exact wind bulletin."""
     evidence = advisory.wind_analysis
     if (advisory.source != "jtwc" or not advisory.storm_id.endswith("P") or evidence is None
-            or not matches_advisory(evidence, advisory)):
+            or evidence.product_url != advisory.public_advisory_url or not matches_advisory(evidence, advisory)):
+        return None
+    issue = wind_instant(evidence.issued_at)
+    remarks = list(_DATED_REMARKS.finditer(advisory.advisory_text))
+    if issue is None or len(remarks) != 1:
+        return None
+    [dated] = remarks
+    season = issue.year + int(issue.month >= 7)
+    product = f"https://www.metoc.navy.mil/jtwc/products/sh{advisory.storm_id[:2]}{season % 100:02}web.txt"
+    if (evidence.product_url != product or dated["clock"] != f"{issue.day:02}{issue.hour:02}{issue.minute:02}Z"
+            or dated["day"] != f"{issue.day:02}" or dated["month"] != _MONTHS[issue.month - 1]
+            or dated["year"] != f"{issue.year % 100:02}"):
         return None
     analysis = _warning_analysis(advisory.advisory_text)
     if (not analysis or sha256(analysis.encode("utf-8")).hexdigest() != evidence.analysis_sha256
@@ -108,8 +125,7 @@ def southern_pacific_center(advisory: CycloneAdvisory) -> SouthernPacificCenter 
     [center] = centers
     repeats = _REPEAT_CENTER.findall(analysis, wind.end())
     accuracies = _CENTER_ACCURACY.findall(analysis, center.end(), wind.start())
-    issue = wind_instant(evidence.issued_at)
-    if (issue is None or resolve_analysis_time(center["time"].upper(), issue) != wind_instant(evidence.analyzed_at)
+    if (resolve_analysis_time(center["time"].upper(), issue) != wind_instant(evidence.analyzed_at)
             or repeats != [(center["lat"], center["lon"])] or len(accuracies) != 1):
         return None
     lat, lon = parse_coordinate(center["lat"]), parse_coordinate(center["lon"])

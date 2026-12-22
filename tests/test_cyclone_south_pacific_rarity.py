@@ -9,7 +9,7 @@ import pytest
 from scripts.gen_ibtracs_south_pacific import comparison
 from src.data import cyclone_rarity as rarity, jtwc
 from src.orchestrator import cyclones
-from src.state import DEFAULT_STATE
+from src.state import DEFAULT_STATE, _merge_state
 
 NOW = datetime(2026, 12, 22, 22, tzinfo=UTC)
 PRODUCT = "https://www.metoc.navy.mil/jtwc/products/sh0927web.txt"
@@ -28,12 +28,14 @@ SUBJ/TROPICAL CYCLONE 09P (SAMPLE) WARNING NR 002//
    12 HRS, VALID AT:
    230600Z --- 12.7S 146.7W
    MAX SUSTAINED WINDS - 065 KT, GUSTS 080 KT
+REMARKS:
+222100Z POSITION NEAR 11.9S 148.2W.
+22DEC26. TROPICAL CYCLONE 09P (SAMPLE), LOCATED OVER WATER.
 """
 
 
-def advisory(body=WARNING):
-    parsed = jtwc.parse_warning_text(body, fallback_url=PRODUCT,
-                                    fallback_issued_at="Tue, 22 Dec 2026 22:00:00 GMT")
+def advisory(body=WARNING, *, url=PRODUCT, rss="Tue, 22 Dec 2026 22:00:00 GMT"):
+    parsed = jtwc.parse_warning_text(body, fallback_url=url, fallback_issued_at=rss)
     assert parsed is not None
     return parsed
 
@@ -109,6 +111,33 @@ def test_latest_conflicting_or_coasting_warning_cannot_fall_back(monkeypatch):
 
     newer = WARNING.replace("222100", "222130").replace("002", "003").replace("148.0W", "151.0W")
     assert collector(monkeypatch, [advisory(newer), current]) == []
+
+
+@pytest.mark.parametrize("new_time", ["222100", "222130"])
+def test_unverified_position_cannot_be_forgotten_across_collection_and_merge(monkeypatch, new_time):
+    good = advisory()
+    unverified = advisory(WARNING.replace("222100", new_time).replace("WARNING POSITION:", "POSITION:")
+                          .replace("148.0W", "151.0W"))
+    assert unverified.wind_analysis is None and unverified.wind_kt == good.wind_kt
+    stale = deepcopy(DEFAULT_STATE)
+    disputed = deepcopy(DEFAULT_STATE)
+    assert collector(monkeypatch, [good], initial=stale)
+    assert collector(monkeypatch, [unverified], initial=disputed) == []
+    for retained in (disputed, _merge_state(stale, disputed), _merge_state(disputed, stale)):
+        assert collector(monkeypatch, [good], initial=retained) == []
+
+    newer = advisory(WARNING.replace("222100", "222145").replace("002", "003"))
+    assert collector(monkeypatch, [newer], initial=disputed)
+
+
+def test_dated_remarks_and_product_season_block_wrong_month_or_year(monkeypatch):
+    january = advisory(rss="Fri, 22 Jan 2027 22:00:00 GMT")
+    assert january.wind_analysis is not None
+    assert collector(monkeypatch, [january], now=datetime(2027, 1, 22, 22, tzinfo=UTC)) == []
+    assert collector(monkeypatch, [advisory(url=PRODUCT.replace("27web", "17web"))]) == []
+    assert collector(monkeypatch, [advisory(WARNING.replace("22DEC26.", "NO ISSUE DATE."))]) == []
+    mismatched = replace(advisory(), public_advisory_url=PRODUCT.replace("27web", "17web"))
+    assert collector(monkeypatch, [mismatched]) == []
 
 
 def test_newer_retained_analysis_and_invalid_digest_hold(monkeypatch):

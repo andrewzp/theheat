@@ -14,6 +14,7 @@ from typing import Any
 from src.data import jtwc
 from src.data.cyclones import CycloneAdvisory
 from src.data.cyclone_wind import CycloneWindAnalysis, wind_instant
+from src.state_schema import CycloneWindObservation
 
 ARCHIVE_URL = "https://www.ncei.noaa.gov/products/international-best-track-archive"
 ARCHIVE_PATH = Path(__file__).resolve().parents[2] / "data" / "ibtracs-south-pacific-jtwc.json"
@@ -113,7 +114,8 @@ def assess(advisory: CycloneAdvisory, *, now: datetime) -> ObservedCyclone:
     return ObservedCyclone(advisory.storm_name, center, wind, month_comparison(analyzed.date()))
 
 
-def observed_events(advisories: list[CycloneAdvisory], *, now: datetime) -> list[dict[str, Any]]:
+def observed_events(advisories: list[CycloneAdvisory], history: dict[str, list[CycloneWindObservation]],
+                    *, now: datetime) -> list[dict[str, Any]]:
     """Report an observed comparison only from each storm's latest unambiguous issue."""
     by_storm: dict[str, list[CycloneAdvisory]] = {}
     for advisory in advisories:
@@ -136,6 +138,12 @@ def observed_events(advisories: list[CycloneAdvisory], *, now: datetime) -> list
             continue
 
         warning = observation.wind
+        retained = [(wind_instant(row.get("issued_at")), row) for row in history.get(key, [])]
+        same_issue = [row for issue, row in retained if issue == latest]
+        if (any(issue is not None and issue > latest for issue, _ in retained) or len(same_issue) != 1
+                or same_issue[0].get("analysis_conflict") is True
+                or same_issue[0].get("south_pacific_position") != warning.analysis_sha256):
+            continue
         product = warning.product_url.rsplit("/", 1)[-1].lower()
         events.append({
             "event_id": f"jtwc_south_pacific_east_{product.removesuffix('web.txt')}",
