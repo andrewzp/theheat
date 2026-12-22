@@ -112,6 +112,18 @@ def build_sea_ice_bundle(record: SeaIceRecord) -> StoryBundle:
             {"label": "evidence_grade", "value": "observed_alt_host"},
         ])
 
+    raw = asdict(record)
+    raw.pop("capture")
+    raw.pop("prior_same_date_samples")
+    if record.capture is not None and record.prior_same_date_samples is not None and record.source_leg is None:
+        product = record.capture.source_product
+        raw["provenance"] = {
+            **asdict(record.capture),
+            "source_record_id": f"{product}:{record.date}",
+            "comparison_record_id": f"{product}:{record.previous_year:04d}{record.date[4:]}",
+            "prior_same_date_samples": record.prior_same_date_samples,
+        }
+
     return StoryBundle(
         signal_kind="sea_ice_record",
         where=f"{record.hemisphere} hemisphere",
@@ -128,7 +140,7 @@ def build_sea_ice_bundle(record: SeaIceRecord) -> StoryBundle:
             "previous_year": record.previous_year,
             "scope": f"satellite_archive_{record.record_type}",
         },
-        raw_signal_dump=asdict(record),
+        raw_signal_dump=raw,
     )
 
 def build_ice_mass_bundle(

@@ -7,10 +7,12 @@ Dataset: G02135
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from datetime import datetime
 import csv
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+from hashlib import sha256
 import io
+from math import isfinite
 
 import requests
 
@@ -25,6 +27,14 @@ from src.data.source_status import SourceFetchError
 ARCTIC_URL = "https://noaadata.apps.nsidc.org/NOAA/G02135/north/daily/data/N_seaice_extent_daily_v4.0.csv"
 ANTARCTIC_URL = "https://noaadata.apps.nsidc.org/NOAA/G02135/south/daily/data/S_seaice_extent_daily_v4.0.csv"
 _SEA_ICE_REVALIDATION_CACHE: dict[str, tuple[str, str]] = {}
+_NSIDC_COLUMNS = ("Year", "Month", "Day", "Extent", "Missing", "Source Data")
+
+
+@dataclass(frozen=True)
+class SeaIceCapture:
+    source_url: str
+    source_product: str
+    parsed_csv_sha256: str
 
 
 @dataclass
@@ -34,6 +44,7 @@ class SeaIceReading:
     date: str
     event_id: str
     source_leg: str | None = None  # witness leg that served (R-00); None = primary
+    capture: SeaIceCapture | None = None
 
 
 @dataclass
@@ -46,6 +57,8 @@ class SeaIceRecord:
     previous_year: int
     event_id: str
     source_leg: str | None = None  # witness leg that served; None = primary
+    capture: SeaIceCapture | None = None
+    prior_same_date_samples: int | None = None
 
 
 from src.data import sea_ice_witness  # noqa: E402  # imported after dataclasses to avoid cycles
@@ -89,36 +102,56 @@ def _fetch_sea_ice_primary(
             backoff_base=1.0,
         )
 
-        readings = []
-        reader = csv.reader(io.StringIO(resp.text))
-
-        # Skip header rows (there are 2)
-        next(reader, None)
-        next(reader, None)
+        readings: list[SeaIceReading] = []
+        complete_readings: list[SeaIceReading] = []
+        csv_text = resp.text
+        reader = csv.reader(io.StringIO(csv_text))
+        columns = tuple(field.strip() for field in next(reader, ()))
+        units = [field.strip() for field in next(reader, ())]
+        valid_capture = (
+            hemisphere in {"Arctic", "Antarctic"} and resp.url == url
+            and columns == _NSIDC_COLUMNS and len(units) == len(_NSIDC_COLUMNS)
+            and units[3] == "10^6 sq km" and units[4] == "10^6 sq km"
+        )
 
         for row in reader:
+            if not row:
+                continue
             if len(row) < 4:
+                valid_capture = False
                 continue
             try:
-                year = int(row[0].strip())
-                month = int(row[1].strip())
-                day = int(row[2].strip())
+                year, month, day = (int(field.strip()) for field in row[:3])
+                reading_date = date(year, month, day).isoformat()
                 extent = float(row[3].strip())
-            except (ValueError, IndexError):
+            except ValueError:
+                valid_capture = False
                 continue
-
-            if extent <= 0:
+            if not isfinite(extent) or extent <= 0:
+                valid_capture = False
                 continue
-
-            reading_date = f"{year}-{month:02d}-{day:02d}"
+            if readings and reading_date <= readings[-1].date:
+                valid_capture = False
             event_id = f"sea_ice_{hemisphere.lower()}_{reading_date}"
-
-            readings.append(SeaIceReading(
+            reading = SeaIceReading(
                 hemisphere=hemisphere,
                 extent_million_km2=extent,
                 date=reading_date,
                 event_id=event_id,
-            ))
+            )
+            readings.append(reading)
+            if len(row) != len(_NSIDC_COLUMNS):
+                valid_capture = False
+                continue
+            try:
+                missing_extent = float(row[4].strip())
+            except ValueError:
+                valid_capture = False
+                continue
+            if not isfinite(missing_extent) or missing_extent < 0:
+                valid_capture = False
+            elif missing_extent == 0:
+                complete_readings.append(reading)
 
     except (requests.RequestException, csv.Error) as exc:
         if strict:
@@ -126,6 +159,16 @@ def _fetch_sea_ice_primary(
         return []
     if readings:
         assert_freshness(readings[-1].date, "sea_ice", max_age_days=5)
+        # Use the exact text parsed here, including on a revalidated cache hit.
+        # An unfinished date or uncertain archive never warrants attribution.
+        if valid_capture and readings[-1].date < datetime.now(UTC).date().isoformat():
+            capture = SeaIceCapture(
+                source_url=url,
+                source_product=f"nsidc.g02135_{hemisphere.lower()}_daily",
+                parsed_csv_sha256=sha256(csv_text.encode("utf-8")).hexdigest(),
+            )
+            for reading in complete_readings:
+                reading.capture = capture
     return readings
 
 
@@ -160,6 +203,13 @@ def detect_record_low(readings: list[SeaIceReading]) -> SeaIceRecord | None:
     prev_lowest = min(same_day_readings, key=lambda r: r.extent_million_km2)
 
     if latest.extent_million_km2 < prev_lowest.extent_million_km2:
+        capture = latest.capture
+        if capture is not None and any(
+            reading.capture is not capture or reading.source_leg is not None
+            or reading.hemisphere != latest.hemisphere
+            for reading in (latest, *same_day_readings)
+        ):
+            capture = None
         prev_year = int(prev_lowest.date.split("-")[0])
         return SeaIceRecord(
             hemisphere=latest.hemisphere,
@@ -170,6 +220,8 @@ def detect_record_low(readings: list[SeaIceReading]) -> SeaIceRecord | None:
             previous_year=prev_year,
             event_id=f"sea_ice_record_{latest.hemisphere.lower()}_{latest.date}",
             source_leg=latest.source_leg,
+            capture=capture,
+            prior_same_date_samples=len(same_day_readings) if capture is not None else None,
         )
 
     return None
