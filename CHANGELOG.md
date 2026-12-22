@@ -1,3 +1,9 @@
+## 0.9.109.232 — 2026-12-22
+
+- Preserve the official daily sea-ice source and same-date comparison
+  through the draft evidence check. Keep mixed or incomplete comparisons
+  held and retain the existing review policy.
+
 ## 0.9.109.231 — 2026-12-22
 
 - Keep the last complete observed Asunción river series when the source
