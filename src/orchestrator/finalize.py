@@ -64,6 +64,7 @@ _PRUNE_SOURCE_KEY_BY_TYPE = {
     "marine_heatwave": "ocean_sst",
     "ice_mass_record": "ice_mass",
     "cyclone_rapid_intensification": "nhc",
+    "cyclone_south_pacific_rarity": "jtwc",
     "cyclone_tier_crossing": "nhc",
     "cyclone_landfall": "nhc",
     "cyclone_basin_record": "nhc",

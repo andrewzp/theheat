@@ -136,8 +136,8 @@ CONTRACTS = (
                    "JTWC enhanced or plain RSS; South Pacific comparison uses original JTWC positions in NOAA IBTrACS.",
                    _CYCLE, _DATED,
                    "Keep advisory conditions and forecasts distinct. The position comparison covers qualifying archive tracks "
-                   "in the same calendar month and is retained in collection evidence only.",
-                   ("src/orchestrator/cyclones.py", "src/data/jtwc.py", "src/data/cyclone_rarity.py")),
+                   "in the same calendar month. Drafting requires the explicit scheduled text setting and matching current issue.",
+                   ("src/orchestrator/cyclones.py", "src/data/jtwc.py", "src/data/cyclone_rarity.py", "src/editorial/jtwc_position_story.py")),
     _source("gdacs", "gdacs", "run_gdacs", "Disaster alerts/reports returned by the configured GDACS routes.", "official_report",
             "GDACS dated disaster products and explicit route provenance.",
             "One alert/report is not a complete incident census or a validated impact total.",

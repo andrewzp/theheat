@@ -14,6 +14,7 @@ from typing import Any
 from src.data import jtwc
 from src.data.cyclones import CycloneAdvisory
 from src.data.cyclone_wind import CycloneWindAnalysis, wind_instant
+from src.editorial.observed_scope import JTWC_POSITION_KIND, JTWC_POSITION_PREFIX
 from src.state_schema import CycloneWindObservation
 
 ARCHIVE_URL = "https://www.ncei.noaa.gov/products/international-best-track-archive"
@@ -22,7 +23,6 @@ ARCHIVE_FORMAT = "ibtracs-sp-jtwc-decimal-longitude-v1"
 LONGITUDE_BOUNDARY_W = 150
 MIN_WIND_KT = 35
 MAX_ANALYSIS_AGE = timedelta(hours=12)
-KIND = "cyclone_south_pacific_rarity"
 _MIN_STORMS = 30
 _MAX_ARCHIVE_GAP_DAYS = 400
 _FIELDS = {"source_url", "archive_sha256", "format", "first_year", "last_year", "months"}
@@ -114,15 +114,30 @@ def assess(advisory: CycloneAdvisory, *, now: datetime) -> ObservedCyclone:
     return ObservedCyclone(advisory.storm_name, center, wind, month_comparison(analyzed.date()))
 
 
-def observed_events(advisories: list[CycloneAdvisory], history: dict[str, list[CycloneWindObservation]],
-                    *, now: datetime) -> list[dict[str, Any]]:
+def retained_position(wind: CycloneWindAnalysis, history: dict[str, list[CycloneWindObservation]]) -> bool:
+    latest = wind_instant(wind.issued_at)
+    if latest is None or not isinstance(history, dict):
+        return False
+    key = f"jtwc:{wind.storm_id.lower()}"
+    rows = history.get(key)
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        return False
+    retained = [(wind_instant(row.get("issued_at")), row) for row in rows]
+    same_issue = [row for issue, row in retained if issue == latest]
+    return (not any(issue is None or issue > latest for issue, _ in retained) and len(same_issue) == 1
+            and same_issue[0].get("analysis_conflict") is not True
+            and same_issue[0].get("south_pacific_position") == wind.analysis_sha256)
+
+
+def observed_cyclones(advisories: list[CycloneAdvisory], history: dict[str, list[CycloneWindObservation]],
+                      *, now: datetime) -> list[ObservedCyclone]:
     """Report an observed comparison only from each storm's latest unambiguous issue."""
     by_storm: dict[str, list[CycloneAdvisory]] = {}
     for advisory in advisories:
         if advisory.source == "jtwc" and advisory.storm_id.endswith("P"):
             by_storm.setdefault(advisory.tracking_key, []).append(advisory)
 
-    events = []
+    observations = []
     for key in sorted(by_storm):
         timed = [(wind_instant(advisory.issued_at), advisory) for advisory in by_storm[key]]
         if any(issue is None for issue, _ in timed):
@@ -137,34 +152,37 @@ def observed_events(advisories: list[CycloneAdvisory], history: dict[str, list[C
         except ComparisonHeld:
             continue
 
-        warning = observation.wind
-        retained = [(wind_instant(row.get("issued_at")), row) for row in history.get(key, [])]
-        same_issue = [row for issue, row in retained if issue == latest]
-        if (any(issue is not None and issue > latest for issue, _ in retained) or len(same_issue) != 1
-                or same_issue[0].get("analysis_conflict") is True
-                or same_issue[0].get("south_pacific_position") != warning.analysis_sha256):
-            continue
-        product = warning.product_url.rsplit("/", 1)[-1].lower()
-        events.append({
-            "event_id": f"jtwc_south_pacific_east_{product.removesuffix('web.txt')}",
-            "kind": KIND,
-            "storm_id": warning.storm_id,
-            "storm_name": observation.name,
-            "basin": "South Pacific",
-            "decision": "detected",
-            "reason": "observed_position_compared_with_same_agency_tracks",
-            "observed_at": warning.analyzed_at,
-            "source_issue_at": warning.issued_at,
-            "source_url": warning.product_url,
-            "analysis_sha256": warning.analysis_sha256,
-            "center": asdict(observation.center),
-            "wind_kt": warning.wind_kt,
-            "wind_average_minutes": 1,
-            "comparison": {
-                **asdict(observation.comparison),
-                "source_url": ARCHIVE_URL,
-                "minimum_wind_kt": MIN_WIND_KT,
-                "strictly_east_of_longitude_w": LONGITUDE_BOUNDARY_W,
-            },
-        })
-    return events
+        if retained_position(observation.wind, history):
+            observations.append(observation)
+    return observations
+
+
+def event_id(observation: ObservedCyclone) -> str:
+    product = observation.wind.product_url.rsplit("/", 1)[-1].lower()
+    return JTWC_POSITION_PREFIX + product.removesuffix("web.txt")
+
+
+def event_details(observation: ObservedCyclone) -> dict[str, Any]:
+    warning = observation.wind
+    return {
+        "event_id": event_id(observation),
+        "kind": JTWC_POSITION_KIND,
+        "storm_id": warning.storm_id,
+        "storm_name": observation.name,
+        "basin": "South Pacific",
+        "decision": "detected",
+        "reason": "observed_position_compared_with_same_agency_tracks",
+        "observed_at": warning.analyzed_at,
+        "source_issue_at": warning.issued_at,
+        "source_url": warning.product_url,
+        "analysis_sha256": warning.analysis_sha256,
+        "center": asdict(observation.center),
+        "wind_kt": warning.wind_kt,
+        "wind_average_minutes": 1,
+        "comparison": {
+            **asdict(observation.comparison),
+            "source_url": ARCHIVE_URL,
+            "minimum_wind_kt": MIN_WIND_KT,
+            "strictly_east_of_longitude_w": LONGITUDE_BOUNDARY_W,
+        },
+    }

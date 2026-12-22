@@ -211,6 +211,10 @@ def save_draft(
             return False
     if eccc_pressure_story.draft_hold(scoped_draft, now=_utc_now, live=True):
         return False
+    from src.editorial import jtwc_position_story
+    if jtwc_position_story.draft_hold(scoped_draft, now=_utc_now, live=True,
+                                           history=bot_state.get("cyclone_wind_history", {})):
+        return False
     if wis2_wind_story.draft_hold(scoped_draft, now=_utc_now, live=True, bot_state=bot_state):
         return False
     from src.data import rainfall_observed

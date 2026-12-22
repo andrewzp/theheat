@@ -343,6 +343,11 @@ def build_writer_user_prompt(
 
         prompt += ("\n\nUse this exact text or decline. Keep the provincial monthly record scope "
                    "and the official attribution and link.\n" + eccc_pressure_text(bundle))
+    if bundle.signal_kind == "cyclone_south_pacific_rarity":
+        from src.editorial.jtwc_position_story import expected_text
+
+        prompt += ("\n\nUse this exact text or decline. Keep the JTWC estimate and NOAA sample distinct. "
+                   "Do not add a forecast, a record, landfall, an impact or a global claim.\n" + expected_text(bundle))
     if bundle.signal_kind == "mato_grosso_observed_flood":
         from src.editorial.mato_grosso_flood_story import expected_text
 

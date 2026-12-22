@@ -357,9 +357,37 @@ def _process_cyclone_source(
 
         event_details = []
         if verify_position:
-            event_details = cyclone_rarity.observed_events(
+            from src.editorial import jtwc_position_story
+            from src.editorial.scoring._shared import _build_score
+
+            observations = cyclone_rarity.observed_cyclones(
                 advisories, bot_state.get("cyclone_wind_history", {}), now=datetime.now(UTC),
             )
+            event_details = [cyclone_rarity.event_details(observation) for observation in observations]
+            if jtwc_position_story.enabled():
+                drafted_ids = {draft.get("event_id") for draft in bot_state.get("drafts", [])}
+                for observation in observations:
+                    bundle = jtwc_position_story.build_bundle(observation)
+                    if bundle.event_id in drafted_ids or state.is_duplicate(bot_state, bundle.event_id):
+                        continue
+                    score = _build_score(
+                        bundle.signal_kind, severity=74, novelty=90, timeliness=93, confidence=90,
+                        shareability=80, sensitivity=5, threshold=80,
+                        reasons=["Observed South Pacific cyclone position with a same-agency historical comparison"],
+                    )
+                    if not _should_draft(score, bundle.event_id):
+                        continue
+                    context = _review_context(
+                        source=source_label, source_key=source_key,
+                        headline=f"Cyclone {observation.name} is unusually far east",
+                        current_run=current_run,
+                        facts=[_fact("Analyzed center", f"{abs(observation.center.lon):g}°W"),
+                               _fact("Official warning", observation.wind.product_url)],
+                    )
+                    source_promoted += int(_enqueue_story_candidate(
+                        bot_state, bundle=bundle, score=score, source=source_key, legacy_type=bundle.signal_kind,
+                        event_id=bundle.event_id, review_context=context,
+                    ))
         event_details.extend({
             "event_id": event.event_id,
             "kind": event.kind,

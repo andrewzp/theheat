@@ -55,6 +55,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.wis2_wind_story import draft_hold as wis2_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.eccc_pressure_story import draft_hold as eccc_pressure_draft_hold
+    from src.editorial.jtwc_position_story import draft_hold as jtwc_position_draft_hold
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
     from src.editorial.mato_grosso_flood_story import draft_hold as mato_draft_hold
     from src.editorial.jma_snow_story import draft_hold as jma_snow_draft_hold
@@ -83,6 +84,8 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or ina_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or eccc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or eccc_pressure_draft_hold(draft, live=live, now=_utc_now)
+            or jtwc_position_draft_hold(draft, live=live, now=_utc_now,
+                                        history=(bot_state or {}).get("cyclone_wind_history", {}))
             or cge_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or mato_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or nws_rain_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
@@ -216,7 +219,8 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "nws_observed_snow_record": "NWS Seattle completed snowfall",
                                        "observed_metar_contrast": "Observed airport report",
                                        "observed_metar_gust": "Observed airport gust",
-                                       "nino12_monthly_sst_record": "NOAA monthly ocean record"}
+                                       "nino12_monthly_sst_record": "NOAA monthly ocean record",
+                                       "cyclone_south_pacific_rarity": "JTWC cyclone position"}
     source = "GHCN station record" if reason.startswith("ghcn_") else source_names.get(draft.get("type"), "NWS warning")
     draft["post_error"] = f"{source} needs fresh source review: {reason}"
     _touch_draft(draft)
@@ -620,6 +624,10 @@ def _persisted_create_hold(snapshot: dict, event_id: str, row: dict, mode: str |
             return withdrawn
     if eccc_pressure_story.draft_hold(current, now=_utc_now, live=False):
         return withdrawn
+    from src.editorial import jtwc_position_story
+    if jtwc_position_story.draft_hold(current, now=_utc_now, live=False,
+                                      history=latest.get("cyclone_wind_history", {})):
+        return withdrawn
     if (current.get("status") not in ("pending", "approved") or current.get("event_id") != event_id
             or not binding_matches(current, stored) or current.get("approval_binding") != snapshot.get("approval_binding")
             or not approval_is_current(current, mode)
@@ -874,7 +882,8 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     from src.editorial.mato_grosso_flood_story import draft_hold as mato_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.eccc_pressure_story import draft_hold as eccc_pressure_draft_hold
-    from src.editorial.observed_scope import is_eccc_pressure_record
+    from src.editorial.observed_scope import is_eccc_pressure_record, is_jtwc_position
+    from src.editorial.jtwc_position_story import draft_hold as jtwc_position_draft_hold
     prior = bot_state.get("drafts", [])
     if hold := eccc_pressure_draft_hold(snapshot, now=_utc_now, live=False):
         row["phase"] = "not_sent"
@@ -915,8 +924,10 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
     from src.editorial import asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story, wis2_wind_story
 
     late_cadence: str | None = None
-    late_pressure_hold: str | None = None
-    pressure_record = is_eccc_pressure_record({"signal_kind": snapshot.get("type"), "event_id": event_id})
+    late_source_hold: str | None = None
+    story_identity = {"signal_kind": snapshot.get("type"), "event_id": event_id}
+    pressure_record = is_eccc_pressure_record(story_identity)
+    cyclone_position = is_jtwc_position(story_identity)
 
     def chart_create_allowed(authority_current: Callable[[], bool]) -> bool:
         nonlocal late_cadence
@@ -1001,13 +1012,19 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return (not nws_rain_draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
                 and chart_create_allowed(rain_authority_current))
 
-    def pressure_write_allowed(stage: str) -> bool:
-        nonlocal late_cadence, late_pressure_hold
+    def source_write_allowed(stage: str) -> bool:
+        nonlocal late_cadence, late_source_hold
+        if cyclone_position and (stage != "create" or mode != "auto" or media_png is not None or alt_text is not None):
+            return False
         if (stage != "create" and automatic_graphic is None
                 or automatic_graphic is not None and not rain_revision_current()):
             return False
-        late_pressure_hold = eccc_pressure_draft_hold(snapshot, now=_utc_now, live=True)
-        if late_pressure_hold:
+        if cyclone_position:
+            late_source_hold = jtwc_position_draft_hold(snapshot, now=_utc_now, live=True,
+                                                        history=bot_state.get("cyclone_wind_history", {}))
+        else:
+            late_source_hold = eccc_pressure_draft_hold(snapshot, now=_utc_now, live=True)
+        if late_source_hold:
             return False
         hold = _persisted_create_hold(snapshot, event_id, row, mode)
         if hold == "publication_authority_withdrawn":
@@ -1015,7 +1032,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         late_cadence = hold
         return hold is None and (automatic_graphic is None or rain_revision_current())
 
-    authorization = pressure_write_allowed if pressure_record else graphic_write_allowed if automatic_graphic else None
+    authorization = source_write_allowed if pressure_record or cyclone_position else graphic_write_allowed if automatic_graphic else None
     with outbox_outcome.recording(authorize=authorization) as stage_report:
         try:
             result = post_tweet(tweet_text, media_png=media_png, alt_text=alt_text)
@@ -1034,8 +1051,8 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
                 draft["post_error"] = f"Automatic publication deferred before Create ({late_cadence})"
                 _touch_draft(draft)
                 return late_cadence
-            if pressure_record:
-                reason = late_pressure_hold or "Publication authority changed before post creation. Review again."
+            if pressure_record or cyclone_position:
+                reason = late_source_hold or "Publication authority changed before post creation. Review again."
                 _demote_autoship_to_manual(draft, reason)
             else:
                 _demote_autoship_to_manual(draft, "Chart publication authority changed before post creation. Review again.")

@@ -157,6 +157,15 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
         failures.append(hold)
     if eccc_pressure_story.is_family(bundle) and (hold := eccc_pressure_story.claims_hold(tweet, bundle)):
         failures.append(hold)
+    from src.editorial.observed_scope import is_jtwc_position
+    if is_jtwc_position(bundle):
+        try:
+            from src.editorial import jtwc_position_story
+
+            if hold := jtwc_position_story.claims_hold(tweet, bundle):
+                failures.append(hold)
+        except ImportError:
+            failures.append("jtwc_position_bundle_invalid")
     from src.editorial.observed_scope import is_cge_flood, is_mato_grosso_flood
     if is_mato_grosso_flood(bundle):
         try:
