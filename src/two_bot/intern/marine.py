@@ -29,7 +29,7 @@ from src.two_bot.intern.marine_crw import (  # noqa: F401
 from src.data.ocean_sst import MarineHeatwaveStreakEvent
 from src.data.reef_context import reef_context_facts
 
-from src.data.sea_ice import SeaIceRecord
+from src.data.sea_ice import NSIDC_DAILY_START, SeaIceRecord, nsidc_record_capture
 
 from src.two_bot.types import StoryBundle
 
@@ -115,13 +115,17 @@ def build_sea_ice_bundle(record: SeaIceRecord) -> StoryBundle:
     raw = asdict(record)
     raw.pop("capture")
     raw.pop("prior_same_date_samples")
-    if record.capture is not None and record.prior_same_date_samples is not None and record.source_leg is None:
-        product = record.capture.source_product
+    capture = nsidc_record_capture(record)
+    if capture is not None:
+        product = capture.source_product
         raw["provenance"] = {
-            **asdict(record.capture),
-            "source_record_id": f"{product}:{record.date}",
-            "comparison_record_id": f"{product}:{record.previous_year:04d}{record.date[4:]}",
-            "prior_same_date_samples": record.prior_same_date_samples,
+            "source_url": capture.source_url,
+            "source_product": product,
+            "parsed_csv_sha256": capture.parsed_csv_sha256,
+            "source_record_id": f"{product}:{capture.current_date}",
+            "comparison_record_id": f"{product}:{capture.previous_date}",
+            "prior_same_date_samples": capture.prior_same_date_samples,
+            "verified_comparison_start": NSIDC_DAILY_START.isoformat(),
         }
 
     return StoryBundle(
@@ -138,7 +142,10 @@ def build_sea_ice_bundle(record: SeaIceRecord) -> StoryBundle:
         historical_context={
             "previous_extent": record.previous_extent,
             "previous_year": record.previous_year,
-            "scope": f"satellite_archive_{record.record_type}",
+            "scope": (
+                f"lowest satellite-derived extent for that calendar date in the complete daily series since {NSIDC_DAILY_START.year}"
+                if capture is not None else f"satellite_archive_{record.record_type}"
+            ),
         },
         raw_signal_dump=raw,
     )

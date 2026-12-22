@@ -338,7 +338,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/two_bot/intern/drought.py": "2b6449d5ae3ae7dbdaafdcf47b2d56abab2cabda9d195bcfcdeac85345ee27ab",
     "src/two_bot/intern/fire.py": "0bbe5462af5a0aad8b500bcd2d2caf6b273fc8112ae9f88686946c4b0e54f7f2",
     "src/two_bot/intern/fire_perimeter.py": "a9f4a6692668f74af81dd1429f47d5501823229a16568c4562ee86599703dff1",
-    "src/two_bot/intern/marine.py": "23b04baf7a5947700712aa3a2260a2668c875001700a7ad34bf2b600bde8658e",
+    "src/two_bot/intern/marine.py": "91d084d4a799d1b7e70ba7c1710a67e4706b78a3425c89d0249aeaafc4205e54",
     "src/two_bot/intern/marine_crw.py": "b8d624e5e1607afcb2f3a6a5b0b04ce223b87553b0c5b4665a0830d4553d9050",
     "src/two_bot/intern/nhc_advisory.py": "61ffb8d8de787ecb0e7b9841ab3e25edafd45d4bafaf1a6fa54f8a329665793f",
     "src/two_bot/intern/nwps_forecast.py": "d35210ea570b9f15dd74ea2e8e0278d06804e8c4053da00996648f740d54df5e",
@@ -370,5 +370,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "84708e47c3ab0508ed1ae9225ad87d522467f0f49fed4139d33abb7321b7340c"
+  "source_sha256": "80f3dbfb56f5da6b28d6490247d34f1430ea35c6af5ebcaf4a9981f008ddee88"
 }

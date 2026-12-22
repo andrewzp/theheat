@@ -957,7 +957,7 @@
     "src/data/reanalysis_anomaly.py": "396755069ccecfe73a17f3dd7a51d1b1a1d7e5ab6172d3826b440af14426b1fa",
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
-    "src/data/sea_ice.py": "90f58fe679f56635ce7809b5a7c71762b31d71df7d9d2b56960d5c573c5da607",
+    "src/data/sea_ice.py": "eec43b1f5ab6ec2d0500fcdbb4f34849a157d29a300368a18456b5d6d6843ed7",
     "src/data/source_registry.py": "785ae45e909dbef4f596e2141d70a38b70b32a5066a54e9106459ca6797d6b34",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
@@ -1028,5 +1028,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "0ff27107ac4a1d6494539f51ce4f5b8a3c58b191f607d44f208ec09be1037dd5"
+  "registry_sha256": "37c71e7681c3e9445022a13417d08933e84a8a20971812b6011abff99bfc81b9"
 }
