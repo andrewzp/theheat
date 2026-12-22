@@ -21,6 +21,7 @@ from src.orchestrator.sources.drought import run_drought
 from src.orchestrator.sources.enso import run_enso
 from src.orchestrator.sources.firms import run_firms
 from src.orchestrator.sources.gdacs import run_gdacs
+from src.orchestrator.sources.gwis_wildfire import run_gwis_wildfire
 from src.orchestrator.sources.gpm_imerg import run_gpm_imerg
 from src.orchestrator.sources.ice_mass import run_ice_mass
 from src.orchestrator.sources.marine import run_ocean
@@ -36,10 +37,13 @@ from src.orchestrator.sources.open_meteo import run_extreme_signals
 from src.orchestrator.sources.newsworthiness import run_newsworthiness
 from src.orchestrator.sources.reanalysis_anomaly import run_reanalysis_anomaly
 from src.orchestrator.sources.regional_observed import run_regional_observed
+from src.orchestrator.sources.asuncion_gauge import run_asuncion_river
 from src.orchestrator.sources.river_gauges import run_ina_river, run_nwps_major_forecasts, run_river_gauges
 from src.orchestrator.sources.sea_ice import run_sea_ice
 from src.orchestrator.sources.synthesis import run_synthesis
 from src.orchestrator.sources.usgs_quakes import run_usgs_quakes
+from src.editorial.asuncion_river_story import enabled as asuncion_river_enabled
+from src.editorial.gwis_wildfire_story import enabled as gwis_wildfire_enabled
 from src.editorial.ina_river_story import enabled as ina_river_enabled
 from src.editorial.eccc_area_story import enabled as eccc_area_enabled
 from src.orchestrator.sources.eccc_daily_records import run_eccc_daily_records
@@ -47,8 +51,12 @@ from src.editorial.cge_flood_story import enabled as cge_flood_enabled
 from src.orchestrator.sources.cge_flood_bulletin import run_cge_flood_bulletin
 from src.editorial.jma_snow_story import enabled as jma_snow_enabled
 from src.orchestrator.sources.jma_snow_records import run_jma_snow_records
+from src.editorial.nws_snow_story import enabled as nws_snow_enabled
+from src.orchestrator.sources.nws_snow_records import run_nws_snow_records
 from src.editorial.nws_rain_story import enabled as nws_rain_enabled
 from src.orchestrator.sources.nws_precipitation_statement import run_nws_precipitation_statement
+
+from src.orchestrator.sources.wis2_french_synop import enabled as wis2_french_enabled, run_wis2_french_synop
 
 
 def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_supply=None,
@@ -148,6 +156,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                 SourceRunner("ch4_milestone", lambda bs, run: run_methane(bs, run)),
                 SourceRunner("nws_alerts", lambda bs, run: run_nws_alerts(bs, run)),
                 SourceRunner("gdacs", lambda bs, run: run_gdacs(bs, run)),
+                *([SourceRunner("gwis_wildfire_area", lambda bs, run: run_gwis_wildfire(bs, run))]
+                  if gwis_wildfire_enabled() else []),
                 SourceRunner("usgs_quakes", lambda bs, run: run_usgs_quakes(bs, run)),
                 SourceRunner("copernicus_ems", lambda bs, run: run_copernicus_ems(bs, run)),
                 SourceRunner(
@@ -192,6 +202,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                 SourceRunner("river_gauges", lambda bs, run: run_river_gauges(bs, run)),
                 *([SourceRunner("ina_river", lambda bs, run: run_ina_river(bs, run))]
                   if ina_river_enabled() else []),
+                *([SourceRunner("asuncion_river", lambda bs, run: run_asuncion_river(bs, run))]
+                  if asuncion_river_enabled() else []),
                 *([SourceRunner("eccc_daily_records", lambda bs, run: run_eccc_daily_records(bs, run))]
                   if eccc_area_enabled() else []),
                 *([SourceRunner("cge_flood_bulletin", lambda bs, run: run_cge_flood_bulletin(bs, run))]
@@ -200,6 +212,10 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                   if nws_rain_enabled() else []),
                 *([SourceRunner("jma_snow_records", lambda bs, run: run_jma_snow_records(bs, run))]
                   if jma_snow_enabled() else []),
+                *([SourceRunner("nws_seattle_daily_snow", lambda bs, run: run_nws_snow_records(bs, run))]
+                  if nws_snow_enabled() else []),
+                *([SourceRunner("wis2_french_synop", lambda bs, run: run_wis2_french_synop(bs, run))]
+                  if wis2_french_enabled() else []),
                 *([SourceRunner("nwps_major_forecasts", lambda bs, run: run_nwps_major_forecasts(bs, run))]
                   if os.environ.get(NWPS_FORECAST_FLAG) == "1" else []),
                 SourceRunner(
@@ -236,6 +252,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
         run_methane(bot_state, current_run)
         run_nws_alerts(bot_state, current_run)
         run_gdacs(bot_state, current_run)
+        if gwis_wildfire_enabled():
+            run_gwis_wildfire(bot_state, current_run)
         run_usgs_quakes(bot_state, current_run)
         run_copernicus_ems(bot_state, current_run)
         _process_cyclone_source(
@@ -267,6 +285,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
         run_river_gauges(bot_state, current_run)
         if ina_river_enabled():
             run_ina_river(bot_state, current_run)
+        if asuncion_river_enabled():
+            run_asuncion_river(bot_state, current_run)
         if eccc_area_enabled():
             run_eccc_daily_records(bot_state, current_run)
         if cge_flood_enabled():
@@ -275,6 +295,10 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
             run_nws_precipitation_statement(bot_state, current_run)
         if jma_snow_enabled():
             run_jma_snow_records(bot_state, current_run)
+        if wis2_french_enabled():
+            run_wis2_french_synop(bot_state, current_run)
+        if nws_snow_enabled():
+            run_nws_snow_records(bot_state, current_run)
         run_nwps_major_forecasts(bot_state, current_run)
         run_ice_mass(bot_state, current_run)
         run_gpm_imerg(bot_state, current_run, cities)

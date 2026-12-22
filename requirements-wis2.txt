@@ -1,0 +1,2 @@
+# Optional decoder for the default-off French SYNOP collector.
+eccodes==2.51.0

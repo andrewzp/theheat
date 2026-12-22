@@ -134,14 +134,17 @@ def _inside(point, ring):
     return result
 
 
-def _geometry(value: Any, budget: list[int]) -> tuple[bytes, str, float]:
+def validate_wgs84_rings(
+    value: Any, budget: list[int], *, max_rings: int = MAX_RINGS,
+) -> tuple[bytes, str, float]:
+    """Validate Esri-oriented WGS84 rings and return canonical topology and an area index."""
     _require(type(value) is dict and set(value) <= {"rings", "spatialReference"}, "geometry")
     if "spatialReference" in value:
         reference = value["spatialReference"]
         _require(type(reference) is dict and set(reference) == {"wkid"}
                  and type(reference["wkid"]) is int and reference["wkid"] == 4326, "geometry_crs")
     raw = value.get("rings")
-    _require(type(raw) is list and 1 <= len(raw) <= MAX_RINGS, "rings")
+    _require(type(raw) is list and 1 <= len(raw) <= max_rings, "rings")
     rings, areas, edges = [], [], []
     for ring_index, source_ring in enumerate(raw):
         _require(type(source_ring) is list and 4 <= len(source_ring) <= MAX_VERTICES, "ring")
@@ -249,7 +252,7 @@ def _feature(value: Any, captured: datetime, budget: list[int]) -> Perimeter:
     _require(not (created and edited) or _instant(created) <= _instant(edited), "edit_before_creation")
     area = _number(attrs.get("poly_GISAcres"), positive=True)
     name = _text(attrs.get("poly_IncidentName"), 50)
-    geometry, shape_sha, area_index = _geometry(value["geometry"], budget)
+    geometry, shape_sha, area_index = validate_wgs84_rings(value["geometry"], budget)
     revision = _sha(_json({"product": PRODUCT, "incident": incident, "polygon_id": polygon_id,
                           "source": source, "method": method, "captured": when,
                           "area": area, "geometry": shape_sha}))
