@@ -1,6 +1,7 @@
 """Bound actual news-verifier attempts without admitting unchecked siblings."""
 
 from copy import deepcopy
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 import json
@@ -229,23 +230,24 @@ def test_paid_search_outcome_is_distinct_from_structured_fire_totals(
 
 def test_grounded_counts_explain_the_loss_before_and_after_verification(monkeypatch):
     monkeypatch.setattr(news, "_fetch_nifc_events", lambda now: [])
-    valid = event(0)
-    unsupported_kind = {**event(1), "kind": "flood"}
-    missing_source = {**event(2), "impact": [_impact(source_name="")]}
-    unsupported_claim = event(3)
-    unused = event(6)
+    window = {"window_start": "2026-07-01", "window_end": "2026-07-03"}
+    valid = {**event(0), **window}
+    unsupported_kind = {**event(1), **window, "kind": "flood"}
+    missing_source = {**event(2), **window, "impact": [_impact(source_name="")]}
+    unsupported_claim = {**event(3), **window}
+    unused = {**event(6), **window}
     search = Mock(return_value=json.dumps([valid, unsupported_kind, missing_source, None,
                                           unsupported_claim, None, unused]))
     monkeypatch.setattr(news, "_call_grounded_search", search)
     fetch, verify = fixtures(monkeypatch)
     verify.side_effect = ['{"supported":true}', '{"supported":false}']
 
-    result = news.fetch_news_events()
+    result = news.fetch_news_events(now=NOW)
 
     assert result.grounded_search == {
         "response": "parsed", "rows_returned": 7, "rows_over_limit": 1,
         "rows_invalid": 2, "rows_unsupported_kind": 1, "parsed": 3,
-        "rows_invalid_window": 0, "impacts_invalid_as_of": 0,
+        "rows_invalid_window": 0, "impacts_invalid_as_of": 0, "impacts_stale_as_of": 0,
         "after_warrant": 2, "verified": 1, "included": 1, "structured_included": 0,
     }
     assert [row["headline"] for row in result.events] == [valid["headline"]]
@@ -302,6 +304,53 @@ def test_grounded_valid_sibling_keeps_its_own_date_and_verification(monkeypatch)
     [added] = [row for row in result.events if row["confidence"] == "verified"]
     assert added["window_start"] == "2026-06-01" and added["impact"] == [valid]
     assert structured in result.events
+
+
+def test_old_assessment_never_reaches_verification_and_new_update_does(monkeypatch):
+    grounded = {
+        **event(0), "window_start": "2026-06-01", "window_end": "2026-07-03",
+        "impact": [
+            _impact(url="https://example.org/historical", as_of="2026-06-15"),
+            _impact(url="https://example.org/update", as_of="2026-07-03"),
+        ],
+    }
+    monkeypatch.setattr(news, "_fetch_nifc_events", lambda now: [])
+    search = Mock(return_value=json.dumps([grounded]))
+    monkeypatch.setattr(news, "_call_grounded_search", search)
+    fetch, verify = fixtures(monkeypatch)
+
+    result = news.fetch_news_events(now=NOW)
+
+    search.assert_called_once_with(NOW)
+    fetch.assert_called_once()
+    assert fetch.call_args.args == ("https://example.org/update",)
+    verify.assert_called_once()
+    assert result.grounded_search["impacts_stale_as_of"] == 1
+    assert result.dropped_unwarranted == 1
+    assert result.events[0]["impact"] == [grounded["impact"][1]]
+
+
+def test_assessment_on_western_local_date_is_retained_only_while_plausible(monkeypatch):
+    grounded = {
+        **event(0), "window_start": "2026-06-01", "window_end": "2026-07-03",
+        "impact": [_impact(as_of="2026-06-30")],
+    }
+    monkeypatch.setattr(news, "_fetch_nifc_events", lambda now: [])
+    monkeypatch.setattr(news, "_call_grounded_search", lambda now: json.dumps([grounded]))
+    fetch, verify = fixtures(monkeypatch)
+
+    before = news.fetch_news_events(now=NOW - timedelta(seconds=1))
+    assert len(before.events) == 1
+    fetch.assert_called_once()
+    verify.assert_called_once()
+    fetch.reset_mock()
+    verify.reset_mock()
+
+    after = news.fetch_news_events(now=NOW)
+    assert after.events == []
+    assert after.grounded_search["impacts_stale_as_of"] == 1
+    fetch.assert_not_called()
+    verify.assert_not_called()
 
 
 def test_runner_reports_partial_verification_and_does_not_call_it_quiet_success(monkeypatch):

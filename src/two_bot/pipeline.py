@@ -587,7 +587,7 @@ def generate_draft(
                                or ina_river_story.source_hold(bundle, now=_utc_now, live=True)):
                 _record_kill("ina_source", source_hold)
                 return None
-        from src.editorial import eccc_area_story
+        from src.editorial import eccc_area_story, eccc_pressure_story
         eccc = eccc_area_story.is_family(bundle)
         if eccc:
             if not _critic_enabled():
@@ -597,6 +597,21 @@ def generate_draft(
                                or eccc_area_story.source_hold(bundle, now=_utc_now, live=True)):
                 _record_kill("eccc_source", source_hold)
                 return None
+        if eccc_pressure_story.is_family(bundle):
+            if not _critic_enabled():
+                _record_kill("eccc_pressure_source", "eccc_pressure_critic_required")
+                return None
+            if source_hold := eccc_pressure_story.source_hold(bundle, now=_utc_now, live=True):
+                _record_kill("eccc_pressure_source", source_hold)
+                return None
+            from src.media import eccc_pressure_card
+
+            if eccc_pressure_card.enabled():
+                try:
+                    eccc_pressure_card.render(bundle.to_dict())
+                except (ValueError, TypeError, OSError, OverflowError, RecursionError):
+                    _record_kill("eccc_pressure_source", "eccc_pressure_graphic_unavailable")
+                    return None
         from src.editorial import cge_flood_story, mato_grosso_flood_story
         mato_flood = mato_grosso_flood_story.is_family(bundle)
         if mato_flood:

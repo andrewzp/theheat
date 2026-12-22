@@ -152,8 +152,10 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
         from src.editorial.ina_river_story import claims_hold
         if hold := claims_hold(tweet, bundle):
             failures.append(hold)
-    from src.editorial import eccc_area_story
+    from src.editorial import eccc_area_story, eccc_pressure_story
     if eccc_area_story.is_family(bundle) and (hold := eccc_area_story.claims_hold(tweet, bundle)):
+        failures.append(hold)
+    if eccc_pressure_story.is_family(bundle) and (hold := eccc_pressure_story.claims_hold(tweet, bundle)):
         failures.append(hold)
     from src.editorial.observed_scope import is_cge_flood, is_mato_grosso_flood
     if is_mato_grosso_flood(bundle):

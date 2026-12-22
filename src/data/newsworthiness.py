@@ -39,6 +39,7 @@ from src.two_bot.retry import is_google_payment_required
 NEWS_KINDS = ("fire", "heat_mortality")
 MAX_NEWS_EVENTS = 10
 MAX_GROUNDED_ROWS = 6
+GROUNDED_REPORT_WINDOW = timedelta(hours=72)
 MAX_VERIFY_FETCHES = 3
 MAX_VERIFY_CALLS = 6
 VERIFY_FETCH_TIMEOUT_S = 10
@@ -255,8 +256,14 @@ def _call_grounded_search(now: datetime) -> str:
     client = genai.Client(
         api_key=api_key, http_options=genai_types.HttpOptions(timeout=90000, retry_options=genai_types.HttpRetryOptions(attempts=1), **google_trial_options())
     )
+    utc_now = now.astimezone(UTC)
+    prompt = (
+        f"Report window: {_utc_iso(utc_now - GROUNDED_REPORT_WINDOW)} through {_utc_iso(utc_now)} (UTC). "
+        "Use the source's dated impact assessment for as_of. For ongoing incidents, look for new observed evidence.\n\n"
+        f"{GROUNDED_PROMPT}"
+    )
     response = provider_call("newsworthiness_search", "google", dict(model=CHEAP_MODEL,
-        contents=GROUNDED_PROMPT, config=genai_types.GenerateContentConfig(
+        contents=prompt, config=genai_types.GenerateContentConfig(
             tools=[genai_types.Tool(google_search=genai_types.GoogleSearch())],
             max_output_tokens=NEWS_OUTPUT_TOKENS)), client.models.generate_content)
     from src.two_bot.usage_ledger import record_response
@@ -287,9 +294,12 @@ def _parse_grounded(raw: str, now: datetime, *, diagnosis: dict[str, int | str] 
         counts["response"] = "wrong_container"
         return []
     events: list[dict] = []
-    invalid_rows = unsupported_kinds = invalid_windows = invalid_impact_dates = 0
+    invalid_rows = unsupported_kinds = invalid_windows = invalid_impact_dates = stale_impact_dates = 0
+    utc_now = now.astimezone(UTC)
     # Match retained news's one-day allowance for source-local reporting dates.
-    horizon = now.astimezone(UTC).date() + timedelta(days=1)
+    horizon = utc_now.date() + timedelta(days=1)
+    # The date alone can overlap the window as far west as UTC−12.
+    earliest_report_date = (utc_now - GROUNDED_REPORT_WINDOW - timedelta(hours=12)).date()
     for item in parsed[:MAX_GROUNDED_ROWS]:
         if not isinstance(item, dict):
             invalid_rows += 1
@@ -309,6 +319,9 @@ def _parse_grounded(raw: str, now: datetime, *, diagnosis: dict[str, int | str] 
                 as_of = _grounded_report_date(entry.get("as_of"))
                 if as_of is None or as_of > horizon:
                     invalid_impact_dates += 1
+                    continue
+                if as_of < earliest_report_date:
+                    stale_impact_dates += 1
                     continue
             impacts.append(entry)
         raw_place = item.get("place")
@@ -331,7 +344,8 @@ def _parse_grounded(raw: str, now: datetime, *, diagnosis: dict[str, int | str] 
     counts.update(response=response, rows_returned=len(parsed), parsed=len(events),
                   rows_over_limit=max(0, len(parsed) - MAX_GROUNDED_ROWS),
                   rows_invalid=invalid_rows, rows_unsupported_kind=unsupported_kinds,
-                  rows_invalid_window=invalid_windows, impacts_invalid_as_of=invalid_impact_dates)
+                  rows_invalid_window=invalid_windows, impacts_invalid_as_of=invalid_impact_dates,
+                  impacts_stale_as_of=stale_impact_dates)
     return events
 
 
@@ -518,7 +532,8 @@ def fetch_news_events(
                 result.notes.append("grounded_search leg failed: google_http_402")
             else:
                 result.notes.append(f"{leg_name} leg failed: {exc}")
-    result.dropped_unwarranted += int(result.grounded_search.get("impacts_invalid_as_of", 0))
+    result.dropped_unwarranted += (int(result.grounded_search.get("impacts_invalid_as_of", 0))
+                                  + int(result.grounded_search.get("impacts_stale_as_of", 0)))
     floored = _floor_events(raw, result)
     checked = _verify_grounded(floored, result)
     checked.sort(

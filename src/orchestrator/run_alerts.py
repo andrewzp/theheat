@@ -46,7 +46,9 @@ from src.editorial.asuncion_river_story import enabled as asuncion_river_enabled
 from src.editorial.gwis_wildfire_story import enabled as gwis_wildfire_enabled
 from src.editorial.ina_river_story import enabled as ina_river_enabled
 from src.editorial.eccc_area_story import enabled as eccc_area_enabled
+from src.editorial.eccc_pressure_story import enabled as eccc_pressure_enabled
 from src.orchestrator.sources.eccc_daily_records import run_eccc_daily_records
+from src.orchestrator.sources.eccc_pressure_records import run_eccc_pressure_records
 from src.editorial.cge_flood_story import enabled as cge_flood_enabled
 from src.orchestrator.sources.cge_flood_bulletin import run_cge_flood_bulletin
 from src.editorial.mato_grosso_flood_story import enabled as mato_grosso_flood_enabled
@@ -208,6 +210,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                   if asuncion_river_enabled() else []),
                 *([SourceRunner("eccc_daily_records", lambda bs, run: run_eccc_daily_records(bs, run))]
                   if eccc_area_enabled() else []),
+                *([SourceRunner("eccc_pressure_records", lambda bs, run: run_eccc_pressure_records(bs, run))]
+                  if eccc_pressure_enabled() else []),
                 *([SourceRunner("cge_flood_bulletin", lambda bs, run: run_cge_flood_bulletin(bs, run))]
                   if cge_flood_enabled() else []),
                 *([SourceRunner("mato_grosso_flood", lambda bs, run: run_mato_grosso_flood(bs, run))] if mato_grosso_flood_enabled() else []),
@@ -292,6 +296,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
             run_asuncion_river(bot_state, current_run)
         if eccc_area_enabled():
             run_eccc_daily_records(bot_state, current_run)
+        if eccc_pressure_enabled():
+            run_eccc_pressure_records(bot_state, current_run)
         if cge_flood_enabled():
             run_cge_flood_bulletin(bot_state, current_run)
         if mato_grosso_flood_enabled():

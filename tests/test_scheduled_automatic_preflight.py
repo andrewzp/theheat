@@ -1,7 +1,8 @@
 """Invented source→drain→checks fixtures; no provider/platform/network calls."""
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
+from freezegun import freeze_time
 import pytest
 
 from src.editorial.approval import AUTOSHIP_ALLOWLIST
@@ -149,6 +150,38 @@ def test_suggested_auto_and_flag_off_families_are_not_automatic_routes(world, ki
 def test_existing_family_opt_in_is_potential_only(world, monkeypatch, kind, flag):
     monkeypatch.setenv(flag, "1")
     assert triage_queue._automatic_type_may_arm(kind, 80) is True and world.calls == []
+
+
+def test_observed_river_window_hold_identifies_the_actual_source(world, monkeypatch):
+    from src.data import asuncion_river
+    from src.editorial import asuncion_river_story, observed_scope
+    from src.editorial.approval import autoship_max_age_hours
+    from src.orchestrator.sources.asuncion_gauge import run_asuncion_river
+    from tests.test_asuncion_river import NOW, parse
+
+    monkeypatch.setenv(observed_scope.FLAG, "1")
+    monkeypatch.setenv(observed_scope.ASUNCION_FLAG, "1")
+    stage = parse()
+    monkeypatch.setattr(asuncion_river, "fetch_stage", lambda _clock: stage)
+    state, record = fresh_state(), run()
+    with freeze_time(NOW):
+        run_asuncion_river(state, record)
+    [candidate] = state["_triage_queue"]
+
+    # The observation is still inside the common age limit. The remaining
+    # time is shorter than the actual route's minimum review window.
+    before_expiry = (asuncion_river_story.earliest_possible_observation(stage)
+                     + timedelta(hours=autoship_max_age_hours(), seconds=-30))
+    sink, operation = funnel.new_funnel(), CandidateBudget("invented", 1)
+    with freeze_time(before_expiry):
+        assert triage_queue._drain_and_write_triage_queue(
+            state, record, candidate_budget=operation, funnel_sink=sink) == 0
+
+    assert not world.calls and operation.attempts == 0 and not state["drafts"]
+    report = next(row for row in record["sources"] if row["source"] == "automatic_selection")
+    assert report["details"]["source_holds"] == {"asuncion_stale_or_future": 1}
+    [held] = [row for row in state["suppressions"] if row["event_id"] == candidate.event_id]
+    assert held["stage"] == sink["_slate_terminal"][candidate.event_id] == "asuncion_source"
 
 
 def test_later_critic_rejection_never_buys_a_removed_manual_story(world, monkeypatch):

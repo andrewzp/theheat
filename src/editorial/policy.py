@@ -133,6 +133,8 @@ POLICY_FILES = (
     "src/data/wis2_french_synop.py", "src/editorial/wis2_wind_story.py", "src/media/wis2_wind_card.py",
     "src/orchestrator/sources/wis2_french_synop.py", "requirements-wis2.txt",
     "src/data/eccc_daily_records.py", "src/editorial/eccc_area_story.py", "src/media/eccc_area_card.py",
+    "src/data/eccc_pressure_records.py", "src/editorial/eccc_pressure_story.py",
+    "src/orchestrator/sources/eccc_pressure_records.py", "src/media/eccc_pressure_card.py",
     "src/data/cge_flood_bulletin.py", "src/editorial/cge_flood_story.py",
     "src/data/mato_grosso_flood.py", "src/editorial/mato_grosso_flood_story.py", "src/media/mato_grosso_flood_card.py",
     "src/data/nws_precipitation_statement.py", "src/editorial/nws_rain_story.py",

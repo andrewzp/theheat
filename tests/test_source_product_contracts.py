@@ -33,12 +33,25 @@ def test_observed_river_comparison_extends_only_the_new_inventory():
 def test_mato_grosso_source_preserves_the_previous_inventory():
     previous = products.product_contract_document(schema=products.WIS2_CONTRACT_SCHEMA)
     assert previous["contracts_sha256"] == "bf6aa1dc9ccfae27695fd80e7604ac90ab47a9477c25c5c2ef94a5e75d1b0cef"
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.MATO_CONTRACT_SCHEMA)
     [added] = [row for row in current["products"] if row["source_id"] == "mato_grosso_flood"]
     assert [row for row in current["products"] if row["source_id"] != "mato_grosso_flood"] == previous["products"]
     assert [row for row in current["adapters"] if row["source_id"] != "mato_grosso_flood"] == previous["adapters"]
     assert added["reuse_rights"]["status"] == "documented"
     assert not added["claim_permission_granted"]
+
+
+def test_eccc_pressure_extends_the_previous_inventory_without_granting_authority():
+    previous = products.product_contract_document(schema=products.MATO_CONTRACT_SCHEMA)
+    assert previous["contracts_sha256"] == "097eb5efab036c81455a4172d80c557fa58e30235e13bccdadee49424f3e9bb6"
+    current = products.product_contract_document()
+    source = "eccc_pressure_records"
+    [added] = [row for row in current["products"] if row["source_id"] == source]
+    assert [row for row in current["products"] if row["source_id"] != source] == previous["products"]
+    assert [row for row in current["adapters"] if row["source_id"] != source] == previous["adapters"]
+    assert added["upstream"] == "eccc.nl_monthly_land_pressure"
+    assert added["status"] == "conditional" and not added["claim_permission_granted"]
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
 
 
 def test_nifc_report_contract_names_its_actual_clock_and_scoped_check():
@@ -81,7 +94,7 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 47
+    assert len(CONTRACTS) == 48
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison and owner-supplied regional observed packets (W05) are explicit,
     # default-absent adapters, not autonomous feeds.
@@ -91,7 +104,7 @@ def test_every_wired_adapter_and_health_key_has_product_legs():
                                          "nino12_monthly_record", "ina_river", "eccc_daily_records", "cge_flood_bulletin",
                                          "nws_precipitation_statement", "jma_snow_records", "asuncion_river",
                                          "nws_seattle_daily_snow", "gwis_wildfire_area", "wis2_french_synop",
-                                         "mato_grosso_flood")]) == 30
+                                         "mato_grosso_flood", "eccc_pressure_records")]) == 30
     for row in CONTRACTS:
         legs = [leg for leg in products.LEGS if leg.source_id == row.source_id]
         assert legs and {key for leg in legs for key in leg.health_keys} == set(row.health_keys)

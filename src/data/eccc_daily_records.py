@@ -11,12 +11,14 @@ from html.parser import HTMLParser
 import json
 import re
 import time
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from src.data._bulletin_http import BulletinReadError, ECCC_SUMMARY_URL, fetch_page
 
 INDEX_URL = "https://api.weather.gc.ca/collections/bulletins-realtime/items"
-PRODUCT = "AWCN14"
+ArchiveProduct = Literal["AWCN14", "AWCN16"]
+PRODUCT: ArchiveProduct = "AWCN14"
 OFFICE = "CWHX"
 STATION_CLOCK = ZoneInfo("America/Moncton")
 MAX_AGE = timedelta(hours=30)
@@ -92,15 +94,15 @@ def _utc(value: datetime) -> datetime:
     return value
 
 
-def _archive_base(issued_at: datetime) -> tuple[str, str]:
+def _archive_base(issued_at: datetime, product: ArchiveProduct) -> tuple[str, str]:
     day = issued_at.strftime("%Y%m%d")
     hour = issued_at.strftime("%H")
-    stem = f"{PRODUCT}_{OFFICE}_{issued_at:%d%H%M}___"
+    stem = f"{product}_{OFFICE}_{issued_at:%d%H%M}___"
     return f"https://dd.weather.gc.ca/{day}/WXO-DD/bulletins/alphanumeric/{day}/AW/{OFFICE}/{hour}/", stem
 
 
-def _archive_name(url: str, issued_at: datetime) -> str:
-    base, stem = _archive_base(issued_at)
+def _archive_name(url: str, issued_at: datetime, product: ArchiveProduct) -> str:
+    base, stem = _archive_base(issued_at, product)
     prefix = base + stem
     if not url.startswith(prefix) or re.fullmatch(r"[0-9]{1,8}", url[len(prefix):]) is None:
         raise SummaryHeld("eccc_bulletin_url_changed")
@@ -109,15 +111,15 @@ def _archive_name(url: str, issued_at: datetime) -> str:
 
 def validate_bulletin_url(url: str, issued_at: datetime) -> None:
     if url != ECCC_SUMMARY_URL:
-        _archive_name(url, issued_at)
+        _archive_name(url, issued_at, PRODUCT)
 
 
-def _reference(row: object, now: datetime) -> BulletinRef:
+def _reference(row: object, now: datetime, product: ArchiveProduct) -> BulletinRef:
     if not isinstance(row, dict) or row.get("type") != "Feature":
         raise SummaryHeld("eccc_index_invalid_row")
     props = row.get("properties")
     if not isinstance(props, dict) or (props.get("type"), props.get("ttaaii"), props.get("issuer_code")) != (
-        "AW", PRODUCT, OFFICE
+        "AW", product, OFFICE
     ):
         raise SummaryHeld("eccc_index_product_changed")
     value, url = props.get("datetime"), props.get("url")
@@ -129,7 +131,7 @@ def _reference(row: object, now: datetime) -> BulletinRef:
         raise SummaryHeld("eccc_index_invalid_time") from exc
     if at > now:
         raise SummaryHeld("eccc_future_issue")
-    name = _archive_name(url, at)
+    name = _archive_name(url, at, product)
     identity = f"{at:%Y%m%d}.AW.{OFFICE}.{at:%H}.{name}"
     if row.get("id") != identity or props.get("identifier") != identity:
         raise SummaryHeld("eccc_index_identity_changed")
@@ -145,7 +147,7 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
-def current_reference(body: bytes, *, now: datetime) -> BulletinRef:
+def current_reference(body: bytes, *, now: datetime, product: ArchiveProduct = PRODUCT) -> BulletinRef:
     """Select the latest exact issue, holding conflicting versions at its time."""
     now = _utc(now)
     if not body or len(body) > MAX_BYTES:
@@ -161,7 +163,7 @@ def current_reference(body: bytes, *, now: datetime) -> BulletinRef:
             or any(type(index.get(key)) is not int or index[key] != len(rows)
                    for key in ("numberReturned", "numberMatched"))):
         raise SummaryHeld("eccc_index_incomplete")
-    refs = {_reference(row, now) for row in rows}
+    refs = {_reference(row, now, product) for row in rows}
     candidates = sorted((ref for ref in refs if now - ref.issued_at <= MAX_AGE),
                         key=lambda ref: ref.issued_at, reverse=True)
     if not candidates:
@@ -247,20 +249,26 @@ def _read(url: str, *, deadline: float, media_type: str,
         raise SummaryHeld(holds.get(str(exc), "eccc_source_unavailable")) from None
 
 
-def fetch_archive_summary(now: Callable[[], datetime]) -> DailySummary:
-    """Ad hoc archive check for a named collection. Scheduled reads use the public summary."""
+def fetch_archive_bulletin(now: Callable[[], datetime], *, product: ArchiveProduct) -> tuple[bytes, BulletinRef, datetime]:
+    """Read one exact CWHX product through the bounded shared archive transport."""
     before = _utc(now())
     deadline = time.monotonic() + READ_SECONDS
     span = f"{before - MAX_AGE:%Y-%m-%dT%H:%M:%SZ}/{before:%Y-%m-%dT%H:%M:%SZ}"
     index = _read(INDEX_URL, deadline=deadline, media_type="application/geo+json", params={
         "f": "json", "datetime": span, "limit": str(MAX_INDEX_ROWS),
-        "filter": f"properties.ttaaii = '{PRODUCT}' AND properties.issuer_code = '{OFFICE}'",
+        "filter": f"properties.ttaaii = '{product}' AND properties.issuer_code = '{OFFICE}'",
     })
-    ref = current_reference(index, now=before)
+    ref = current_reference(index, now=before, product=product)
     bulletin = _read(ref.url, deadline=deadline, media_type="text/plain")
     after = _utc(now())
     if after < before:
         raise SummaryHeld("eccc_invalid_clock")
+    return bulletin, ref, after
+
+
+def fetch_archive_summary(now: Callable[[], datetime]) -> DailySummary:
+    """Ad hoc area-heat archive check. Scheduled reads use the public summary."""
+    bulletin, ref, after = fetch_archive_bulletin(now, product=PRODUCT)
     return parse_summary(bulletin, ref, now=after)
 
 
