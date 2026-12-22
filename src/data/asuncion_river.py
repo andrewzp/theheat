@@ -182,7 +182,12 @@ def parse_stage(html: bytes, body: bytes, *, now: datetime) -> AsuncionStage:
         if points and day - points[-1][0] != timedelta(days=1):
             raise AsuncionSourceHeld("asuncion_missing_or_conflicting_date")
         points.append((day, height))
-    age = (now.astimezone(LOCAL_ZONE).date() - points[-1][0]).days
+    local_today = now.astimezone(LOCAL_ZONE).date()
+    # The published daily chart can add today's empty slot before the reading.
+    # Keep the original bytes and require a complete window ending on the last measurement.
+    if points[-1] == (local_today, None):
+        points.pop()
+    age = (local_today - points[-1][0]).days
     if not 0 <= age <= 1:
         raise AsuncionSourceHeld("asuncion_stale_or_future")
     recent = tuple(DailyStage(day, value) for day, value in points[-(COMPARISON_DAYS + 1):] if value is not None)

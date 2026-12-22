@@ -35,6 +35,7 @@ AFTER_ALT_CHANGES = {*SAVED_INTENT_CHANGES, "policy_denied", "status_replaced",
 @pytest.mark.parametrize("case", [
     *sorted(AFTER_ALT_CHANGES), "published", "default_off", "manual", "changed_before_writer", "changed_before_sender",
     "changed_during_upload", "revoked_after_alt", "disabled_during_upload", "missing_graphic", "pending_next_reading",
+    "blank_today", "today_reported_during_upload",
 ])
 def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordinary_grid_world, case):  # noqa: F811
     transport, state, run, models, module = ordinary_grid_world
@@ -55,10 +56,13 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
     run["started_at"] = NOW.isoformat()
 
     html = descriptor()
-    anchor = DAY - timedelta(days=1) if case == "pending_next_reading" else DAY
+    blank_today = case in {"blank_today", "today_reported_during_upload"}
+    anchor = DAY - timedelta(days=1) if blank_today or case == "pending_next_reading" else DAY
     data = payload(latest=anchor)
     if case == "pending_next_reading":
         data["series_data"][-3][1] = 7.95
+    if blank_today:
+        data["series_data"].append([data["series_data"][-1][0] + river.DAILY_LABEL_MS, None])
     raw = json.dumps(data).encode()
     record = river.parse_stage(html, raw, now=NOW)
     bundle = story.build_bundle(record)
@@ -97,7 +101,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
             body = json.loads(request.body)
             if phase == "upload":
                 assert base64.b64decode(body["media"], validate=True) == png
-                if case == "changed_during_upload":
+                if case in {"changed_during_upload", "today_reported_during_upload"}:
                     raw = revised
                 if case == "disabled_during_upload":
                     monkeypatch.setenv(observed_scope.ASUNCION_FLAG, "0")
@@ -166,14 +170,16 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
         draft["review_context"].pop(card.RECIPE)
     send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=2))
     row = state.get("publish_ledger", {}).get(bundle.event_id, {})
-    if case == "published":
+    if case in {"published", "blank_today"}:
         assert media_calls == ["upload", "metadata", "tweets"], draft.get("post_error")
         assert row["phase"] == "confirmed" and draft["status"] == "posted"
         send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=5))
         assert media_calls == ["upload", "metadata", "tweets"]
     else:
         assert not transport.x_posts and draft["status"] == "pending"
-        if case in AFTER_ALT_CHANGES or case in {"changed_during_upload", "revoked_after_alt", "disabled_during_upload"}:
+        if case in AFTER_ALT_CHANGES or case in {
+            "changed_during_upload", "today_reported_during_upload", "revoked_after_alt", "disabled_during_upload",
+        }:
             assert row["phase"] == "not_sent" and row["delivery_outcome"]["proof"] == "create_not_attempted"
             assert media_calls == (["upload"] if case == "disabled_during_upload" else ["upload", "metadata"])
         else:
