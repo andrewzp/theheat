@@ -31,6 +31,7 @@ def test_threshold_pause_is_a_job_guard_for_both_existing_entry_points():
         "description": "Allow 30 minutes for a manual catch-up (routine limit is 15 minutes)",
         "required": "false", "default": "false", "type": "boolean",
     }
+    assert workflow["on"]["workflow_dispatch"]["inputs"]["recovery_intervals"]["required"] == "false"
     assert set(workflow["jobs"]) == {"refresh"}
     job = workflow["jobs"]["refresh"]
     assert job["if"] == "vars.THEHEAT_PRODUCTION_PAUSED != '1' && github.ref == 'refs/heads/main'"
@@ -81,6 +82,50 @@ def test_threshold_resume_uploads_only_sealed_timeout_progress():
     assert "if" not in publish and "continue-on-error" not in update
     assert not any("THEHEAT_THRESHOLD_CHECKPOINT_KEY" in step.get("env", {})
                    for step in (update, retain, publish))
+
+
+@pytest.mark.parametrize("value,event,key,expected", [
+    ("2026-12-01:2026-12-02 2026-12-02:2026-12-04", "workflow_dispatch", "fake-key", True),
+    ("2026-12-01:2026-12-02", "workflow_dispatch", "", False),
+    ("2026-12-01:2026-12-02", "schedule", "fake-key", False),
+    ("2026-12-01:2026-12-02\n2026-12-02:2026-12-04", "workflow_dispatch", "fake-key", False),
+    ("2026-12-01:2026-12-02 $(touch missed)", "workflow_dispatch", "fake-key", False),
+    (" ".join(["2026-12-01:2026-12-02"] * 32), "workflow_dispatch", "fake-key", False),
+])
+def test_explicit_recovery_reaches_updater_only_with_private_checkpoint(tmp_path, value, event, key, expected):
+    workflow = yaml.load((ROOT / ".github/workflows/refresh-thresholds.yml").read_text(), Loader=yaml.BaseLoader)
+    steps = {step["id"]: step for step in workflow["jobs"]["refresh"]["steps"] if "id" in step}
+    for name in ("checkpoint", "update"):
+        assert steps[name]["env"]["THRESHOLD_RECOVERY_INTERVALS"] == "${{ inputs.recovery_intervals }}"
+    python = tmp_path / "python"
+    python.write_text('#!/bin/bash\n[[ "$*" == "-m scripts.threshold_checkpoint_transport check-key" ]]\n')
+    python.chmod(0o700)
+    output = tmp_path / "output"
+    env = {"PATH": str(tmp_path), "GITHUB_OUTPUT": str(output), "GITHUB_REF": "refs/heads/main",
+           "GITHUB_EVENT_NAME": event, "GITHUB_RUN_ATTEMPT": "1", "THRESHOLD_RESUME_RUN": "",
+           "THEHEAT_THRESHOLD_CHECKPOINT_KEY": key, "THRESHOLD_RECOVERY_INTERVALS": value}
+    result = subprocess.run(["/bin/bash", "-e", "-c", steps["checkpoint"]["run"]],
+                            env=env, cwd=tmp_path, capture_output=True, text=True, timeout=5)
+    assert (result.returncode == 0) == expected
+    assert value not in result.stdout + result.stderr
+    assert not (tmp_path / "missed").exists()
+    if not expected:
+        assert not output.exists()
+        return
+    assert output.read_text() == "enabled=true\n"
+    timeout = tmp_path / "timeout"
+    timeout.write_text('#!/bin/bash\nprintf "%s\\n" "$@"\n')
+    timeout.chmod(0o700)
+    del env["THEHEAT_THRESHOLD_CHECKPOINT_KEY"]
+    env.update(RUNNER_TEMP=str(tmp_path), THRESHOLD_DAYS="31", CHECKPOINT_ENABLED="true",
+               THRESHOLD_TIMEOUT_SECONDS="1800")
+    result = subprocess.run(["/bin/bash", "-e", "-c", steps["update"]["run"]],
+                            env=env, cwd=tmp_path, capture_output=True, text=True, timeout=5, check=True)
+    assert result.stdout.splitlines() == [
+        "1800", "python", "-m", "scripts.update_thresholds_incremental", "--db", "data/station_thresholds.sqlite",
+        "--days", "31", "--resume-dir", str(tmp_path / "threshold-refresh-private"),
+        "--recovery-interval", "2026-12-01:2026-12-02", "--recovery-interval", "2026-12-02:2026-12-04",
+    ]
 
 
 @pytest.mark.parametrize("enabled,exit_code", [("", 124), ("true", 124), ("true", 1), ("true", 0)])

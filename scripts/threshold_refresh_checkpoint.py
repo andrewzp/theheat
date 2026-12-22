@@ -130,7 +130,8 @@ class RefreshCheckpoint:
 
 @contextmanager
 def open_checkpoint(path: Path, baseline: Path, *, today: date, days: int, lag_days: int,
-                    updater: Path, expected_digest: tuple[str, int]) -> Iterator[RefreshCheckpoint]:
+                    updater: Path, expected_digest: tuple[str, int],
+                    recovery_intervals: tuple[tuple[str, str], ...] = ()) -> Iterator[RefreshCheckpoint]:
     # An ordinary workflow owns its private directory. A concurrent local owner
     # must fail rather than mixing writes under the same plan.
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -168,7 +169,8 @@ def open_checkpoint(path: Path, baseline: Path, *, today: date, days: int, lag_d
             saved_today = get_meta(conn, "incremental_today") if saved_scope is not None else today.isoformat()
             if saved_today is None:
                 raise ArtifactError("threshold_checkpoint_date_missing")
-            scope = _seal((baseline_digest, list(inputs.values()), saved_today, days, lag_days, owner_digests))
+            inputs_scope = (baseline_digest, list(inputs.values()), saved_today, days, lag_days, owner_digests)
+            scope = _seal((*inputs_scope, recovery_intervals) if recovery_intervals else inputs_scope)
             if saved_scope is None:
                 with conn:
                     set_meta(conn, "incremental_scope", scope)

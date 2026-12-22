@@ -3,6 +3,7 @@
 from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+import gzip
 import sqlite3
 
 import pytest
@@ -13,6 +14,7 @@ from scripts import update_thresholds_incremental as updater
 from scripts.threshold_artifacts import ArtifactError, pending_diff_dates
 from src.data.ghcn_db import get_meta, load_thresholds, open_db, set_meta, upsert_thresholds
 from src.data.ghcn_format import DiffRecord, StationThresholds
+from tests.test_ghcn_format import _make_diff_tar
 
 
 class FixedNow(datetime):
@@ -465,6 +467,153 @@ def test_explicit_multiday_bridge_completes_without_inventing_a_missing_snapshot
         (date(2026, 9, 29), date(2026, 9, 30)),
     ]
     assert read_watermark(baseline) == "2026-09-30"
+
+
+@pytest.fixture
+def branching_diff_source(monkeypatch):
+    def day(day_of_month):
+        return date(2026, 9, day_of_month)
+    listed = {
+        (day(25), day(26)): _make_diff_tar({"insert.csv": ""}),
+        (day(26), day(27)): _make_diff_tar({"delete.csv": "SYNTHETIC,20260926,TMAX,0200,,,0700\n"}),
+        (day(26), day(29)): _make_diff_tar({"insert.csv": "SYNTHETIC,20260929,TMAX,0300,,,0700\n"}),
+        (day(29), day(30)): _make_diff_tar({"insert.csv": ""}),
+    }
+    calls = []
+
+    def fetch(start, end):
+        calls.append((start, end))
+        return listed.get((start, end))
+
+    monkeypatch.setattr(updater, "_fetch_diff", fetch)
+    return calls, listed
+
+
+RECOVERY_INTERVALS = [
+    "--recovery-interval", "2026-09-25:2026-09-26",
+    "--recovery-interval", "2026-09-26:2026-09-29",
+    "--recovery-interval", "2026-09-29:2026-09-30",
+]
+
+
+def test_recovery_can_choose_the_connected_branch_after_a_valid_shorter_diff(
+    baseline, tmp_path, monkeypatch, capsys, branching_diff_source,
+):
+    calls, listed = branching_diff_source
+    before = baseline.read_bytes()
+    monkeypatch.setattr(updater, "_fetch_station_thresholds", lambda *a, **kw: pytest.fail("unexpected recompute"))
+    assert updater.main(["--db", str(baseline), "--dry-run"]) == 0
+    assert "coverage through 2026-09-30 remains incomplete" in capsys.readouterr().err
+    short, bridge, final = list(listed)[1:]
+    assert short in calls and bridge not in calls and final not in calls
+    assert baseline.read_bytes() == before
+
+    calls.clear()
+    argv = ["--db", str(baseline), *RECOVERY_INTERVALS]
+    assert updater.main([*argv, "--dry-run"]) == 0
+    assert "remains incomplete" not in capsys.readouterr().err
+    expected = [next(iter(listed)), bridge, final]
+    assert calls == expected and baseline.read_bytes() == before
+
+    calls.clear()
+    assert updater.main([*argv, "--resume-dir", str(tmp_path / "exact-checkpoint")]) == 0
+    assert calls == expected and read_watermark(baseline) == "2026-09-30"
+    with closing(sqlite3.connect(baseline)) as conn:
+        assert load_thresholds(conn, "SYNTHETIC").all_time_max_c == 30.0
+
+
+@pytest.mark.parametrize("intervals", [
+    ["2026-09-26:2026-09-29"],  # Missing the starting baseline edge.
+    ["2026-09-25:2026-09-27", "2026-09-26:2026-09-30"],  # Overlap.
+    ["2026-09-25:2026-09-25"],  # Zero-length edge.
+    ["2026-09-25:2026-10-01"],  # Beyond the existing four-day lag.
+    ["2026-09-25:2026-09-26", "2026-09-27:2026-09-30"],  # Gap.
+])
+def test_recovery_rejects_an_ineligible_chain_before_any_source_read(
+    baseline, capsys, branching_diff_source, intervals,
+):
+    calls, _ = branching_diff_source
+    before = baseline.read_bytes()
+    options = [part for interval in intervals for part in ("--recovery-interval", interval)]
+    assert updater.main(["--db", str(baseline), "--dry-run", *options]) == 1
+    assert "threshold_recovery_chain_outside_baseline_window" in capsys.readouterr().err
+    assert not calls and baseline.read_bytes() == before
+
+
+@pytest.mark.parametrize("payload", [None, b"", b"<html>An unavailable archive is not a valid observation.</html>"])
+def test_recovery_never_commits_the_prefix_when_a_named_diff_is_missing_or_unusable(
+    baseline, tmp_path, capsys, branching_diff_source, payload,
+):
+    calls, listed = branching_diff_source
+    first, _, bridge, _ = list(listed)
+    listed[bridge] = payload
+    before = baseline.read_bytes()
+    assert updater.main(["--db", str(baseline), "--resume-dir", str(tmp_path / "checkpoint"),
+                         *RECOVERY_INTERVALS]) == 1
+    assert "no update applied" in capsys.readouterr().err
+    assert calls == [first, bridge]
+    assert baseline.read_bytes() == before and read_watermark(baseline) == "2026-09-25"
+
+
+@pytest.mark.parametrize("damage", ["checksum", "truncated_header", "gzip_end", "tail"])
+def test_recovery_refuses_a_partial_archive_even_when_the_first_member_parses(
+    baseline, tmp_path, capsys, branching_diff_source, damage,
+):
+    calls, listed = branching_diff_source
+    first, _, bridge, _ = list(listed)
+    full = _make_diff_tar({
+        "insert.csv": "SYNTHETIC,20260929,TMAX,0300,,,0700\n",
+        "delete.csv": "SYNTHETIC,20260926,TMAX,0200,,,0700\n",
+    })
+    raw = gzip.decompress(full)
+    listed[bridge] = {
+        "checksum": gzip.compress(raw[:1024] + b"x" + raw[1025:]),
+        "truncated_header": gzip.compress(raw[:1094]),
+        "gzip_end": full[:-8],
+        "tail": gzip.compress(raw + b"invalid trailing bytes"),
+    }[damage]
+    before = baseline.read_bytes()
+    assert updater.main(["--db", str(baseline), "--resume-dir", str(tmp_path / "checkpoint"),
+                         *RECOVERY_INTERVALS]) == 1
+    assert "not a complete NOAA archive" in capsys.readouterr().err
+    assert calls == [first, bridge] and baseline.read_bytes() == before
+
+
+def test_recovery_accepts_a_valid_tar_terminator_crossing_a_record_boundary():
+    payload = _make_diff_tar({
+        "insert.csv": "SYNTHETIC,20260929,TMAX,0300,,,0700\n" * 214,
+        "delete.csv": "SYNTHETIC,20260926,TMAX,0200,,,0700\n",
+    })
+    assert updater._complete_recovery_archive(payload)
+
+
+def test_recovery_refuses_a_different_checkpoint_plan_before_new_source_requests(
+    baseline, tmp_path, monkeypatch, capsys, branching_diff_source,
+):
+    calls, listed = branching_diff_source
+    _, _, bridge, _ = list(listed)
+    listed[bridge] = None
+    before = baseline.read_bytes()
+    argv = ["--db", str(baseline), "--resume-dir", str(tmp_path / "checkpoint")]
+    assert updater.main([*argv, *RECOVERY_INTERVALS]) == 1
+    capsys.readouterr()
+    first_calls = calls.copy()
+    assert updater.main([*argv, "--recovery-interval", "2026-09-25:2026-09-27"]) == 1
+    assert "threshold_checkpoint_scope_changed" in capsys.readouterr().err
+    assert calls == first_calls and baseline.read_bytes() == before
+
+
+@pytest.mark.parametrize("additional", [[], ["--dry-run", "--lag-days", "3"]])
+def test_recovery_keeps_the_four_day_lag_and_requires_a_private_checkpoint_for_writes(
+    baseline, capsys, branching_diff_source, additional,
+):
+    calls, _ = branching_diff_source
+    before = baseline.read_bytes()
+    with pytest.raises(SystemExit) as refused:
+        updater.main(["--db", str(baseline), *RECOVERY_INTERVALS, *additional])
+    assert refused.value.code == 2
+    assert ("four-day lag" if additional else "requires --resume-dir") in capsys.readouterr().err
+    assert not calls and baseline.read_bytes() == before
 
 
 def test_overlapping_interval_from_wrong_predecessor_is_not_accepted():

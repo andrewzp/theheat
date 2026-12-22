@@ -20,6 +20,10 @@ on:
         required: false
         default: false
         type: boolean
+      recovery_intervals:
+        description: 'Exact NOAA snapshot pairs, START:END (YYYY-MM-DD dates), separated by single spaces'
+        required: false
+        type: string
 
 concurrency:
   group: refresh-thresholds
@@ -80,7 +84,21 @@ jobs:
         env:
           THEHEAT_THRESHOLD_CHECKPOINT_KEY: ${{ secrets.THEHEAT_THRESHOLD_CHECKPOINT_KEY }}
           THRESHOLD_RESUME_RUN: ${{ inputs.resume_run_id }}
+          THRESHOLD_RECOVERY_INTERVALS: ${{ inputs.recovery_intervals }}
         run: |
+          if [[ -n "$THRESHOLD_RECOVERY_INTERVALS" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch || -z "$THEHEAT_THRESHOLD_CHECKPOINT_KEY" ]]; then
+              echo '::error title=Threshold recovery unavailable::An explicit manual run with the private checkpoint is required.'
+              exit 1
+            fi
+            date_pattern='[0-9]{4}-[0-9]{2}-[0-9]{2}'
+            pair_pattern="$date_pattern:$date_pattern"
+            plan_pattern="^$pair_pattern( $pair_pattern){0,30}$"
+            if [[ ! "$THRESHOLD_RECOVERY_INTERVALS" =~ $plan_pattern ]]; then
+              echo '::error title=Invalid threshold recovery plan::Use up to 31 exact snapshot pairs separated by single spaces.'
+              exit 1
+            fi
+          fi
           if [[ -z "$THEHEAT_THRESHOLD_CHECKPOINT_KEY" && -z "$THRESHOLD_RESUME_RUN" ]]; then
             exit 0
           fi
@@ -147,15 +165,24 @@ jobs:
         env:
           THRESHOLD_DAYS: ${{ github.event.inputs.days || '12' }}
           CHECKPOINT_ENABLED: ${{ steps.checkpoint.outputs.enabled }}
+          THRESHOLD_RECOVERY_INTERVALS: ${{ inputs.recovery_intervals }}
           THRESHOLD_TIMEOUT_SECONDS: ${{ github.event_name == 'workflow_dispatch' && inputs.catch_up == true && 1800 || 900 }}
         run: |
           resume_args=()
           if [[ "$CHECKPOINT_ENABLED" == true ]]; then
             resume_args=(--resume-dir "$RUNNER_TEMP/threshold-refresh-private")
           fi
+          recovery_args=()
+          if [[ -n "$THRESHOLD_RECOVERY_INTERVALS" ]]; then
+            [[ "$CHECKPOINT_ENABLED" == true ]]
+            IFS=' ' read -r -a intervals <<< "$THRESHOLD_RECOVERY_INTERVALS"
+            for interval in "${intervals[@]}"; do
+              recovery_args+=(--recovery-interval "$interval")
+            done
+          fi
           timeout "$THRESHOLD_TIMEOUT_SECONDS" python -m scripts.update_thresholds_incremental \
             --db data/station_thresholds.sqlite \
-            --days "$THRESHOLD_DAYS" "${resume_args[@]}" || {
+            --days "$THRESHOLD_DAYS" "${resume_args[@]}" "${recovery_args[@]}" || {
               code=$?
               if [[ "$code" == 124 && "$CHECKPOINT_ENABLED" == true ]]; then
                 echo "timed_out=true" >> "$GITHUB_OUTPUT"

@@ -20,6 +20,14 @@ do not dispatch a duplicate. Resume must use the same baseline and source scope.
 Changing the time budget does not change that scope. Cancellation or runner loss
 can still prevent sealing. A checkpoint is never an installable baseline.
 
+When the ordinary date walk stops at an earlier branch, an explicit manual
+refresh can take the reviewed NOAA chain in `recovery_intervals`. Enter ordered
+`YYYY-MM-DD:YYYY-MM-DD` pairs separated by single spaces. The first pair must
+start at the installed baseline, and the last endpoint must be inside the
+requested `days` window and the four-day lag. This mode requires the existing
+private checkpoint. Resume with the same pairs, order and `days` value. The
+updater verifies each archive before it advances the baseline candidate.
+
 ## Find a pending candidate
 
 The operator checks the latest `refresh-thresholds.yml` run in Actions after each
