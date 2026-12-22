@@ -602,6 +602,25 @@
       ]
     },
     {
+      "source_id": "mato_grosso_flood",
+      "health_keys": [
+        "mato_grosso_flood"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/mato_grosso_flood.py:run_mato_grosso_flood",
+      "scope": "One statewide impact assessment from the Mato Grosso do Sul state government.",
+      "data_family": "official_report",
+      "provenance": "Advertised state press feed plus its exact official observed damage report.",
+      "collection_rule": "Default off. One state RSS read and at most one canonical article GET per check.",
+      "time_rule": "Exact zoned release time, not the flood onset. Maximum 24 hours.",
+      "claim_limit": "Attributed numbers of damaged municipalities and the subset with emergency/calamity decrees.",
+      "evidence_files": [
+        "src/orchestrator/sources/mato_grosso_flood.py",
+        "src/data/mato_grosso_flood.py",
+        "src/editorial/mato_grosso_flood_story.py"
+      ]
+    },
+    {
       "source_id": "cge_flood_bulletin",
       "health_keys": [
         "cge_flood_bulletin"
@@ -886,7 +905,7 @@
     "auto_publish_due"
   ],
   "referenced_code_sha256": {
-    "src/data/_bulletin_http.py": "b3e51c0f26935ed4bd2624d572d3bdde500bdde159062c203582aa984635047f",
+    "src/data/_bulletin_http.py": "68cad1880ee12b74193564cc77cbcca7b68bc6e9ff84e2daec60cd653c595136",
     "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
@@ -917,8 +936,9 @@
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
     "src/data/jma_snow.py": "53babe86adc7ae849b446386e10166009d03913b08da4b161b2eba53388578e6",
     "src/data/jtwc.py": "2ed8ed08147696bc2923c7a3e3e6083f73737726b9579f1716d5d469f6074a85",
+    "src/data/mato_grosso_flood.py": "0556e27db1dd0f5952244ac3811272ecc61b38fd2fb5e8baeac37e0bb184b013",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
-    "src/data/newsworthiness.py": "057ed95b4f276ec9fec075a8498ca4208add3960d8fee87e58e78eff0e130ffa",
+    "src/data/newsworthiness.py": "682b971f70e273658fd8e87f6b2780205cf54ec412846dd114ad4ae0d61ee5d1",
     "src/data/nhc.py": "20baa9a7d765557fc6257dbc59f37ce30bb0c80a0a9cc7e51b59c9eee4eedf61",
     "src/data/nhc_advisory.py": "c54a764d194d376a39e98c87af40d1911dbc9f088817a2c36416b399b6e45acf",
     "src/data/nino12_monthly_capture.py": "ccaf5faaf466cb24337d886b98c88c0bd485cd3d92072071f45c50cfbabaa042",
@@ -938,7 +958,7 @@
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "373dc72240b8ee7439995cf194b9b190b9a1940df393723119849cdeeff455f8",
-    "src/data/source_registry.py": "80b667635892719b2428b8e19ae240eea4b68cd39aec7e89e0b8a79642e342d5",
+    "src/data/source_registry.py": "785ae45e909dbef4f596e2141d70a38b70b32a5066a54e9106459ca6797d6b34",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
@@ -950,6 +970,7 @@
     "src/editorial/gwis_wildfire_story.py": "18b3e19c09018fc44fcf9b76bb90842a668e19c0ecad1117a24a767882555369",
     "src/editorial/ina_river_story.py": "9d2ff74855cb88c22a86e47c548858f7943efa35c478cf4e380815064b00484e",
     "src/editorial/jma_snow_story.py": "a76122eb3e3a2dad598d3001e52f36051955f4de306f994c5afc59fdf258708b",
+    "src/editorial/mato_grosso_flood_story.py": "2dd53eaa9ce22f17f71954110e8a4c96ba5784ea9c6b49dfc93fe2fba950dd75",
     "src/editorial/nhc_advisory.py": "ffa814251ed31011de5642d9fc3fc1a4aec92ea7ddd82d0a733ce49741400f7b",
     "src/editorial/nhc_advisory_runtime.py": "aae58135f5f89026b01b9bcfe0e873bc48bbf25694d412af80643be23c9d242c",
     "src/editorial/nino12_monthly_story.py": "6e199b9b84d37fae421bc0f64dc34a00d31089a2442888448a484e5fdf273610",
@@ -961,7 +982,7 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "be29c1a8db63ae2b12538d07a6597ae337f0f44009816de13c0df6e12dab859d",
+    "src/orchestrator/run_alerts.py": "32b87036c0247eaf8524b9ec37f159dbd7531f845917524d14c2818071c4ce40",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/asuncion_gauge.py": "44252c1e3daef6873230953e232a2a595d35a9a506f7512b1245ba77a81af586",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
@@ -981,8 +1002,9 @@
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
     "src/orchestrator/sources/jma_snow_records.py": "eddc826473e13b3fdb822b98999bca42df71c39a8f19f1a4a61da85137d2f413",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
+    "src/orchestrator/sources/mato_grosso_flood.py": "ab35cfe35232d69f7951c6628a726e069b3795bb82580056d96631da7ec94644",
     "src/orchestrator/sources/methane.py": "93647684e6a3c47e429cd9457d9fe806bfa9414bd4d6f3acfd095ded587396e6",
-    "src/orchestrator/sources/newsworthiness.py": "847ec9f11afff489b703a2ae77f2ca7a3bcc18b938c2782d2e9c40f8f2a7dbfb",
+    "src/orchestrator/sources/newsworthiness.py": "ccd31570b1242b4587885bb35dfcc38adf6a47e2abda14bb7af845d6cfd907aa",
     "src/orchestrator/sources/nhc_advisory.py": "e14956f0d72e576e851efec730ae97459d1f4ca10aaba14fedb3dd98d1c5a1e4",
     "src/orchestrator/sources/nifc.py": "c7271a096a4a44d0a4743ff6f1ed8daebcbc580e77b285ee6b43eb1b2fdb3caa",
     "src/orchestrator/sources/nsidc_snow.py": "ddd091dae3900c5bce378010aab09709186c0c6774813bf2766026d269119a5d",
@@ -1006,5 +1028,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "141687508a009a902d881ee9859c71f42caf04be28f5cf7ec3d606f2517abf53"
+  "registry_sha256": "dc72f014f85b8da564ea02feed6d9a5db0890a7937a6dd22fa6d9613e2584875"
 }

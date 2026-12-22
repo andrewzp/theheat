@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from src.two_bot.usage_cost_scenario import SCENARIO, project_usage_cost
+from src.two_bot.usage_cost_scenario import COST_CONTRACTS, project_usage_cost
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_OUTPUT_BYTES = 256 * 1024
@@ -39,7 +39,7 @@ def main(argv=None) -> int:
         group = parser.add_mutually_exclusive_group(required=True)
         group.add_argument("--state", type=Path)
         group.add_argument("--window", type=Path)
-        parser.add_argument("--scenario", required=True, choices=[SCENARIO])
+        parser.add_argument("--scenario", required=True, choices=sorted(COST_CONTRACTS))
         args = parser.parse_args(argv)
         with (args.state or args.window).open("rb") as stream:
             raw = stream.read(MAX_BYTES + 1)

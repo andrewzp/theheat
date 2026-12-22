@@ -1,5 +1,5 @@
 // Pure server-side counterpart of usage_cost_scenario.py; no provider or state writes.
-import { COST_SCENARIO as C } from "./usage-cost-contract.js"
+import { COST_SCENARIO, CURRENT_COST_SCENARIO } from "./usage-cost-contract.js"
 import { USAGE_OBSERVATION_CONTRACT as U } from "./state-contract.js"
 import { validUsageObservation } from "./usage-observations.js"
 
@@ -13,18 +13,23 @@ const money = value => `${value / 1000000000n}.${String(value % 1000000000n).pad
 const safeRecord = value => { try { return validUsageObservation(value) } catch { return false } }
 const identifierRE = new RegExp(U.identifier_pattern)
 const identifier = value => typeof value === "string" && identifierRE.exec(value)?.[0] === value
-const modelKnown = model => typeof model === "string" && Object.hasOwn(C.rates, model)
+const modelKnown = (model, rates) => typeof model === "string" && Object.hasOwn(rates, model)
 const textBreakdown = (value, count, required = false) => value === null ? !required
   : count !== null && value.every(item => item.modality === "TEXT") && value.reduce((n, item) => n + item.token_count, 0) === count
 
-function eligible(row) {
+function eligible(row, contract) {
   const no = reason => ({reasons: [reason], amount: null})
   if (row.provider !== "google") return no("other_provider")
   if (row.usage_status !== "present" || row.invalid_fields.length || row.unsupported_fields) return no("incomplete_or_unsupported_capture")
-  if (!modelKnown(row.resolved_model)) return no("unpriced_resolved_model")
+  const model = row.resolved_model
+  if (!modelKnown(model, contract.rates)) return no("unpriced_resolved_model")
+  const period = contract.price_period, dateUtc = row.observed_at.slice(0, 10)
+  if (period && dateUtc < period.first_observation_date_utc) return no("outside_rate_observation_period")
+  const rates = period && dateUtc >= period.transition_date_utc && Object.hasOwn(period.transition_rates, model)
+    ? period.transition_rates[model] : contract.rates[model]
   const counts = row.counts
-  if (C.required_counts.some(name => counts[name] === null)) return no("missing_required_count")
-  const [prompt, candidate, thought, total] = C.required_counts.map(name => counts[name])
+  if (contract.required_counts.some(name => counts[name] === null)) return no("missing_required_count")
+  const [prompt, candidate, thought, total] = contract.required_counts.map(name => counts[name])
   let tool = counts.tool_use_prompt_token_count
   const reasons = []
   if (tool === null) {
@@ -40,7 +45,7 @@ function eligible(row) {
       || !textBreakdown(details.cache_tokens_details, cache)
       || !textBreakdown(details.tool_use_prompt_tokens_details, tool)) return no("unsupported_or_inconsistent_modality")
   if (cache === null) reasons.push("cache_count_unknown_interval")
-  const [, incoming, cached, outgoing] = C.rates[row.resolved_model].find(rate => rate[0] === null || prompt <= rate[0])
+  const [, incoming, cached, outgoing] = rates.find(rate => rate[0] === null || prompt <= rate[0])
   const price = cacheCount => BigInt(prompt - cacheCount) * BigInt(incoming)
     + BigInt(cacheCount) * BigInt(cached) + BigInt(candidate + thought) * BigInt(outgoing)
   return {reasons, amount: {min: price(cache ?? prompt), max: price(cache ?? 0), tokens: {prompt, candidate, thought}}}
@@ -60,7 +65,8 @@ function summary(rows) {
 }
 
 export function projectUsageCost(window, {scenario} = {}) {
-  if (scenario !== C.scenario) throw new Error("unsupported_cost_scenario")
+  const C = [COST_SCENARIO, CURRENT_COST_SCENARIO].find(profile => profile.scenario === scenario)
+  if (!C) throw new Error("unsupported_cost_scenario")
   if (window == null) throw new Error("usage_window_unavailable")
   const keys = ["schema_version", "observations", "truncated", "invalid"]
   if (!object(window) || Object.keys(window).length !== keys.length || !keys.every(key => Object.hasOwn(window, key))
@@ -94,9 +100,9 @@ export function projectUsageCost(window, {scenario} = {}) {
     const row = unique.get(key)
     const conflict = ids.get(row.id) > 1 || invalidIds.has(row.id) || (row.response_id !== null
       && (responses.get(responseKey(row)) > 1 || invalidResponses.has(responseKey(row))))
-    const {reasons, amount} = conflict ? {reasons: ["conflicting_observation_identity"], amount: null} : eligible(row)
+    const {reasons, amount} = conflict ? {reasons: ["conflicting_observation_identity"], amount: null} : eligible(row, C)
     return {observation_id: row.id, provider: row.provider, stage: C.stages.includes(row.stage) ? row.stage : "unknown",
-      model: row.provider === "google" && modelKnown(row.resolved_model) ? row.resolved_model : "unknown",
+      model: row.provider === "google" && modelKnown(row.resolved_model, C.rates) ? row.resolved_model : "unknown",
       disposition: conflict ? "conflict" : amount !== null ? "eligible" : "excluded", reasons, _amount: amount}
   })
   const groups = new Map()

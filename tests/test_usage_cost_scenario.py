@@ -11,7 +11,7 @@ import pytest
 from google.genai.types import GenerateContentResponse
 
 from scripts import usage_cost_scenario as cli
-from src.two_bot.usage_cost_scenario import SCENARIO, project_usage_cost
+from src.two_bot.usage_cost_scenario import CURRENT_SCENARIO, SCENARIO, project_usage_cost
 from src.two_bot.usage_observations import observe_response
 
 PRIVATE = "PRIVATE_CONTENT_CREDENTIAL_OR_DRAFT_MUST_NOT_APPEAR"
@@ -97,6 +97,26 @@ def test_unknown_cache_is_an_interval_and_missing_tool_zero_is_explicitly_derive
 def test_exact_model_and_prompt_threshold_select_snapshot_rates(model, prompt, expected):
     result = project(row(model=model, prompt=prompt, output=100, thought=0, cache=0))
     assert amount(result) == {"min": expected, "max": expected}
+
+
+@pytest.mark.parametrize(
+    "model,observed_at,expected,reason",
+    [
+        ("gemini-3.8-flash", "2026-12-31T23:59:59.999Z", "0.002115000", None),
+        ("gemini-3.8-flash", "2027-01-01T00:00:00.000Z", "0.004230000", None),
+        ("gemini-3.5-flash-lite", "2027-01-01T00:00:00.000Z", "0.001246000", None),
+        ("gemini-3.8-flash", "2026-11-30T23:59:59.999Z", None, "outside_rate_observation_period"),
+        ("gemini-2.5-pro", "2026-12-21T00:00:00.000Z", None, "unpriced_resolved_model"),
+    ],
+)
+def test_current_prices_use_resolved_model_and_utc_observation_date(model, observed_at, expected, reason):
+    observation = row(model=model)
+    observation.update(observed_at=observed_at, requested_model="gemini-2.5-pro")
+    result = project_usage_cost(window(observation), scenario=CURRENT_SCENARIO)
+    assert amount(result) == (None if expected is None else {"min": expected, "max": expected})
+    assert result["rows"][0]["reasons"] == ([reason] if reason else [])
+    assert result["pricing"]["verified_on"] == "2026-12-21"
+    assert result["actual_cost_known"] is False
 
 
 def test_all_zero_counts_are_distinct_from_an_empty_or_unpriced_window():

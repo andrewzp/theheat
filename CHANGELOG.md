@@ -1,3 +1,13 @@
+## 0.9.109.230 — 2026-12-22
+
+- Add an opt-in source for major observed flood impacts reported by the
+  government of Mato Grosso do Sul. Check the full current report before
+  writing or publishing.
+- Show the paid search outcome separately from the structured fire
+  feed counts and show how many search results cleared verification.
+- Estimate attributable Google text-token costs using the actual
+  response model and dated prices. Leave unsupported charges unpriced.
+
 ## 0.9.109.229 — 2026-12-22
 
 - Add optional checked stories and original graphics for major observed

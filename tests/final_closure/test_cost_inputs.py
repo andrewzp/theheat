@@ -40,6 +40,8 @@ def test_batch_never_borrows_synchronous_prices_and_platform_data_hosting_are_mi
         assert rows[key]["estimate"]["basis"] == "missing_price"
         assert rows[key]["invoice"]["path"] == "supplied_statement_required"
     assert rows[("writer", "anthropic")]["invoice"]["path"] == "billing_export_import"
+    google = rows[("fact_check", "google")]["estimate"]
+    assert google["models"] == ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.5-flash-lite", "gemini-3.8-flash"]
 
 
 def test_reconciliation_lists_missing_price_inputs_and_late_requests_before_any_total():

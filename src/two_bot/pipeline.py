@@ -597,7 +597,18 @@ def generate_draft(
                                or eccc_area_story.source_hold(bundle, now=_utc_now, live=True)):
                 _record_kill("eccc_source", source_hold)
                 return None
-        from src.editorial import cge_flood_story
+        from src.editorial import cge_flood_story, mato_grosso_flood_story
+        mato_flood = mato_grosso_flood_story.is_family(bundle)
+        if mato_flood:
+            if not _critic_enabled():
+                _record_kill("mato_source", "mato_critic_required")
+                return None
+            if source_hold := (mato_grosso_flood_story.episode_hold(bundle, state.get("drafts", []))
+                               or mato_grosso_flood_story.source_hold(
+                                   bundle, now=_utc_now, live=True, minimum_delay=mato_grosso_flood_story.AUTO_DELAY,
+                               )):
+                _record_kill("mato_source", source_hold)
+                return None
         cge = cge_flood_story.is_family(bundle)
         if cge:
             if not _critic_enabled():
@@ -676,7 +687,7 @@ def generate_draft(
             return None
         from src.two_bot.intern.nwps_forecast import forecast_clock, forecast_source_hold, is_nwps_forecast
         nwps = is_nwps_forecast(bundle)
-        strict_source = (nwps or asuncion or gwis or wis2 or ghcn_graphic or ina or eccc or cge or nws_rain
+        strict_source = (nwps or asuncion or gwis or wis2 or ghcn_graphic or ina or eccc or cge or mato_flood or nws_rain
                          or snow_record or monthly_nino12
                          or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",

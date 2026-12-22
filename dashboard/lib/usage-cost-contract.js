@@ -65,3 +65,69 @@ export const COST_SCENARIO = {
     "interpretation": "fixed_standard_paid_text_token_scenario"
   }
 }
+export const CURRENT_COST_SCENARIO = {
+  "schema_version": 2,
+  "identity_semantics": "validated_integer_fields_v2",
+  "scenario": "google-standard-paid-2026-12-21",
+  "rates": {
+    "gemini-3.5-flash-lite": [
+      [
+        null,
+        300,
+        30,
+        2500
+      ]
+    ],
+    "gemini-3.8-flash": [
+      [
+        null,
+        750,
+        75,
+        3750
+      ]
+    ]
+  },
+  "stages": [
+    "critic",
+    "fact_check",
+    "newsworthiness_search",
+    "newsworthiness_verify",
+    "safety",
+    "writer"
+  ],
+  "required_counts": [
+    "prompt_token_count",
+    "candidates_token_count",
+    "thoughts_token_count",
+    "total_token_count"
+  ],
+  "limitations": [
+    "standard_paid_token_scenario_only_not_actual_billing",
+    "account_tier_and_actual_charges_unknown",
+    "dated_utc_response_scenario_not_evidence_of_charge_time_or_account_tier",
+    "excludes_tool_grounding_cache_storage_taxes_discounts_other_tiers",
+    "excludes_other_providers_and_unpriced_or_uncaptured_responses",
+    "retained_window_never_proves_complete_account_coverage",
+    "not_a_monthly_forecast_spending_cap_or_savings_measurement"
+  ],
+  "pricing": {
+    "source": "https://aistudio.google.com/docs/pricing",
+    "verified_on": "2026-12-21",
+    "rates_sha256": "357662d798bf28670f4b50581205e0a4568b0e37e9a5c67045c18dad3d66e17e",
+    "interpretation": "fixed_standard_paid_text_token_scenario"
+  },
+  "price_period": {
+    "first_observation_date_utc": "2026-12-01",
+    "transition_date_utc": "2027-01-01",
+    "transition_rates": {
+      "gemini-3.8-flash": [
+        [
+          null,
+          1500,
+          150,
+          7500
+        ]
+      ]
+    }
+  }
+}

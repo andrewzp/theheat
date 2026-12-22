@@ -30,6 +30,17 @@ def test_observed_river_comparison_extends_only_the_new_inventory():
         products.validate_legs(list(products.LEGS), schema=products.NWS_RAIN_SCHEMA)
 
 
+def test_mato_grosso_source_preserves_the_previous_inventory():
+    previous = products.product_contract_document(schema=products.WIS2_CONTRACT_SCHEMA)
+    assert previous["contracts_sha256"] == "bf6aa1dc9ccfae27695fd80e7604ac90ab47a9477c25c5c2ef94a5e75d1b0cef"
+    current = products.product_contract_document()
+    [added] = [row for row in current["products"] if row["source_id"] == "mato_grosso_flood"]
+    assert [row for row in current["products"] if row["source_id"] != "mato_grosso_flood"] == previous["products"]
+    assert [row for row in current["adapters"] if row["source_id"] != "mato_grosso_flood"] == previous["adapters"]
+    assert added["reuse_rights"]["status"] == "documented"
+    assert not added["claim_permission_granted"]
+
+
 def test_nifc_report_contract_names_its_actual_clock_and_scoped_check():
     leg = BY_ID["fire_footprint.wfigs_incidents"]
     assert "ModifiedOnDateTime_dt" in leg.time_limit
@@ -70,7 +81,7 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 46
+    assert len(CONTRACTS) == 47
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison and owner-supplied regional observed packets (W05) are explicit,
     # default-absent adapters, not autonomous feeds.
@@ -79,7 +90,8 @@ def test_every_wired_adapter_and_health_key_has_product_legs():
                                          "nwps_major_forecasts", "c3s_monthly", "awc_observed",
                                          "nino12_monthly_record", "ina_river", "eccc_daily_records", "cge_flood_bulletin",
                                          "nws_precipitation_statement", "jma_snow_records", "asuncion_river",
-                                         "nws_seattle_daily_snow", "gwis_wildfire_area", "wis2_french_synop")]) == 30
+                                         "nws_seattle_daily_snow", "gwis_wildfire_area", "wis2_french_synop",
+                                         "mato_grosso_flood")]) == 30
     for row in CONTRACTS:
         legs = [leg for leg in products.LEGS if leg.source_id == row.source_id]
         assert legs and {key for leg in legs for key in leg.health_keys} == set(row.health_keys)
@@ -662,7 +674,7 @@ def test_nominated_c3s_report_preserves_analysis_and_unknown_terms_without_grant
 def test_french_synop_inventory_keeps_previous_schema():
     previous = products.product_contract_document(schema=products.JMA_SNOW_CONTRACT_SCHEMA)
     assert previous["contracts_sha256"] == "1a9236f246a6d4706e225182244b240f7e17396426d02ea004a5e3b1714a5e1a"
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.WIS2_CONTRACT_SCHEMA)
     [added] = [row for row in current["products"] if row["source_id"] == "wis2_french_synop"]
     assert added["upstream"] == "meteofrance.wis2_core_hourly_synop" and not added["claim_permission_granted"]
     earlier = products.product_contract_document(schema=products.GWIS_CONTRACT_SCHEMA)

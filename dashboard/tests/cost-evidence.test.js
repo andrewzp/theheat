@@ -2,7 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { buildCostEvidence } from "../lib/cost-evidence.js"
 import { projectUsageCost } from "../lib/usage-cost-scenario.js"
-import { COST_SCENARIO } from "../lib/usage-cost-contract.js"
+import { COST_SCENARIO, CURRENT_COST_SCENARIO } from "../lib/usage-cost-contract.js"
 import { USAGE_OBSERVATION_CONTRACT as U } from "../lib/state-contract.js"
 
 const options = {scenario: COST_SCENARIO.scenario, now: Date.parse("2026-10-04T12:00:00Z")}
@@ -27,6 +27,27 @@ test("cost projection separates known subtotal from token scenario and sanitizes
   assert.equal(result.actual_bill_available, false)
   assert.equal(result.budget_enforced, false)
   for (const secret of ["private-response", "gemini-flash-latest", "gemini-2.5-flash", "aaaaaaa", "safety", "projected_usd", "pct_of_budget", '"rows"', '"groups"']) assert.ok(!JSON.stringify(result).includes(secret), secret)
+})
+
+test("the current projection uses resolved model prices across January without exposing record identities", () => {
+  const state = syntheticCostState()
+  const december = state.llm_usage_observations.observations[0]
+  Object.assign(december, {requested_model: "gemini-2.5-pro", resolved_model: "gemini-3.8-flash",
+    observed_at: "2026-12-31T23:59:59.999Z"})
+  december.counts.cached_content_token_count = 200
+  const january = structuredClone(december)
+  Object.assign(january, {id: "b".repeat(32), response_id: "private-january-id", observed_at: "2027-01-01T00:00:00.000Z"})
+  state.llm_usage_observations.observations.push(january)
+
+  const before = structuredClone(state)
+  const evidence = buildCostEvidence(state, {scenario: CURRENT_COST_SCENARIO.scenario, now: Date.parse(january.observed_at)})
+  assert.equal(evidence.scenario.pricing_date, "2026-12-21")
+  assert.equal(evidence.scenario.eligible_records, 2)
+  assert.deepEqual(evidence.scenario.token_subtotal_usd, {min: "0.006345000", max: "0.006345000"})
+  assert.equal(evidence.actual_bill_available, false)
+  assert.equal(evidence.budget_enforced, false)
+  assert.doesNotMatch(JSON.stringify(evidence), /private-january-id|gemini-2.5-pro|gemini-3.8-flash/)
+  assert.deepEqual(state, before)
 })
 
 test("missing data never becomes zero spend and the scenario requires an explicit trusted name", () => {

@@ -20,7 +20,7 @@ import { ProductHealthPanel } from "./components/ProductHealthPanel.js"
 import { CredentialReminderBanner } from "./components/CredentialReminderBanner.js"
 import { CostPanel } from "./components/CostPanel.js"
 import DeliveryReconciliation from "./components/DeliveryReconciliation.js"
-import { COST_SCENARIO } from "../lib/usage-cost-contract.js"
+import { CURRENT_COST_SCENARIO } from "../lib/usage-cost-contract.js"
 import { SuppressedView } from "./components/SuppressedView.js"
 import { hot10IsStale, hot10StaleDays, timeAgo, todayTweetCount } from "../lib/format.js"
 import { draftReviewControls, draftTextLength, revisionKey, reviewQueueOrder, manualReviewLabel } from "../lib/draft-review-ui.js"
@@ -98,7 +98,7 @@ export default function Dashboard() {
       const dashboardUrl = suppressionsSourceFilter
         ? `/api/dashboard?limit=50&source=${encodeURIComponent(suppressionsSourceFilter)}`
         : "/api/dashboard?limit=50"
-      const dashboardRes = await fetch(`${dashboardUrl}&cost_scenario=${encodeURIComponent(COST_SCENARIO.scenario)}`)
+      const dashboardRes = await fetch(`${dashboardUrl}&cost_scenario=${encodeURIComponent(CURRENT_COST_SCENARIO.scenario)}`)
       const payload = await dashboardRes.json()
       if (payload.local_preview === true) previewSeen.current = true
       if (!dashboardRes.ok) {

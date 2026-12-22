@@ -12,7 +12,7 @@ import subprocess
 import pytest
 
 from scripts.gen_usage_cost_contract import OUTPUT, render
-from src.two_bot.usage_cost_scenario import SCENARIO, project_usage_cost
+from src.two_bot.usage_cost_scenario import CURRENT_SCENARIO, SCENARIO, project_usage_cost
 from tests.test_usage_cost_scenario import row, window
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +31,12 @@ def cases():
     add("known_cache", row())
     add("unknown_cache_tool", row(cache=None, tool=None))
     add("zero", row(prompt=0, output=0, thought=0, cache=0))
+    for model in ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-2.5-pro"):
+        for observed_at in ("2026-11-30T23:59:59.999Z", "2026-12-01T00:00:00.000Z",
+                            "2026-12-31T23:59:59.999Z", "2027-01-01T00:00:00.000Z"):
+            value = row(model=model)
+            value["observed_at"] = observed_at
+            add(f"current-scenario-{model}-{observed_at}", value, scenario=CURRENT_SCENARIO)
     for model in ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-3.8-flash"]:
         for prompt in [0, 200000, 200001, 10**12 - 2]:
             for cache in [0, None, prompt]:

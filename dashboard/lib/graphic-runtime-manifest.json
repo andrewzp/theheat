@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "67629ecb04f5681d130042beb53033a1f7a82c554b7b04257a58e654639e7ebb",
+    "archive_sha256": "b016d6fbf094ec70db73d1aea929106d139d2b1db4ee8f4f554027a61cb4f522",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -62,13 +62,13 @@
       "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
       "src/editorial/__init__.py": "ae88e85a4a7a2d49e32df9e41a7e424f8d61492db308742ece8f2fb6cac24896",
       "src/editorial/_util.py": "98efd5327d85052022b73cbee72931790a8457e7f133f0ff2bbd109cee5bfa05",
-      "src/editorial/approval.py": "9e92f068c289b5e52bcd403f7604feae7a6da2c06efa958102c1b8f3c24de5fc",
+      "src/editorial/approval.py": "30011457c673d476a8aa5622c22168375b7f92908441f4ac1211eaf73a819aef",
       "src/editorial/candidates.py": "80d50c488f44fd879c137751701a306cfae78eb376c3da33b9b7f3150cf9270d",
       "src/editorial/hot10_contract.py": "68dbb3c9081af24c7869ede677659a530a701a7270606307b122624a706fa534",
       "src/editorial/marine_evidence.py": "d6c9bb8c7ca12133eefa9ddf6283977c7a86da65ef50869d686c352263c1099d",
-      "src/editorial/observed_scope.py": "29b3c036686a0318b6a764a777dd2b4448f244404b7b51d1ed15cdb82e2dd69c",
+      "src/editorial/observed_scope.py": "1fe3e1bdfda02af71a8de823586e2611ae772d41973dc5f8655b9cafa06412b2",
       "src/editorial/operator_claim_references.py": "f7d1d14d75b55cc9f273d3a98459f158f57c533521d153b1e86ee5bc7d95d1fd",
-      "src/editorial/policy.py": "27a044503b25a1c6feba107f45aa3708cfb56f97124f5599eabd5cb3dfc1557f",
+      "src/editorial/policy.py": "ca4f36a21ae1916aae7740cd213df1dbb723f98d267e52feb8aa1e6a6fa2bb3c",
       "src/editorial/publication.py": "571110f2e46ad6e3c1d841e932502dfe218b2c4e4b1d116cfada1981bf02ff22",
       "src/editorial/revisions.py": "fb43d1c8b8e36f2dd58964baaea5cdb87e0019739ea85f63224b2eb58613f4a1",
       "src/editorial/scoring/__init__.py": "f11fafa772e2ca064e96df2539b36b91c0799e71de36990f33c738cc326ec764",
@@ -117,7 +117,7 @@
       "src/media/viirs_map_graphic_adapter.py": "657db3caef8503a4e0b9c9596bad8d28c029c3711e1d974f153fc1b60d3dd8d3",
       "src/state_schema.py": "73cdd75141b4fc8f1aadfe1fac7282b7882942b0e32f03fc22ec8c60386a63f7",
       "src/two_bot/__init__.py": "57333e1314a97e2fc83e03db569e03b0199c67ff52fad71770853226b9a68f00",
-      "src/two_bot/evidence_contract.py": "330acdcf07a8f79e6b06d90d1d26ba2f46bb5956546db0aae876ddc369391cd5",
+      "src/two_bot/evidence_contract.py": "86165abb79c194316bc26b3cd9f1527dcfd7e4a9d5ef6bf01ec2b98c6751c033",
       "src/two_bot/ghcn_claim_contract.py": "749443ad87f4caac9726200dcc8f0e0aa3c662d5b5aee20f9b0f3dff8fa48bcc",
       "src/two_bot/ghcn_readable_warrant.py": "f0b3fecd6350145627b80db087d8681c7a35899f76e9615d15ef385da6cf24bb",
       "src/two_bot/intern/__init__.py": "2e34d6b9975fb831edbad10ed06d66aad2e8569a29cfd4cf17784177b91205e0",
@@ -129,7 +129,7 @@
       "src/two_bot/types.py": "65afc3d850c31c843bc1e7b58dcc0b13eb274969dcff657e2622641bd85239ee"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "9f02d5fd788dabe1494bdc18cd7d1a6530c2f82d3995df608c481ea09283cb14",
+    "policy_source_sha256": "b07a3467dadfaac7e66af82ac330492563425bb589595d2b9b25add74ae9725c",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -140,5 +140,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "bb450c84f14908de51866acefab898c78fd8b26b9ea8c4f4ac9fbda2ddb023b7"
+  "runtime_sha256": "86c7fe861e2a72ccc12e26b45a3457d4bd92064331a283c6db570452f20a4fdd"
 }

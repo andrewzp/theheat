@@ -14,6 +14,7 @@ from typing import Any
 from src.two_bot.usage_observations import CONTRACT, canonical, valid_record
 
 SCENARIO = "google-standard-paid-2026-10-02"
+CURRENT_SCENARIO = "google-standard-paid-2026-12-21"
 # Integer nano-USD per token. Output includes candidate AND thought tokens.
 # The dated 3.8 promotion ends 2026-12-31. This snapshot never becomes a live price.
 _RATES: dict[str, list[tuple[int | None, int, int, int]]] = {
@@ -62,6 +63,37 @@ CONTRACT_COST: dict[str, Any] = {
         "interpretation": "fixed_standard_paid_text_token_scenario",
     },
 }
+
+_CURRENT_RATES = {
+    "gemini-3.5-flash-lite": [(None, 300, 30, 2500)],
+    "gemini-3.8-flash": [(None, 750, 75, 3750)],
+}
+_CURRENT_TRANSITION = {"gemini-3.8-flash": [(None, 1500, 150, 7500)]}
+_CURRENT_COST: dict[str, Any] = {
+    **CONTRACT_COST,
+    "scenario": CURRENT_SCENARIO,
+    "rates": _CURRENT_RATES,
+    "price_period": {
+        "first_observation_date_utc": "2026-12-01",
+        "transition_date_utc": "2027-01-01",
+        "transition_rates": _CURRENT_TRANSITION,
+    },
+    "limitations": [
+        "dated_utc_response_scenario_not_evidence_of_charge_time_or_account_tier"
+        if item == "fixed_2026_10_02_rates_not_live_or_historical_invoice_prices" else item
+        for item in _LIMITATIONS
+    ],
+    "pricing": {
+        **CONTRACT_COST["pricing"],
+        "source": "https://aistudio.google.com/docs/pricing",
+        "verified_on": "2026-12-21",
+        "rates_sha256": hashlib.sha256(
+            canonical({"initial": _CURRENT_RATES, "transition": _CURRENT_TRANSITION,
+                       "first_date": "2026-12-01", "transition_date": "2027-01-01"}).encode()
+        ).hexdigest(),
+    },
+}
+COST_CONTRACTS = {SCENARIO: CONTRACT_COST, CURRENT_SCENARIO: _CURRENT_COST}
 
 
 def _semantic_record(value: Any) -> Any:
@@ -116,15 +148,23 @@ def _text_breakdown(value: Any, count: int | None, *, required: bool = False) ->
     )
 
 
-def _eligible(row: dict) -> tuple[list[str], dict | None]:
+def _eligible(row: dict, contract: dict) -> tuple[list[str], dict | None]:
     """Validate the quantities before calculating even a partial token subtotal."""
     if row["provider"] != "google":
         return ["other_provider"], None
     if row["usage_status"] != "present" or row["invalid_fields"] or row["unsupported_fields"]:
         return ["incomplete_or_unsupported_capture"], None
     model = row["resolved_model"]
-    if model not in _RATES:
+    rates = contract["rates"]
+    if model not in rates:
         return ["unpriced_resolved_model"], None
+    period = contract.get("price_period")
+    date_utc = row["observed_at"][:10]
+    if period and date_utc < period["first_observation_date_utc"]:
+        return ["outside_rate_observation_period"], None
+    model_rates = rates[model]
+    if period and date_utc >= period["transition_date_utc"]:
+        model_rates = period["transition_rates"].get(model, model_rates)
     counts = row["counts"]
     if any(counts[name] is None for name in _COUNTS):
         return ["missing_required_count"], None
@@ -159,7 +199,7 @@ def _eligible(row: dict) -> tuple[list[str], dict | None]:
     else:
         cache_min = cache_max = int(cache)
     _, incoming, cached, outgoing = next(
-        rate for rate in _RATES[model] if rate[0] is None or prompt <= rate[0]
+        rate for rate in model_rates if rate[0] is None or prompt <= rate[0]
     )
     minimum = (
         (prompt - cache_max) * incoming + cache_max * cached + (candidate + thought) * outgoing
@@ -211,8 +251,9 @@ def project_usage_cost(window: Any, *, scenario: str) -> dict:
     Invalid rows remain counted. Semantic duplicates are removed, but competing local
     or provider response identities are all excluded from monetary aggregation.
     """
-    if scenario != SCENARIO:
+    if not isinstance(scenario, str) or scenario not in COST_CONTRACTS:
         raise ValueError("unsupported_cost_scenario")
+    contract = COST_CONTRACTS[scenario]
     if window is None:
         raise ValueError("usage_window_unavailable")
     if (
@@ -275,7 +316,7 @@ def project_usage_cost(window: Any, *, scenario: str) -> dict:
             )
         )
         reasons, amount = (
-            (["conflicting_observation_identity"], None) if conflict else _eligible(row)
+            (["conflicting_observation_identity"], None) if conflict else _eligible(row, contract)
         )
         rows.append(
             {
@@ -283,7 +324,7 @@ def project_usage_cost(window: Any, *, scenario: str) -> dict:
                 "provider": row["provider"],
                 "stage": row["stage"] if row["stage"] in _STAGES else "unknown",
                 "model": row["resolved_model"]
-                if row["provider"] == "google" and row["resolved_model"] in _RATES
+                if row["provider"] == "google" and row["resolved_model"] in contract["rates"]
                 else "unknown",
                 "disposition": "conflict"
                 if conflict
@@ -300,8 +341,8 @@ def project_usage_cost(window: Any, *, scenario: str) -> dict:
     report = {
         "schema_version": CONTRACT_COST["schema_version"],
         "identity_semantics": CONTRACT_COST["identity_semantics"],
-        "scenario": SCENARIO,
-        "pricing": dict(CONTRACT_COST["pricing"]),
+        "scenario": scenario,
+        "pricing": dict(contract["pricing"]),
         "actual_cost_known": False,
         "complete_account_coverage": False,
         "window_truncated": window["truncated"],
@@ -320,7 +361,7 @@ def project_usage_cost(window: Any, *, scenario: str) -> dict:
             {"stage": stage, "model": model, **_summary(group)}
             for (stage, model), group in sorted(groups.items())
         ],
-        "limitations": list(_LIMITATIONS),
+        "limitations": list(contract["limitations"]),
         "rows": [
             {k: v for k, v in row.items() if k != "_amount"}
             | {

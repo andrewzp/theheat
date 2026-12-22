@@ -519,7 +519,11 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "eccc_candidate_identity_changed"
         return eccc_area_story.source_hold(bundle, now=_utc_now, minimum_delay=eccc_area_story.AUTO_DELAY)
-    from src.editorial import cge_flood_story
+    from src.editorial import cge_flood_story, mato_grosso_flood_story
+    if candidate.legacy_type == mato_grosso_flood_story.KIND or mato_grosso_flood_story.is_family(bundle):
+        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
+            return "mato_candidate_identity_changed"
+        return mato_grosso_flood_story.source_hold(bundle, now=_utc_now, minimum_delay=mato_grosso_flood_story.AUTO_DELAY)
     if candidate.legacy_type == cge_flood_story.KIND or cge_flood_story.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "cge_candidate_identity_changed"
@@ -1089,7 +1093,7 @@ def _drain_and_write_triage_queue(
 
     from src.editorial import (
         asuncion_river_story, cge_flood_story, eccc_area_story, gwis_wildfire_story,
-        jma_snow_story, nws_rain_story, nws_snow_story, wis2_wind_story,
+        jma_snow_story, mato_grosso_flood_story, nws_rain_story, nws_snow_story, wis2_wind_story,
     )
 
     # Classify identity without serializing optional context: malformed peer
@@ -1116,6 +1120,7 @@ def _drain_and_write_triage_queue(
                 or ina_river_story.is_family(inner) or ina_river_story.is_family(outer)
                 or eccc_area_story.is_family(inner) or eccc_area_story.is_family(outer)
                 or cge_flood_story.is_family(inner) or cge_flood_story.is_family(outer)
+                or mato_grosso_flood_story.is_family(inner) or mato_grosso_flood_story.is_family(outer)
                 or nws_rain_story.is_family(inner) or nws_rain_story.is_family(outer)
                 or jma_snow_story.is_family(inner) or jma_snow_story.is_family(outer)
                 or nws_snow_story.is_family(inner) or nws_snow_story.is_family(outer)):

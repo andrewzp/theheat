@@ -334,10 +334,12 @@ def test_actual_news_source_observer_uses_returned_result_without_extra_calls(re
         impact=[dict(claim="reported effects", value=4, source_name="Invented agency", url="https://example.test/news", as_of="unknown")])
     calls = []
     monkeypatch.setenv("THEHEAT_NEWSWORTHINESS_ENABLED", "1")
+    diagnostic = {"response": "parsed", "rows_returned": 1, "verified": 1, "included": 1}
     def fetch():
         calls.append("fetch")
         # Each invented retrieval owns its own allowance; never copy its lock.
-        return NewsRetrievalResult(events=[deepcopy(event)], verify_calls=1, verify_fetches=1)
+        return NewsRetrievalResult(events=[deepcopy(event)], verify_calls=1, verify_fetches=1,
+                                   grounded_search=dict(diagnostic))
     monkeypatch.setattr(runner, "fetch_news_events", fetch)
     monkeypatch.setattr(runner.time, "perf_counter", lambda: 1.0)
     class Clock(datetime):
@@ -368,6 +370,7 @@ def test_actual_news_source_observer_uses_returned_result_without_extra_calls(re
     import json
     retained_result = json.loads(artifact[2])
     assert retained_result["verify_calls"] == 1
+    assert retained_result["grounded_search"] == diagnostic
     assert retained_result["allowance"]["operation"] == "news_discovery"
     authority, config = authority_fixture(repository[1], report["report_sha256"])
     config["current_reports"][0]["lineage_id"] = report["lineage_id"]

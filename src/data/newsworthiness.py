@@ -38,6 +38,7 @@ from src.two_bot.retry import is_google_payment_required
 
 NEWS_KINDS = ("fire", "heat_mortality")
 MAX_NEWS_EVENTS = 10
+MAX_GROUNDED_ROWS = 6
 MAX_VERIFY_FETCHES = 3
 MAX_VERIFY_CALLS = 6
 VERIFY_FETCH_TIMEOUT_S = 10
@@ -79,6 +80,7 @@ class NewsRetrievalResult:
     # physical attempts counted, unknown/malformed outcomes kept spent.
     allowance: OperationAllowance = field(default_factory=lambda: news_discovery_allowance())
     provider_billing_exhausted: bool = False
+    grounded_search: dict[str, int | str] = field(default_factory=lambda: {"response": "not_attempted"})
 
     def verification_usage(self) -> dict:
         return {"model_calls": self.verify_calls, "model_call_limit": MAX_VERIFY_CALLS,
@@ -262,20 +264,26 @@ def _call_grounded_search(now: datetime) -> str:
     return completed_google_text(response)
 
 
-def _parse_grounded(raw: str, now: datetime) -> list[dict]:
+def _parse_grounded(raw: str, now: datetime, *, diagnosis: dict[str, int | str] | None = None) -> list[dict]:
     from src.two_bot.json_utils import loads_model_json
 
+    counts = diagnosis if diagnosis is not None else {}
     try:
         parsed = loads_model_json(raw)
     except ValueError:
+        counts["response"] = "malformed_json"
         return []
     if not isinstance(parsed, list):
+        counts["response"] = "wrong_container"
         return []
     events: list[dict] = []
-    for item in parsed[:6]:
+    invalid_rows = unsupported_kinds = 0
+    for item in parsed[:MAX_GROUNDED_ROWS]:
         if not isinstance(item, dict):
+            invalid_rows += 1
             continue
         if item.get("kind") not in NEWS_KINDS:
+            unsupported_kinds += 1
             continue
         raw_place = item.get("place")
         place = raw_place if isinstance(raw_place, dict) else {}
@@ -293,6 +301,10 @@ def _parse_grounded(raw: str, now: datetime) -> list[dict]:
             "retrieved_via": "grounded_search",
             "confidence": "unverified",
         })
+    response = "empty" if not parsed else "parsed" if events else "schema_rejected"
+    counts.update(response=response, rows_returned=len(parsed), parsed=len(events),
+                  rows_over_limit=max(0, len(parsed) - MAX_GROUNDED_ROWS),
+                  rows_invalid=invalid_rows, rows_unsupported_kind=unsupported_kinds)
     return events
 
 
@@ -457,17 +469,21 @@ def fetch_news_events(
     now = now or datetime.now(UTC)
     result = NewsRetrievalResult()
     raw: list[dict] = []
-    for leg_name, leg in (("nifc", _fetch_nifc_events), ("grounded_search", _grounded_leg)):
+    for leg_name in ("nifc", "grounded_search"):
         if leg_name == "grounded_search" and not result.allowance.reserve("newsworthiness_search"):
+            result.grounded_search["response"] = "allowance_exhausted"
             result.notes.append("grounded_search leg skipped: discovery allowance exhausted")
             continue
         try:
             if leg_name == "grounded_search":
-                raw.extend(_counted(result.allowance, "newsworthiness_search", leg, now))
+                raw.extend(_counted(result.allowance, "newsworthiness_search", _grounded_leg, now,
+                                    result.grounded_search))
                 result.allowance.settle("newsworthiness_search", "returned")
             else:
-                raw.extend(leg(now))
+                raw.extend(_fetch_nifc_events(now))
         except Exception as exc:  # noqa: BLE001 — a leg failure must not kill the lane
+            if leg_name == "grounded_search":
+                result.grounded_search["response"] = "unavailable"
             if strict:
                 raise
             if leg_name == "grounded_search" and is_google_payment_required(exc):
@@ -483,8 +499,15 @@ def fetch_news_events(
         reverse=True,
     )
     result.events = checked[:MAX_NEWS_EVENTS]
+    result.grounded_search.update(
+        after_warrant=sum(row.get("retrieved_via") == "grounded_search" for row in floored),
+        verified=sum(row.get("confidence") == "verified" and row.get("retrieved_via") == "grounded_search"
+                     for row in checked),
+        included=sum(row.get("retrieved_via") == "grounded_search" for row in result.events),
+        structured_included=sum(row.get("confidence") == "structured" for row in result.events),
+    )
     return result
 
 
-def _grounded_leg(now: datetime) -> list[dict]:
-    return _parse_grounded(_call_grounded_search(now), now)
+def _grounded_leg(now: datetime, diagnosis: dict[str, int | str]) -> list[dict]:
+    return _parse_grounded(_call_grounded_search(now), now, diagnosis=diagnosis)

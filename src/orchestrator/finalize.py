@@ -56,6 +56,7 @@ _PRUNE_SOURCE_KEY_BY_TYPE = {
     "wis2_observed_coastal_wind": "wis2_french_synop",
     "eccc_area_heat_records": "eccc_daily_records",
     "cge_observed_city_flood": "cge_flood_bulletin",
+    "mato_grosso_observed_flood": "mato_grosso_flood",
     "nws_observed_rain_statement": "nws_precipitation_statement",
     "jma_observed_snow_record": "jma_snow_records",
     "nws_observed_snow_record": "nws_seattle_daily_snow",
