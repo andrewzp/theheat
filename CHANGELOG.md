@@ -2,8 +2,9 @@
 
 - Add an opt-in source for major observed flood impacts reported by the
   government of Mato Grosso do Sul. Check the full current report before
-  writing or publishing. Give the number of affected municipalities in
-  context with the state's verified total.
+  writing or publishing. Pair the copy with an original chart that shows
+  the total municipalities, how many reported damage, and how many of
+  those were under emergency or disaster declarations.
 - Show the paid search outcome separately from the structured fire
   feed counts and show how many search results cleared verification.
 - Require explicit, valid dates on grounded weather reports and claims
