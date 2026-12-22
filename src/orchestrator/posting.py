@@ -596,7 +596,8 @@ def _source_chart_create_hold(snapshot: dict, event_id: str, row: dict, mode: st
         if operation_hold(current, latest):
             return withdrawn
     from src.editorial import (
-        asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story, nws_snow_story, wis2_wind_story,
+        asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story,
+        mato_grosso_flood_story, nws_snow_story, wis2_wind_story,
     )
 
     from src.media import ghcn_record_card
@@ -609,7 +610,8 @@ def _source_chart_create_hold(snapshot: dict, event_id: str, row: dict, mode: st
         current, now=_utc_now, live=False, bot_state=latest,
     ):
         return withdrawn
-    for source_story in (asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story, nws_snow_story):
+    for source_story in (asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story,
+                         mato_grosso_flood_story, nws_snow_story):
         if snapshot.get("type") == source_story.KIND and source_story.draft_hold(
             current, now=_utc_now, live=False, prior_drafts=latest.get("drafts", []),
         ):
@@ -897,7 +899,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return rain_revision_current() and not river_stage.current_astor_draft_hold(
             snapshot, bot_state, clock=_utc_now, live=False)
 
-    from src.editorial import asuncion_river_story, gwis_wildfire_story, wis2_wind_story
+    from src.editorial import asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story, wis2_wind_story
 
     late_cadence: str | None = None
 
@@ -930,13 +932,13 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             return (stage != "create"
                     or (not wis2_wind_story.draft_hold(snapshot, now=_utc_now, live=True, bot_state=bot_state)
                         and chart_create_allowed(wis2_authority_current)))
-        for story in (asuncion_river_story, gwis_wildfire_story):
+        for story in (asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story):
             if snapshot.get("type") != story.KIND:
                 continue
 
             def authority_current() -> bool:
                 return rain_revision_current() and not story.draft_hold(
-                    snapshot, now=_utc_now, prior_drafts=prior)
+                    snapshot, now=_utc_now, live=False, prior_drafts=prior)
 
             if not authority_current():
                 return False

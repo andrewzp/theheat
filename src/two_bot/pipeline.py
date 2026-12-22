@@ -609,6 +609,13 @@ def generate_draft(
                                )):
                 _record_kill("mato_source", source_hold)
                 return None
+            from src.media import mato_grosso_flood_card
+
+            try:
+                mato_grosso_flood_card.render(bundle.to_dict())
+            except (ValueError, TypeError, OSError, OverflowError, RecursionError):
+                _record_kill("mato_source", "mato_graphic_unavailable")
+                return None
         cge = cge_flood_story.is_family(bundle)
         if cge:
             if not _critic_enabled():

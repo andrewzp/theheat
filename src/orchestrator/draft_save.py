@@ -350,12 +350,13 @@ def save_draft(
                                    summary=None)
             return False
         review_context = {**(review_context or {}), snow_card.RECIPE: graphic}
-    if tweet_type in {asuncion_river_story.KIND, gwis_wildfire_story.KIND, wis2_wind_story.KIND}:
-        from src.media import asuncion_river_card, gwis_wildfire_card, wis2_wind_card
+    if tweet_type in {asuncion_river_story.KIND, gwis_wildfire_story.KIND, mato_grosso_flood_story.KIND, wis2_wind_story.KIND}:
+        from src.media import asuncion_river_card, gwis_wildfire_card, mato_grosso_flood_card, wis2_wind_card
 
         source, source_card = {
             asuncion_river_story.KIND: ("asuncion", asuncion_river_card),
             gwis_wildfire_story.KIND: ("gwis", gwis_wildfire_card),
+            mato_grosso_flood_story.KIND: ("mato", mato_grosso_flood_card),
             wis2_wind_story.KIND: ("wis2", wis2_wind_card),
         }[tweet_type]
 
