@@ -338,6 +338,11 @@ def build_writer_user_prompt(
 
         prompt += ("\n\nUse this exact compact sentence or decline. It preserves the observed local date, "
                    "the geographic area and attribution. Preserve the exact credit and source link.\n" + eccc_body(bundle))
+    if bundle.signal_kind == "eccc_observed_pressure_record":
+        from src.editorial.eccc_pressure_story import expected_text as eccc_pressure_text
+
+        prompt += ("\n\nUse this exact text or decline. Keep the provincial monthly record scope "
+                   "and the official attribution and link.\n" + eccc_pressure_text(bundle))
     if bundle.signal_kind == "mato_grosso_observed_flood":
         from src.editorial.mato_grosso_flood_story import expected_text
 

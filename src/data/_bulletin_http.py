@@ -28,7 +28,11 @@ ECCC_SUMMARY_URL = "https://weather.gc.ca/warnings/weathersummaries_e.html"
 _GEOMET = "https://api.weather.gc.ca/collections/bulletins-realtime/items"
 _DATAMART = re.compile(
     r"https://dd\.weather\.gc\.ca/[0-9]{8}/WXO-DD/bulletins/alphanumeric/[0-9]{8}/AW/CWHX/"
-    r"[0-9]{2}/AWCN14_CWHX_[0-9]{6}___[0-9]{1,8}"
+    r"[0-9]{2}/AWCN(?:14|16)_CWHX_[0-9]{6}___[0-9]{1,8}"
+)
+_ECCC_ARCHIVE_FILTERS = (
+    "properties.ttaaii = 'AWCN14' AND properties.issuer_code = 'CWHX'",
+    "properties.ttaaii = 'AWCN16' AND properties.issuer_code = 'CWHX'",
 )
 MATO_GROSSO_HOST = "https://agenciadenoticias.ms.gov.br"
 MATO_GROSSO_FEED = f"{MATO_GROSSO_HOST}/feed/"
@@ -99,7 +103,7 @@ def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | No
         return
     if (url == _GEOMET and media_type == "application/geo+json" and isinstance(params, dict)
             and set(params) == {"f", "datetime", "limit", "filter"} and params["f"] == "json"
-            and params["filter"] == "properties.ttaaii = 'AWCN14' AND properties.issuer_code = 'CWHX'"
+            and params["filter"] in _ECCC_ARCHIVE_FILTERS
             and params["limit"] == "8" and re.fullmatch(r"[0-9TZ:/-]{41}", params["datetime"])):
         return
     if media_type == "application/geo+json":

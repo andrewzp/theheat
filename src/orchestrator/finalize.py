@@ -55,6 +55,7 @@ _PRUNE_SOURCE_KEY_BY_TYPE = {
     "gwis_observed_wildfire_area": "gwis_wildfire_area",
     "wis2_observed_coastal_wind": "wis2_french_synop",
     "eccc_area_heat_records": "eccc_daily_records",
+    "eccc_observed_pressure_record": "eccc_pressure_records",
     "cge_observed_city_flood": "cge_flood_bulletin",
     "mato_grosso_observed_flood": "mato_grosso_flood",
     "nws_observed_rain_statement": "nws_precipitation_statement",

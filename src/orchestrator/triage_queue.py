@@ -514,11 +514,19 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "ina_candidate_identity_changed"
         return ina_river_story.source_hold(bundle, now=_utc_now, minimum_delay=ina_river_story.AUTO_DELAY)
-    from src.editorial import eccc_area_story
+    from src.editorial import eccc_area_story, eccc_pressure_story
     if candidate.legacy_type == eccc_area_story.KIND or eccc_area_story.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
             return "eccc_candidate_identity_changed"
         return eccc_area_story.source_hold(bundle, now=_utc_now, minimum_delay=eccc_area_story.AUTO_DELAY)
+    if candidate.legacy_type == eccc_pressure_story.KIND or eccc_pressure_story.is_family(bundle):
+        if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
+            return "eccc_pressure_candidate_identity_changed"
+        if not eccc_pressure_story.automatic_enabled():
+            return "eccc_pressure_automatic_route_disabled"
+        return eccc_pressure_story.source_hold(
+            bundle, now=_utc_now, live=False, minimum_delay=eccc_pressure_story.AUTO_DELAY,
+        )
     from src.editorial import cge_flood_story, mato_grosso_flood_story
     if candidate.legacy_type == mato_grosso_flood_story.KIND or mato_grosso_flood_story.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:
@@ -576,6 +584,17 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
                                    minimum_delay=timedelta(minutes=AUTO_DELAY_MINUTES))
     except Exception:  # noqa: BLE001 — unreadable source is not a paid fallback
         return "nws_source_unverified"
+
+
+def _automatic_source_stage(reason: str) -> str:
+    """Attribute a preflight refusal to the source that owns its reason code."""
+    if reason.startswith("air_quality_"):
+        return "air_quality_source"
+    family = reason.partition("_")[0]
+    if family in {"asuncion", "autoship", "awc", "cge", "coastal", "eccc", "ghcn", "gwis",
+                  "ina", "jma", "mato", "nwps", "nws", "rainfall", "wis2"}:
+        return f"{family}_source"
+    return "automatic_source"
 
 
 def _scheduled_automatic_drain(bot_state: BotState, current_run: dict | None) -> bool:
@@ -1295,12 +1314,7 @@ def _drain_and_write_triage_queue(
             if spacing:
                 stage = "editorial_spacing"
             elif source_hold:
-                stage = ("air_quality_source" if source_hold.startswith("air_quality_") else
-                         "autoship_source" if source_hold.startswith("autoship_") else
-                         "awc_source" if source_hold.startswith("awc_") else
-                         "ina_source" if source_hold.startswith("ina_") else
-                         "ghcn_source" if source_hold.startswith("ghcn_") else
-                         "coastal_source" if source_hold.startswith("coastal_") else "nws_source")
+                stage = _automatic_source_stage(source_hold)
             reason = spacing or source_hold or "type_has_no_automatic_arming_route"
             _bump_source_field_in_run(current_run, candidate.source, "triaged_out")
             _record_downstream_suppression(

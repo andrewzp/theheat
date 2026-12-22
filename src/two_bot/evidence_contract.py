@@ -280,7 +280,15 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
         from src.editorial.ina_river_story import bundle_failures as ina_failures
         for reason in ina_failures(bundle):
             issues.append(_issue("error", "ina_source_unqualified", "raw_signal_dump", reason))
-    from src.editorial.observed_scope import is_cge_flood, is_eccc_area_record, is_mato_grosso_flood
+    from src.editorial.observed_scope import is_cge_flood, is_eccc_area_record, is_eccc_pressure_record, is_mato_grosso_flood
+    if is_eccc_pressure_record(bundle):
+        try:
+            from src.editorial.eccc_pressure_story import validate_bundle as validate_eccc_pressure
+
+            validate_eccc_pressure(bundle)
+        except (ImportError, TypeError, ValueError, OverflowError, RecursionError):
+            issues.append(_issue("error", "eccc_pressure_source_unqualified", "raw_signal_dump",
+                                 "Environment Canada pressure evidence is incomplete or changed."))
     if is_mato_grosso_flood(bundle):
         try:
             from src.editorial.mato_grosso_flood_story import validate_bundle as validate_mato

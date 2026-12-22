@@ -602,6 +602,26 @@
       ]
     },
     {
+      "source_id": "eccc_pressure_records",
+      "health_keys": [
+        "eccc_pressure_records"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/eccc_pressure_records.py:run_eccc_pressure_records",
+      "scope": "Environment Canada monthly land-pressure minima in Newfoundland and Labrador.",
+      "data_family": "official_report",
+      "provenance": "Official AWCN16 CWHX Newfoundland summary with a named prior provincial comparator.",
+      "collection_rule": "Default off. Up to two fixed public reads per check; no retries or redirects.",
+      "time_rule": "Exact issue within 30 hours and completed observation on the reported local weekday.",
+      "claim_limit": "Scope is the named province and month, with both land observations at their reported stations.",
+      "evidence_files": [
+        "src/orchestrator/sources/eccc_pressure_records.py",
+        "src/data/eccc_pressure_records.py",
+        "src/data/eccc_daily_records.py",
+        "src/editorial/eccc_pressure_story.py"
+      ]
+    },
+    {
       "source_id": "mato_grosso_flood",
       "health_keys": [
         "mato_grosso_flood"
@@ -905,7 +925,7 @@
     "auto_publish_due"
   ],
   "referenced_code_sha256": {
-    "src/data/_bulletin_http.py": "68cad1880ee12b74193564cc77cbcca7b68bc6e9ff84e2daec60cd653c595136",
+    "src/data/_bulletin_http.py": "d40aa14d0ebf985937d208202d12d916492d1897dc191ded231b7a0d102f534d",
     "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
@@ -922,7 +942,8 @@
     "src/data/coral_source_contract.py": "1809eeeb915f6dcf09bed99f67da998338360eafb11c976805679a1a87c5f310",
     "src/data/crw_contract.py": "6dde2bbf1e1d81cf61e8b6bcc959e6ed61555d7aedb8d3e36ecf4313e8891170",
     "src/data/drought.py": "f04b304f46a7bb0f2806242b1e640c7aad943656b39eb94fa545745dd34652ff",
-    "src/data/eccc_daily_records.py": "5c95e4012b699bcbe596e47203fc200a2cf87d62d97571f2e9dec0be0c73a6a8",
+    "src/data/eccc_daily_records.py": "f6f213e0d27449d5cde5eb501521ba54315ed7078d262d7d74526aeedf4af3cc",
+    "src/data/eccc_pressure_records.py": "715ab11bf3e345ff402d7251d6f5cc4ef53e0953a09e5bb363b48c6f9e090d65",
     "src/data/enso.py": "a6819a5cc1d728b837c52f71ab7da58cbe0eb75d5f2284084bbab737414ed6b4",
     "src/data/fire_footprint.py": "ae1e4d611ebddc2ddac4240c1eca382c9fb3789491cebe62067343227a66b5b5",
     "src/data/fire_source_contract.py": "851fcf3800b742f89f0780b8c8348bd9aa701b1cc93771fd5433cd6fee3c3d72",
@@ -938,7 +959,7 @@
     "src/data/jtwc.py": "2ed8ed08147696bc2923c7a3e3e6083f73737726b9579f1716d5d469f6074a85",
     "src/data/mato_grosso_flood.py": "13f00c14b6503bb915cceab1750344d10b2678c7f27952ef8349bd2e6fa6fede",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
-    "src/data/newsworthiness.py": "c86bb2e48fae8d10b1ee5fb97292a3305dabec4d425ddc635ec186758bfdbbf3",
+    "src/data/newsworthiness.py": "ed8bb4f4b4ad2193d1a970518487bb1773df3dc49d9549be8f55cdf99425593a",
     "src/data/nhc.py": "20baa9a7d765557fc6257dbc59f37ce30bb0c80a0a9cc7e51b59c9eee4eedf61",
     "src/data/nhc_advisory.py": "c54a764d194d376a39e98c87af40d1911dbc9f088817a2c36416b399b6e45acf",
     "src/data/nino12_monthly_capture.py": "ccaf5faaf466cb24337d886b98c88c0bd485cd3d92072071f45c50cfbabaa042",
@@ -958,7 +979,7 @@
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "eec43b1f5ab6ec2d0500fcdbb4f34849a157d29a300368a18456b5d6d6843ed7",
-    "src/data/source_registry.py": "785ae45e909dbef4f596e2141d70a38b70b32a5066a54e9106459ca6797d6b34",
+    "src/data/source_registry.py": "e611ff7a3da761ca43a670d42b56fd4cb85e90e6ea20a33e3bc03386bb07f94c",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
@@ -967,6 +988,7 @@
     "src/editorial/asuncion_river_story.py": "23ff74b88981d080d70db98391aacc42dfb337277036df6c67fc6dd0b83bc0e7",
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
     "src/editorial/eccc_area_story.py": "11176571db20eea8dba976f70143cdd5890c0786e830eac7b86dfc73759ce911",
+    "src/editorial/eccc_pressure_story.py": "66df4092960b0b35f673982b7a986396727274f1e3dfcfc3bf58483024b7b94d",
     "src/editorial/gwis_wildfire_story.py": "18b3e19c09018fc44fcf9b76bb90842a668e19c0ecad1117a24a767882555369",
     "src/editorial/ina_river_story.py": "9d2ff74855cb88c22a86e47c548858f7943efa35c478cf4e380815064b00484e",
     "src/editorial/jma_snow_story.py": "a76122eb3e3a2dad598d3001e52f36051955f4de306f994c5afc59fdf258708b",
@@ -982,7 +1004,7 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "32b87036c0247eaf8524b9ec37f159dbd7531f845917524d14c2818071c4ce40",
+    "src/orchestrator/run_alerts.py": "fef48e768fda790c38e252591b7a9d9dfcda6b03e21d22350fad96662b79e89b",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/asuncion_gauge.py": "44252c1e3daef6873230953e232a2a595d35a9a506f7512b1245ba77a81af586",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
@@ -994,6 +1016,7 @@
     "src/orchestrator/sources/coral_dhw.py": "6596f95e1ba183c4833d365c9d1d1b009e299e28e555295351fb061899d37e2f",
     "src/orchestrator/sources/drought.py": "224de9bf05297e87e28240ea48ba701c88b97117503e309b2c42cadc66a431a0",
     "src/orchestrator/sources/eccc_daily_records.py": "0019060261e56d19b620652ec2a8f6670f8ca3c109251db1e9ff66cec611fa84",
+    "src/orchestrator/sources/eccc_pressure_records.py": "995ab3fb93598dc8fc9511d4ff099709104d88ca57d5bcb09da501a7981a61b8",
     "src/orchestrator/sources/enso.py": "33d53f7ef105d9b9fa48fb27eb0b859306e97f04ca301bc566120b7d83cc70ee",
     "src/orchestrator/sources/firms.py": "c137e74a8f5a1a1f4ee9eacd5c2c7d43eb136642adf86b246affb652e81d8e4d",
     "src/orchestrator/sources/gdacs.py": "89c9b0a96fee81b2079971dc2356dd0f272b5fb4a16f32ae408fdf9244081168",
@@ -1028,5 +1051,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "37c71e7681c3e9445022a13417d08933e84a8a20971812b6011abff99bfc81b9"
+  "registry_sha256": "50d236bed4cb89431f18f1facf9f21acead9049e2d04b7a6fde5e523e4c98914"
 }

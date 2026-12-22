@@ -191,6 +191,16 @@ def recommend_approval_policy(
         armed = enabled() and os.environ.get(flag) == "1" and autoship_on_critic_pass_enabled()
         return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed, reason=reason)
+    if tweet_type == "eccc_observed_pressure_record":
+        try:
+            from src.editorial.eccc_pressure_story import automatic_enabled
+
+            armed = automatic_enabled()
+        except ImportError:
+            armed = False  # Sealed graphics preview does not include the live reader.
+        return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
+            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
+            reason="A current observed provincial land-pressure record with the original source revision.")
     if tweet_type in {"jma_observed_snow_record", "nws_observed_snow_record"}:
         from src.editorial import jma_snow_story, nws_snow_story
 

@@ -148,6 +148,16 @@ def test_bot_drains_only_in_route_mode_and_keeps_every_existing_default():
     # Exact cumulative additions since the frozen .51 comparison: route ownership,
     # source opt-ins, automatic-only selection, and the nominated observed report.
     # Root checkpoint R2 (deliberate): + the route sender's text source (references-only dispatch).
+    default_off_sources = {
+        "THEHEAT_ASUNCION_OBSERVED_STAGE_ENABLED", "THEHEAT_GHCN_AUTOMATIC_GRAPHIC",
+        "THEHEAT_GWIS_WILDFIRE_AREA_ENABLED", "THEHEAT_IMERG_AUTOMATIC_GRAPHIC",
+        "THEHEAT_JMA_SNOW_RECORD_ENABLED", "THEHEAT_MATO_GROSSO_FLOOD_ENABLED",
+        "THEHEAT_NWPS_ASTOR_AUTOMATIC", "THEHEAT_NWPS_OBSERVED_STAGE_REVIEW",
+        "THEHEAT_NWS_RAIN_STATEMENT_ENABLED", "THEHEAT_NWS_SNOW_RECORD_ENABLED",
+        "THEHEAT_USGS_WATER_DATA_V1", "THEHEAT_WIS2_FRENCH_SYNOP_ENABLED",
+        "THEHEAT_ECCC_PRESSURE_RECORDS_ENABLED", "THEHEAT_ECCC_PRESSURE_AUTOMATIC_TEXT",
+        "THEHEAT_ECCC_PRESSURE_AUTOMATIC_GRAPHIC",
+    }
     assert set(step["env"]) - set(old_step["env"]) == {"THEHEAT_GIST_WRITE_ROUTE", "THEHEAT_SERIALIZED_WRITER",
                                                        "THEHEAT_HOT10_NORMALS_PRODUCT", "THEHEAT_SENDER_TEXT_SOURCE",
                                                        "THEHEAT_NWPS_MAJOR_FORECASTS", "THEHEAT_NWPS_PACKET_RETENTION",
@@ -158,13 +168,13 @@ def test_bot_drains_only_in_route_mode_and_keeps_every_existing_default():
                                                        "THEHEAT_METRICS_MAX_IDS", "THEHEAT_INA_RIVER_ENABLED",
                                                        "THEHEAT_ECCC_AREA_RECORDS_ENABLED",
                                                        "THEHEAT_ECCC_AUTOMATIC_GRAPHIC",
-                                                       "THEHEAT_CGE_SAO_PAULO_ENABLED"}
+                                                       "THEHEAT_CGE_SAO_PAULO_ENABLED", *default_off_sources}
     assert step["env"]["THEHEAT_METRICS_MAX_IDS"] == "${{ vars.THEHEAT_METRICS_MAX_IDS || '10' }}"
     assert step["env"]["THEHEAT_GPM_OBSERVED_REPORT"] == "${{ vars.THEHEAT_GPM_OBSERVED_REPORT || '0' }}"
     assert step["env"]["THEHEAT_INA_RIVER_ENABLED"] == "${{ vars.THEHEAT_INA_RIVER_ENABLED || '0' }}"
     for flag in ("THEHEAT_AWC_OBSERVED_CONTRAST", "THEHEAT_POST_COLLECTION_SENDER",
                  "THEHEAT_ECCC_AREA_RECORDS_ENABLED", "THEHEAT_ECCC_AUTOMATIC_GRAPHIC",
-                 "THEHEAT_CGE_SAO_PAULO_ENABLED"):
+                 "THEHEAT_CGE_SAO_PAULO_ENABLED", *sorted(default_off_sources)):
         assert step["env"][flag] == "${{ vars." + flag + " || '0' }}"
     assert step["env"]["THEHEAT_SENDER_TEXT_SOURCE"] == "${{ github.event.inputs.text_source }}"
     assert set(doc["on"]["workflow_dispatch"]["inputs"]) - set(old["on"]["workflow_dispatch"]["inputs"]) == {

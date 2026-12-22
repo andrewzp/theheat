@@ -1,3 +1,13 @@
+## 0.9.109.234 — 2026-12-22
+
+- Add an opt-in route for official monthly land-pressure records in
+  Newfoundland and Labrador, with an optional original comparison chart.
+  Recheck the current bulletin and publication approval before each
+  image delivery step.
+- Give grounded discovery an explicit UTC report window and hold old
+  impact assessments before spending on verification.
+- Name the source that held an automatic candidate in the selection log.
+
 ## 0.9.109.233 — 2026-12-22
 
 - Let protected NOAA station maintenance follow an exact connected set of

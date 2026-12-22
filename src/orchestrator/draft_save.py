@@ -176,7 +176,7 @@ def save_draft(
 
     clock = _utc_now()
     from src.editorial import (
-        asuncion_river_story, cge_flood_story, eccc_area_story, gwis_wildfire_story, ina_river_story,
+        asuncion_river_story, cge_flood_story, eccc_area_story, eccc_pressure_story, gwis_wildfire_story, ina_river_story,
         jma_snow_story, mato_grosso_flood_story, nws_rain_story, nws_snow_story, wis2_wind_story,
     )
     scoped_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context}
@@ -209,6 +209,8 @@ def save_draft(
                   mato_grosso_flood_story, nws_rain_story, jma_snow_story, nws_snow_story):
         if story.draft_hold(scoped_draft, now=_utc_now, live=True, prior_drafts=bot_state.get("drafts", [])):
             return False
+    if eccc_pressure_story.draft_hold(scoped_draft, now=_utc_now, live=True):
+        return False
     if wis2_wind_story.draft_hold(scoped_draft, now=_utc_now, live=True, bot_state=bot_state):
         return False
     from src.data import rainfall_observed
@@ -302,24 +304,27 @@ def save_draft(
                                    summary=None)
             return False
         review_context = {**(review_context or {}), ghcn_record_card.RECIPE: recipe}
-    if tweet_type == "eccc_area_heat_records":
-        from src.media import eccc_area_card
+    if tweet_type in (eccc_area_story.KIND, eccc_pressure_story.KIND):
+        from src.media import eccc_area_card, eccc_pressure_card
 
-        if eccc_area_card.has_recipe({"review_context": review_context}):
+        pressure = tweet_type == eccc_pressure_story.KIND
+        card = eccc_pressure_card if pressure else eccc_area_card
+        if card.has_recipe({"review_context": review_context}):
             return False  # Only this admission path creates the automatic recipe.
-        if eccc_area_card.enabled() and publication_policy["enabled"] and autoship_on_critic_pass_enabled():
+        if card.enabled() and publication_policy["enabled"] and autoship_on_critic_pass_enabled():
             try:
                 bundle = (review_context or {})["two_bot"]["bundle"]
-                graphic = eccc_area_card.prepare(bundle, tweet_text)
+                graphic = card.prepare(bundle, tweet_text)
             except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
+                source = "eccc_pressure" if pressure else "eccc"
                 _record_save_rejection(bot_state=bot_state, event_id=event_id, score=score,
-                                       kill_stage="eccc_graphic_prepare", kill_reason="eccc_graphic_unavailable",
+                                       kill_stage=f"{source}_graphic_prepare", kill_reason=f"{source}_graphic_unavailable",
                                        summary=None)
                 return False
             # This enters the existing evidence fingerprint before model review
             # binding and automatic approval are recorded. A recipe never
             # substitutes for those checks.
-            review_context = {**(review_context or {}), eccc_area_card.RECIPE: graphic}
+            review_context = {**(review_context or {}), card.RECIPE: graphic}
     if tweet_type == nws_rain_story.KIND:
         from src.media import nws_rain_card
 

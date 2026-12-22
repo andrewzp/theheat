@@ -136,7 +136,10 @@ def test_non_trial_news_retains_request_options_and_usage(boundaries, route):
     assert request["model"] == CHEAP_MODEL
     if route == "search":
         assert set(request) == {"model", "contents", "config"}
-        assert request["contents"] == news.GROUNDED_PROMPT
+        assert request["contents"].startswith(
+            "Report window: 2026-10-18T00:00:00Z through 2026-10-21T00:00:00Z (UTC)."
+        )
+        assert request["contents"].endswith(news.GROUNDED_PROMPT)
         assert len(request["config"].tools) == 1
         assert request["config"].tools[0].google_search is not None
         assert request["config"].max_output_tokens == 8192
