@@ -148,6 +148,7 @@ POLICY_FILES = (
     "src/data/gdacs_intake.py", "src/orchestrator/sources/gdacs.py",
     "src/data/cyclone_wind.py", "src/data/jtwc.py",
     "src/data/cyclone_rarity.py", "src/editorial/jtwc_position_story.py", "data/ibtracs-south-pacific-jtwc.json",
+    "src/media/jtwc_position_card.py",
     "src/commands/postgres_check_observations.py",
     "src/commands/postgres_media.py", "src/commands/media_journal.py",
     "src/storage/migrations/009_media_staging.sql",

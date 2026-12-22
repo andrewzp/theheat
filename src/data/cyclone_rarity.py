@@ -88,6 +88,14 @@ def month_comparison(observed_on: date) -> TrackComparison:
                            total, east, archive["archive_sha256"])
 
 
+def comparison_longitudes(comparison: TrackComparison) -> tuple[int, ...]:
+    """Original comparison points in tenths of a degree east, one per storm."""
+    archive = _archive()
+    if not 1 <= comparison.month <= 12 or archive["archive_sha256"] != comparison.archive_sha256:
+        raise ComparisonHeld("jtwc_historical_positions_changed")
+    return tuple(archive["months"][comparison.month - 1])
+
+
 def safely_east(center: jtwc.SouthernPacificCenter) -> bool:
     margin = center.lon + LONGITUDE_BOUNDARY_W
     if not 0 < margin <= 60:

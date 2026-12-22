@@ -1014,7 +1014,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
 
     def source_write_allowed(stage: str) -> bool:
         nonlocal late_cadence, late_source_hold
-        if cyclone_position and (stage != "create" or mode != "auto" or media_png is not None or alt_text is not None):
+        if cyclone_position and (mode != "auto" or "media_attachment" in snapshot):
             return False
         if (stage != "create" and automatic_graphic is None
                 or automatic_graphic is not None and not rain_revision_current()):

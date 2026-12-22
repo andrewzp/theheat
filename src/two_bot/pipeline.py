@@ -624,6 +624,14 @@ def generate_draft(
             ):
                 _record_kill("jtwc_position_source", source_hold)
                 return None
+            from src.media import jtwc_position_card
+
+            if jtwc_position_card.enabled():
+                try:
+                    jtwc_position_card.render(bundle.to_dict())
+                except (ValueError, TypeError, OSError, OverflowError, RecursionError):
+                    _record_kill("jtwc_position_source", "jtwc_graphic_unavailable")
+                    return None
         from src.editorial import cge_flood_story, mato_grosso_flood_story
         mato_flood = mato_grosso_flood_story.is_family(bundle)
         if mato_flood:
