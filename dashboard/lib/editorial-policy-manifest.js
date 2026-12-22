@@ -235,7 +235,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/media/imerg_grid_card.py": "1bc2ab17021b79fe206f794405aa4478018ac042a93052d8297883ff7cde1d30",
     "src/media/jma_snow_card.py": "d93e19ac56b3fab22733d3a4d29bdd8824da7715a2a8b81377ea8ed3d1e0656f",
     "src/media/joint_review.py": "6919888f4e2fcdcab9de8a69487dba0b31fa70a2cc792b402c1fada13e209b44",
-    "src/media/jtwc_position_card.py": "ed6a2eaa9bd3320e4c59fc1af4f7b640a344a228960458b8ff271161218a270e",
+    "src/media/jtwc_position_card.py": "3950558a4a5156ca4562c2948c9085a601e7c128df96f3e33fd9b46bb12280f9",
     "src/media/maps/NOTICE.md": "f6ebf3caca500621c4b2c9f9fe9aad802099b82a4a1c21c479daf97d29aabac0",
     "src/media/maps/manifest.json": "1af072edc46ae3252bf6cf0edb43993986de262a2840b2cd4907eb4866f970e9",
     "src/media/maps/ne_110m_land_v4_1_0.json": "a37b057aca4fc9714a0c24b5d6bc9778bb5845894646e4052383ea63fa3cd50d",
@@ -378,5 +378,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "1fb2608baed114abc90726a69cf1a2f4f41d6bcabd04b10d3e65cc3fb69c1dbc"
+  "source_sha256": "765b5d7544903cde3601a6b7d7de194e315f22fda54dfdda0dbece2cab5ef285"
 }

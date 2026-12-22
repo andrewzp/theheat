@@ -67,6 +67,7 @@ def test_position_chart_stays_bound_through_ordinary_x_sender(ordinary_grid_worl
     assert "11.6 degrees south, 148 degrees west" in alt and "22 Dec 2026 at 18:00 UTC" in alt
     assert "55 knots" in alt and "60 nautical miles" in alt and "3 of 49" in alt
     assert "east of 150 degrees west" in alt and "1980 to 2025" in alt and PRODUCT in alt
+    assert "five-degree longitude bin" in alt
     identity = delivery_identity(text, png, alt)
     models.copies[story.KIND] = text
     original_send = transport.send

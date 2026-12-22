@@ -94,14 +94,15 @@ def render(bundle: dict) -> tuple[bytes, str]:
         canvas.draw.line((px, axis_y, px, axis_y + 12), fill=_GRID, width=3)
         canvas.text((label_x, 1159), label, size=42, fill=_MUTED, anchor="mt", maxwidth=126)
 
-    canvas.text((64, 1253), "One dot per storm · Easternmost center", size=42, fill=_INK)
+    canvas.text((64, 1253), "5° bins · One easternmost center per storm", size=42, fill=_INK)
     canvas.text((64, 1336), f"NOAA IBTrACS / JTWC · {compare.first_year}–{compare.last_year}", size=42, fill=_MUTED)
     canvas.text((64, 1420), f"{analyzed_day}, {clock:%H:%M} UTC · Estimated {observation.wind.wind_kt} kt", size=42, fill=_MUTED)
     alt = (
         f"South Pacific longitude chart for Cyclone {observation.name}. A triangle marks JTWC's analyzed center "
         f"at {abs(center.lat):g} degrees south, {-center.lon:g} degrees west on {analyzed_day} at {clock:%H:%M} UTC, "
         f"with estimated one-minute sustained winds of {observation.wind.wind_kt} knots and stated position accuracy "
-        f"within {center.accuracy_nm} nautical miles. Each dot is one storm's easternmost {month} center while its winds "
+        f"within {center.accuracy_nm} nautical miles. Each dot shows one storm's easternmost {month} center in a five-degree "
+        f"longitude bin, using positions where its winds "
         f"were at least {rarity.MIN_WIND_KT} knots. Orange dots mark the {compare.eastern_count} of {compare.storm_count} "
         f"centers east of {rarity.LONGITUDE_BOUNDARY_W} degrees west in NOAA's {compare.first_year} to {compare.last_year} "
         f"IBTrACS sample of JTWC tracks. Current source: {observation.wind.product_url}. Historical source: {rarity.ARCHIVE_URL}"
