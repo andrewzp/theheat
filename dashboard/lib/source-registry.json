@@ -938,7 +938,7 @@
     "src/data/jtwc.py": "2ed8ed08147696bc2923c7a3e3e6083f73737726b9579f1716d5d469f6074a85",
     "src/data/mato_grosso_flood.py": "0556e27db1dd0f5952244ac3811272ecc61b38fd2fb5e8baeac37e0bb184b013",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
-    "src/data/newsworthiness.py": "682b971f70e273658fd8e87f6b2780205cf54ec412846dd114ad4ae0d61ee5d1",
+    "src/data/newsworthiness.py": "c86bb2e48fae8d10b1ee5fb97292a3305dabec4d425ddc635ec186758bfdbbf3",
     "src/data/nhc.py": "20baa9a7d765557fc6257dbc59f37ce30bb0c80a0a9cc7e51b59c9eee4eedf61",
     "src/data/nhc_advisory.py": "c54a764d194d376a39e98c87af40d1911dbc9f088817a2c36416b399b6e45acf",
     "src/data/nino12_monthly_capture.py": "ccaf5faaf466cb24337d886b98c88c0bd485cd3d92072071f45c50cfbabaa042",
@@ -1028,5 +1028,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "dc72f014f85b8da564ea02feed6d9a5db0890a7937a6dd22fa6d9613e2584875"
+  "registry_sha256": "97bc8d1070b51d3affe8ddbcc021f255d256d31b5a6bf462d27b88bc54db70d0"
 }

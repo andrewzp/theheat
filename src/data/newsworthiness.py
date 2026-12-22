@@ -29,7 +29,7 @@ import os
 import json
 from collections import deque
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from src.data._http import fetch_with_retry
@@ -264,6 +264,16 @@ def _call_grounded_search(now: datetime) -> str:
     return completed_google_text(response)
 
 
+def _grounded_report_date(value: object) -> date | None:
+    if not isinstance(value, str) or len(value) != 10:
+        return None
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return None
+    return day if day.isoformat() == value else None
+
+
 def _parse_grounded(raw: str, now: datetime, *, diagnosis: dict[str, int | str] | None = None) -> list[dict]:
     from src.two_bot.json_utils import loads_model_json
 
@@ -277,7 +287,9 @@ def _parse_grounded(raw: str, now: datetime, *, diagnosis: dict[str, int | str] 
         counts["response"] = "wrong_container"
         return []
     events: list[dict] = []
-    invalid_rows = unsupported_kinds = 0
+    invalid_rows = unsupported_kinds = invalid_windows = invalid_impact_dates = 0
+    # Match retained news's one-day allowance for source-local reporting dates.
+    horizon = now.astimezone(UTC).date() + timedelta(days=1)
     for item in parsed[:MAX_GROUNDED_ROWS]:
         if not isinstance(item, dict):
             invalid_rows += 1
@@ -285,6 +297,20 @@ def _parse_grounded(raw: str, now: datetime, *, diagnosis: dict[str, int | str] 
         if item.get("kind") not in NEWS_KINDS:
             unsupported_kinds += 1
             continue
+        start = _grounded_report_date(item.get("window_start"))
+        end = _grounded_report_date(item.get("window_end"))
+        if start is None or end is None or not start <= end <= horizon:
+            invalid_windows += 1
+            continue
+        impacts = []
+        raw_impacts = item.get("impact")
+        for entry in raw_impacts if isinstance(raw_impacts, list) else ():
+            if isinstance(entry, dict):
+                as_of = _grounded_report_date(entry.get("as_of"))
+                if as_of is None or as_of > horizon:
+                    invalid_impact_dates += 1
+                    continue
+            impacts.append(entry)
         raw_place = item.get("place")
         place = raw_place if isinstance(raw_place, dict) else {}
         events.append({
@@ -295,16 +321,17 @@ def _parse_grounded(raw: str, now: datetime, *, diagnosis: dict[str, int | str] 
                 "admin1": place.get("admin1"),
                 "name": place.get("name"),
             },
-            "window_start": str(item.get("window_start") or now.date().isoformat())[:10],
-            "window_end": str(item.get("window_end") or now.date().isoformat())[:10],
-            "impact": item.get("impact") if isinstance(item.get("impact"), list) else [],
+            "window_start": start.isoformat(),
+            "window_end": end.isoformat(),
+            "impact": impacts,
             "retrieved_via": "grounded_search",
             "confidence": "unverified",
         })
     response = "empty" if not parsed else "parsed" if events else "schema_rejected"
     counts.update(response=response, rows_returned=len(parsed), parsed=len(events),
                   rows_over_limit=max(0, len(parsed) - MAX_GROUNDED_ROWS),
-                  rows_invalid=invalid_rows, rows_unsupported_kind=unsupported_kinds)
+                  rows_invalid=invalid_rows, rows_unsupported_kind=unsupported_kinds,
+                  rows_invalid_window=invalid_windows, impacts_invalid_as_of=invalid_impact_dates)
     return events
 
 
@@ -491,6 +518,7 @@ def fetch_news_events(
                 result.notes.append("grounded_search leg failed: google_http_402")
             else:
                 result.notes.append(f"{leg_name} leg failed: {exc}")
+    result.dropped_unwarranted += int(result.grounded_search.get("impacts_invalid_as_of", 0))
     floored = _floor_events(raw, result)
     checked = _verify_grounded(floored, result)
     checked.sort(

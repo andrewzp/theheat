@@ -5,6 +5,7 @@ Invented events/pages and a fake Gemini SDK factory; DNS/connect are trapped.
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -132,18 +133,18 @@ def test_missing_credential_is_unavailable_before_egress_yet_keeps_the_existing_
 
 
 def test_one_grounded_search_per_retrieval_and_discovery_row_reaches_the_run(monkeypatch, sdk):
+    from freezegun import freeze_time
     from src.orchestrator.sources.newsworthiness import run_newsworthiness
     from src.state import _fresh_state
 
-    sdk.models = _Models(['[{"kind": "fire", "headline": "Invented", "place": {"country": "Invented"}, '
-                          '"impact": [{"claim": "Invented claim", "value": 3, "source_name": "Invented", '
-                          '"url": "https://example.invalid/r", "as_of": "2026-10-29"}]}]', '{"supported": true}'])
+    sdk.models = _Models([json.dumps([_event(0)]), '{"supported": true}'])
     _page_session(monkeypatch, [200])
     monkeypatch.setattr(news, "_fetch_nifc_events", lambda now: [])
     monkeypatch.setenv("THEHEAT_NEWSWORTHINESS_ENABLED", "1")
     state = _fresh_state()
     run: dict[str, Any] = {"sources": []}
-    run_newsworthiness(state, run)
+    with freeze_time("2026-10-30T00:00:00Z", tick=True):
+        run_newsworthiness(state, run)
     row = run["operation_costs"][-1]
     assert row["spend_class"] == "discovery" and row["source"] == "newsworthiness" and row["financial_cap"] is False
     stages = row["allowances"][0]["stages"]

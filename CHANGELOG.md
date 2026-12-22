@@ -5,6 +5,8 @@
   writing or publishing.
 - Show the paid search outcome separately from the structured fire
   feed counts and show how many search results cleared verification.
+- Require explicit, valid dates on grounded weather reports and claims
+  before spending on source verification.
 - Estimate attributable Google text-token costs using the actual
   response model and dated prices. Leave unsupported charges unpriced.
 

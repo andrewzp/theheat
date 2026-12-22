@@ -245,11 +245,63 @@ def test_grounded_counts_explain_the_loss_before_and_after_verification(monkeypa
     assert result.grounded_search == {
         "response": "parsed", "rows_returned": 7, "rows_over_limit": 1,
         "rows_invalid": 2, "rows_unsupported_kind": 1, "parsed": 3,
+        "rows_invalid_window": 0, "impacts_invalid_as_of": 0,
         "after_warrant": 2, "verified": 1, "included": 1, "structured_included": 0,
     }
     assert [row["headline"] for row in result.events] == [valid["headline"]]
     search.assert_called_once()
     assert fetch.call_count == 1 and verify.call_count == 2
+
+
+@pytest.mark.parametrize(("fields", "impact_fields", "expected_metric"), [
+    ({"window_start": None}, {}, "rows_invalid_window"),
+    ({"window_end": "2026-07-03T00:00:00Z"}, {}, "rows_invalid_window"),
+    ({"window_start": "2026-06-31"}, {}, "rows_invalid_window"),
+    ({"window_end": "2026-06-15"}, {}, "rows_invalid_window"),
+    ({"window_end": "2026-07-08"}, {}, "rows_invalid_window"),
+    ({}, {"as_of": "yesterday"}, "impacts_invalid_as_of"),
+    ({}, {"as_of": "20260703"}, "impacts_invalid_as_of"),
+    ({}, {"as_of": "2026-07-08"}, "impacts_invalid_as_of"),
+])
+def test_grounded_impossible_dates_dont_consume_a_page_or_verifier(monkeypatch, fields, impact_fields, expected_metric):
+    grounded = {
+        **event(0), "window_start": "2026-07-01", "window_end": "2026-07-03", **fields,
+        "impact": [_impact(**impact_fields)],
+    }
+    monkeypatch.setattr(news, "_fetch_nifc_events", lambda now: [])
+    search = Mock(return_value=json.dumps([grounded]))
+    monkeypatch.setattr(news, "_call_grounded_search", search)
+    fetch, verify = fixtures(monkeypatch)
+
+    result = news.fetch_news_events(now=NOW)
+
+    fetch.assert_not_called()
+    verify.assert_not_called()
+    search.assert_called_once()
+    assert result.events == []
+    assert result.grounded_search[expected_metric] == 1
+
+
+def test_grounded_valid_sibling_keeps_its_own_date_and_verification(monkeypatch):
+    valid = _impact(as_of="2026-07-05")
+    grounded = {
+        **event(0), "window_start": "2026-06-01", "window_end": "2026-07-03",
+        "impact": [_impact(url="https://example.org/old", as_of=None), valid],
+    }
+    structured = _event(confidence="structured", retrieved_via="feed:nifc")
+    monkeypatch.setattr(news, "_fetch_nifc_events", lambda now: [structured])
+    monkeypatch.setattr(news, "_call_grounded_search", lambda now: json.dumps([grounded]))
+    fetch, verify = fixtures(monkeypatch)
+
+    result = news.fetch_news_events(now=NOW)
+
+    fetch.assert_called_once()
+    assert fetch.call_args.args == (valid["url"],)
+    verify.assert_called_once()
+    assert result.grounded_search["impacts_invalid_as_of"] == 1
+    [added] = [row for row in result.events if row["confidence"] == "verified"]
+    assert added["window_start"] == "2026-06-01" and added["impact"] == [valid]
+    assert structured in result.events
 
 
 def test_runner_reports_partial_verification_and_does_not_call_it_quiet_success(monkeypatch):
