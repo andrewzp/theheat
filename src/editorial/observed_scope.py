@@ -35,6 +35,11 @@ ECCC_KIND = "eccc_area_heat_records"
 ECCC_PRODUCT = "eccc.nb_daily_area_maximum"
 ECCC_SCHEMA = "eccc-daily-area-records-v1"
 ECCC_PREFIX = "eccc_nb_area_high_"
+MATO_FLOOD_FLAG = "THEHEAT_MATO_GROSSO_FLOOD_ENABLED"
+MATO_FLOOD_KIND = "mato_grosso_observed_flood"
+MATO_FLOOD_PRODUCT = "gov_ms.statewide_flood_assessment"
+MATO_FLOOD_SCHEMA = "mato-grosso-observed-flood-v1"
+MATO_FLOOD_PREFIX = "mato_grosso_flood_"
 CGE_FLAG = "THEHEAT_CGE_SAO_PAULO_ENABLED"
 CGE_KIND = "cge_observed_city_flood"
 CGE_PRODUCT = "cge.sao_paulo_municipal_bulletin"
@@ -117,6 +122,10 @@ def is_asuncion_river(value: Any) -> bool:
 
 def is_eccc_area_record(value: Any) -> bool:
     return _bulletin_family(value, ECCC_KIND, ECCC_PREFIX, ECCC_SCHEMA, ECCC_PRODUCT)
+
+
+def is_mato_grosso_flood(value: Any) -> bool:
+    return _bulletin_family(value, MATO_FLOOD_KIND, MATO_FLOOD_PREFIX, MATO_FLOOD_SCHEMA, MATO_FLOOD_PRODUCT)
 
 
 def is_cge_flood(value: Any) -> bool:

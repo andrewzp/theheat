@@ -141,7 +141,7 @@ def test_late_source_billing_result_cannot_mutate_live_state(monkeypatch):
     monkeypatch.setenv("THEHEAT_NEWSWORTHINESS_ENABLED", "1")
     monkeypatch.setattr(news, "_fetch_nifc_events", lambda now: [])
 
-    def late_search(now):
+    def late_search(now, diagnosis):
         tick[0] = 2.0
         raise _google_error()
 

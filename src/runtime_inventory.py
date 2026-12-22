@@ -42,7 +42,7 @@ def collect_runtime_inventory(mode: str, *, now: datetime | None = None, bot_sta
     from src.media import ghcn_record_card
     from src.editorial import (
         approval, asuncion_river_story, cge_flood_story, gwis_wildfire_story, jma_snow_story, newsworthiness, wis2_wind_story,
-        nws_rain_story, nws_snow_story, warning_automatic,
+        mato_grosso_flood_story, nws_rain_story, nws_snow_story, warning_automatic,
     )
     from src.editorial.publication import automatic_publication_policy
     from src.media import eccc_area_card, imerg_grid_card
@@ -95,6 +95,7 @@ def collect_runtime_inventory(mode: str, *, now: datetime | None = None, bot_sta
             "eccc_automatic_graphic": eccc_area_card.enabled(),
             "imerg_automatic_graphic": imerg_grid_card.enabled(),
             "cge_sao_paulo_enabled": cge_flood_story.enabled(),
+            "mato_grosso_flood_enabled": mato_grosso_flood_story.enabled(),
             "nws_rain_statement_enabled": nws_rain_story.enabled(),
             "jma_snow_record_enabled": jma_snow_story.enabled(),
             "nws_snow_record_enabled": nws_snow_story.enabled(),

@@ -97,6 +97,9 @@ def run_newsworthiness(bot_state: BotState, current_run: dict | None, *, retenti
         f"dropped_unverified={result.dropped_unverified}",
     ]
     usage = result.verification_usage()
+    response = result.grounded_search["response"]
+    if response != "not_attempted":
+        note_bits.extend([f"grounded_search={response}", f"grounded_included={result.grounded_search['included']}"])
     note_bits.extend([f"verify_calls={result.verify_calls}/{usage['model_call_limit']}",
                       f"verify_cache_hits={result.verify_cache_hits}",
                       f"verify_budget_skips={result.verify_budget_skips + result.verify_fetch_budget_skips}"])
@@ -105,13 +108,14 @@ def run_newsworthiness(bot_state: BotState, current_run: dict | None, *, retenti
     # Failed or deliberately limited verification leaves partial coverage.
     # Unsupported claims alone are a valid result, including no retained news.
     failures = (any("leg failed" in n for n in result.notes)
+                or response in {"malformed_json", "wrong_container", "schema_rejected"}
                 or result.verify_fetch_failures > 0 or result.verify_errors > 0)
     budget_limited = result.verify_budget_skips > 0 or result.verify_fetch_budget_skips > 0
     status = "degraded" if failures or budget_limited else "success"
     _record_source_run(
         current_run, bot_state, SOURCE_KEY, source_start,
         status=status, observed=observed, note=" | ".join(note_bits),
-        details={"verification": usage},
+        details={"verification": usage, "grounded_search": dict(result.grounded_search)},
         error_class="verification_budget" if budget_limited and not failures else None,
     )
     return retained

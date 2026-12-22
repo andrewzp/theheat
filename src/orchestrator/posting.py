@@ -55,6 +55,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.editorial.wis2_wind_story import draft_hold as wis2_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
+    from src.editorial.mato_grosso_flood_story import draft_hold as mato_draft_hold
     from src.editorial.jma_snow_story import draft_hold as jma_snow_draft_hold
     from src.editorial.nws_rain_story import draft_hold as nws_rain_draft_hold
     from src.editorial.nws_snow_story import draft_hold as nws_snow_draft_hold
@@ -81,6 +82,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or ina_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or eccc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or cge_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
+            or mato_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or nws_rain_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or jma_snow_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or nws_snow_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
@@ -206,6 +208,7 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "observed_river_stage": "Observed river stage",
                                        "eccc_area_heat_records": "Environment Canada area record",
                                        "cge_observed_city_flood": "São Paulo flood bulletin",
+                                       "mato_grosso_observed_flood": "Mato Grosso do Sul flood assessment",
                                        "nws_observed_rain_statement": "NWS reported storm rainfall",
                                        "jma_observed_snow_record": "JMA observed snowfall",
                                        "nws_observed_snow_record": "NWS Seattle completed snowfall",
@@ -593,7 +596,8 @@ def _source_chart_create_hold(snapshot: dict, event_id: str, row: dict, mode: st
         if operation_hold(current, latest):
             return withdrawn
     from src.editorial import (
-        asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story, nws_snow_story, wis2_wind_story,
+        asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story,
+        mato_grosso_flood_story, nws_snow_story, wis2_wind_story,
     )
 
     from src.media import ghcn_record_card
@@ -606,7 +610,8 @@ def _source_chart_create_hold(snapshot: dict, event_id: str, row: dict, mode: st
         current, now=_utc_now, live=False, bot_state=latest,
     ):
         return withdrawn
-    for source_story in (asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story, nws_snow_story):
+    for source_story in (asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story,
+                         mato_grosso_flood_story, nws_snow_story):
         if snapshot.get("type") == source_story.KIND and source_story.draft_hold(
             current, now=_utc_now, live=False, prior_drafts=latest.get("drafts", []),
         ):
@@ -861,11 +866,13 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         _demote_autoship_to_manual(draft, "Automatic publication authority changed before transport; nothing sent")
         return "failed"
     from src.editorial.cge_flood_story import draft_hold as cge_draft_hold
+    from src.editorial.mato_grosso_flood_story import draft_hold as mato_draft_hold
     from src.editorial.eccc_area_story import draft_hold as eccc_draft_hold
     prior = bot_state.get("drafts", [])
     from src.editorial.nws_rain_story import KIND as NWS_RAIN_KIND, draft_hold as nws_rain_draft_hold
     from src.editorial import jma_snow_story, nws_snow_story
-    for check in (eccc_draft_hold, cge_draft_hold, nws_rain_draft_hold, jma_snow_story.draft_hold, nws_snow_story.draft_hold):
+    for check in (eccc_draft_hold, cge_draft_hold, mato_draft_hold, nws_rain_draft_hold,
+                  jma_snow_story.draft_hold, nws_snow_story.draft_hold):
         if hold := check(snapshot, now=_utc_now, live=False, prior_drafts=prior):
             row["phase"] = "not_sent"
             draft["publish_outcome"] = "not_sent"
@@ -892,7 +899,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return rain_revision_current() and not river_stage.current_astor_draft_hold(
             snapshot, bot_state, clock=_utc_now, live=False)
 
-    from src.editorial import asuncion_river_story, gwis_wildfire_story, wis2_wind_story
+    from src.editorial import asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story, wis2_wind_story
 
     late_cadence: str | None = None
 
@@ -925,13 +932,13 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             return (stage != "create"
                     or (not wis2_wind_story.draft_hold(snapshot, now=_utc_now, live=True, bot_state=bot_state)
                         and chart_create_allowed(wis2_authority_current)))
-        for story in (asuncion_river_story, gwis_wildfire_story):
+        for story in (asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story):
             if snapshot.get("type") != story.KIND:
                 continue
 
             def authority_current() -> bool:
                 return rain_revision_current() and not story.draft_hold(
-                    snapshot, now=_utc_now, prior_drafts=prior)
+                    snapshot, now=_utc_now, live=False, prior_drafts=prior)
 
             if not authority_current():
                 return False

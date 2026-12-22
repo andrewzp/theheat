@@ -30,6 +30,9 @@ _DATAMART = re.compile(
     r"https://dd\.weather\.gc\.ca/[0-9]{8}/WXO-DD/bulletins/alphanumeric/[0-9]{8}/AW/CWHX/"
     r"[0-9]{2}/AWCN14_CWHX_[0-9]{6}___[0-9]{1,8}"
 )
+MATO_GROSSO_HOST = "https://agenciadenoticias.ms.gov.br"
+MATO_GROSSO_FEED = f"{MATO_GROSSO_HOST}/feed/"
+MATO_GROSSO_ARTICLE = re.compile(re.escape(MATO_GROSSO_HOST) + r"/[a-z0-9]+(?:-[a-z0-9]+){1,35}/")
 _READ_FAILURES = {2: "response", 3: "limit", 4: "unavailable"}
 _MAX_BYTES = 160 * 1024
 JMA_SNOW_BASE = "https://www.data.jma.go.jp/stats/data/mdrr/snc_rct/alltable"
@@ -66,6 +69,12 @@ def _gwis_read(url: str, params: dict[str, str] | None) -> bool:
 
 
 def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | None) -> None:
+    if params is None and (
+        (media_type == "application/rss+xml" and url == MATO_GROSSO_FEED and 0 < limit <= 160 * 1024)
+        or (media_type == "text/html" and len(url) <= 255 and MATO_GROSSO_ARTICLE.fullmatch(url)
+            and 0 < limit <= 768 * 1024)
+    ):
+        return
     if params is None and (
         (media_type == "text/csv" and _JMA_SNOW_DAILY.fullmatch(url) and 0 < limit <= 80 * 1024)
         or (media_type == "application/json" and url == JMA_STATION_CATALOG and 0 < limit <= 240 * 1024)

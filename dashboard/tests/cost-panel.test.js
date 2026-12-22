@@ -42,7 +42,7 @@ test("fresh pricing date is distinct from old usage; incomplete evidence and sta
 
 test("main page requests the named scenario through its existing dashboard fetch", () => {
   const source = readFileSync(new URL("../app/page.js", import.meta.url), "utf8")
-  assert.match(source, /cost_scenario=\$\{encodeURIComponent\(COST_SCENARIO.scenario\)\}/)
+  assert.match(source, /cost_scenario=\$\{encodeURIComponent\(CURRENT_COST_SCENARIO.scenario\)\}/)
   assert.match(source, /costEvidence: payload.costEvidence/)
   assert.match(source, /<CostPanel evidence=\{data\?\.costEvidence\} stale=\{Boolean\(refreshError\)\}/)
   assert.doesNotMatch(source, /fetch\(["']\/api\/usage/)

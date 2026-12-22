@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.two_bot.call_inventory import CEILING_KINDS, DECLARATIONS
-from src.two_bot.usage_cost_scenario import _RATES as GEMINI_SCENARIO_RATES
+from src.two_bot.usage_cost_scenario import COST_CONTRACTS
 from src.two_bot.usage_ledger import _PRICES_PER_MTOK as ANTHROPIC_PRICE_TABLE
 
 SCHEMA_VERSION = 1
@@ -66,7 +66,8 @@ def _estimate(stage: str, provider: str, physical_call: str, unpriced: tuple[str
         return {"basis": "anthropic_price_table", "models": sorted(ANTHROPIC_PRICE_TABLE),
                 "unpriced": sorted(set(unpriced) | {"other_models"})}
     if provider == "google" and physical_call == "sdk_generate":
-        return {"basis": "gemini_token_scenario", "models": sorted(GEMINI_SCENARIO_RATES),
+        return {"basis": "gemini_token_scenario",
+                "models": sorted({model for contract in COST_CONTRACTS.values() for model in contract["rates"]}),
                 "unpriced": sorted(set(unpriced) | {"tool_and_grounding_charges", "other_models"})}
     # Batch never borrows synchronous rates; platforms, data and hosting have no table.
     return {"basis": "missing_price", "models": [], "unpriced": sorted(set(unpriced) | {"all_charges"})}

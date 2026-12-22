@@ -27,7 +27,7 @@ from typing import Any
 from src.two_bot import retained_usage
 from src.two_bot.request_archive import SCHEMA_V2, strict_json_loads
 from src.two_bot.request_archive_replay import CallRecord, RouteRecord, VerifiedArchive, WireAttempt
-from src.two_bot.usage_cost_scenario import SCENARIO as GOOGLE_SCENARIO, project_usage_cost
+from src.two_bot.usage_cost_scenario import COST_CONTRACTS, project_usage_cost
 from src.two_bot.usage_observations import CONTRACT, valid_record
 
 SCHEMA = "theheat.archive-usage/v1"
@@ -470,7 +470,7 @@ def priced_scenario(usage: dict, scenario: str) -> dict:
     is listed as excluded with a reason. Amounts are decimal strings, with the
     projection's own min/max interval kept, never a billed amount.
     """
-    if scenario != GOOGLE_SCENARIO:
+    if not isinstance(scenario, str) or scenario not in COST_CONTRACTS:
         raise ValueError("unsupported_cost_scenario")
     rows = []
     total_min = total_max = Decimal(0)
