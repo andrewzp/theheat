@@ -271,13 +271,14 @@
       "entry_point": "src/orchestrator/cyclones.py:_process_cyclone_source",
       "scope": "JTWC tropical warnings represented by the configured RSS products.",
       "data_family": "official_warning",
-      "provenance": "JTWC enhanced or plain RSS; the serving leg remains explicit.",
+      "provenance": "JTWC enhanced or plain RSS; South Pacific comparison uses original JTWC positions in NOAA IBTrACS.",
       "collection_rule": "Each eligible alerts run; existing deduplication and story limits still apply.",
       "time_rule": "Use the product's own date or valid period; collection time is not measurement time.",
-      "claim_limit": "Keep advisory conditions and future forecast points distinct; do not infer landfall.",
+      "claim_limit": "Keep advisory conditions and forecasts distinct. The position comparison covers qualifying archive tracks in the same calendar month and is retained in collection evidence only.",
       "evidence_files": [
         "src/orchestrator/cyclones.py",
-        "src/data/jtwc.py"
+        "src/data/jtwc.py",
+        "src/data/cyclone_rarity.py"
       ]
     },
     {
@@ -941,6 +942,7 @@
     "src/data/coral_regional_contract.py": "4d1bd7871d50c9e32036a338597184e76b7ffc3d0db018a40093c65f99db78d4",
     "src/data/coral_source_contract.py": "1809eeeb915f6dcf09bed99f67da998338360eafb11c976805679a1a87c5f310",
     "src/data/crw_contract.py": "6dde2bbf1e1d81cf61e8b6bcc959e6ed61555d7aedb8d3e36ecf4313e8891170",
+    "src/data/cyclone_rarity.py": "01dec96c3cab1fdbbabba6c7137d175b5fce854a3ab25485d943a45be433731b",
     "src/data/drought.py": "f04b304f46a7bb0f2806242b1e640c7aad943656b39eb94fa545745dd34652ff",
     "src/data/eccc_daily_records.py": "f6f213e0d27449d5cde5eb501521ba54315ed7078d262d7d74526aeedf4af3cc",
     "src/data/eccc_pressure_records.py": "715ab11bf3e345ff402d7251d6f5cc4ef53e0953a09e5bb363b48c6f9e090d65",
@@ -956,7 +958,7 @@
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
     "src/data/jma_snow.py": "53babe86adc7ae849b446386e10166009d03913b08da4b161b2eba53388578e6",
-    "src/data/jtwc.py": "2ed8ed08147696bc2923c7a3e3e6083f73737726b9579f1716d5d469f6074a85",
+    "src/data/jtwc.py": "d9410330ae6cb77d901ca0bef693ad84949033de7320d1da23d08ca44546f43c",
     "src/data/mato_grosso_flood.py": "13f00c14b6503bb915cceab1750344d10b2678c7f27952ef8349bd2e6fa6fede",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
     "src/data/newsworthiness.py": "ed8bb4f4b4ad2193d1a970518487bb1773df3dc49d9549be8f55cdf99425593a",
@@ -979,7 +981,7 @@
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sea_ice.py": "eec43b1f5ab6ec2d0500fcdbb4f34849a157d29a300368a18456b5d6d6843ed7",
-    "src/data/source_registry.py": "e611ff7a3da761ca43a670d42b56fd4cb85e90e6ea20a33e3bc03386bb07f94c",
+    "src/data/source_registry.py": "8fe408dec92f60ac5b107c216a6a8c713b7d016ef5c570e4c456284279b138f6",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
@@ -1000,7 +1002,7 @@
     "src/editorial/nws_snow_story.py": "d7d7894b78b5a2c6774d9164e508f46b320e71f46d8be6a2f3bf603ba5d7c598",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
     "src/editorial/warning_runtime.py": "7c000ae5cf65b06d063ff0ae5092c2b3711d0eaff166521b8bb70ff388171f1c",
-    "src/orchestrator/cyclones.py": "be3723d6f1470d532b4111dfe17295504324db19fac05d627d4904c26a0402ec",
+    "src/orchestrator/cyclones.py": "fee55133b3415cdd334d1fd71f8d40681599a1b3564731e34b5afca7a0508d4e",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
@@ -1051,5 +1053,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "50d236bed4cb89431f18f1facf9f21acead9049e2d04b7a6fde5e523e4c98914"
+  "registry_sha256": "13703021cd07720915917f4330092fa6a639811b2eaf11108f818e6731c5ef04"
 }

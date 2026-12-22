@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, timedelta
 from email.utils import parsedate_to_datetime
+from hashlib import sha256
 from html import unescape
 import re
 import xml.etree.ElementTree as ET
@@ -14,7 +15,7 @@ import requests
 from src.data._freshness import assert_freshness, newest_freshness_date
 from src.data._http import fetch_with_retry
 from src.data._witness import tag_source_leg, with_witness
-from src.data.cyclone_wind import capture_wind_analysis, resolve_analysis_time, wind_instant
+from src.data.cyclone_wind import capture_wind_analysis, matches_advisory, resolve_analysis_time, wind_instant
 from src.data.cyclones import (
     BasinRecordEvent,
     CycloneAdvisory,
@@ -62,6 +63,61 @@ _WARNING_POSITION_TIME = re.compile(
     r"^[ \t]*WARNING POSITION:[ \t]*\r?\n[ \t]*([0-9]{6}Z)[ \t]+---[ \t]+NEAR\b[^\r\n]*\r?$",
     re.IGNORECASE | re.MULTILINE,
 )
+_WARNING_CENTER = re.compile(
+    r"^[ \t]*WARNING POSITION:[ \t]*\r?\n[ \t]*(?P<time>[0-9]{6}Z)[ \t]+---[ \t]+"
+    r"NEAR[ \t]+(?P<lat>[0-9]{1,2}\.[0-9][NS])[ \t]+(?P<lon>[0-9]{1,3}\.[0-9][EW])[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_REPEAT_CENTER = re.compile(
+    r"^[ \t]*REPEAT POSIT:[ \t]+([0-9]{1,2}\.[0-9][NS])[ \t]+"
+    r"([0-9]{1,3}\.[0-9][EW])[ \t]*\r?$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_CENTER_ACCURACY = re.compile(r"^[ \t]*POSITION ACCURATE TO WITHIN ([0-9]{1,3}) NM[ \t]*\r?$", re.MULTILINE)
+_SOUTH_PACIFIC = re.compile(r"^[ \t]*[0-9]{1,2} ACTIVE TROPICAL CYCLONES? IN SOUTHPAC[ \t]*\r?$", re.MULTILINE)
+_ONE_MINUTE_WIND = re.compile(r"^[ \t]*MAX SUSTAINED WINDS BASED ON ONE-MINUTE AVERAGE[ \t]*\r?$", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class SouthernPacificCenter:
+    lat: float
+    lon: float
+    accuracy_nm: int
+
+
+def _warning_analysis(text: str) -> str:
+    return re.split(r"\b(?:FORECASTS?\s*:|[0-9]{1,3}\s+HRS?,\s*VALID\s+AT\s*:)",
+                    text, maxsplit=1, flags=re.IGNORECASE)[0]
+
+
+def southern_pacific_center(advisory: CycloneAdvisory) -> SouthernPacificCenter | None:
+    """Bind the analyzed center and reported uncertainty to the exact wind bulletin."""
+    evidence = advisory.wind_analysis
+    if (advisory.source != "jtwc" or not advisory.storm_id.endswith("P") or evidence is None
+            or not matches_advisory(evidence, advisory)):
+        return None
+    analysis = _warning_analysis(advisory.advisory_text)
+    if (not analysis or sha256(analysis.encode("utf-8")).hexdigest() != evidence.analysis_sha256
+            or not re.match(r"^[ \t]*WTPS[0-9]{2}[ \t]+PGTW\b", analysis)
+            or not _SOUTH_PACIFIC.search(analysis) or not _ONE_MINUTE_WIND.search(analysis)):
+        return None
+    wind = _PRESENT_WIND.search(analysis)
+    centers = list(_WARNING_CENTER.finditer(analysis, 0, wind.start())) if wind else []
+    if len(centers) != 1 or wind is None:
+        return None
+    [center] = centers
+    repeats = _REPEAT_CENTER.findall(analysis, wind.end())
+    accuracies = _CENTER_ACCURACY.findall(analysis, center.end(), wind.start())
+    issue = wind_instant(evidence.issued_at)
+    if (issue is None or resolve_analysis_time(center["time"].upper(), issue) != wind_instant(evidence.analyzed_at)
+            or repeats != [(center["lat"], center["lon"])] or len(accuracies) != 1):
+        return None
+    lat, lon = parse_coordinate(center["lat"]), parse_coordinate(center["lon"])
+    accuracy = int(accuracies[0])
+    if ((lat, lon) != (advisory.lat, advisory.lon) or lat is None or lon is None
+            or not -60 <= lat < 0 or not -180 <= lon < 0 or not 0 < accuracy <= 300):
+        return None
+    return SouthernPacificCenter(lat, lon, accuracy)
 
 
 def fetch_active_cyclones(*, strict: bool = False) -> list[CycloneAdvisory]:
@@ -172,8 +228,7 @@ def parse_warning_text(
     warning_match = re.search(r"WARNING\s+NR\s+(\d+)", clean, re.IGNORECASE)
     advisory_number = warning_match.group(1) if warning_match else ""
     # Translation and forecast winds are distinct from the analyzed maximum.
-    analysis = re.split(r"\b(?:FORECASTS?\s*:|[0-9]{1,3}\s+HRS?,\s*VALID\s+AT\s*:)",
-                        clean, maxsplit=1, flags=re.IGNORECASE)[0]
+    analysis = _warning_analysis(clean)
     sections = _PRESENT_WIND.split(analysis)
     if wmo_header is not None or len(sections) > 1:
         # A full bulletin must explicitly introduce the current wind field.

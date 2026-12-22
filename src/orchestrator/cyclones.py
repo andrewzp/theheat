@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import cast
 
 from src import state
+from src.data import cyclone_rarity, jtwc
 from src.data._witness import degraded_via
 from src.data.cyclone_wind import retained_wind_analysis, verified_wind_window, wind_instant
 from src.data.cyclones import (
@@ -338,6 +339,18 @@ def _process_cyclone_source(
                 on_draft_success=_on_lt_success,
             )
 
+        event_details = []
+        if source_key == "jtwc" and detect_module is jtwc and advisories:
+            # Reuse the current rows with any retained conflicts already disarmed.
+            event_details = cyclone_rarity.observed_events(advisory_history[-len(advisories):], now=datetime.now(UTC))
+        event_details.extend({
+            "event_id": event.event_id,
+            "kind": event.kind,
+            "storm_id": event.storm_id,
+            "storm_name": event.storm_name,
+            "basin": event.basin,
+        } for event in events[:50])
+
         for advisory in advisories:
             state.record_cyclone_wind_observation(
                 bot_state,
@@ -357,18 +370,7 @@ def _process_cyclone_source(
             promoted=source_promoted,
             drafted=0,
             note=degraded_note,
-            details={
-                "events": [
-                    {
-                        "event_id": event.event_id,
-                        "kind": event.kind,
-                        "storm_id": event.storm_id,
-                        "storm_name": event.storm_name,
-                        "basin": event.basin,
-                    }
-                    for event in events[:50]
-                ]
-            } if events else None,
+            details={"events": event_details[:50]} if event_details else None,
         )
     except Exception as e:
         print(f"[alerts] {source_label} cyclone error: {e}")

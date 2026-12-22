@@ -137,7 +137,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
     "src/data/jma_snow.py": "53babe86adc7ae849b446386e10166009d03913b08da4b161b2eba53388578e6",
     "src/data/json_evidence.py": "06cfc76cbb5aaa39348a5d437742c2c37fc2f06b9f6489ff2ba6b6dbe16c1624",
-    "src/data/jtwc.py": "2ed8ed08147696bc2923c7a3e3e6083f73737726b9579f1716d5d469f6074a85",
+    "src/data/jtwc.py": "d9410330ae6cb77d901ca0bef693ad84949033de7320d1da23d08ca44546f43c",
     "src/data/mato_grosso_flood.py": "13f00c14b6503bb915cceab1750344d10b2678c7f27952ef8349bd2e6fa6fede",
     "src/data/newsworthiness.py": "ed8bb4f4b4ad2193d1a970518487bb1773df3dc49d9549be8f55cdf99425593a",
     "src/data/nhc.py": "20baa9a7d765557fc6257dbc59f37ce30bb0c80a0a9cc7e51b59c9eee4eedf61",
@@ -251,7 +251,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/cli.py": "e238731139fba63cc238e0949cfa266a33c6c80a21f6c16b429ca51c985bab98",
     "src/orchestrator/common.py": "c4119da3bbd68ab0a86c36fc5d3c69254babdd000ddb19b80907b2159e0749be",
     "src/orchestrator/cyclone_episodes.py": "fe151390d2aad2b0b1c2ca59424f47b3ca227201deec2625b6f3071440c53bba",
-    "src/orchestrator/cyclones.py": "be3723d6f1470d532b4111dfe17295504324db19fac05d627d4904c26a0402ec",
+    "src/orchestrator/cyclones.py": "fee55133b3415cdd334d1fd71f8d40681599a1b3564731e34b5afca7a0508d4e",
     "src/orchestrator/dedup.py": "e3ad15f1eb544e0d130a29f41e8090fb8839805e57877cf0b45c74438ac8b791",
     "src/orchestrator/draft_save.py": "cd4448952b9887ab6f5a06f0a68cc300c16f6b204b02436068fa3a4bb04ae2bc",
     "src/orchestrator/fire_episodes.py": "5908990bc93dc5b7810101be6138765a29a60b0e735aef338cb869bc6cebf6a1",
@@ -374,5 +374,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "aa370ad2323c42c8519a43742064d6a03f3559f75171e0c42d247a61f77fe325"
+  "source_sha256": "2cf1c972e104134d89baeefed9909a6c89590397e6ea95538fc8ae33b041a33f"
 }
