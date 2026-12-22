@@ -114,7 +114,7 @@ def assess(advisory: CycloneAdvisory, *, now: datetime) -> ObservedCyclone:
     return ObservedCyclone(advisory.storm_name, center, wind, month_comparison(analyzed.date()))
 
 
-def retained_position(wind: CycloneWindAnalysis, history: dict[str, list[CycloneWindObservation]]) -> bool:
+def retained_position(wind: CycloneWindAnalysis, history: dict[str, list[CycloneWindObservation]] | None) -> bool:
     latest = wind_instant(wind.issued_at)
     if latest is None or not isinstance(history, dict):
         return False

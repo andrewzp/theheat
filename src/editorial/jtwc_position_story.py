@@ -84,10 +84,10 @@ def validate_bundle(bundle: StoryBundle | dict) -> rarity.ObservedCyclone:
 def expected_text(bundle: StoryBundle | dict) -> str:
     observation = validate_bundle(bundle)
     wind, compare = observation.wind, observation.comparison
-    text = (f"Cyclone {observation.name} has {wind.wind_kt}-knot winds east of {rarity.LONGITUDE_BOUNDARY_W}°W, JTWC estimates. "
-            f"Only {compare.eastern_count} of {compare.storm_count} {_MONTHS[compare.month - 1]} storms in NOAA’s "
-            f"{compare.first_year}–{compare.last_year} South Pacific JTWC sample had winds of "
-            f"{rarity.MIN_WIND_KT} knots or more east of that line.")
+    text = (f"Cyclone {observation.name} had {wind.wind_kt}-knot winds and a center east of {rarity.LONGITUDE_BOUNDARY_W}°W, "
+            f"JTWC estimates. In NOAA’s {compare.first_year}–{compare.last_year} South Pacific sample, {compare.eastern_count} "
+            f"of {compare.storm_count} {_MONTHS[compare.month - 1]} storms had centers there with winds of at least "
+            f"{rarity.MIN_WIND_KT} knots.")
     if automatic_text_hold(text):
         raise ValueError("jtwc_position_copy_exceeds_cap")
     return text
@@ -114,7 +114,7 @@ def source_hold(bundle: StoryBundle | dict, *, now: Callable[[], datetime], live
         if (analyzed is None or issued is None or current.utcoffset() is None or issued > current
                 or current.astimezone(UTC) + minimum_delay - analyzed > rarity.MAX_ANALYSIS_AGE):
             return "jtwc_current_position_expired"
-        if history is not None and not rarity.retained_position(original.wind, history):
+        if (history is not None or live) and not rarity.retained_position(original.wind, history):
             return "jtwc_position_revision_held"
         if live:
             advisory = jtwc.current_southern_warning(original.wind.product_url)
@@ -135,6 +135,8 @@ def draft_hold(draft: dict, *, now: Callable[[], datetime], live: bool,
     outer = {"signal_kind": draft.get("type"), "event_id": draft.get("event_id")}
     if not (is_family(outer) or is_family(retained)):
         return None
+    if not isinstance(history, dict):
+        return "jtwc_position_revision_held"
     approval = draft.get("approval_binding")
     if isinstance(approval, dict) and approval.get("mode") != "auto":
         return "jtwc_position_wrong_publication_route"

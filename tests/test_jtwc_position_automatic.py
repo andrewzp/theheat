@@ -26,9 +26,10 @@ _FEED = f"""<rss version="2.0"><channel><item>
 
 
 @pytest.mark.parametrize("scenario", [
-    "confirmed", "repeat_draft", "off", "workflow_dispatch", "changed_before_writer", "feed_ahead_of_product", "copy_drift",
+    "confirmed", "unrelated_storm_in_feed", "repeat_draft", "off", "workflow_dispatch", "changed_before_writer",
+    "feed_ahead_of_product", "same_storm_missing_link", "same_storm_conflicting_link", "copy_drift",
     "reference_removed_after_draft", "new_issue_after_intent", "new_issue_before_create", "withdrawn_before_create",
-    "disabled_after_draft",
+    "missing_history_before_create", "disabled_after_draft",
 ])
 def test_current_cyclone_comparison_uses_ordinary_pipeline(ordinary_grid_world, monkeypatch, scenario):  # noqa: F811
     transport, state, run, models, module = ordinary_grid_world
@@ -51,8 +52,8 @@ def test_current_cyclone_comparison_uses_ordinary_pipeline(ordinary_grid_world, 
     monkeypatch.setattr(module, "_process_cyclone_source", only_jtwc)
     bundle = story.build_bundle(cyclone_rarity.assess(advisory(), now=NOW))
     text = story.expected_text(bundle)
-    assert text == ("Cyclone Sample has 55-knot winds east of 150°W, JTWC estimates. Only 3 of 49 December storms "
-                    "in NOAA’s 1980–2025 South Pacific JTWC sample had winds of 35 knots or more east of that line.")
+    assert text == ("Cyclone Sample had 55-knot winds and a center east of 150°W, JTWC estimates. In NOAA’s 1980–2025 "
+                    "South Pacific sample, 3 of 49 December storms had centers there with winds of at least 35 knots.")
     models.copies[story.KIND] = text if scenario != "copy_drift" else text.replace("3 of 49", "2 of 49")
     original_send = transport.send
     source_reads = []
@@ -64,9 +65,12 @@ def test_current_cyclone_comparison_uses_ordinary_pipeline(ordinary_grid_world, 
     def enter_sender(*args, **kwargs):
         nonlocal entered_sender
         entered_sender = True
-        if scenario == "withdrawn_before_create":
+        if scenario in {"withdrawn_before_create", "missing_history_before_create"}:
             persisted = json.loads(transport.gist["state.json"])
-            persisted["drafts"][0].pop("approval_binding")
+            if scenario == "withdrawn_before_create":
+                persisted["drafts"][0].pop("approval_binding")
+            else:
+                persisted["cyclone_wind_history"] = None
             transport.gist["state.json"] = json.dumps(persisted)
         return original_post(*args, **kwargs)
 
@@ -80,6 +84,13 @@ def test_current_cyclone_comparison_uses_ordinary_pipeline(ordinary_grid_world, 
                 document = document.replace(PRODUCT, "https://www.metoc.navy.mil/jtwc/products/sh1027web.txt")
             if scenario == "feed_ahead_of_product" and source_reads:
                 document = document.replace("Warning #02", "Warning #03")
+            duplicate_cases = {"same_storm_missing_link", "same_storm_conflicting_link", "unrelated_storm_in_feed"}
+            if scenario in duplicate_cases and source_reads:
+                other = "10P (Other)" if scenario == "unrelated_storm_in_feed" else "09P (Sample)"
+                other_heading = f"<b>Tropical Cyclone {other} Warning #03 </b><b>Issued at 22/2130Z</b>"
+                if scenario != "same_storm_missing_link":
+                    other_heading += '<a href="https://www.metoc.navy.mil/jtwc/products/sh1027web.txt">TC Warning Text</a>'
+                document = document.replace("]]>", other_heading + "]]>")
             return h._reply(request, 200, document.encode(), {"content-type": "application/rss+xml"})
         if request.url == PRODUCT:
             source_reads.append(request.url)
@@ -100,10 +111,12 @@ def test_current_cyclone_comparison_uses_ordinary_pipeline(ordinary_grid_world, 
     with freeze_time(NOW, tick=True):
         assert module.run_alerts(state, run) is state
     assert not transport.x_posts
-    if scenario in {"off", "workflow_dispatch", "changed_before_writer", "feed_ahead_of_product", "copy_drift"}:
+    if scenario in {"off", "workflow_dispatch", "changed_before_writer", "feed_ahead_of_product", "copy_drift",
+                    "same_storm_missing_link", "same_storm_conflicting_link"}:
         assert models.stages() == (["writer"] if scenario == "copy_drift" else [])
         assert not state["drafts"]
-        assert len(source_reads) == (1 if scenario in {"off", "workflow_dispatch"} else 2)
+        assert len(source_reads) == (1 if scenario in {"off", "workflow_dispatch", "same_storm_missing_link",
+                                                       "same_storm_conflicting_link"} else 2)
         return
 
     assert models.stages() == ["writer", "safety", "fact_check", "critic"], json.dumps(state.get("suppressions"))
@@ -122,7 +135,7 @@ def test_current_cyclone_comparison_uses_ordinary_pipeline(ordinary_grid_world, 
         monkeypatch.setenv(story.FLAG, "0")
     due = NOW + timedelta(minutes=3)
     send(monkeypatch, ordinary_grid_world, at=due)
-    if scenario == "confirmed":
+    if scenario in {"confirmed", "unrelated_storm_in_feed"}:
         assert transport.x_posts == [text]
         assert state["publish_ledger"][bundle.event_id]["phase"] == "confirmed"
         assert draft["status"] == "posted" and draft["tweet_id"]
@@ -130,8 +143,20 @@ def test_current_cyclone_comparison_uses_ordinary_pipeline(ordinary_grid_world, 
         assert transport.x_posts == [text]
     else:
         assert not transport.x_posts and draft["status"] == "pending"
-        if scenario in {"new_issue_after_intent", "new_issue_before_create", "withdrawn_before_create"}:
+        if scenario in {"new_issue_after_intent", "new_issue_before_create", "withdrawn_before_create", "missing_history_before_create"}:
             receipt = state["publish_ledger"][bundle.event_id]
             assert receipt["phase"] == "not_sent"
-        if scenario in {"new_issue_before_create", "withdrawn_before_create"}:
+        if scenario in {"new_issue_before_create", "withdrawn_before_create", "missing_history_before_create"}:
             assert receipt["delivery_outcome"]["proof"] == "no_egress"
+
+
+def test_live_reread_requires_retained_revision_even_with_a_valid_bundle(monkeypatch):
+    monkeypatch.setenv(story.FLAG, "1")
+    monkeypatch.setenv("THEHEAT_OBSERVED_WEATHER_ONLY", "1")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "schedule")
+    monkeypatch.setenv("GITHUB_REF", "refs/heads/main")
+    monkeypatch.setenv("THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "1")
+    bundle = story.build_bundle(cyclone_rarity.assess(advisory(), now=NOW))
+    assert story.source_hold(bundle, now=lambda: NOW, live=False) is None
+    monkeypatch.setattr(jtwc, "current_southern_warning", lambda _url: pytest.fail("unexpected recheck"))
+    assert story.source_hold(bundle, now=lambda: NOW, live=True, history=None) == "jtwc_position_revision_held"

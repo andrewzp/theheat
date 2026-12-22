@@ -242,15 +242,20 @@ def current_southern_warning(product_url: str) -> CycloneAdvisory | None:
         feed = http.fetch_page(http.JTWC_ACTIVE_FEED, deadline=deadline, media_type="application/rss+xml", limit=96 * 1024)
         matching = [
             item for item in ET.fromstring(feed).findall("./channel/item")
-            if _text(item, "guid") == "SH-WARNINGS" and product_url in _extract_links(_text(item, "description"))
+            if _text(item, "guid") == "SH-WARNINGS"
         ]
         if len(matching) != 1:
             return None
         description = _text(matching[0], "description")
         headings = list(_RSS_WARNING_HEADING.finditer(description))
+        storm_id = product_url.rsplit("/", 1)[-1][2:4] + "P"
+        if (sum(heading["storm"].upper() == storm_id for heading in headings) != 1
+                or _extract_links(description).count(product_url) != 1):
+            return None
         sections = zip(headings, [heading.start() for heading in headings[1:]] + [len(description)])
         listed = [(heading, _RSS_WARNING_TIME.findall(description[heading.end():end]))
-                  for heading, end in sections if product_url in _extract_links(description[heading.end():end])]
+                  for heading, end in sections if heading["storm"].upper() == storm_id
+                  and product_url in _extract_links(description[heading.end():end])]
         if len(listed) != 1:
             return None
         heading, clocks = listed[0]

@@ -943,7 +943,7 @@
     "src/data/coral_regional_contract.py": "4d1bd7871d50c9e32036a338597184e76b7ffc3d0db018a40093c65f99db78d4",
     "src/data/coral_source_contract.py": "1809eeeb915f6dcf09bed99f67da998338360eafb11c976805679a1a87c5f310",
     "src/data/crw_contract.py": "6dde2bbf1e1d81cf61e8b6bcc959e6ed61555d7aedb8d3e36ecf4313e8891170",
-    "src/data/cyclone_rarity.py": "1fab4c507bed409b5296d88d89c936f9f3bf0873593ed83ba6ae323415684498",
+    "src/data/cyclone_rarity.py": "3cef338b1e79a2df56674845e8dd43fa7eebb9d3a2895494e737a350b402983b",
     "src/data/drought.py": "f04b304f46a7bb0f2806242b1e640c7aad943656b39eb94fa545745dd34652ff",
     "src/data/eccc_daily_records.py": "f6f213e0d27449d5cde5eb501521ba54315ed7078d262d7d74526aeedf4af3cc",
     "src/data/eccc_pressure_records.py": "715ab11bf3e345ff402d7251d6f5cc4ef53e0953a09e5bb363b48c6f9e090d65",
@@ -959,7 +959,7 @@
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
     "src/data/jma_snow.py": "53babe86adc7ae849b446386e10166009d03913b08da4b161b2eba53388578e6",
-    "src/data/jtwc.py": "4e519f7532f845c90a906607e3409ab8bf1a58a8665b95b671facf3da30353c6",
+    "src/data/jtwc.py": "0c0c6cc33c44d1a2fbfe4ce71e7f912c6de8a9b9f0b62bfbc0caec36fe83c4a8",
     "src/data/mato_grosso_flood.py": "13f00c14b6503bb915cceab1750344d10b2678c7f27952ef8349bd2e6fa6fede",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
     "src/data/newsworthiness.py": "ed8bb4f4b4ad2193d1a970518487bb1773df3dc49d9549be8f55cdf99425593a",
@@ -995,7 +995,7 @@
     "src/editorial/gwis_wildfire_story.py": "18b3e19c09018fc44fcf9b76bb90842a668e19c0ecad1117a24a767882555369",
     "src/editorial/ina_river_story.py": "9d2ff74855cb88c22a86e47c548858f7943efa35c478cf4e380815064b00484e",
     "src/editorial/jma_snow_story.py": "a76122eb3e3a2dad598d3001e52f36051955f4de306f994c5afc59fdf258708b",
-    "src/editorial/jtwc_position_story.py": "aafbc6d705c4db872409d5d1a517d2db1ed89c794bcc4e0035e0ad82922885c6",
+    "src/editorial/jtwc_position_story.py": "801765596c86fe817cbd30afe6c8a0667ba769f229b4bda0de9211ef4be00b41",
     "src/editorial/mato_grosso_flood_story.py": "08499e63e92ae0df6e99414e199201ae49499ea4e6f05281c58c259a822710f8",
     "src/editorial/nhc_advisory.py": "ffa814251ed31011de5642d9fc3fc1a4aec92ea7ddd82d0a733ce49741400f7b",
     "src/editorial/nhc_advisory_runtime.py": "aae58135f5f89026b01b9bcfe0e873bc48bbf25694d412af80643be23c9d242c",
@@ -1055,5 +1055,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "2510eedbf93c7e5a58ad1977f8fb15317e5eb452f4047d5efa3fbcccc523b34a"
+  "registry_sha256": "fab85878a800db1a6b6c30a791c21e449f082d0f4aa0016b1dceda73025f850e"
 }
