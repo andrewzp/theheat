@@ -11,6 +11,82 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-22 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 22 12:04Z, `_state_rev` 3995,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–21: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~276.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 25 gist revisions read (Dec 21 16:10Z to Dec 22 12:04Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 21 pull (Dec 21 16:10Z, 17:51Z, 21:03Z; Dec 22
+02:05Z, 08:46Z, 11:26Z) and no writer attempt in any of them. `writer_attempted: 0`, `drafted: 0` six times.
+Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~33.5h back. Second cycle in three with no
+writer text at all. No text, so no voice observation.
+
+What the runs saw and did not write:
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 93, 91, 91 rows a run, then 42, 49, 49 once GHCN
+  came back `success` (Dec 22 02:05Z on). All cold, 83–91 against 78, Taylor Park and Park Cone on top. Same
+  Colorado high-country set, thirteen runs in a row with no route to the writer.
+- `record_low`: Eden, 74 against 72, held `autoship_source_stale` in four runs. `record`: two rows under the
+  score gate in the 21:03Z run (69 and 63 against 72; one "beat prior record by 1.3C").
+- `fire`: one FIRMS row a run with no arming route (near Juba, 68 against 64), then two (39.9S, 147.9E, 64
+  against 64) once FIRMS fell back to VIIRS_NOAA20_NRT on Dec 22. Three more a run one or two points under
+  the gate (Sydney, Juba, Cape Town). `fire_footprint`: the Oregon complex (38,029 ha), 60 against 72.
+- `severe_weather`: 1–3 NWS alerts a run, `editorial_forecast_excluded`. Working as designed.
+- `sea_ice_record`: Arctic, 81 against 60, held at the evidence contract (`missing_provenance`), three runs.
+- Rain: IMERG served four runs (633, 633, 74, 633 readings), nothing promoted; failed twice (HTTP 503 ×3 at
+  17:51Z, HTTP 401 at 21:03Z). Fifth cycle without a rain text.
+- `ocean_sst_anomaly`: recovered at 16:10Z (13/13) after six failed runs, ran on fallback for two (12 and 13
+  regions), clean at 02:05Z, then 0 of 13 again at 08:46Z and 11:26Z. Four of six runs closed
+  `partial_failure` (IMERG ×2, SST ×2).
+- Coastal: no candidate in the log. METAR: no pair or gust row in the three Dec 22 runs. The three Dec 21
+  runs filled the 100-row suppression log with `absolute_extreme`, so those cannot be read either way.
+- GHCN: `degraded` for three runs (4,516 observations), `success` from Dec 22 02:05Z (4,021–4,372).
+
+Five releases on main in the window, runtime 0.9.109.222 to .230:
+- #944 (.224): tide-gauge residuals are held for manual review, no longer auto-posted; fresh temperature
+  record leads get a bounded archive check. This is the answer to the Dec 21 note that coastal texts at 62–64
+  against 60 were passing or dying on the critic. It also means the next coastal text should sit in the queue
+  where this routine can grade it. Not exercised: no coastal candidate since it landed.
+- #945 (.225) Japanese snowfall records; #946 (.226) NOAA record preparation keeps station coverage; #949
+  (.229) Seattle snowfall and Asuncion flood stories with graphics; #950 (.230) Brazil flood stories and
+  charts. New story types, none produced a draft this cycle. Read the first text from each fresh.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** eleventh cycle in a row with nothing to grade, and this one has no text of any kind.
+The change that matters for this log is #944: coastal texts now wait for a human, so the frame that has
+posted twice ungraded will next arrive as a pending draft.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~276.5h (created Dec 11 02:35Z), reports "9 Dec UTC", thirteen days back. Strict
+  stale, 10th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  twelfth cycle. Still `pending` four and a half days past the 7-day TTL, `updated_at` unchanged, twenty-five
+  alert runs since the TTL passed.
+
+### Patterns
+1. **P_coastal_lead (archived): no coastal text.** 9/9 stands. #944 moves coastal to manual, so the residue
+   ("about N ft", no metric) can be graded on the next one.
+2. **P_event_sat: not counted.** No writer call in six runs, so no repeat was possible.
+3. **P_close: not counted** (11th cycle without a graded draft). **P_sat_rain:** no rain text, fifth cycle;
+   not a confirming cycle and not a counter-instance.
+4. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations. No text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: `ocean_sst_anomaly` is flapping: 13/13, fallback ×2, 13/13, then 0 of 13 twice (Dec 22 08:46Z,
+  11:26Z).
+- Operator: IMERG failed twice on the 20 Dec file (HTTP 503, then HTTP 401 on the city fetch). The 401 is new
+  and may be a credential matter, not an outage.
+- Operator: 42–93 cold `absolute_extreme` rows a run (83–91 against 78) held on
+  `type_has_no_automatic_arming_route`, thirteen runs running. They also fill the 100-row suppression log on
+  a busy run and push every other hold out of it.
+- Operator: state gist is 8.81 MB (8.70 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before its send is reconciled in any case. `ROUTINE_BEACON` write: see the PR body.
+
 ## 2026-12-21 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 21 07:13Z, `_state_rev` 3972,
