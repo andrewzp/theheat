@@ -34,6 +34,13 @@ _ECCC_ARCHIVE_FILTERS = (
     "properties.ttaaii = 'AWCN14' AND properties.issuer_code = 'CWHX'",
     "properties.ttaaii = 'AWCN16' AND properties.issuer_code = 'CWHX'",
 )
+ARPAE_API = "https://simc.arpae.it/meteozen/rt_data"
+ARPAE_RIVER_VARIABLE = "254,0,0/1,-,-,-/B13215"
+ARPAE_RENO_STATION = "-/1162513,4467307/simnbo"
+ARPAE_VARIABLES = f"{ARPAE_API}/variables"
+ARPAE_RIVER_SENSORS = f"{ARPAE_API}/sensors/{ARPAE_RIVER_VARIABLE}"
+ARPAE_RENO_SERIES = f"{ARPAE_API}/timeseries/{ARPAE_RENO_STATION}/{ARPAE_RIVER_VARIABLE}"
+_ARPAE_WINDOW = re.compile(re.escape(ARPAE_RENO_SERIES) + rf"/({_ISO_DATE.pattern})/({_ISO_DATE.pattern})")
 MATO_GROSSO_HOST = "https://agenciadenoticias.ms.gov.br"
 MATO_GROSSO_FEED = f"{MATO_GROSSO_HOST}/feed/"
 MATO_GROSSO_ARTICLE = re.compile(re.escape(MATO_GROSSO_HOST) + r"/[a-z0-9]+(?:-[a-z0-9]+){1,35}/")
@@ -104,6 +111,17 @@ def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | No
             and isinstance(params, dict) and set(params) == {"etag"}
             and isinstance(params["etag"], str) and re.fullmatch(r'"[0-9a-f]{32}"', params["etag"])):
         return
+    if media_type == "application/json" and params is None:
+        if ((url == ARPAE_VARIABLES and 0 < limit <= 48 * 1024)
+                or (url == ARPAE_RIVER_SENSORS and 0 < limit <= 384 * 1024)):
+            return
+        window = _ARPAE_WINDOW.fullmatch(url)
+        if window and 0 < limit <= 32 * 1024:
+            try:
+                if (date.fromisoformat(window[2]) - date.fromisoformat(window[1])).days == 4:
+                    return
+            except ValueError:
+                pass
     if not 0 < limit <= _MAX_BYTES:
         raise BulletinReadError("limit")
     if params is None and (

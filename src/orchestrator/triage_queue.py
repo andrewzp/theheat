@@ -495,6 +495,12 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
 
         return observed_stage.generation_hold(bundle, _utc_now() + timedelta(minutes=ASTOR_AUTO_DELAY_MINUTES))
     from src.editorial import ina_river_story
+    from src.editorial import arpae_reno_story
+    if candidate.legacy_type == arpae_reno_story.KIND or arpae_reno_story.is_family(bundle):
+        if (candidate.legacy_type != arpae_reno_story.KIND or bundle.signal_kind != arpae_reno_story.KIND
+                or candidate.event_id != bundle.event_id):
+            return "reno_candidate_identity_changed"
+        return arpae_reno_story.source_hold(bundle, now=_utc_now, minimum_delay=arpae_reno_story.AUTO_DELAY)
     from src.editorial import asuncion_river_story, gwis_wildfire_story
     from src.editorial import wis2_wind_story
 
@@ -1122,7 +1128,7 @@ def _drain_and_write_triage_queue(
     from src.editorial import ina_river_story
 
     from src.editorial import (
-        asuncion_river_story, cge_flood_story, eccc_area_story, gwis_wildfire_story,
+        arpae_reno_story, asuncion_river_story, cge_flood_story, eccc_area_story, gwis_wildfire_story,
         jma_snow_story, mato_grosso_flood_story, nws_rain_story, nws_snow_story, wis2_wind_story,
     )
 
@@ -1144,6 +1150,7 @@ def _drain_and_write_triage_queue(
                  "raw_signal_dump": candidate.bundle.raw_signal_dump}
         outer = {"signal_kind": candidate.legacy_type, "event_id": candidate.event_id}
         if not (rainfall_observed.is_family(inner) or rainfall_observed.is_family(outer)
+                or arpae_reno_story.is_family(inner) or arpae_reno_story.is_family(outer)
                 or asuncion_river_story.is_family(inner) or asuncion_river_story.is_family(outer)
                 or gwis_wildfire_story.is_family(inner) or gwis_wildfire_story.is_family(outer)
                 or wis2_wind_story.is_family(inner) or wis2_wind_story.is_family(outer)

@@ -127,6 +127,8 @@ POLICY_FILES = (
     "src/data/river_gauges.py", "src/orchestrator/sources/river_gauges.py", "src/editorial/scoring/disasters.py",
     "src/data/nwps_observed_stage.py", "src/data/usgs_water_data.py", "src/media/astor_river_card.py",
     "src/data/ina_river.py", "src/editorial/ina_river_story.py",
+    "src/data/arpae_reno.py", "src/editorial/arpae_reno_story.py", "src/media/arpae_reno_card.py",
+    "src/orchestrator/sources/arpae_reno_flood.py",
     "src/data/asuncion_river.py", "src/editorial/asuncion_river_story.py", "src/media/asuncion_river_card.py",
     "src/data/gwis_wildfire_area.py", "src/editorial/gwis_wildfire_story.py", "src/media/gwis_wildfire_card.py",
     "src/orchestrator/sources/gwis_wildfire.py",

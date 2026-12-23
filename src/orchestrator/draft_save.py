@@ -176,7 +176,8 @@ def save_draft(
 
     clock = _utc_now()
     from src.editorial import (
-        asuncion_river_story, cge_flood_story, eccc_area_story, eccc_pressure_story, gwis_wildfire_story, ina_river_story,
+        arpae_reno_story, asuncion_river_story, cge_flood_story, eccc_area_story, eccc_pressure_story,
+        gwis_wildfire_story, ina_river_story,
         jma_snow_story, mato_grosso_flood_story, nws_rain_story, nws_snow_story, wis2_wind_story,
     )
     scoped_draft = {"type": tweet_type, "event_id": event_id, "text": tweet_text, "review_context": review_context}
@@ -205,7 +206,9 @@ def save_draft(
                 return False
             review_context = {**(review_context or {}), astor_river_card.RECIPE: chart}
             astor_eligible = True
-    for story in (ina_river_story, asuncion_river_story, gwis_wildfire_story, eccc_area_story, cge_flood_story,
+    if tweet_type == arpae_reno_story.KIND and not arpae_reno_story.scheduled_drafting_allowed(bot_state):
+        return False
+    for story in (ina_river_story, arpae_reno_story, asuncion_river_story, gwis_wildfire_story, eccc_area_story, cge_flood_story,
                   mato_grosso_flood_story, nws_rain_story, jma_snow_story, nws_snow_story):
         if story.draft_hold(scoped_draft, now=_utc_now, live=True, prior_drafts=bot_state.get("drafts", [])):
             return False
@@ -373,10 +376,12 @@ def save_draft(
                                    summary=None)
             return False
         review_context = {**(review_context or {}), snow_card.RECIPE: graphic}
-    if tweet_type in {asuncion_river_story.KIND, gwis_wildfire_story.KIND, mato_grosso_flood_story.KIND, wis2_wind_story.KIND}:
-        from src.media import asuncion_river_card, gwis_wildfire_card, mato_grosso_flood_card, wis2_wind_card
+    if tweet_type in {arpae_reno_story.KIND, asuncion_river_story.KIND, gwis_wildfire_story.KIND,
+                      mato_grosso_flood_story.KIND, wis2_wind_story.KIND}:
+        from src.media import arpae_reno_card, asuncion_river_card, gwis_wildfire_card, mato_grosso_flood_card, wis2_wind_card
 
         source, source_card = {
+            arpae_reno_story.KIND: ("reno", arpae_reno_card),
             asuncion_river_story.KIND: ("asuncion", asuncion_river_card),
             gwis_wildfire_story.KIND: ("gwis", gwis_wildfire_card),
             mato_grosso_flood_story.KIND: ("mato", mato_grosso_flood_card),
