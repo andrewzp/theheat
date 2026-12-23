@@ -135,7 +135,7 @@ def test_arpae_gauge_extends_previous_inventory_without_granting_coverage():
     assert [row for row in current["adapters"] if row["source_id"] != source] == previous["adapters"]
     assert [row for row in current["products"] if row["source_id"] != source] == previous["products"]
     [added] = [row for row in current["products"] if row["source_id"] == source]
-    assert added["upstream"] == "arpae.reno.gandazzolo.instantaneous_height"
+    assert added["upstream"] == "arpae.reno_gandazzolo_instantaneous_height"
     assert added["data_kind"] == "observed_station" and added["status"] == "conditional"
     assert not added["claim_permission_granted"]
     assert products.verify_product_contract_document(current) == current["contracts_sha256"]

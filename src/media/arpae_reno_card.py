@@ -29,7 +29,7 @@ def render(bundle: dict) -> tuple[bytes, str]:
     high = ceil((peak + 1) / 20) * 20
     cyan, white, grey, amber = "#80e4ff", "#f7fbff", "#c4d2df", "#ffc282"
     canvas = _Canvas("#101d2b")
-    canvas.text((70, 124), "THEHEAT / RIVER FLOODING", size=45, fill=cyan)
+    canvas.text((70, 124), "THEHEAT / RIVER LEVELS", size=45, fill=cyan)
     canvas.text((70, 237), "Reno River, Italy", size=80, fill=white)
     canvas.text((70, 334), "Gandazzolo gauge near Bologna", size=52, fill=white)
     canvas.text((70, 447), f"{story.span_label(phase)} at or above", size=54, fill=cyan)

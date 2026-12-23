@@ -6,7 +6,7 @@ test("Reno evidence cannot leave the scheduled source route through dashboard ac
   const direct = { type: "arpae_observed_reno_flood" }
   const event = { event_id: "arpae_reno_flood_13252_20260808T1200Z" }
   const product = { review_context: { two_bot: { bundle: {
-    raw_signal_dump: { source_product: "arpae.reno.gandazzolo.instantaneous_height" },
+    raw_signal_dump: { source_product: "arpae.reno_gandazzolo_instantaneous_height" },
   } } } }
   for (const action of ["approve", "auto_approve", "attach_graphic"]) {
     for (const variant of [direct, event, product]) {

@@ -861,7 +861,7 @@ LEGS += (
             disposition="Default off. Current estimate and exact checked chart before delivery.",
             time_limit="Latest detection UTC day and same edition; no continuous burning or impact claim.",
             bound="One capped search and two fixed GETs per nomination; two fixed GETs per recheck."),
-    _single("arpae_reno_flood", "gandazzolo_stage", "arpae", "arpae.reno.gandazzolo.instantaneous_height",
+    _single("arpae_reno_flood", "gandazzolo_stage", "arpae", "arpae.reno_gandazzolo_instantaneous_height",
             "observed_station", "Quarter-hour Reno gauge observations and same-datum second threshold",
             "Only Arpae station 13252 on the Reno at Gandazzolo near Bologna.", "metres above the gauge datum",
             "Arpae documented recent observations API, B13215 variable catalogue and exact station metadata.",
