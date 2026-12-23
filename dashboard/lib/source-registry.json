@@ -1052,7 +1052,7 @@
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "5aff61d0420e48bbcd33e937d8dc67af09efdd18eb9d0d06c4256e3292c9fedf",
+    "src/orchestrator/run_alerts.py": "e7c11b07cd93ff9fe89c0e3c8ac681f9c2ec68310372d64fedeab55a90a49223",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/arpae_reno_flood.py": "ee063a98c8d04f51113a772220b63cbdd49be5f8577932426bbde91f4977829d",
     "src/orchestrator/sources/asuncion_gauge.py": "44252c1e3daef6873230953e232a2a595d35a9a506f7512b1245ba77a81af586",
@@ -1101,5 +1101,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "cd89bf85cee58d6d69661e7e04f63d877d5abe478546f356a87da93dd23288c5"
+  "registry_sha256": "57954eda11a293c00f62787d8740e59c130bdad7e19cfa39124790f1fcb284cf"
 }

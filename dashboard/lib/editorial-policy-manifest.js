@@ -269,7 +269,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
     "src/orchestrator/portfolio_selection.py": "1ffd9496e71b155e250255e90664410637474d708b9951a863f08b4e9dd99d4c",
     "src/orchestrator/posting.py": "2b3339332c1da0406c51b12ddcbc9db03cb258292541ffbc2e55c963a8e10b76",
-    "src/orchestrator/run_alerts.py": "5aff61d0420e48bbcd33e937d8dc67af09efdd18eb9d0d06c4256e3292c9fedf",
+    "src/orchestrator/run_alerts.py": "e7c11b07cd93ff9fe89c0e3c8ac681f9c2ec68310372d64fedeab55a90a49223",
     "src/orchestrator/source_result_client.py": "c1c8ae63f62169dcc26f87c8746b1994302cd36e26d6cb2146ff8a803fe089fb",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/arpae_reno_flood.py": "ee063a98c8d04f51113a772220b63cbdd49be5f8577932426bbde91f4977829d",
@@ -382,5 +382,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "87c684733bc5af0e7cb1ddc2972cd492d217ca9f2408fef48885b0d95027d110"
+  "source_sha256": "4a7586d8fffc5c0b405b82b27185e6573a0e27913e772a8c1b4cda466556ddd6"
 }

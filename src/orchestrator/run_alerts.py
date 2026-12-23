@@ -209,7 +209,7 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                 SourceRunner("river_gauges", lambda bs, run: run_river_gauges(bs, run)),
                 *([SourceRunner("ina_river", lambda bs, run: run_ina_river(bs, run))]
                   if ina_river_enabled() else []),
-                *([SourceRunner("arpae_reno_flood", run_arpae_reno_flood)]
+                *([SourceRunner("arpae_reno_flood", lambda bs, run: run_arpae_reno_flood(bs, run))]
                   if arpae_reno_enabled() else []),
                 *([SourceRunner("asuncion_river", lambda bs, run: run_asuncion_river(bs, run))]
                   if asuncion_river_enabled() else []),
