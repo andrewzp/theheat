@@ -37,6 +37,8 @@ from src.orchestrator.sources.open_meteo import run_extreme_signals
 from src.orchestrator.sources.newsworthiness import run_newsworthiness
 from src.orchestrator.sources.reanalysis_anomaly import run_reanalysis_anomaly
 from src.orchestrator.sources.regional_observed import run_regional_observed
+from src.editorial.spc_tornado_story import scheduled_drafting_allowed as spc_tornado_scheduled
+from src.orchestrator.sources.spc_observed_tornado import run_spc_observed_tornado
 from src.editorial.arpae_reno_story import enabled as arpae_reno_enabled
 from src.orchestrator.sources.arpae_reno_flood import run_arpae_reno_flood
 from src.orchestrator.sources.asuncion_gauge import run_asuncion_river
@@ -209,6 +211,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                 SourceRunner("river_gauges", lambda bs, run: run_river_gauges(bs, run)),
                 *([SourceRunner("ina_river", lambda bs, run: run_ina_river(bs, run))]
                   if ina_river_enabled() else []),
+                *([SourceRunner("spc_observed_tornado", lambda bs, run: run_spc_observed_tornado(bs, run))]
+                  if spc_tornado_scheduled(bot_state) else []),
                 *([SourceRunner("arpae_reno_flood", lambda bs, run: run_arpae_reno_flood(bs, run))]
                   if arpae_reno_enabled() else []),
                 *([SourceRunner("asuncion_river", lambda bs, run: run_asuncion_river(bs, run))]
@@ -299,6 +303,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
         run_river_gauges(bot_state, current_run)
         if ina_river_enabled():
             run_ina_river(bot_state, current_run)
+        if spc_tornado_scheduled(bot_state):
+            run_spc_observed_tornado(bot_state, current_run)
         if arpae_reno_enabled():
             run_arpae_reno_flood(bot_state, current_run)
         if asuncion_river_enabled():

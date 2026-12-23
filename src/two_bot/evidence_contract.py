@@ -249,6 +249,15 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
 
     for reason in coastal_observed.bundle_failures(bundle):
         issues.append(_issue("error", "coastal_source_unqualified", "raw_signal_dump", reason))
+    from src.editorial.observed_scope import is_spc_tornado
+    if is_spc_tornado(bundle):
+        try:
+            from src.editorial.spc_tornado_story import validate_bundle as validate_spc
+
+            validate_spc(bundle)
+        except (ImportError, KeyError, TypeError, ValueError, OverflowError, RecursionError):
+            issues.append(_issue("error", "spc_source_unqualified", "raw_signal_dump",
+                                 "The observed tornado and damage evidence is missing or has changed."))
     from src.editorial.observed_scope import is_arpae_reno
     if is_arpae_reno(bundle):
         try:

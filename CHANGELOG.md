@@ -1,3 +1,11 @@
+## 0.9.109.239 — 2026-12-23
+
+- Add an optional scheduled story for an observed tornado with preliminary
+  building damage reports. Join the report locations and clocks to the
+  applicable NWS warning editions before writing or sending.
+- Include an original timeline and source link with each eligible post.
+  Keep preliminary attribution and timing. The route defaults off.
+
 ## 0.9.109.238 — 2026-12-23
 
 - Let the optional Asunción route qualify a new historical river high

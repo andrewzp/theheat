@@ -103,6 +103,14 @@ export async function applyDraftAction(draft, state, { runtimeReport = null, act
   if (["approve", "auto_approve", "attach_graphic"].includes(action)
       && [draft.type, sourceBundle?.signal_kind, draft.event_id, sourceBundle?.event_id,
         sourceBundle?.raw_signal_dump?.source_product, sourceBundle?.raw_signal_dump?.report_schema]
+        .some(value => typeof value === "string" && (value === "spc_observed_tornado_damage"
+          || value === "spc.preliminary_tornado_reports_nws_cap"
+          || value === "spc-observed-tornado-damage-v1" || value.startsWith("spc_observed_tornado_")))) {
+    fail("This tornado story can only be sent by its scheduled source checks.", 409, "spc_scheduled_source_required")
+  }
+  if (["approve", "auto_approve", "attach_graphic"].includes(action)
+      && [draft.type, sourceBundle?.signal_kind, draft.event_id, sourceBundle?.event_id,
+        sourceBundle?.raw_signal_dump?.source_product, sourceBundle?.raw_signal_dump?.report_schema]
         .some(value => typeof value === "string" && (value === "arpae_observed_reno_flood"
           || value === "arpae.reno_gandazzolo_instantaneous_height"
           || value === "arpae-reno-observed-threshold-phase-v1" || value.startsWith("arpae_reno_flood_")))) {

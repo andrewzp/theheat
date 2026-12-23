@@ -144,6 +144,15 @@ def scientific_claim_failures(tweet: str, bundle) -> list[str]:
                 failures.append(hold)
         except ImportError:
             failures.append("gwis_story_evidence_invalid")
+    from src.editorial.observed_scope import is_spc_tornado
+    if is_spc_tornado(bundle):
+        try:
+            from src.editorial.spc_tornado_story import claims_hold as spc_claims_hold
+
+            if hold := spc_claims_hold(tweet, bundle, require_source=True):
+                failures.append(hold)
+        except ImportError:
+            failures.append("spc_bundle_invalid")
     from src.editorial.observed_scope import is_arpae_reno
     if is_arpae_reno(bundle):
         try:

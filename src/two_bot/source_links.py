@@ -16,6 +16,7 @@ CYCLONE_LINK_KINDS = frozenset({
 OBSERVED_LINK_KINDS = frozenset({
     "monthly_climate_report", "coastal_observed_report", "observed_metar_contrast",
     "observed_metar_gust", "satellite_precipitation_report", "ina_observed_river", "observed_river_stage",
+    "spc_observed_tornado_damage",
     "arpae_observed_reno_flood",
     "asuncion_observed_river", "gwis_observed_wildfire_area", "wis2_observed_coastal_wind",
 })

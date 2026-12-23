@@ -5,7 +5,7 @@ export const RUNTIME_MAX_AGE_HOURS = 6
 const FLAG_KEYS = [
   "observed_weather_only",
   "awc_observed_contrast", "awc_observed_gust", "eccc_area_records_enabled", "eccc_automatic_graphic", "cge_sao_paulo_enabled",
-  "mato_grosso_flood_enabled", "arpae_reno_flood_enabled",
+  "mato_grosso_flood_enabled", "arpae_reno_flood_enabled", "spc_observed_tornado_enabled",
   "nws_rain_statement_enabled", "nws_snow_record_enabled", "imerg_automatic_graphic",
   "asuncion_observed_stage_enabled", "gwis_wildfire_area_enabled", "wis2_french_synop_enabled", "ghcn_automatic_graphic_enabled",
   "automatic_publication_enabled", "automatic_publication_epoch", "automatic_publication_reason",
