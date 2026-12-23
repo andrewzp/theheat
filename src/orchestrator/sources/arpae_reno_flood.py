@@ -10,7 +10,7 @@ from src.orchestrator.common import BotState, _enqueue_story_candidate, _record_
 
 
 def run_arpae_reno_flood(bot_state: BotState, current_run: dict | None) -> None:
-    if not story.enabled():
+    if not story.scheduled_drafting_allowed(bot_state):
         return
     started = time.perf_counter()
     observed = promoted = 0

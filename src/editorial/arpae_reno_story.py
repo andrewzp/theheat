@@ -1,6 +1,6 @@
 """Bind one observed Reno phase to its current source, copy and episode."""
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime, timedelta
 import os
 import re
@@ -22,6 +22,14 @@ def enabled() -> bool:
             and os.environ.get("GITHUB_EVENT_NAME") == "schedule"
             and os.environ.get("GITHUB_REF") == "refs/heads/main"
             and os.environ.get("THEHEAT_PRODUCTION_PAUSED") != "1")
+
+
+def scheduled_drafting_allowed(bot_state: Mapping | None) -> bool:
+    from src.editorial.approval import autoship_on_critic_pass_enabled
+    from src.editorial.publication import automatic_publication_policy
+
+    return (enabled() and autoship_on_critic_pass_enabled()
+            and automatic_publication_policy(bot_state)["enabled"])
 
 
 def event_id(phase: river.Phase) -> str:

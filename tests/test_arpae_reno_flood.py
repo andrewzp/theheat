@@ -142,7 +142,7 @@ def test_complete_phase_and_same_bytes_bind_derived_copy_and_chart():
 
 
 @pytest.mark.parametrize("case", [
-    "serial", "concurrent", "default_off", "manual", "empty", "changed_before_writer",
+    "serial", "concurrent", "default_off", "manual", "publication_paused", "autoship_off", "empty", "changed_before_writer",
     "changed_before_sender", "changed_during_upload", "missing_chart", "current_later",
 ])
 def test_real_scheduled_chain(monkeypatch, ordinary_grid_world, case):  # noqa: F811
@@ -156,6 +156,10 @@ def test_real_scheduled_chain(monkeypatch, ordinary_grid_world, case):  # noqa: 
         monkeypatch.setenv(observed_scope.ARPAE_RENO_FLAG, "1")
     if case == "manual":
         monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
+    if case == "publication_paused":
+        monkeypatch.setenv("THEHEAT_AUTOMATIC_PUBLICATION_ENABLED", "0")
+    if case == "autoship_off":
+        monkeypatch.setenv("THEHEAT_AUTOSHIP_ON_CRITIC_PASS", "0")
     monkeypatch.setattr(module, "run_arpae_reno_flood", run_arpae_reno_flood)
     monkeypatch.setattr(module, "run_gpm_imerg", lambda *args: None)
     run["started_at"] = NOW.isoformat()
@@ -217,7 +221,7 @@ def test_real_scheduled_chain(monkeypatch, ordinary_grid_world, case):  # noqa: 
     monkeypatch.setattr(transport, "send", respond)
     with freeze_time(NOW, tick=True):
         assert module.run_alerts(state, run) is state
-    if case in {"default_off", "manual", "empty", "changed_before_writer"}:
+    if case in {"default_off", "manual", "publication_paused", "autoship_off", "empty", "changed_before_writer"}:
         assert not state["drafts"] and not models.stages() and not media_calls
         expected = {"empty": ["series"], "changed_before_writer": ["series", "variables", "sensors"] * 2}
         assert read_calls == expected.get(case, [])

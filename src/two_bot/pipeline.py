@@ -526,6 +526,9 @@ def generate_draft(
             return None
         from src.editorial import arpae_reno_story
         if arpae_reno_story.is_family(bundle):
+            if not arpae_reno_story.scheduled_drafting_allowed(state):
+                _record_kill("reno_source", "reno_scheduled_drafting_disabled")
+                return None
             if not _critic_enabled():
                 _record_kill("reno_source", "reno_critic_required")
                 return None

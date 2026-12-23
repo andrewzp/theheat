@@ -206,6 +206,8 @@ def save_draft(
                 return False
             review_context = {**(review_context or {}), astor_river_card.RECIPE: chart}
             astor_eligible = True
+    if tweet_type == arpae_reno_story.KIND and not arpae_reno_story.scheduled_drafting_allowed(bot_state):
+        return False
     for story in (ina_river_story, arpae_reno_story, asuncion_river_story, gwis_wildfire_story, eccc_area_story, cge_flood_story,
                   mato_grosso_flood_story, nws_rain_story, jma_snow_story, nws_snow_story):
         if story.draft_hold(scoped_draft, now=_utc_now, live=True, prior_drafts=bot_state.get("drafts", [])):

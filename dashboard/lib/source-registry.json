@@ -1030,7 +1030,7 @@
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
     "src/data/wis2_french_synop.py": "3f01dece02e01253353ca69610b8be37e3f38d609dcd99da0d094b6d9bf36158",
-    "src/editorial/arpae_reno_story.py": "f25030c442f4130a97a478afaaa09957df964b6b6de23a2d0908989a81f31167",
+    "src/editorial/arpae_reno_story.py": "0f4e795613992c8fed3781e06f02509de8372f41c8bac61626c291d0fda394f8",
     "src/editorial/asuncion_river_story.py": "23ff74b88981d080d70db98391aacc42dfb337277036df6c67fc6dd0b83bc0e7",
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
     "src/editorial/eccc_area_story.py": "11176571db20eea8dba976f70143cdd5890c0786e830eac7b86dfc73759ce911",
@@ -1054,7 +1054,7 @@
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
     "src/orchestrator/run_alerts.py": "5aff61d0420e48bbcd33e937d8dc67af09efdd18eb9d0d06c4256e3292c9fedf",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
-    "src/orchestrator/sources/arpae_reno_flood.py": "18d5b17689359e8cda43283c4b41c8a41a2c2a0582751fa1933f683ded88b741",
+    "src/orchestrator/sources/arpae_reno_flood.py": "ee063a98c8d04f51113a772220b63cbdd49be5f8577932426bbde91f4977829d",
     "src/orchestrator/sources/asuncion_gauge.py": "44252c1e3daef6873230953e232a2a595d35a9a506f7512b1245ba77a81af586",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/cge_flood_bulletin.py": "c29cf3c2f1a9781978638c8c00809ac41281a3fc721eb6cfd1bdbfa4a4511ff5",
@@ -1101,5 +1101,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "ca8530e4a2ab9b0de2c2e6eb2a94855ab17589dcf7902855d66ea7c1cfc06a92"
+  "registry_sha256": "cd89bf85cee58d6d69661e7e04f63d877d5abe478546f356a87da93dd23288c5"
 }
