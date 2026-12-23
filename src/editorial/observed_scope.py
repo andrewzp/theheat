@@ -63,6 +63,11 @@ JMA_SNOW_KIND = "jma_observed_snow_record"
 JMA_SNOW_PRODUCT = "jma.amedas_24h_snowfall"
 JMA_SNOW_SCHEMA = "jma-same-station-snow-record-v1"
 JMA_SNOW_PREFIX = "jma_snow_record_"
+ARPAE_RENO_FLAG = "THEHEAT_ARPAE_RENO_FLOOD_ENABLED"
+ARPAE_RENO_KIND = "arpae_observed_reno_flood"
+ARPAE_RENO_PRODUCT = "arpae.reno.gandazzolo.instantaneous_height"
+ARPAE_RENO_SCHEMA = "arpae-reno-observed-threshold-phase-v1"
+ARPAE_RENO_PREFIX = "arpae_reno_flood_"
 NWS_SNOW_FLAG = "THEHEAT_NWS_SNOW_RECORD_ENABLED"
 NWS_SNOW_KIND = "nws_observed_snow_record"
 NWS_SNOW_PRODUCT = "nws.seattle_cli_snowfall"
@@ -150,6 +155,10 @@ def is_cge_flood(value: Any) -> bool:
 
 def is_nws_rain(value: Any) -> bool:
     return _bulletin_family(value, NWS_RAIN_KIND, NWS_RAIN_PREFIX, NWS_RAIN_SCHEMA, NWS_RAIN_PRODUCT)
+
+
+def is_arpae_reno(value: Any) -> bool:
+    return _bulletin_family(value, ARPAE_RENO_KIND, ARPAE_RENO_PREFIX, ARPAE_RENO_SCHEMA, ARPAE_RENO_PRODUCT)
 
 
 def is_jma_snow(value: Any) -> bool:

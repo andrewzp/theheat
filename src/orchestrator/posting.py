@@ -50,6 +50,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.data.c3s_monthly import current_draft_hold
     from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
     from src.editorial.ina_river_story import draft_hold as ina_draft_hold
+    from src.editorial.arpae_reno_story import draft_hold as reno_draft_hold
     from src.editorial.asuncion_river_story import draft_hold as asuncion_draft_hold
     from src.editorial.gwis_wildfire_story import draft_hold as gwis_draft_hold
     from src.editorial.wis2_wind_story import draft_hold as wis2_draft_hold
@@ -78,6 +79,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
             or current_draft_hold(draft, live=live, now=_utc_now())
             or nino12_draft_hold(draft, live=live, clock=_utc_now)
+            or reno_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or asuncion_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or gwis_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or wis2_draft_hold(draft, live=live, now=_utc_now, bot_state=bot_state)
@@ -207,6 +209,7 @@ def _hold_nws_draft(draft: dict, reason: str) -> None:
                                        "hot10": "Hot10 bulletin", "air_quality_hazard": "PM2.5 forecast",
                                        "dust_event": "Dust forecast", "river_flood": "River forecast", "coastal_observed_report": "Observed coastal report",
                                        "ina_observed_river": "Observed river level",
+                                       "arpae_observed_reno_flood": "Observed Reno River threshold",
                                        "asuncion_observed_river": "Observed Asunción river level",
                                        "gwis_observed_wildfire_area": "GWIS wildfire area estimate",
                                        "wis2_observed_coastal_wind": "Observed French coastal gusts",
@@ -602,7 +605,7 @@ def _persisted_create_hold(snapshot: dict, event_id: str, row: dict, mode: str |
         if operation_hold(current, latest):
             return withdrawn
     from src.editorial import (
-        asuncion_river_story, eccc_area_story, eccc_pressure_story, gwis_wildfire_story, jma_snow_story,
+        arpae_reno_story, asuncion_river_story, eccc_area_story, eccc_pressure_story, gwis_wildfire_story, jma_snow_story,
         mato_grosso_flood_story, nws_snow_story, wis2_wind_story,
     )
 
@@ -616,7 +619,7 @@ def _persisted_create_hold(snapshot: dict, event_id: str, row: dict, mode: str |
         current, now=_utc_now, live=False, bot_state=latest,
     ):
         return withdrawn
-    for source_story in (asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story,
+    for source_story in (arpae_reno_story, asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story,
                          mato_grosso_flood_story, nws_snow_story):
         if snapshot.get("type") == source_story.KIND and source_story.draft_hold(
             current, now=_utc_now, live=False, prior_drafts=latest.get("drafts", []),
@@ -921,6 +924,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return rain_revision_current() and not river_stage.current_astor_draft_hold(
             snapshot, bot_state, clock=_utc_now, live=False)
 
+    from src.editorial import arpae_reno_story
     from src.editorial import asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story, wis2_wind_story
 
     late_cadence: str | None = None
@@ -938,6 +942,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return hold is None
 
     def graphic_write_allowed(stage: str) -> bool:
+        nonlocal late_source_hold
         if ghcn_record_card.has_recipe(snapshot):
             def ghcn_authority_current() -> bool:
                 return rain_revision_current() and not ghcn_record_card.hold(snapshot, now=_utc_now)
@@ -958,7 +963,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             return (stage != "create"
                     or (not wis2_wind_story.draft_hold(snapshot, now=_utc_now, live=True, bot_state=bot_state)
                         and chart_create_allowed(wis2_authority_current)))
-        for story in (asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story):
+        for story in (arpae_reno_story, asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story):
             if snapshot.get("type") != story.KIND:
                 continue
 
@@ -970,8 +975,10 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
                 return False
             if stage != "create":
                 return True
-            return (not story.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
-                    and chart_create_allowed(authority_current))
+            hold = story.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
+            if story is arpae_reno_story and hold:
+                late_source_hold = hold
+            return not hold and chart_create_allowed(authority_current)
         if event_id.startswith(river_stage.ASTOR_EVENT_PREFIX):
             if not astor_authority_current():
                 return False
@@ -1055,7 +1062,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
                 reason = late_source_hold or "Publication authority changed before post creation. Review again."
                 _demote_autoship_to_manual(draft, reason)
             else:
-                _demote_autoship_to_manual(draft, "Chart publication authority changed before post creation. Review again.")
+                _demote_autoship_to_manual(draft, late_source_hold or "Chart publication authority changed before post creation. Review again.")
         elif not outcome["rate_limited"] and outcome["proof"] != "legacy_rate_limited_contract":
             draft["post_error"] = f"Nothing was sent ({outcome['reason']}); a new attempt is allowed"
         _touch_draft(draft)

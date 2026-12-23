@@ -249,6 +249,15 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
 
     for reason in coastal_observed.bundle_failures(bundle):
         issues.append(_issue("error", "coastal_source_unqualified", "raw_signal_dump", reason))
+    from src.editorial.observed_scope import is_arpae_reno
+    if is_arpae_reno(bundle):
+        try:
+            from src.editorial.arpae_reno_story import validate_bundle as validate_reno
+
+            validate_reno(bundle)
+        except (ImportError, TypeError, ValueError, OverflowError, RecursionError):
+            issues.append(_issue("error", "reno_source_unqualified", "raw_signal_dump",
+                                 "The observed Reno gauge window is missing or has changed."))
     from src.editorial.observed_scope import is_asuncion_river, is_gwis_wildfire, is_ina_river, is_wis2_french
 
     if is_wis2_french(bundle):

@@ -36,6 +36,7 @@ from src.editorial.observed_scope import enabled, FORECAST_KINDS, MESSAGE
 # kill-switches; flag OFF is byte-for-byte the manual behavior.
 AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
     "monthly_climate_report", "observed_metar_contrast", "satellite_precipitation_report",
+    "arpae_observed_reno_flood",
     "ina_observed_river", "eccc_area_heat_records", "cge_observed_city_flood", "nws_observed_rain_statement",
     "jma_observed_snow_record", "nws_observed_snow_record", "asuncion_observed_river",
     "gwis_observed_wildfire_area", "wis2_observed_coastal_wind", "mato_grosso_observed_flood",
@@ -158,6 +159,16 @@ def recommend_approval_policy(
         return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
             reason="Current, attributed GWIS affected-area estimate with required checks and an area comparison chart.")
+    if tweet_type == "arpae_observed_reno_flood":
+        try:
+            from src.editorial import arpae_reno_story
+
+            armed = arpae_reno_story.enabled() and autoship_on_critic_pass_enabled()
+        except ImportError:
+            armed = False  # Sealed preview has no live transport.
+        return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
+            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
+            reason="Observed Reno River threshold phase with a current gauge recheck and original chart.")
     if tweet_type == "asuncion_observed_river":
         from src.editorial.asuncion_river_story import enabled as asuncion_enabled
 

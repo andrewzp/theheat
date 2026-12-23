@@ -12,12 +12,13 @@ class ScheduledCard:
 
 def select(draft: dict, mode: str | None = None) -> ScheduledCard | None:
     from src.editorial.observed_scope import (
-        ASUNCION_KIND, ECCC_PRESSURE_KIND, GWIS_KIND, JMA_SNOW_KIND, JTWC_POSITION_KIND, MATO_FLOOD_KIND,
+        ARPAE_RENO_KIND, ASUNCION_KIND, ECCC_PRESSURE_KIND, GWIS_KIND, JMA_SNOW_KIND, JTWC_POSITION_KIND, MATO_FLOOD_KIND,
         NWS_RAIN_KIND, NWS_SNOW_KIND, WIS2_KIND,
     )
     from src.data.nwps_observed_stage import ASTOR_EVENT_PREFIX
     from src.media import (
-        asuncion_river_card, astor_river_card, eccc_area_card, eccc_pressure_card, ghcn_record_card, gwis_wildfire_card,
+        arpae_reno_card, asuncion_river_card, astor_river_card, eccc_area_card, eccc_pressure_card, ghcn_record_card,
+        gwis_wildfire_card,
         imerg_grid_card, jma_snow_card, jtwc_position_card, mato_grosso_flood_card, nws_rain_card, nws_snow_card,
         wis2_wind_card,
     )
@@ -29,6 +30,7 @@ def select(draft: dict, mode: str | None = None) -> ScheduledCard | None:
     imerg = imerg_grid_card.has_recipe(draft)
     astor = astor_river_card.has_recipe(draft)
     snow = jma_snow_card.has_recipe(draft)
+    reno = arpae_reno_card.has_recipe(draft)
     asuncion = asuncion_river_card.has_recipe(draft)
     gwis = gwis_wildfire_card.has_recipe(draft)
     mato = mato_grosso_flood_card.has_recipe(draft)
@@ -36,12 +38,13 @@ def select(draft: dict, mode: str | None = None) -> ScheduledCard | None:
     nws_snow = nws_snow_card.has_recipe(draft)
     ghcn = ghcn_record_card.has_recipe(draft)
     astor_event = str(draft.get("event_id", "")).startswith(ASTOR_EVENT_PREFIX)
-    if (sum((eccc, pressure, jtwc_position, rain, imerg, astor, snow, nws_snow, asuncion, gwis, mato, wis2, ghcn)) > 1
+    if (sum((eccc, pressure, jtwc_position, rain, imerg, astor, snow, nws_snow, reno, asuncion, gwis, mato, wis2, ghcn)) > 1
             or astor != astor_event
             or (mode == "auto" and ghcn_record_card.enabled() and ghcn_record_card.applies(draft) and not ghcn)
             or (pressure and draft.get("type") != ECCC_PRESSURE_KIND)
             or (jtwc_position and draft.get("type") != JTWC_POSITION_KIND)
             or (draft.get("type") == NWS_RAIN_KIND and not rain)
+            or reno != (draft.get("type") == ARPAE_RENO_KIND)
             or asuncion != (draft.get("type") == ASUNCION_KIND)
             or gwis != (draft.get("type") == GWIS_KIND)
             or mato != (draft.get("type") == MATO_FLOOD_KIND)
@@ -65,6 +68,8 @@ def select(draft: dict, mode: str | None = None) -> ScheduledCard | None:
         return ScheduledCard(nws_snow_card.enabled, nws_snow_card.for_scheduled_send)
     if imerg:
         return ScheduledCard(imerg_grid_card.enabled, imerg_grid_card.for_scheduled_send)
+    if reno:
+        return ScheduledCard(arpae_reno_card.enabled, arpae_reno_card.for_scheduled_send)
     if asuncion:
         return ScheduledCard(asuncion_river_card.enabled, asuncion_river_card.for_scheduled_send)
     if wis2:
