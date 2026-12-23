@@ -38,10 +38,19 @@ def _point(row: river.DailyStage) -> list[str]:
     return [row.day.isoformat(), quantity(row.metres)]
 
 
-def _warrant(stage: river.AsuncionStage) -> dict:
-    return {"daily_stages": [_point(row) for row in stage.recent],
-            "disaster_stage_m": quantity(stage.disaster_stage_m),
-            "crossing": [_point(row) for row in stage.crossing] if stage.crossing else []}
+def _warrant(stage: river.AsuncionStage, *, include_milestone: bool = True) -> dict:
+    value: dict = {"daily_stages": [_point(row) for row in stage.recent],
+                   "disaster_stage_m": quantity(stage.disaster_stage_m),
+                   "crossing": [_point(row) for row in stage.crossing] if stage.crossing else []}
+    if include_milestone and stage.historical_milestone is not None:
+        milestone = stage.historical_milestone
+        value["historical_milestone"] = {
+            "archive_sha256": river.HISTORICAL_ARCHIVE_SHA256,
+            "first_higher": _point(milestone.first_higher),
+            "previous_max": _point(milestone.previous_max),
+            "series_sha256": milestone.series_sha256,
+        }
+    return value
 
 
 def _evidence(stage: river.AsuncionStage) -> dict:
@@ -80,6 +89,31 @@ def _release_fresh(stage: river.AsuncionStage, now: datetime, delay: timedelta) 
             and now + delay - earliest_possible_observation(stage) <= timedelta(hours=autoship_max_age_hours()))
 
 
+def _decode_milestone(value: object, recent: tuple[river.DailyStage, ...],
+                      flood_start: date) -> river.HistoricalMilestone:
+    reason = "asuncion_historical_milestone_invalid"
+    if (not isinstance(value, dict) or value.get("archive_sha256") != river.HISTORICAL_ARCHIVE_SHA256
+            or not re.fullmatch(r"[0-9a-f]{64}", value.get("series_sha256", ""))):
+        raise river.AsuncionSourceHeld(reason)
+    first = _canonical_point(value["first_higher"])
+    previous = _canonical_point(value["previous_max"])
+    latest = recent[-1]
+    by_day = {row.day: row for row in recent}
+    observed_before = [row for row in recent[:-1] if row.day >= river.LIVE_COMPARISON_START]
+    if (by_day.get(first.day) != first
+            or not max(flood_start, river.LIVE_COMPARISON_START) <= first.day <= latest.day
+            or not 0 <= (latest.day - first.day).days <= river.MILESTONE_MAX_DAYS
+            or not river.LATER_ARCHIVE_MAX_M < first.metres <= latest.metres
+            or not river.LIVE_COMPARISON_START <= previous.day < latest.day
+            or previous.metres >= latest.metres
+            or any(row.metres > previous.metres for row in observed_before)
+            or any(row.metres > river.LATER_ARCHIVE_MAX_M for row in observed_before if row.day < first.day)
+            or (previous.day in by_day and by_day[previous.day] != previous)
+            or (previous.day < first.day and previous.metres > river.LATER_ARCHIVE_MAX_M)):
+        raise river.AsuncionSourceHeld(reason)
+    return river.HistoricalMilestone(first, previous, value["series_sha256"])
+
+
 def _decode(value: object) -> river.AsuncionStage:
     try:
         if not isinstance(value, dict):
@@ -98,16 +132,19 @@ def _decode(value: object) -> river.AsuncionStage:
         below, first = (_canonical_point(row) for row in raw_crossing)
         if (first.day - below.day != timedelta(days=1) or not 0 < threshold
                 or not below.metres < threshold <= first.metres
-                or not 0 <= (recent[-1].day - first.day).days <= 2
                 or recent[-1].metres <= threshold or recent[-1].metres <= recent[0].metres):
             raise river.AsuncionSourceHeld("asuncion_new_disaster_stage_required")
         by_day = {row.day: row for row in recent}
         if (by_day.get(below.day) != below or by_day.get(first.day) != first
                 or any(row.metres < threshold for row in recent if row.day >= first.day)):
             raise river.AsuncionSourceHeld("asuncion_crossing_changed")
+        milestone = (_decode_milestone(value["historical_milestone"], recent, first.day)
+                     if "historical_milestone" in value else None)
+        if milestone is None and not 0 <= (recent[-1].day - first.day).days <= 2:
+            raise river.AsuncionSourceHeld("asuncion_new_disaster_stage_required")
         retrieved_at = river._utc(datetime.fromisoformat(value["retrieved_at"]))
         stage = river.AsuncionStage(retrieved_at, recent, threshold, (below, first),
-                                    value["metadata_sha256"], value["data_sha256"])
+                                    value["metadata_sha256"], value["data_sha256"], milestone)
         if _fresh(stage, retrieved_at, timedelta()) and _evidence(stage) == value:
             return stage
     except river.AsuncionSourceHeld:
@@ -122,6 +159,16 @@ def build_bundle(stage: river.AsuncionStage) -> StoryBundle:
     stage = _decode(evidence)
     assert stage.crossing is not None
     latest = stage.latest
+    historical_context: dict = {
+        "scope": "Same gauge, 14 local calendar days apart. Stage is relative to the gauge datum."
+    }
+    if stage.historical_milestone is not None:
+        historical_context.update({
+            "highest_since_year": river.HISTORICAL_PEAK_YEAR,
+            "historical_crest_m": float(river.HISTORICAL_PEAK_M),
+            "maximum_in_1984_to_2025_m": float(river.LATER_ARCHIVE_MAX_M),
+            "historical_source_url": river.HISTORICAL_ARCHIVE_URL,
+        })
     return StoryBundle(
         signal_kind=KIND, country="PY", where="Asunción, Paraguay", when=latest.day.isoformat(),
         event_id=f"{scope.ASUNCION_PREFIX}{stage.crossing[1].day.isoformat()}",
@@ -134,7 +181,7 @@ def build_bundle(stage: river.AsuncionStage) -> StoryBundle:
             {"label": "rise_in_fourteen_days_m", "value": float(stage.rise_m)},
             {"label": "public_source_url", "value": river.STATION_URL},
         ],
-        historical_context={"scope": "Same gauge, 14 local calendar days apart. Stage is relative to the gauge datum."},
+        historical_context=historical_context,
         raw_signal_dump={"report_schema": scope.ASUNCION_SCHEMA, "source_product": scope.ASUNCION_PRODUCT,
                          "evidence": evidence},
     )
@@ -150,6 +197,16 @@ def validate_bundle(bundle: object) -> river.AsuncionStage:
 
 
 def body(stage: river.AsuncionStage) -> str:
+    if stage.historical_milestone is not None:
+        difference_cm = (stage.latest.metres - river.HISTORICAL_PEAK_M) * 100
+        reference = (
+            f"{quantity(-difference_cm)} cm below that year's high" if difference_cm < 0 else
+            f"{quantity(difference_cm)} cm above that year's high" if difference_cm > 0 else
+            "matching that year's high"
+        )
+        return (f"The Paraguay River reached {quantity(stage.latest.metres)} m at Asunción on "
+                f"{label(stage.latest.day)}, its highest since {river.HISTORICAL_PEAK_YEAR} and "
+                f"{reference}, MADES and ANNP data show.")
     return (f"The Paraguay River rose {quantity(stage.rise_m)} m in two weeks at Asunción, reaching "
             f"{quantity(stage.latest.metres)} m on {label(stage.latest.day)}, above the city's "
             f"{quantity(stage.disaster_stage_m)} m disaster threshold, MADES reports.")
@@ -203,8 +260,10 @@ def source_hold(bundle: StoryBundle | dict, *, now: Callable[[], datetime], live
             return "asuncion_stale_or_future"
         if automatic_text_hold(f"{body(stage)}\n{river.STATION_URL}"):
             return "asuncion_copy_unqualified"
-        if live and _warrant(river.fetch_stage(now)) != _warrant(stage):
-            return "asuncion_observation_or_threshold_changed"
+        if live:
+            fresh = river.fetch_stage(now)
+            if _warrant(fresh, include_milestone=stage.historical_milestone is not None) != _warrant(stage):
+                return "asuncion_observation_or_threshold_changed"
         if not enabled():
             return "asuncion_route_disabled"
         if not _release_fresh(stage, now(), minimum_delay):

@@ -28,6 +28,16 @@ MAX_ROWS = 4_000
 TIMEOUT_SECONDS = 10
 DAILY_LABEL_MS = 86_400_000
 COMPARISON_DAYS = 14
+# ANNP's 17 June 2026 gauge chart covers the complete annual maxima through
+# 2025. Its 1984–2025 maximum is 8.55 m in 1992. The 2026 bar is partial,
+# so verify that year onward against the complete observed MADES daily series.
+HISTORICAL_ARCHIVE_URL = "https://annp.gov.py/?p=22784"
+HISTORICAL_ARCHIVE_SHA256 = "0cbd3acbedd2dc6941068cc40c17a3eaf8e12acd505cf7dd0b505208a2594b09"
+HISTORICAL_PEAK_YEAR = 1983
+HISTORICAL_PEAK_M = Decimal("9.01")
+LATER_ARCHIVE_MAX_M = Decimal("8.55")
+LIVE_COMPARISON_START = date(2026, 1, 1)
+MILESTONE_MAX_DAYS = 2
 _THRESHOLD = re.compile(r"(Alerta|Crítico|Desastre):\s*(\d+(?:\.\d+)?)\s*m")
 _THRESHOLD_KEYS = {"Alerta": "alert", "Crítico": "critical", "Desastre": "disaster"}
 
@@ -43,6 +53,13 @@ class DailyStage:
 
 
 @dataclass(frozen=True)
+class HistoricalMilestone:
+    first_higher: DailyStage
+    previous_max: DailyStage
+    series_sha256: str
+
+
+@dataclass(frozen=True)
 class AsuncionStage:
     retrieved_at: datetime
     recent: tuple[DailyStage, ...]
@@ -51,6 +68,7 @@ class AsuncionStage:
     crossing: tuple[DailyStage, DailyStage] | None
     metadata_sha256: str
     data_sha256: str
+    historical_milestone: HistoricalMilestone | None = None
 
     @property
     def latest(self) -> DailyStage:
@@ -158,6 +176,30 @@ def _utc(now: datetime) -> datetime:
     return now.astimezone(UTC)
 
 
+def _historical_milestone(points: list[tuple[date, Decimal | None]], flood_start: date) -> HistoricalMilestone | None:
+    recent_day, recent_height = points[-1]
+    if recent_height is None or recent_height <= LATER_ARCHIVE_MAX_M:
+        return None
+    elapsed = (recent_day - LIVE_COMPARISON_START).days
+    if not 0 < elapsed < len(points):
+        return None
+    comparisons = points[-elapsed - 1:]
+    series = tuple(DailyStage(day, height) for day, height in comparisons if height is not None)
+    if len(series) != len(comparisons):
+        return None
+    previous = max(series[:-1], key=lambda row: (row.metres, row.day))
+    if recent_height <= previous.metres:
+        return None
+    first = next(row for row in series if row.metres > LATER_ARCHIVE_MAX_M)
+    if first.day < flood_start or (recent_day - first.day).days > MILESTONE_MAX_DAYS:
+        return None
+    # The strict date order above anchors the first day automatically. Compare
+    # the numerical observations, so a new empty day or decimal spelling does
+    # not invalidate the source proof before the next actual observation.
+    encoded = "".join(f"{row.day.isoformat()} {row.metres.normalize():f}\n" for row in series).encode("ascii")
+    return HistoricalMilestone(first, previous, sha256(encoded).hexdigest())
+
+
 def parse_stage(html: bytes, body: bytes, *, now: datetime) -> AsuncionStage:
     now = _utc(now)
     if not (0 < len(html) <= MAX_RESPONSE_BYTES and 0 < len(body) <= MAX_RESPONSE_BYTES):
@@ -202,7 +244,8 @@ def parse_stage(html: bytes, body: bytes, *, now: datetime) -> AsuncionStage:
         if before < disaster:
             crossing = DailyStage(left[0], before), DailyStage(right[0], after)
             break
-    return AsuncionStage(now, recent, disaster, crossing, sha256(html).hexdigest(), sha256(body).hexdigest())
+    milestone = _historical_milestone(points, crossing[1].day) if crossing is not None else None
+    return AsuncionStage(now, recent, disaster, crossing, sha256(html).hexdigest(), sha256(body).hexdigest(), milestone)
 
 
 def _read(url: str, content_type: str) -> bytes:
