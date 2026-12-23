@@ -16,6 +16,7 @@ from src.media import asuncion_river_card as card
 from src.orchestrator.sources.asuncion_gauge import run_asuncion_river
 from src.posting.outbox_outcome import delivery_identity
 from tests import live_content_harness as h
+from tests.test_asuncion_record_milestone import RECORD_CLOCK, milestone_payload
 from tests.test_asuncion_river import DAY, NOW, descriptor, payload
 from tests.test_rainfall_grid_pipeline import enabled, grid_world, ordinary_grid_world, send  # noqa: F401
 
@@ -35,10 +36,12 @@ AFTER_ALT_CHANGES = {*SAVED_INTENT_CHANGES, "policy_denied", "status_replaced",
 @pytest.mark.parametrize("case", [
     *sorted(AFTER_ALT_CHANGES), "published", "default_off", "manual", "changed_before_writer", "changed_before_sender",
     "changed_during_upload", "revoked_after_alt", "disabled_during_upload", "missing_graphic", "pending_next_reading",
-    "blank_today", "today_reported_during_upload",
+    "blank_today", "today_reported_during_upload", "historical_milestone", "historical_revision_during_upload",
 ])
 def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordinary_grid_world, case):  # noqa: F811
     transport, state, run, models, module = ordinary_grid_world
+    historical = case in {"historical_milestone", "historical_revision_during_upload"}
+    clock = RECORD_CLOCK if historical else NOW
     for key, value in {
         "THEHEAT_TRIAGE_ENABLED": "1", "THEHEAT_PORTFOLIO_SELECTION": "0",
         "THEHEAT_CONCURRENT_SOURCES": "1" if case == "published" else "0",
@@ -53,29 +56,35 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
         monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
     monkeypatch.setattr(module, "run_asuncion_river", run_asuncion_river)
     monkeypatch.setattr(module, "run_gpm_imerg", lambda *args: None)
-    run["started_at"] = NOW.isoformat()
+    run["started_at"] = clock.isoformat()
 
     html = descriptor()
     blank_today = case in {"blank_today", "today_reported_during_upload"}
     anchor = DAY - timedelta(days=1) if blank_today or case == "pending_next_reading" else DAY
-    data = payload(latest=anchor)
+    data = milestone_payload() if historical else payload(latest=anchor)
     if case == "pending_next_reading":
         data["series_data"][-3][1] = 7.95
     if blank_today:
         data["series_data"].append([data["series_data"][-1][0] + river.DAILY_LABEL_MS, None])
     raw = json.dumps(data).encode()
-    record = river.parse_stage(html, raw, now=NOW)
+    record = river.parse_stage(html, raw, now=clock)
     bundle = story.build_bundle(record)
     candidate = story.body(record)
     text = f"{candidate}\n{river.STATION_URL}"
     png, alt = card.render(bundle.to_dict())
-    assert "from 5.5 to 8.4 metres" in alt and "8 metres" in alt
     assert river.STATION_URL in alt and "CC BY 4.0" in alt
-    assert story.claims_hold(text.replace("2.9 m in two weeks", "2.9 m in one week"), bundle)
-    assert story.claims_hold(text.replace("8.4 m", "8.4 m deep"), bundle)
+    if historical:
+        assert "from 5.5 to 8.68 metres" in alt and "highest observed since that year" in alt
+        assert "9.01 metre" in alt and river.HISTORICAL_ARCHIVE_URL in alt
+        assert story.claims_hold(text.replace("since 1983", "since 1905"), bundle)
+        data["series_data"][90][1] = 5.6  # A changed older stage leaves the headline metrics intact.
+    else:
+        assert "from 5.5 to 8.4 metres" in alt and "8 metres" in alt
+        assert story.claims_hold(text.replace("2.9 m in two weeks", "2.9 m in one week"), bundle)
+        assert story.claims_hold(text.replace("8.4 m", "8.4 m deep"), bundle)
+        data["series_data"][-1][1] = 8.6
     delivery = delivery_identity(text, png, alt)
     models.copies[story.KIND] = candidate
-    data["series_data"][-1][1] = 8.6
     revised = json.dumps(data).encode()
     calls, media_calls = [], []
     real_send = transport.send
@@ -101,7 +110,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
             body = json.loads(request.body)
             if phase == "upload":
                 assert base64.b64decode(body["media"], validate=True) == png
-                if case in {"changed_during_upload", "today_reported_during_upload"}:
+                if case in {"changed_during_upload", "today_reported_during_upload", "historical_revision_during_upload"}:
                     raw = revised
                 if case == "disabled_during_upload":
                     monkeypatch.setenv(observed_scope.ASUNCION_FLAG, "0")
@@ -127,7 +136,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
                 elif case == "draft_attempt_time":
                     retained["drafts"][0]["last_publish_attempt_at"] = "2026-08-09T19:00:00+00:00"
                 elif case == "schedule_moved":
-                    retained["drafts"][0]["auto_approve_at"] = (NOW + timedelta(hours=1)).isoformat()
+                    retained["drafts"][0]["auto_approve_at"] = (clock + timedelta(hours=1)).isoformat()
                 if case == "revoked_after_alt" or case in AFTER_ALT_CHANGES:
                     transport.gist["state.json"] = json.dumps(retained)
                 return h._reply(request, 200, b'{"data":{"id":"98765"}}')
@@ -135,7 +144,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
         return real_send(adapter, request, **options)
 
     monkeypatch.setattr(transport, "send", respond)
-    with freeze_time(NOW, tick=True):
+    with freeze_time(clock, tick=True):
         assert module.run_alerts(state, run) is state
     if case in {"default_off", "manual", "changed_before_writer"}:
         assert not state["drafts"] and not models.stages() and not media_calls
@@ -146,7 +155,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
     assert draft["text"] == text and approval_is_current(draft, "auto")
     retained_bundle = draft["review_context"]["two_bot"]["bundle"]
     retained_stage = story.validate_bundle(retained_bundle)
-    assert NOW <= retained_stage.retrieved_at < NOW + timedelta(seconds=10)
+    assert clock <= retained_stage.retrieved_at < clock + timedelta(seconds=10)
     expected = story.build_bundle(replace(record, retrieved_at=retained_stage.retrieved_at)).to_dict()
     assert retained_bundle == expected
     assert draft["review_context"][card.RECIPE] == card.prepare(expected, text)
@@ -154,7 +163,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
         data = json.loads(raw)
         data["series_data"].append([data["series_data"][-1][0] + river.DAILY_LABEL_MS, 8.7])
         raw = json.dumps(data).encode()
-        later = NOW + timedelta(hours=1)
+        later = clock + timedelta(hours=1)
         updated = story.build_bundle(river.parse_stage(html, raw, now=later))
         assert updated.event_id == bundle.event_id and updated.when != bundle.when
         later_run = {**run, "id": "next-invented-run", "started_at": later.isoformat(), "sources": []}
@@ -168,17 +177,18 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
         raw = revised
     if case == "missing_graphic":
         draft["review_context"].pop(card.RECIPE)
-    send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=2))
+    send(monkeypatch, ordinary_grid_world, at=clock + timedelta(minutes=2))
     row = state.get("publish_ledger", {}).get(bundle.event_id, {})
-    if case in {"published", "blank_today"}:
+    if case in {"published", "blank_today", "historical_milestone"}:
         assert media_calls == ["upload", "metadata", "tweets"], draft.get("post_error")
         assert row["phase"] == "confirmed" and draft["status"] == "posted"
-        send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=5))
+        send(monkeypatch, ordinary_grid_world, at=clock + timedelta(minutes=5))
         assert media_calls == ["upload", "metadata", "tweets"]
     else:
         assert not transport.x_posts and draft["status"] == "pending"
         if case in AFTER_ALT_CHANGES or case in {
             "changed_during_upload", "today_reported_during_upload", "revoked_after_alt", "disabled_during_upload",
+            "historical_revision_during_upload",
         }:
             assert row["phase"] == "not_sent" and row["delivery_outcome"]["proof"] == "create_not_attempted"
             assert media_calls == (["upload"] if case == "disabled_during_upload" else ["upload", "metadata"])

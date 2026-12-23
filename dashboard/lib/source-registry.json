@@ -972,7 +972,7 @@
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
     "src/data/arpae_reno.py": "71af13b6ad629070d4751f3633e8f28b16b40072b64c86208faad5ae517b41f5",
-    "src/data/asuncion_river.py": "c277036b2f3297067e3c5bb3db68c5852767e1e8ef8cbc63e0f69e71c354d114",
+    "src/data/asuncion_river.py": "5f9a73501438b20a55dd97a015b6a636b0ebd2cfc7f1e89487c473bd78207182",
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
     "src/data/awc_observed.py": "4b85ea0b156b82014314eaf0d034b050c7f2c065f7a72370e30b8523b790e558",
     "src/data/c3s_monthly.py": "babc1416c324b4edda24bdd0a7bd7a8a39ceda2bee7bf826ae4b5f54302d16c1",
@@ -1031,7 +1031,7 @@
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
     "src/data/wis2_french_synop.py": "3f01dece02e01253353ca69610b8be37e3f38d609dcd99da0d094b6d9bf36158",
     "src/editorial/arpae_reno_story.py": "0f4e795613992c8fed3781e06f02509de8372f41c8bac61626c291d0fda394f8",
-    "src/editorial/asuncion_river_story.py": "23ff74b88981d080d70db98391aacc42dfb337277036df6c67fc6dd0b83bc0e7",
+    "src/editorial/asuncion_river_story.py": "871f42c5ec42849f2d8795a66e5abdc0bb31f50594ac673d85215b8d694b1ff1",
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
     "src/editorial/eccc_area_story.py": "11176571db20eea8dba976f70143cdd5890c0786e830eac7b86dfc73759ce911",
     "src/editorial/eccc_pressure_story.py": "66df4092960b0b35f673982b7a986396727274f1e3dfcfc3bf58483024b7b94d",
@@ -1055,7 +1055,7 @@
     "src/orchestrator/run_alerts.py": "e7c11b07cd93ff9fe89c0e3c8ac681f9c2ec68310372d64fedeab55a90a49223",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/arpae_reno_flood.py": "ee063a98c8d04f51113a772220b63cbdd49be5f8577932426bbde91f4977829d",
-    "src/orchestrator/sources/asuncion_gauge.py": "44252c1e3daef6873230953e232a2a595d35a9a506f7512b1245ba77a81af586",
+    "src/orchestrator/sources/asuncion_gauge.py": "5ac56c99879b3eb556ad29873f48c22e2d44855a05654d251c3179d711457fcc",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/cge_flood_bulletin.py": "c29cf3c2f1a9781978638c8c00809ac41281a3fc721eb6cfd1bdbfa4a4511ff5",
     "src/orchestrator/sources/climate_indices.py": "e46485639d62d426b5d55b6f02191a47b0434bb31eb23e8f4a6bece33e980208",
@@ -1101,5 +1101,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "57954eda11a293c00f62787d8740e59c130bdad7e19cfa39124790f1fcb284cf"
+  "registry_sha256": "6059960c2620c6c0853ff960bc06e26eb56ecc65012f7a8a93640ada6404f99e"
 }

@@ -1,3 +1,12 @@
+## 0.9.109.238 — 2026-12-23
+
+- Let the optional Asunción route qualify a new historical river high
+  during an ongoing flood. Require consecutive observed readings, the
+  port authority's historical comparison and the existing flood episode
+  identity before writing or sending.
+- Show the historical crest on the original gauge chart. Recheck the
+  source series, text, chart and approval before posting.
+
 ## 0.9.109.237 — 2026-12-23
 
 - Add an optional scheduled Reno River story for one qualified Gandazzolo gauge

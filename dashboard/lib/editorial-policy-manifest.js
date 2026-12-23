@@ -104,7 +104,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/air_quality_current.py": "dded4e4fc18ff7635756edeb88c55fe1fa8f573e1b79ef04d6e0d648493dfa38",
     "src/data/air_quality_evidence.py": "677713bb8916c4bcd51d407a5b19072f54532f5f46db116914af6b3fcac9f4f7",
     "src/data/arpae_reno.py": "71af13b6ad629070d4751f3633e8f28b16b40072b64c86208faad5ae517b41f5",
-    "src/data/asuncion_river.py": "c277036b2f3297067e3c5bb3db68c5852767e1e8ef8cbc63e0f69e71c354d114",
+    "src/data/asuncion_river.py": "5f9a73501438b20a55dd97a015b6a636b0ebd2cfc7f1e89487c473bd78207182",
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
     "src/data/awc_observed.py": "4b85ea0b156b82014314eaf0d034b050c7f2c065f7a72370e30b8523b790e558",
     "src/data/c3s_monthly.py": "babc1416c324b4edda24bdd0a7bd7a8a39ceda2bee7bf826ae4b5f54302d16c1",
@@ -170,7 +170,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/world_thresholds.py": "a817f8feabe3e41dac69ff3fef07ad9ac264843daa075caef2484fcf7fc5fe09",
     "src/editorial/approval.py": "e3b9276abe9389d1cc66b73a89f9d0fcdfcb969d0fc7edbb8f219d986abf2e96",
     "src/editorial/arpae_reno_story.py": "0f4e795613992c8fed3781e06f02509de8372f41c8bac61626c291d0fda394f8",
-    "src/editorial/asuncion_river_story.py": "23ff74b88981d080d70db98391aacc42dfb337277036df6c67fc6dd0b83bc0e7",
+    "src/editorial/asuncion_river_story.py": "871f42c5ec42849f2d8795a66e5abdc0bb31f50594ac673d85215b8d694b1ff1",
     "src/editorial/automatic_text.py": "907744454a6fcc4b1977446a4038a2c1d1120a6504a2a2e7cbaef884ad0031f5",
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
     "src/editorial/delegated_media_review.py": "9f8c0c1b73854b856b833a3bf93cb2222ede1b6c7043422723b45e37307bbeec",
@@ -212,7 +212,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/media/air_quality_graphic_adapter.py": "fb5a1e59526e64141f7aa745ac0f297b0edc159d2398f8e67d60c1ed18dd2aa7",
     "src/media/arpae_reno_card.py": "68f59dfe67b9986ae3acbd33e0ddabb9d8d825d6a9318889404a87012735e9f5",
     "src/media/astor_river_card.py": "151b2c092a873177a43916673660589b18b9f2695d6afbb4aab1bc28a9072b00",
-    "src/media/asuncion_river_card.py": "085d358062fb77d9633f41c4c71b7f7e11e38516fe73a055354722b37fb54146",
+    "src/media/asuncion_river_card.py": "402d91d593a7915a0b55e793baee634acdde6d7606cda78bea9b5ae4b7ee22a8",
     "src/media/attachment.py": "119515f4136f9bfa35c9eb3dc2b6f4c9f5ba938cf70e9002d9ae7f9d7bdb8d12",
     "src/media/awc_graphic_adapter.py": "e04c110b3ff54f4b44b1250e572838309531ae17cf74f49323e246fa66481e23",
     "src/media/canonical_png.py": "75e6a4c6d512e7f1c6b8c8b9fa616445dd08d203a6825d5d01e76adb3c74a636",
@@ -382,5 +382,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "4a7586d8fffc5c0b405b82b27185e6573a0e27913e772a8c1b4cda466556ddd6"
+  "source_sha256": "f4d7565f70542924e98a0c53720fb0eddc8e51533848cd73056f3bcef63990cd"
 }

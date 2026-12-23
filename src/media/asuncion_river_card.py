@@ -22,8 +22,9 @@ def render(bundle: dict) -> tuple[bytes, str]:
 
     stage = story.validate_bundle(bundle)
     levels = [row.metres for row in stage.recent]
+    milestone = stage.historical_milestone
     bottom_m = floor(min(levels)) - 1
-    top_m = ceil(max(levels)) + 1
+    top_m = ceil(max(max(levels), river.HISTORICAL_PEAK_M) if milestone else max(levels)) + 1
     first_day, last_day = stage.recent[0].day, stage.latest.day
     start, end = story.label(first_day), story.label(last_day)
     if first_day.year != last_day.year:
@@ -33,7 +34,9 @@ def render(bundle: dict) -> tuple[bytes, str]:
     canvas.text((70, 123), "THEHEAT / RIVER FLOODING", size=45, fill=cyan)
     canvas.text((70, 239), "Paraguay River", size=81, fill=white)
     canvas.text((70, 331), "Asunción, Paraguay", size=58, fill=white)
-    canvas.text((70, 428), f"{story.quantity(stage.rise_m)} m rise in two weeks", size=63, fill=cyan)
+    headline = (f"Highest since {river.HISTORICAL_PEAK_YEAR}" if milestone else
+                f"{story.quantity(stage.rise_m)} m rise in two weeks")
+    canvas.text((70, 428), headline, size=63, fill=cyan)
     canvas.text((70, 514), "Observed daily gauge height (m)", size=48, fill=grey)
     left, right, top, bottom = 140, 1100, 670, 1110
 
@@ -47,6 +50,11 @@ def render(bundle: dict) -> tuple[bytes, str]:
     canvas.draw.line((left, boundary, right, boundary), fill=amber, width=6)
     canvas.text((left, 625), f"Disaster threshold · {story.quantity(stage.disaster_stage_m)} m",
                 size=45, fill=amber)
+    if milestone:
+        previous_high = y(river.HISTORICAL_PEAK_M)
+        canvas.draw.line((left, previous_high, right, previous_high), fill=white, width=4)
+        canvas.text((left + 26, previous_high - 23), f"{river.HISTORICAL_PEAK_YEAR} high · "
+                    f"{story.quantity(river.HISTORICAL_PEAK_M)} m", size=42, fill=white, anchor="ls")
     canvas.text((left - 19, top), f"{top_m}", size=42, fill=grey, anchor="rm")
     canvas.text((left - 19, bottom), f"{bottom_m}", size=42, fill=grey, anchor="rm")
     canvas.draw.line(chart_points, fill=cyan, width=10)
@@ -58,11 +66,16 @@ def render(bundle: dict) -> tuple[bytes, str]:
     canvas.text((right, 1182), end, size=43, fill=grey, anchor="rs")
     canvas.text((70, 1300), f"{end}, {stage.latest.day.year} · {story.quantity(stage.latest.metres)} m",
                 size=51, fill=white)
-    canvas.text((70, 1406), "MADES / DMH-DINAC · CC BY 4.0", size=42, fill=grey)
+    credit = "MADES / DMH-DINAC · ANNP archive" if milestone else "MADES / DMH-DINAC · CC BY 4.0"
+    canvas.text((70, 1406), credit, size=42, fill=grey)
     alt = (f"Daily Paraguay River gauge readings at Asunción from {start} to {end}, {last_day.year}. "
            f"The readings rose from {story.quantity(levels[0])} to {story.quantity(levels[-1])} metres. "
            f"The amber line marks the local disaster threshold of {story.quantity(stage.disaster_stage_m)} metres. "
            f"Chart by TheHeat from MADES data, gauge {river.STATION_CODE}, CC BY 4.0. {river.STATION_URL}")
+    if milestone:
+        alt += (f" The white line marks the port authority's {story.quantity(river.HISTORICAL_PEAK_M)} metre "
+                f"high in {river.HISTORICAL_PEAK_YEAR}. The final reading is the highest observed since that year. "
+                f"{river.HISTORICAL_ARCHIVE_URL}")
     return canvas.png(), alt
 
 

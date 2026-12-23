@@ -1,4 +1,4 @@
-"""Nominate one recent disaster-level episode from the Asunción gauge."""
+"""Nominate one observed Asunción flood with a new crossing or historical high."""
 
 import time
 
@@ -22,9 +22,12 @@ def run_asuncion_river(bot_state: BotState, current_run: dict | None) -> None:
         if not state.is_duplicate(bot_state, bundle.event_id):
             note = (story.nomination_hold(bundle, bot_state.get("drafts", []))
                     or story.source_hold(bundle, now=_utc_now, minimum_delay=story.AUTO_DELAY))
+            reason = ("Highest observed stage since the port authority's 1983 comparison"
+                      if reading.historical_milestone is not None else
+                      "Observed rise and a new exceedance of the gauge's disaster threshold")
             score = _build_score("river_flood", severity=89, novelty=76, timeliness=85, confidence=90,
                                  shareability=80, sensitivity=58, threshold=72,
-                                 reasons=["Observed rise and a new exceedance of the gauge's disaster threshold"])
+                                 reasons=[reason])
             if note is None and _should_draft(score, bundle.event_id):
                 promoted = int(_enqueue_story_candidate(
                     bot_state, bundle=bundle, score=score, source=story.SOURCE, legacy_type=story.KIND,
