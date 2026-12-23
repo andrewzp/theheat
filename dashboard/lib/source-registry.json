@@ -1044,7 +1044,7 @@
     "src/data/reanalysis_anomaly.py": "396755069ccecfe73a17f3dd7a51d1b1a1d7e5ab6172d3826b440af14426b1fa",
     "src/data/regional_observations.py": "eef66077194e446991db077d558f3e2da664e6c1c7a1deb5e2b4ea9cec08d88e",
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
-    "src/data/sanews_storms.py": "d16b1eddeca7b3515bdfce1e944575919b2c248afc020bb010e6f1b01e04e980",
+    "src/data/sanews_storms.py": "7a1606e5186b377015c91f50070c90e3cd27ba40d90ebab43b13f506a9bbebdd",
     "src/data/sea_ice.py": "eec43b1f5ab6ec2d0500fcdbb4f34849a157d29a300368a18456b5d6d6843ed7",
     "src/data/source_registry.py": "e10e7c28e94c9d4d5a00993c62920ebe2fad0b877edc41b0fa5acab0c40f467c",
     "src/data/spc_tornado.py": "6b23b1217c6fd3131ac4bd3db731a6442b8aa0067c482337aa6a37a1ea73b0c8",
@@ -1128,5 +1128,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "c25a3415d000f36e64960d6e998cf9ec99f2960326e177294f4deb425b161faf"
+  "registry_sha256": "f516d7af19cf08c3cd21554a351ad252c862638a0dd358ae349a05e0b4526762"
 }

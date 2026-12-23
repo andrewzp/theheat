@@ -34,6 +34,22 @@ _BODY = re.compile(r"<div>(<p>.*?</p>)\s*</div>\s*$", re.S)
 _PARAGRAPH = re.compile(r"<p>(.*?)</p>", re.S)
 _FEED_STAMP = re.compile(r'<time datetime="([^"]+)"')
 _WEATHER = re.compile(r"\b(?:thunderstorms?|storms?|flood(?:s|ed|ing|waters)?|rain(?:fall|storms?|s)?)\b", re.I)
+_LIGHTNING_HEADLINE = re.compile(
+    r"\b(?:lightning(?: strikes?)? (?:kills?|killed|injures?|injured|claim(?:s|ed)? [^.!?]{1,40}\blives)"
+    r"|(?:killed|injured) (?:by (?:an? )?lightning|in (?:an? )?lightning strike))\b", re.I,
+)
+_PEOPLE = r"\b(?:people|persons?|men|man|women|woman|children|child|teenagers?|residents?|players?)\b"
+_LIGHTNING_IMPACT = re.compile(
+    rf"\blightning(?: strikes?)? (?:killed|injured) [^.!?]{{0,40}}{_PEOPLE}"
+    rf"|{_PEOPLE}[^.!?]{{0,40}}\b(?:killed|injured) by (?:an? )?lightning\b", re.I,
+)
+_LIGHTNING_HOLD = re.compile(
+    r"\b(?:nobody|nothing|zero|suspected|possibly|could|would|last week|"
+    r"(?:may|might) (?:have|be|kill|injure))\b", re.I,
+)
+_LIGHTNING_FORECAST = re.compile(
+    r"\blightning(?: strikes?)? (?:is |are )?(?:expected|possible|likely|in the forecast)\b", re.I,
+)
 _FORECAST = re.compile(
     r"\b(?:ahead of|forecast(?:s|ed)?|predicted|expected to|"
     r"(?:will|may|could) (?:hit|return|bring|affect|reach|intensify))\b",
@@ -101,6 +117,12 @@ def _only(pattern: re.Pattern[str], text: str, reason: str) -> str:
 
 def _plain(markup: str) -> str:
     return " ".join(unescape(re.sub(r"<[^>]+>", " ", markup)).split())
+
+
+def _lightning_casualty_title(title: str) -> bool:
+    return bool(_LIGHTNING_HEADLINE.search(title) and not (
+        _UNCERTAIN_IMPACT.search(title) or _OLDER_IMPACT.search(title) or _LIGHTNING_HOLD.search(title)
+    ))
 
 
 def _listing(url: str, title: str, day: date) -> Listing:
@@ -223,9 +245,11 @@ def _read_article(raw: bytes, listing: Listing, feed: FeedEntry | None, now: dat
             raise ReportHeld("sanews_feed_article_disagree")
     sentences = [sentence for paragraph in paragraphs for sentence in _SENTENCE_BREAK.split(paragraph)]
     decision = "no_clear_observed_impact"
-    if _FORECAST.search(listing.title) or any(_FORECAST.search(sentence) for sentence in sentences):
+    if (_FORECAST.search(listing.title)
+            or any(_FORECAST.search(sentence) or _LIGHTNING_FORECAST.search(sentence) for sentence in sentences)):
         decision = "forecast_or_mixed"
-    elif any(_WEATHER.search(sentence) and _PAST_IMPACT.search(sentence)
+    elif any(((_WEATHER.search(sentence) and _PAST_IMPACT.search(sentence))
+              or (_LIGHTNING_IMPACT.search(sentence) and not _LIGHTNING_HOLD.search(sentence)))
              and not (_UNCERTAIN_IMPACT.search(sentence) or _OLDER_IMPACT.search(sentence))
              for sentence in sentences):
         decision = "reported_impact_lead"
@@ -253,11 +277,15 @@ def discover(now: Callable[[], datetime]) -> Discovery:
         held.append(str(exc) if isinstance(exc, ReportHeld) else "sanews_index_unavailable")
         listings = tuple(entry.listing for entry in feed)
     fresh_day = (now() - _MAX_AGE).astimezone(_SOUTH_AFRICA).date()
-    candidates = [listing for listing in listings if listing.day >= fresh_day and _WEATHER.search(listing.title)
+    candidates = [listing for listing in listings if listing.day >= fresh_day
+                  and (_WEATHER.search(listing.title) or _lightning_casualty_title(listing.title))
                   and SANEWS_ARTICLE.fullmatch(listing.url)]
     # The highest priority goes to headlines with a clear aftermath cue.
-    candidates.sort(key=lambda item: (bool(_AFTERMATH.search(item.title)), not bool(_FORECAST.search(item.title))),
-                    reverse=True)
+    candidates.sort(
+        key=lambda item: (bool(_AFTERMATH.search(item.title) or _lightning_casualty_title(item.title)),
+                          not bool(_FORECAST.search(item.title))),
+        reverse=True,
+    )
     entries = {entry.listing.url: entry for entry in feed}
     rss_urls_by_id = {entry.item_id: entry.listing.url for entry in feed}
     reports: list[StormLead] = []

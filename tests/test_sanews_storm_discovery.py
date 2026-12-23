@@ -114,6 +114,46 @@ def test_bounded_paging_finds_an_impact_report_outside_rss(capture):
     assert calls[1][1] <= calls[5][1]
 
 
+@pytest.mark.parametrize(("headline", "body", "decision"), [
+    ("Lightning strikes claim two more lives in Testville",
+     "Lightning killed two people in Testville.", "reported_impact_lead"),
+    ("Six killed in a lightning strike in Testville",
+     "Six people were killed by lightning in Testville.", "reported_impact_lead"),
+    ("Lightning strikes claim two lives in Testville",
+     "Lightning killed two people in Testville. Another storm is forecast to affect Testville.",
+     "forecast_or_mixed"),
+    ("Lightning strikes claim two lives in Testville",
+     "No residents were killed by lightning in Testville.", "no_clear_observed_impact"),
+    ("Lightning strikes claim two lives in Testville",
+     "Two residents may have been killed by lightning in Testville.", "no_clear_observed_impact"),
+    ("Lightning strikes claim two lives in Testville",
+     "Lightning killed two people here last week.", "no_clear_observed_impact"),
+    ("Lightning strikes claim two lives in Testville",
+     "Lightning killed nobody in Testville.", "no_clear_observed_impact"),
+    ("Lightning strikes claim two lives in Testville",
+     "Lightning killed two people in Testville. More lightning is expected tomorrow.",
+     "forecast_or_mixed"),
+    ("Lightning strikes claim no lives in Testville",
+     "The storm moved away without causing injuries.", None),
+    ("Two killed in crash as lightning lights up sky",
+     "Two people died in a collision unrelated to the weather.", None),
+    ("Lightning strikes claim another trophy",
+     "The team won its local league.", None),
+])
+def test_lightning_casualty_headlines_reach_bounded_editorial_discovery(capture, headline, body, decision):
+    articles, responses, calls = capture
+    article = replace(articles[0], title=headline, body=body)
+    articles[0] = article
+    responses[source.SANEWS_FEED] = [_rss(articles[:10])]
+    responses[source.SANEWS_INDEX] = [_listing(articles, 0)] * 2
+    responses[article.url] = [article.html()]
+    result = source.discover(lambda: NOW)
+    expected = [] if decision is None else [decision]
+    assert [report.decision for report in result.reports if report.url == article.url] == expected
+    assert sum(url == article.url for url, _ in calls) == len(expected)
+    assert len(calls) == 8
+
+
 @pytest.mark.parametrize("failure", ["prefix", "duplicate", "moved_head", "index_unavailable"])
 def test_uncertain_index_retains_only_the_rss_fallback(capture, failure):
     articles, responses, calls = capture
@@ -171,6 +211,7 @@ def test_index_only_report_cannot_reuse_an_id_assigned_to_another_rss_url(captur
     ("Storms will return tomorrow. Last year, floods damaged homes.", "forecast_or_mixed"),
     ("Last year, floods damaged homes in Testville.", "no_clear_observed_impact"),
     ("The storm flooded homes in Testville.", "reported_impact_lead"),
+    ("Floods damaged homes on 12 May in Testville.", "reported_impact_lead"),
 ])
 def test_impact_leads_need_affirmative_weather_linked_reporting(capture, text, expected):
     articles, responses, _ = capture
