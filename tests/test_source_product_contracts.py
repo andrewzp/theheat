@@ -44,7 +44,7 @@ def test_mato_grosso_source_preserves_the_previous_inventory():
 def test_eccc_pressure_extends_the_previous_inventory_without_granting_authority():
     previous = products.product_contract_document(schema=products.MATO_CONTRACT_SCHEMA)
     assert previous["contracts_sha256"] == "097eb5efab036c81455a4172d80c557fa58e30235e13bccdadee49424f3e9bb6"
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.ECCC_PRESSURE_CONTRACT_SCHEMA)
     source = "eccc_pressure_records"
     [added] = [row for row in current["products"] if row["source_id"] == source]
     assert [row for row in current["products"] if row["source_id"] != source] == previous["products"]
@@ -94,7 +94,7 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 48
+    assert len(CONTRACTS) == 49
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison and owner-supplied regional observed packets (W05) are explicit,
     # default-absent adapters, not autonomous feeds.
@@ -104,12 +104,27 @@ def test_every_wired_adapter_and_health_key_has_product_legs():
                                          "nino12_monthly_record", "ina_river", "eccc_daily_records", "cge_flood_bulletin",
                                          "nws_precipitation_statement", "jma_snow_records", "asuncion_river",
                                          "nws_seattle_daily_snow", "gwis_wildfire_area", "wis2_french_synop",
-                                         "mato_grosso_flood", "eccc_pressure_records")]) == 30
+                                         "mato_grosso_flood", "eccc_pressure_records", "sanews_storm_discovery")]) == 30
     for row in CONTRACTS:
         legs = [leg for leg in products.LEGS if leg.source_id == row.source_id]
         assert legs and {key for leg in legs for key in leg.health_keys} == set(row.health_keys)
         # No manufactured "unknown" product per adapter: every leg names real code.
         assert all(leg.code_refs for leg in legs)
+
+
+def test_sanews_discovery_extends_frozen_v24_as_leads_only():
+    previous = products.product_contract_document(schema=products.ECCC_PRESSURE_CONTRACT_SCHEMA)
+    encoded = json.dumps(previous, sort_keys=True, separators=(",", ":")).encode()
+    assert hashlib.sha256(encoded).hexdigest() == "4bd1fec0652fd4e88dea093cb3a6c58901e22b2a22d9fd5ec90fe7b9a1e2b0e5"
+    current = products.product_contract_document()
+    source = "sanews_storm_discovery"
+    assert [row for row in current["adapters"] if row["source_id"] != source] == previous["adapters"]
+    assert [row for row in current["products"] if row["source_id"] != source] == previous["products"]
+    [added] = [row for row in current["products"] if row["source_id"] == source]
+    assert added["upstream"] == "sanews.dated_storm_leads"
+    assert added["data_kind"] == "discovery" and added["status"] == "conditional"
+    assert not added["claim_permission_granted"]
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
 
 
 def test_nino12_product_export_keeps_prior_inventory_and_declares_exact_manual_scope():
