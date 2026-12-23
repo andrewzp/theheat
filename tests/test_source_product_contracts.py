@@ -94,7 +94,7 @@ def _mutated(target, /, **change):
 def test_every_wired_adapter_and_health_key_has_product_legs():
     document = products.product_contract_document()
     assert [row["source_id"] for row in document["adapters"]] == [row.source_id for row in CONTRACTS]
-    assert len(CONTRACTS) == 49
+    assert len(CONTRACTS) == 50
     # Preserve all 30 accepted-base entries; supplied warnings, the nominated NHC
     # advisory, observed airport comparison and owner-supplied regional observed packets (W05) are explicit,
     # default-absent adapters, not autonomous feeds.
@@ -104,7 +104,7 @@ def test_every_wired_adapter_and_health_key_has_product_legs():
                                          "nino12_monthly_record", "ina_river", "eccc_daily_records", "cge_flood_bulletin",
                                          "nws_precipitation_statement", "jma_snow_records", "asuncion_river",
                                          "nws_seattle_daily_snow", "gwis_wildfire_area", "wis2_french_synop",
-                                         "mato_grosso_flood", "eccc_pressure_records", "sanews_storm_discovery")]) == 30
+                                         "mato_grosso_flood", "eccc_pressure_records", "sanews_storm_discovery", "arpae_reno_flood")]) == 30
     for row in CONTRACTS:
         legs = [leg for leg in products.LEGS if leg.source_id == row.source_id]
         assert legs and {key for leg in legs for key in leg.health_keys} == set(row.health_keys)
@@ -116,13 +116,27 @@ def test_sanews_discovery_extends_frozen_v24_as_leads_only():
     previous = products.product_contract_document(schema=products.ECCC_PRESSURE_CONTRACT_SCHEMA)
     encoded = json.dumps(previous, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(encoded).hexdigest() == "4bd1fec0652fd4e88dea093cb3a6c58901e22b2a22d9fd5ec90fe7b9a1e2b0e5"
-    current = products.product_contract_document()
+    current = products.product_contract_document(schema=products.SANEWS_CONTRACT_SCHEMA)
     source = "sanews_storm_discovery"
     assert [row for row in current["adapters"] if row["source_id"] != source] == previous["adapters"]
     assert [row for row in current["products"] if row["source_id"] != source] == previous["products"]
     [added] = [row for row in current["products"] if row["source_id"] == source]
     assert added["upstream"] == "sanews.dated_storm_leads"
     assert added["data_kind"] == "discovery" and added["status"] == "conditional"
+    assert not added["claim_permission_granted"]
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
+
+
+def test_arpae_gauge_extends_previous_inventory_without_granting_coverage():
+    previous = products.product_contract_document(schema=products.SANEWS_CONTRACT_SCHEMA)
+    assert previous["contracts_sha256"] == "0efa3ad2a046e805bd7d2b619313fbc62ffebc8505bfa6f1cc1b44520bd248a3"
+    current = products.product_contract_document()
+    source = "arpae_reno_flood"
+    assert [row for row in current["adapters"] if row["source_id"] != source] == previous["adapters"]
+    assert [row for row in current["products"] if row["source_id"] != source] == previous["products"]
+    [added] = [row for row in current["products"] if row["source_id"] == source]
+    assert added["upstream"] == "arpae.reno.gandazzolo.instantaneous_height"
+    assert added["data_kind"] == "observed_station" and added["status"] == "conditional"
     assert not added["claim_permission_granted"]
     assert products.verify_product_contract_document(current) == current["contracts_sha256"]
 

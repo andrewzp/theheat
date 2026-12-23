@@ -547,6 +547,27 @@
       ]
     },
     {
+      "source_id": "arpae_reno_flood",
+      "health_keys": [
+        "arpae_reno_flood"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/arpae_reno_flood.py:run_arpae_reno_flood",
+      "scope": "One Arpae Reno River gauge, Gandazzolo station 13252 near Bologna.",
+      "data_family": "station_points",
+      "provenance": "Arpae instantaneous gauge readings, variable catalogue and current station thresholds.",
+      "collection_rule": "Default off. One fixed station read, plus two fixed metadata reads only for a qualifying phase.",
+      "time_rule": "Contiguous quarter-hour samples with below-threshold observations on both ends. Recession at most 12 hours old.",
+      "claim_limit": "Same-datum sample span and peak excess over the second local threshold. No impact, record or exact crossing time.",
+      "evidence_files": [
+        "src/orchestrator/sources/arpae_reno_flood.py",
+        "src/data/_bulletin_http.py",
+        "src/data/arpae_reno.py",
+        "src/editorial/arpae_reno_story.py",
+        "src/media/arpae_reno_card.py"
+      ]
+    },
+    {
       "source_id": "asuncion_river",
       "health_keys": [
         "asuncion_river"
@@ -946,10 +967,11 @@
     "auto_publish_due"
   ],
   "referenced_code_sha256": {
-    "src/data/_bulletin_http.py": "5019d52902db7c1aa7c5e8dedd161109352f9e9d23ed2f5260dfa307ab892611",
+    "src/data/_bulletin_http.py": "0f7c138a021d5d314edd7007789b81dbc7acbc2d973d8f1b540e9e67b3ffd0b5",
     "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
+    "src/data/arpae_reno.py": "71af13b6ad629070d4751f3633e8f28b16b40072b64c86208faad5ae517b41f5",
     "src/data/asuncion_river.py": "c277036b2f3297067e3c5bb3db68c5852767e1e8ef8cbc63e0f69e71c354d114",
     "src/data/awc_gust.py": "2fe60fbe4e93f24b87d122c63e25ab076a22377354458d24545fbd79d5e693b0",
     "src/data/awc_observed.py": "4b85ea0b156b82014314eaf0d034b050c7f2c065f7a72370e30b8523b790e558",
@@ -1002,12 +1024,13 @@
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sanews_storms.py": "d16b1eddeca7b3515bdfce1e944575919b2c248afc020bb010e6f1b01e04e980",
     "src/data/sea_ice.py": "eec43b1f5ab6ec2d0500fcdbb4f34849a157d29a300368a18456b5d6d6843ed7",
-    "src/data/source_registry.py": "cc676f120fb5f5b944a69943d740f65e44f1ffce4a3f82735275587debec289c",
+    "src/data/source_registry.py": "19eada98a8a6ed723cbddbcac02e00bc9fcb7fe5cfdcb6cef03d5a0e603e1d3a",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
     "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
     "src/data/wis2_french_synop.py": "3f01dece02e01253353ca69610b8be37e3f38d609dcd99da0d094b6d9bf36158",
+    "src/editorial/arpae_reno_story.py": "f25030c442f4130a97a478afaaa09957df964b6b6de23a2d0908989a81f31167",
     "src/editorial/asuncion_river_story.py": "23ff74b88981d080d70db98391aacc42dfb337277036df6c67fc6dd0b83bc0e7",
     "src/editorial/cge_flood_story.py": "d788b392c605897c75f748975bf5aa9b7dcf56d40d8f75061066bbd644909cae",
     "src/editorial/eccc_area_story.py": "11176571db20eea8dba976f70143cdd5890c0786e830eac7b86dfc73759ce911",
@@ -1024,12 +1047,14 @@
     "src/editorial/nws_snow_story.py": "d7d7894b78b5a2c6774d9164e508f46b320e71f46d8be6a2f3bf603ba5d7c598",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
     "src/editorial/warning_runtime.py": "7c000ae5cf65b06d063ff0ae5092c2b3711d0eaff166521b8bb70ff388171f1c",
+    "src/media/arpae_reno_card.py": "cb75e4f522f371b97218b84f38160f926b8098f922da63ac8ecbdeceb9304048",
     "src/orchestrator/cyclones.py": "45485eb17f2bfd0869d66d3c39ea5ba9f6d35d0c2666b0215c571f2c432d4a27",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "bae4f68637dff296af9caf63e4d6ca985d0270c49f66ae0769f5d391c4ba436d",
+    "src/orchestrator/run_alerts.py": "5aff61d0420e48bbcd33e937d8dc67af09efdd18eb9d0d06c4256e3292c9fedf",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
+    "src/orchestrator/sources/arpae_reno_flood.py": "18d5b17689359e8cda43283c4b41c8a41a2c2a0582751fa1933f683ded88b741",
     "src/orchestrator/sources/asuncion_gauge.py": "44252c1e3daef6873230953e232a2a595d35a9a506f7512b1245ba77a81af586",
     "src/orchestrator/sources/awc_observed.py": "7be716bffa0eb432490d9cbee81cd7293e80322faf0f5af0455b2bec486d0ec9",
     "src/orchestrator/sources/cge_flood_bulletin.py": "c29cf3c2f1a9781978638c8c00809ac41281a3fc721eb6cfd1bdbfa4a4511ff5",
@@ -1076,5 +1101,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "8e1d038a7d98fdcf609e297a27c746fcd918a389a53057a130838017e9618fd7"
+  "registry_sha256": "d8aec2c5a493c02a26cbbe39f18d0ce1ed8df1be97a0dadb4403c322a8c9453b"
 }

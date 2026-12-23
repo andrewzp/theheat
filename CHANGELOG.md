@@ -1,3 +1,11 @@
+## 0.9.109.237 — 2026-12-23
+
+- Add an optional scheduled Reno River story for one qualified Gandazzolo gauge
+  episode. Check contiguous observed readings, local thresholds and recency
+  before spending a writer slot. Recheck the observations before sending.
+- Produce an original gauge chart with source credit and alt text. The chart
+  and story use the same observations and revision. The route defaults off.
+
 ## 0.9.109.236 — 2026-12-22
 
 - Add opt-in SAnews discovery for dated storm and flood reports in
