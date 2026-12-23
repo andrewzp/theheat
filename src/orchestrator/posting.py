@@ -50,6 +50,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
     from src.data.c3s_monthly import current_draft_hold
     from src.editorial.nino12_monthly_story import current_draft_hold as nino12_draft_hold
     from src.editorial.ina_river_story import draft_hold as ina_draft_hold
+    from src.editorial.spc_tornado_story import draft_hold as spc_draft_hold
     from src.editorial.arpae_reno_story import draft_hold as reno_draft_hold
     from src.editorial.asuncion_river_story import draft_hold as asuncion_draft_hold
     from src.editorial.gwis_wildfire_story import draft_hold as gwis_draft_hold
@@ -79,6 +80,7 @@ def _current_nws_source(draft, *, live, bot_state=None):
             or current_nwps_forecast(draft, live=live, clock=_utc_now)
             or current_draft_hold(draft, live=live, now=_utc_now())
             or nino12_draft_hold(draft, live=live, clock=_utc_now)
+            or spc_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or reno_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or asuncion_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
             or gwis_draft_hold(draft, live=live, now=_utc_now, prior_drafts=(bot_state or {}).get("drafts", []))
@@ -606,7 +608,7 @@ def _persisted_create_hold(snapshot: dict, event_id: str, row: dict, mode: str |
             return withdrawn
     from src.editorial import (
         arpae_reno_story, asuncion_river_story, eccc_area_story, eccc_pressure_story, gwis_wildfire_story, jma_snow_story,
-        mato_grosso_flood_story, nws_snow_story, wis2_wind_story,
+        mato_grosso_flood_story, nws_snow_story, spc_tornado_story, wis2_wind_story,
     )
 
     from src.media import ghcn_record_card
@@ -620,7 +622,7 @@ def _persisted_create_hold(snapshot: dict, event_id: str, row: dict, mode: str |
     ):
         return withdrawn
     for source_story in (arpae_reno_story, asuncion_river_story, eccc_area_story, gwis_wildfire_story, jma_snow_story,
-                         mato_grosso_flood_story, nws_snow_story):
+                         mato_grosso_flood_story, nws_snow_story, spc_tornado_story):
         if snapshot.get("type") == source_story.KIND and source_story.draft_hold(
             current, now=_utc_now, live=False, prior_drafts=latest.get("drafts", []),
         ):
@@ -924,7 +926,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
         return rain_revision_current() and not river_stage.current_astor_draft_hold(
             snapshot, bot_state, clock=_utc_now, live=False)
 
-    from src.editorial import arpae_reno_story
+    from src.editorial import arpae_reno_story, spc_tornado_story
     from src.editorial import asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story, wis2_wind_story
 
     late_cadence: str | None = None
@@ -963,7 +965,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             return (stage != "create"
                     or (not wis2_wind_story.draft_hold(snapshot, now=_utc_now, live=True, bot_state=bot_state)
                         and chart_create_allowed(wis2_authority_current)))
-        for story in (arpae_reno_story, asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story):
+        for story in (arpae_reno_story, asuncion_river_story, gwis_wildfire_story, mato_grosso_flood_story, spc_tornado_story):
             if snapshot.get("type") != story.KIND:
                 continue
 
@@ -976,7 +978,7 @@ def post_approved(draft_or_text: dict | str, bot_state: BotState) -> str:
             if stage != "create":
                 return True
             hold = story.draft_hold(snapshot, now=_utc_now, live=True, prior_drafts=prior)
-            if story is arpae_reno_story and hold:
+            if story in (arpae_reno_story, spc_tornado_story) and hold:
                 late_source_hold = hold
             return not hold and chart_create_allowed(authority_current)
         if event_id.startswith(river_stage.ASTOR_EVENT_PREFIX):

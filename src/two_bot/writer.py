@@ -321,6 +321,12 @@ def build_writer_user_prompt(
         prompt += ("\n\nUse this exact sentence or decline. Preserve the affected-area estimate, "
                    "country names and attribution. The exact GDACS report is appended before checks.\n"
                    + gwis_wildfire_story.body(gwis_wildfire_story.validate_bundle(bundle)))
+    if bundle.signal_kind == "spc_observed_tornado_damage":
+        from src.editorial import spc_tornado_story
+
+        prompt += ("\n\nUse these exact sentences or decline. Keep the observed tornado and the preliminary "
+                   "damage attribution distinct. The NOAA source is appended before checks.\n"
+                   + spc_tornado_story.body(spc_tornado_story.validate_bundle(bundle)))
     if bundle.signal_kind == "arpae_observed_reno_flood":
         from src.editorial import arpae_reno_story
 

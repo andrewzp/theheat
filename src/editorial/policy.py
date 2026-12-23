@@ -129,6 +129,8 @@ POLICY_FILES = (
     "src/data/ina_river.py", "src/editorial/ina_river_story.py",
     "src/data/arpae_reno.py", "src/editorial/arpae_reno_story.py", "src/media/arpae_reno_card.py",
     "src/orchestrator/sources/arpae_reno_flood.py",
+    "src/data/spc_tornado.py", "src/editorial/spc_tornado_story.py", "src/media/spc_tornado_card.py",
+    "src/orchestrator/sources/spc_observed_tornado.py",
     "src/data/asuncion_river.py", "src/editorial/asuncion_river_story.py", "src/media/asuncion_river_card.py",
     "src/data/gwis_wildfire_area.py", "src/editorial/gwis_wildfire_story.py", "src/media/gwis_wildfire_card.py",
     "src/orchestrator/sources/gwis_wildfire.py",

@@ -41,7 +41,8 @@ def collect_runtime_inventory(mode: str, *, now: datetime | None = None, bot_sta
     from src.data import air_quality_current, firms, gpm_imerg, hot10_baselines, twitter_metrics
     from src.media import ghcn_record_card
     from src.editorial import (
-        approval, arpae_reno_story, asuncion_river_story, cge_flood_story, gwis_wildfire_story, jma_snow_story, newsworthiness, wis2_wind_story,
+        approval, arpae_reno_story, asuncion_river_story, cge_flood_story, gwis_wildfire_story, jma_snow_story, newsworthiness,
+        spc_tornado_story, wis2_wind_story,
         mato_grosso_flood_story, nws_rain_story, nws_snow_story, warning_automatic,
     )
     from src.editorial.publication import automatic_publication_policy
@@ -99,6 +100,7 @@ def collect_runtime_inventory(mode: str, *, now: datetime | None = None, bot_sta
             "nws_rain_statement_enabled": nws_rain_story.enabled(),
             "jma_snow_record_enabled": jma_snow_story.enabled(),
             "nws_snow_record_enabled": nws_snow_story.enabled(),
+            "spc_observed_tornado_enabled": spc_tornado_story.enabled(),
             "arpae_reno_flood_enabled": arpae_reno_story.enabled(),
             "asuncion_observed_stage_enabled": asuncion_river_story.enabled(),
             "gwis_wildfire_area_enabled": gwis_wildfire_story.enabled(),

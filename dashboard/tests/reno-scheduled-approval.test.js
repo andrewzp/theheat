@@ -20,3 +20,24 @@ test("Reno evidence cannot leave the scheduled source route through dashboard ac
     }
   }
 })
+
+test("Preliminary tornado drafts require the scheduled source and chart checks", async () => {
+  const variants = [
+    { type: "spc_observed_tornado_damage" },
+    { event_id: "spc_observed_tornado_2026_LCH_0038" },
+    { review_context: { two_bot: { bundle: { raw_signal_dump: {
+      report_schema: "spc-observed-tornado-damage-v1",
+    } } } } },
+  ]
+  for (const action of ["approve", "auto_approve", "attach_graphic"]) {
+    for (const variant of variants) {
+      const draft = { id: "invented", status: "pending", text: "Invented draft.", ...variant }
+      const original = structuredClone(draft)
+      await assert.rejects(applyDraftAction(draft, { drafts: [draft] }, {
+        action, body: {}, prepareMedia: () => assert.fail("media preparation must not run"),
+        newPublishIntentId: () => assert.fail("publish intent must not be requested"),
+      }), { code: "spc_scheduled_source_required" })
+      assert.deepEqual(draft, original)
+    }
+  }
+})

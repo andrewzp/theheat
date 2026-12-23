@@ -51,6 +51,7 @@ _PRUNE_SOURCE_KEY_BY_TYPE = {
     "storm_surge": "water_levels",
     "river_flood": "river_gauges",
     "ina_observed_river": "ina_river",
+    "spc_observed_tornado_damage": "spc_observed_tornado",
     "arpae_observed_reno_flood": "arpae_reno_flood",
     "asuncion_observed_river": "asuncion_river",
     "gwis_observed_wildfire_area": "gwis_wildfire_area",

@@ -524,6 +524,23 @@ def generate_draft(
         if source_hold := rainfall_observed.current_bundle_hold(bundle, live=True):
             _record_kill("rainfall_source", source_hold)
             return None
+        from src.editorial import spc_tornado_story
+        if spc_tornado_story.is_family(bundle):
+            if not spc_tornado_story.scheduled_drafting_allowed(state) or not _critic_enabled():
+                _record_kill("spc_source", "spc_scheduled_checks_required")
+                return None
+            if source_hold := (spc_tornado_story.episode_hold(bundle, state.get("drafts", []))
+                               or spc_tornado_story.source_hold(
+                                   bundle, now=_utc_now, live=True, minimum_delay=spc_tornado_story.AUTO_DELAY)):
+                _record_kill("spc_source", source_hold)
+                return None
+            from src.media import spc_tornado_card
+
+            try:
+                spc_tornado_card.render(bundle.to_dict())
+            except (ValueError, TypeError, OSError, OverflowError, RecursionError):
+                _record_kill("spc_source", "spc_graphic_unavailable")
+                return None
         from src.editorial import arpae_reno_story
         if arpae_reno_story.is_family(bundle):
             if not arpae_reno_story.scheduled_drafting_allowed(state):

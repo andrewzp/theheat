@@ -568,6 +568,28 @@
       ]
     },
     {
+      "source_id": "spc_observed_tornado",
+      "health_keys": [
+        "spc_observed_tornado"
+      ],
+      "kind": "adapter",
+      "entry_point": "src/orchestrator/sources/spc_observed_tornado.py:run_spc_observed_tornado",
+      "scope": "One reported tornado and corroborating preliminary damage episode in the contiguous US.",
+      "data_family": "official_report",
+      "provenance": "SPC preliminary reports and the contemporaneous NWS observed warning editions.",
+      "collection_rule": "Default off. At most two dated SPC tables and three fixed warning archive pages in 18 seconds.",
+      "time_rule": "SPC day starts at 12 UTC. Same-office reports at most 25 minutes apart and 12 hours old.",
+      "claim_limit": "Confirmed occurrence and attributed building damage reports. No surveyed path, rating or final tally.",
+      "evidence_files": [
+        "src/orchestrator/sources/spc_observed_tornado.py",
+        "src/data/_bulletin_http.py",
+        "src/data/spc_tornado.py",
+        "src/media/published_radar.py",
+        "src/editorial/spc_tornado_story.py",
+        "src/media/spc_tornado_card.py"
+      ]
+    },
+    {
       "source_id": "asuncion_river",
       "health_keys": [
         "asuncion_river"
@@ -967,7 +989,7 @@
     "auto_publish_due"
   ],
   "referenced_code_sha256": {
-    "src/data/_bulletin_http.py": "0f7c138a021d5d314edd7007789b81dbc7acbc2d973d8f1b540e9e67b3ffd0b5",
+    "src/data/_bulletin_http.py": "6806d580107373d3da6215be7a2911f8029cdb0b99b379ed9d4159a6a3e40c18",
     "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
@@ -1024,7 +1046,8 @@
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sanews_storms.py": "d16b1eddeca7b3515bdfce1e944575919b2c248afc020bb010e6f1b01e04e980",
     "src/data/sea_ice.py": "eec43b1f5ab6ec2d0500fcdbb4f34849a157d29a300368a18456b5d6d6843ed7",
-    "src/data/source_registry.py": "19eada98a8a6ed723cbddbcac02e00bc9fcb7fe5cfdcb6cef03d5a0e603e1d3a",
+    "src/data/source_registry.py": "e10e7c28e94c9d4d5a00993c62920ebe2fad0b877edc41b0fa5acab0c40f467c",
+    "src/data/spc_tornado.py": "6b23b1217c6fd3131ac4bd3db731a6442b8aa0067c482337aa6a37a1ea73b0c8",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
     "src/data/usgs_water_data.py": "a12eb488bad7910940231db2fbcb014a349697235ee79e3775072d1ee46de61f",
@@ -1046,13 +1069,16 @@
     "src/editorial/nws_rain_story.py": "0310d026cbd2a772f6d33037f442bf09450708f20985755199547a060e473f13",
     "src/editorial/nws_snow_story.py": "d7d7894b78b5a2c6774d9164e508f46b320e71f46d8be6a2f3bf603ba5d7c598",
     "src/editorial/official_warning.py": "e37a232fe19e8ef90bfc825c92b95b89d9c9f9df7818b4a3352466ad2beeff87",
+    "src/editorial/spc_tornado_story.py": "1095ee4f751c6d3c55a4411f59bce920be3f7b6e32058c37d909d124a8a78b92",
     "src/editorial/warning_runtime.py": "7c000ae5cf65b06d063ff0ae5092c2b3711d0eaff166521b8bb70ff388171f1c",
     "src/media/arpae_reno_card.py": "68f59dfe67b9986ae3acbd33e0ddabb9d8d825d6a9318889404a87012735e9f5",
+    "src/media/published_radar.py": "78b8605bb7607625ece71d8985f87ae1106dc47901c4beff5adcb1403cfabcbe",
+    "src/media/spc_tornado_card.py": "922b9472ce97296a2e4a4cda301a919e69eb555e5e6502b3d9ca24691aa53903",
     "src/orchestrator/cyclones.py": "45485eb17f2bfd0869d66d3c39ea5ba9f6d35d0c2666b0215c571f2c432d4a27",
     "src/orchestrator/hot10.py": "1631ebf8949434ac1dd903fddf0354dc1460944d67222553250f002228e06739",
     "src/orchestrator/metar_report.py": "a170fc77cefdf3be42fc11803680c91250c88dcc80266c99265c41509b5ff82c",
     "src/orchestrator/observed_report.py": "7733802f14126d250d2f81a66bd68cc38fde14e81585c3e6c91860710c8e06df",
-    "src/orchestrator/run_alerts.py": "e7c11b07cd93ff9fe89c0e3c8ac681f9c2ec68310372d64fedeab55a90a49223",
+    "src/orchestrator/run_alerts.py": "e951fe674da84ca6d3e86ce9e4c4c0dc8e59ca64f426ffc27eaadb1896c5f671",
     "src/orchestrator/sources/air_quality.py": "9a3d031de277b0c5d3bf3c26b02681895f1a54f74dacacaa7260e4513c64b3a6",
     "src/orchestrator/sources/arpae_reno_flood.py": "ee063a98c8d04f51113a772220b63cbdd49be5f8577932426bbde91f4977829d",
     "src/orchestrator/sources/asuncion_gauge.py": "5ac56c99879b3eb556ad29873f48c22e2d44855a05654d251c3179d711457fcc",
@@ -1093,6 +1119,7 @@
     "src/orchestrator/sources/river_gauges.py": "94e8e1d0669314c7fce96daa22d39ef89653c8734f70346d916a0835d84bfb3e",
     "src/orchestrator/sources/sanews_storms.py": "ad25da36805e36f5d21abd94882614d407fe7b5939dc36d3bc313f29816f9fc4",
     "src/orchestrator/sources/sea_ice.py": "5160beb235d00b6dcc91653bd41712c165d6c713ea9b76af08e3ca13ac2057dd",
+    "src/orchestrator/sources/spc_observed_tornado.py": "1084d56613eb6da2e5cb55dd8656eac337812f2de9ba68c2ec61ca22bf33a897",
     "src/orchestrator/sources/synthesis.py": "e1e101948dde8a2ac07be65d78e37ed0cd8e080c43523ea0ded1b1071cd31522",
     "src/orchestrator/sources/usgs_quakes.py": "8ce82d003a52235fb92750c9f1e5450a672ff942ab71268a78d77f2ac8aa5c05",
     "src/orchestrator/sources/wis2_french_synop.py": "28052882af7247e47964223fa50671f74f9d7c9da88aab7a8da33bb0c85b9b7a",
@@ -1101,5 +1128,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "6059960c2620c6c0853ff960bc06e26eb56ecc65012f7a8a93640ada6404f99e"
+  "registry_sha256": "c25a3415d000f36e64960d6e998cf9ec99f2960326e177294f4deb425b161faf"
 }

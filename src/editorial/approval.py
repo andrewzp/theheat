@@ -36,6 +36,7 @@ from src.editorial.observed_scope import enabled, FORECAST_KINDS, MESSAGE
 # kill-switches; flag OFF is byte-for-byte the manual behavior.
 AUTOSHIP_ALLOWLIST: frozenset[str] = frozenset({
     "monthly_climate_report", "observed_metar_contrast", "satellite_precipitation_report",
+    "spc_observed_tornado_damage",
     "arpae_observed_reno_flood",
     "ina_observed_river", "eccc_area_heat_records", "cge_observed_city_flood", "nws_observed_rain_statement",
     "jma_observed_snow_record", "nws_observed_snow_record", "asuncion_observed_river",
@@ -159,6 +160,16 @@ def recommend_approval_policy(
         return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
             reason="Current, attributed GWIS affected-area estimate with required checks and an area comparison chart.")
+    if tweet_type == "spc_observed_tornado_damage":
+        try:
+            from src.editorial.spc_tornado_story import enabled as spc_enabled
+
+            armed = spc_enabled() and autoship_on_critic_pass_enabled()
+        except ImportError:
+            armed = False
+        return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
+            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
+            reason="Observed tornado, preliminary damage, current source recheck and a bound timeline.")
     if tweet_type == "arpae_observed_reno_flood":
         try:
             from src.editorial import arpae_reno_story

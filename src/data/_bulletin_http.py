@@ -1,6 +1,6 @@
 """Bounded public HTTPS reads for official weather bulletin feeds."""
 
-from datetime import date
+from datetime import date, datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -21,6 +21,9 @@ _GWIS_MAP = re.compile(re.escape(GDACS_API) + r"/polygons/getgeometry\?eventtype
 _GWIS_FILTER = {"eventlist": "WF", "alertlevel": "red;orange;green", "pagesize": "30"}
 _ISO_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 NWS_PRODUCTS = "https://api.weather.gov/products"
+NWS_ALERT_ARCHIVE = "https://api.weather.gov/alerts"
+SPC_REPORTS = "https://www.spc.noaa.gov/climo/reports"
+_SPC_DAILY_REPORTS = re.compile(re.escape(SPC_REPORTS) + r"/[0-9]{6}_rpts_filtered\.csv")
 NWS_SEATTLE_DAILY_INDEX = f"{NWS_PRODUCTS}/types/CLI/locations/SEA"
 _NWS_PRODUCT = re.compile(re.escape(NWS_PRODUCTS) + r"/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}")
 _UTC_MINUTE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:00Z")
@@ -86,6 +89,21 @@ def _gwis_read(url: str, params: dict[str, str] | None) -> bool:
 
 
 def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | None) -> None:
+    if (params is None and media_type == "text/csv" and 0 < limit <= 128 * 1024
+            and _SPC_DAILY_REPORTS.fullmatch(url)):
+        return
+    if (url == NWS_ALERT_ARCHIVE and media_type == "application/geo+json"
+            and 0 < limit <= 256 * 1024 and isinstance(params, dict)
+            and set(params) - {"cursor"} == {"status", "event", "area", "start", "end", "limit"}
+            and (params["status"], params["event"], params["limit"]) == ("actual", "Tornado Warning", "40")
+            and re.fullmatch(r"[A-Z]{2}", params["area"])
+            and all(_UTC_MINUTE.fullmatch(params[key]) for key in ("start", "end"))
+            and ("cursor" not in params or re.fullmatch(r"[A-Za-z0-9_+/=-]{1,512}", params["cursor"]))):
+        try:
+            if timedelta() < datetime.fromisoformat(params["end"]) - datetime.fromisoformat(params["start"]) <= timedelta(hours=2):
+                return
+        except ValueError:
+            pass
     if params is None and (
         (media_type == "application/rss+xml" and url == JTWC_ACTIVE_FEED and 0 < limit <= 96 * 1024)
         or (media_type == "text/plain" and JTWC_SOUTHERN_WARNING.fullmatch(url) and 0 < limit <= 8192)
