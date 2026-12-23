@@ -1,3 +1,9 @@
+## 0.9.109.236 — 2026-12-22
+
+- Add opt-in SAnews discovery for dated storm and flood reports in
+  South Africa. Show source links and publication times in Pipeline.
+  Reported impacts remain editorial leads and do not use model calls.
+
 ## 0.9.109.235 — 2026-12-22
 
 - Detect unusually eastern South Pacific cyclone centers from current JTWC

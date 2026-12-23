@@ -53,6 +53,7 @@ from src.editorial.cge_flood_story import enabled as cge_flood_enabled
 from src.orchestrator.sources.cge_flood_bulletin import run_cge_flood_bulletin
 from src.editorial.mato_grosso_flood_story import enabled as mato_grosso_flood_enabled
 from src.orchestrator.sources.mato_grosso_flood import run_mato_grosso_flood
+from src.orchestrator.sources.sanews_storms import enabled as sanews_storms_enabled, run_sanews_storm_discovery
 from src.editorial.jma_snow_story import enabled as jma_snow_enabled
 from src.orchestrator.sources.jma_snow_records import run_jma_snow_records
 from src.editorial.nws_snow_story import enabled as nws_snow_enabled
@@ -215,6 +216,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
                 *([SourceRunner("cge_flood_bulletin", lambda bs, run: run_cge_flood_bulletin(bs, run))]
                   if cge_flood_enabled() else []),
                 *([SourceRunner("mato_grosso_flood", lambda bs, run: run_mato_grosso_flood(bs, run))] if mato_grosso_flood_enabled() else []),
+                *([SourceRunner("sanews_storm_discovery", lambda bs, run: run_sanews_storm_discovery(bs, run))]
+                  if sanews_storms_enabled() else []),
                 *([SourceRunner("nws_precipitation_statement", lambda bs, run: run_nws_precipitation_statement(bs, run))]
                   if nws_rain_enabled() else []),
                 *([SourceRunner("jma_snow_records", lambda bs, run: run_jma_snow_records(bs, run))]
@@ -302,6 +305,8 @@ def run_alerts(bot_state: BotState, current_run: dict | None = None, *, ghcn_sup
             run_cge_flood_bulletin(bot_state, current_run)
         if mato_grosso_flood_enabled():
             run_mato_grosso_flood(bot_state, current_run)
+        if sanews_storms_enabled():
+            run_sanews_storm_discovery(bot_state, current_run)
         if nws_rain_enabled():
             run_nws_precipitation_statement(bot_state, current_run)
         if jma_snow_enabled():
