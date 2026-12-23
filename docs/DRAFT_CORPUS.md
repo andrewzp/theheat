@@ -11,6 +11,82 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-23 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 23 14:23Z, `_state_rev` 4018,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–22: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~300.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 26 gist revisions read (Dec 22 16:39Z to Dec 23 14:23Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 22 pull (Dec 22 16:39Z, 19:18Z, 21:25Z; Dec 23
+02:11Z, 05:51Z, 14:19Z) and no writer attempt in any of them. `writer_attempted: 0`, `drafted: 0` six times.
+Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~58h back. Third cycle in four with no writer
+text at all. No text, so no voice observation.
+
+What the runs saw and did not write:
+- `coastal_observed_report`: Panama City, FL, 63 against 60, in the 14:19Z run. Stopped before the writer on
+  `type_has_no_automatic_arming_route`. First coastal candidate since #944, and it corrects the Dec 22 note:
+  the #944 hold does not park a text in the queue, it stops the candidate before any text is written. So
+  there is still no coastal draft to grade, and on this path there will not be one.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 48, 48, 49 rows a run, then 8, 7, 7 once the GHCN
+  read dropped from 4,372 to 3,695 observations (Dec 23 02:11Z on). All cold, 83–91 against 78, for 18–19 Dec.
+  Colorado again (Lake City, Lake George, Monte Vista, Crested Butte, Dillon), plus Mauna Loa. Nineteen runs
+  in a row with no route to the writer.
+- `precipitation_extreme`: Podgorica, Montenegro, 3-day total, 73 against 70, no arming route, five runs. The
+  one row IMERG promoted each time it ran.
+- `cyclone_rapid_intensification`: Zita (JTWC 08P), 70 against 70, no arming route, 14:19Z run.
+- `fire`: FIRMS rows with no arming route every run but one: four cells at 39.9S, 147.9E (65–71 against 64,
+  three runs), Central African Rep. and 8.8N, 19.4E (64), two in Argentina (70), near Kigali (64), Sudan (64).
+  Three more two points under the gate (near Atlanta, Argentina ×2). `fire_footprint`: a Colorado complex
+  (41,279 ha), 60 against 72.
+- `record`: Kenora, 72 against 72, held `autoship_source_stale`; two more under the score gate (65, 64).
+  `anomaly`: Stony Rapids, 76 against 74, held `bundle_capture_too_large`; eight warm rows one to four points
+  under the gate (+8.0 to +10.4C).
+- `severe_weather`: 4–7 NWS alerts a run, `editorial_forecast_excluded`. Working as designed.
+- Rain: IMERG served five runs (633 readings each), no cell report promoted; no IMERG row in the 14:19Z run.
+  Sixth cycle without a rain text.
+- `ocean_sst_anomaly`: 0 of 13 at 16:39Z, then 13/13 on fallback in the other five runs (`degraded`).
+  `coral_dhw` failed twice (16:39Z, 19:18Z; schema drift on the regional source). Those two runs closed
+  `partial_failure`; the last four closed `success`.
+- METAR: no pair or gust row in any of the six runs.
+
+Nine commits on main in the window, runtime 0.9.109.231 to .239:
+- #951 Asunción gauge handling; #952 sea-ice record comparison; #953 NOAA station-record recovery; #954
+  Newfoundland pressure stories and charts; #955 South Pacific cyclone comparisons; #956 South African storm
+  discovery; #957 Reno River flooding; #958 Asunción river highs; #959 observed tornado reports and a
+  timeline. New story types and source repairs. None produced a draft this cycle. Read the first text from
+  each fresh.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** twelfth cycle in a row with nothing to grade, and the second running with no text of
+any kind. The one thing learned is about the queue, not the voice: the Panama City coastal candidate was
+stopped before the writer, so #944 will not deliver coastal texts to this routine the way the Dec 22 entry
+expected.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~300.5h (created Dec 11 02:35Z), reports "9 Dec UTC", fourteen days back. Strict
+  stale, 11th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  thirteenth cycle. Still `pending` five and a half days past the 7-day TTL, `updated_at` unchanged,
+  thirty-one alert runs since the TTL passed.
+
+### Patterns
+1. **P_coastal_lead (archived): no coastal text.** 9/9 stands. The candidate that appeared (Panama City) never
+   reached the writer. The residue ("about N ft", no metric) stays ungraded.
+2. **P_event_sat: not counted.** No writer call in six runs, so no repeat was possible.
+3. **P_close: not counted** (12th cycle without a graded draft). **P_sat_rain:** no rain text, sixth cycle;
+   not a confirming cycle and not a counter-instance.
+4. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations. No text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: coastal candidates are now held with `type_has_no_automatic_arming_route` and no text. If the
+  intent of #944 was a pending draft for review, that is not what the Panama City row did.
+- Operator: `coral_dhw` failed twice on a schema-drift contract check (Dec 22 16:39Z, 19:18Z);
+  `ocean_sst_anomaly` has run on fallback for five runs.
+
 ## 2026-12-22 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 22 12:04Z, `_state_rev` 3995,
