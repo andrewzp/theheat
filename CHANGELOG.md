@@ -1,3 +1,11 @@
+## 0.9.109.235 — 2026-12-22
+
+- Detect unusually eastern South Pacific cyclone centers from current JTWC
+  analyses and the comparable calendar month of the NOAA historical sample.
+- Add optional scheduled text and an original longitude comparison chart.
+  Recheck the current warning, saved approval and publication limits before
+  delivery. Both publication settings default off.
+
 ## 0.9.109.234 — 2026-12-22
 
 - Add an opt-in route for official monthly land-pressure records in

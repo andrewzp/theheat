@@ -211,6 +211,10 @@ def save_draft(
             return False
     if eccc_pressure_story.draft_hold(scoped_draft, now=_utc_now, live=True):
         return False
+    from src.editorial import jtwc_position_story
+    if jtwc_position_story.draft_hold(scoped_draft, now=_utc_now, live=True,
+                                           history=bot_state.get("cyclone_wind_history", {})):
+        return False
     if wis2_wind_story.draft_hold(scoped_draft, now=_utc_now, live=True, bot_state=bot_state):
         return False
     from src.data import rainfall_observed
@@ -304,6 +308,20 @@ def save_draft(
                                    summary=None)
             return False
         review_context = {**(review_context or {}), ghcn_record_card.RECIPE: recipe}
+    from src.media import jtwc_position_card
+
+    if jtwc_position_card.has_recipe(scoped_draft):
+        return False  # Only this admission path may bind the source-owned recipe.
+    if (tweet_type == jtwc_position_story.KIND and jtwc_position_card.enabled() and publication_policy["enabled"]
+            and _critic_passed(review_context)):
+        try:
+            bundle = (review_context or {})["two_bot"]["bundle"]
+            graphic = jtwc_position_card.prepare(bundle, tweet_text)
+        except (KeyError, TypeError, ValueError, OSError, OverflowError, RecursionError):
+            _record_save_rejection(bot_state=bot_state, event_id=event_id, score=score,
+                                   kill_stage="jtwc_graphic_prepare", kill_reason="jtwc_graphic_unavailable", summary=None)
+            return False
+        review_context = {**(review_context or {}), jtwc_position_card.RECIPE: graphic}
     if tweet_type in (eccc_area_story.KIND, eccc_pressure_story.KIND):
         from src.media import eccc_area_card, eccc_pressure_card
 

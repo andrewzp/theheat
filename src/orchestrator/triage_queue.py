@@ -527,6 +527,17 @@ def _automatic_source_hold(candidate: "TriageCandidateBundle") -> str | None:
         return eccc_pressure_story.source_hold(
             bundle, now=_utc_now, live=False, minimum_delay=eccc_pressure_story.AUTO_DELAY,
         )
+    from src.editorial import jtwc_position_story
+    if candidate.legacy_type == jtwc_position_story.KIND or jtwc_position_story.is_family(bundle):
+        if (candidate.legacy_type != jtwc_position_story.KIND or candidate.legacy_type != bundle.signal_kind
+                or candidate.event_id != bundle.event_id):
+            return "jtwc_position_candidate_identity_changed"
+        try:
+            jtwc_position_story.expected_text(bundle)
+        except (TypeError, ValueError, OverflowError, RecursionError):
+            return "jtwc_position_copy_unavailable"
+        return jtwc_position_story.source_hold(bundle, now=_utc_now, live=False,
+                                              minimum_delay=jtwc_position_story.AUTO_DELAY)
     from src.editorial import cge_flood_story, mato_grosso_flood_story
     if candidate.legacy_type == mato_grosso_flood_story.KIND or mato_grosso_flood_story.is_family(bundle):
         if candidate.legacy_type != bundle.signal_kind or candidate.event_id != bundle.event_id:

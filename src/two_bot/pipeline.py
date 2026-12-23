@@ -612,6 +612,26 @@ def generate_draft(
                 except (ValueError, TypeError, OSError, OverflowError, RecursionError):
                     _record_kill("eccc_pressure_source", "eccc_pressure_graphic_unavailable")
                     return None
+        from src.editorial import jtwc_position_story
+        jtwc_position = jtwc_position_story.is_family(bundle)
+        if jtwc_position:
+            if not _critic_enabled():
+                _record_kill("jtwc_position_source", "jtwc_position_critic_required")
+                return None
+            if source_hold := jtwc_position_story.source_hold(
+                bundle, now=_utc_now, live=True, history=state.get("cyclone_wind_history", {}),
+                minimum_delay=jtwc_position_story.AUTO_DELAY,
+            ):
+                _record_kill("jtwc_position_source", source_hold)
+                return None
+            from src.media import jtwc_position_card
+
+            if jtwc_position_card.enabled():
+                try:
+                    jtwc_position_card.render(bundle.to_dict())
+                except (ValueError, TypeError, OSError, OverflowError, RecursionError):
+                    _record_kill("jtwc_position_source", "jtwc_graphic_unavailable")
+                    return None
         from src.editorial import cge_flood_story, mato_grosso_flood_story
         mato_flood = mato_grosso_flood_story.is_family(bundle)
         if mato_flood:
@@ -710,7 +730,7 @@ def generate_draft(
         from src.two_bot.intern.nwps_forecast import forecast_clock, forecast_source_hold, is_nwps_forecast
         nwps = is_nwps_forecast(bundle)
         strict_source = (nwps or asuncion or gwis or wis2 or ghcn_graphic or ina or eccc or cge or mato_flood or nws_rain
-                         or snow_record or monthly_nino12
+                         or snow_record or monthly_nino12 or jtwc_position
                          or bundle.signal_kind in _CURRENT_SOURCE_KINDS
                          or bundle.signal_kind in {C3S_KIND, coastal_observed.KIND, awc_observed.KIND, "observed_metar_gust",
                                                    rainfall_observed.KIND, "observed_river_stage"})

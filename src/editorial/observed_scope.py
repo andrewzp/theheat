@@ -39,6 +39,10 @@ ECCC_PRESSURE_KIND = "eccc_observed_pressure_record"
 ECCC_PRESSURE_PRODUCT = "eccc.nl_monthly_land_pressure"
 ECCC_PRESSURE_SCHEMA = "eccc-monthly-land-pressure-v1"
 ECCC_PRESSURE_PREFIX = "eccc_nl_land_pressure_"
+JTWC_POSITION_KIND = "cyclone_south_pacific_rarity"
+JTWC_POSITION_PREFIX = "jtwc_south_pacific_east_"
+JTWC_POSITION_SCHEMA = "jtwc-south-pacific-observed-position-v1"
+JTWC_POSITION_PRODUCT = "jtwc.south_pacific_warning_position"
 MATO_FLOOD_FLAG = "THEHEAT_MATO_GROSSO_FLOOD_ENABLED"
 MATO_FLOOD_KIND = "mato_grosso_observed_flood"
 MATO_FLOOD_PRODUCT = "gov_ms.statewide_flood_assessment"
@@ -130,6 +134,10 @@ def is_eccc_area_record(value: Any) -> bool:
 
 def is_eccc_pressure_record(value: Any) -> bool:
     return _bulletin_family(value, ECCC_PRESSURE_KIND, ECCC_PRESSURE_PREFIX, ECCC_PRESSURE_SCHEMA, ECCC_PRESSURE_PRODUCT)
+
+
+def is_jtwc_position(value: Any) -> bool:
+    return _bulletin_family(value, JTWC_POSITION_KIND, JTWC_POSITION_PREFIX, JTWC_POSITION_SCHEMA, JTWC_POSITION_PRODUCT)
 
 
 def is_mato_grosso_flood(value: Any) -> bool:

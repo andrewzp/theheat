@@ -289,6 +289,15 @@ def audit_story_bundle(bundle: StoryBundle, *, episode_context=None) -> Evidence
         except (ImportError, TypeError, ValueError, OverflowError, RecursionError):
             issues.append(_issue("error", "eccc_pressure_source_unqualified", "raw_signal_dump",
                                  "Environment Canada pressure evidence is incomplete or changed."))
+    from src.editorial.observed_scope import is_jtwc_position
+    if is_jtwc_position(bundle):
+        try:
+            from src.editorial import jtwc_position_story
+
+            jtwc_position_story.validate_bundle(bundle)
+        except (ImportError, TypeError, ValueError, OverflowError, RecursionError):
+            issues.append(_issue("error", "jtwc_position_source_unqualified", "raw_signal_dump",
+                                 "The JTWC warning and archive comparison are incomplete or changed."))
     if is_mato_grosso_flood(bundle):
         try:
             from src.editorial.mato_grosso_flood_story import validate_bundle as validate_mato

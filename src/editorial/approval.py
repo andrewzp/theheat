@@ -201,6 +201,13 @@ def recommend_approval_policy(
         return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
             recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
             reason="A current observed provincial land-pressure record with the original source revision.")
+    if tweet_type == "cyclone_south_pacific_rarity":
+        from src.editorial import jtwc_position_story
+
+        armed = jtwc_position_story.enabled()
+        return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",
+            recommended_delay_minutes=1 if armed else None, can_auto_approve=armed,
+            reason="Current JTWC position with same-agency historical tracks and exact revision checks.")
     if tweet_type in {"jma_observed_snow_record", "nws_observed_snow_record"}:
         from src.editorial import jma_snow_story, nws_snow_story
 

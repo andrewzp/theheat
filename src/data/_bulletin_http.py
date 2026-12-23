@@ -39,6 +39,8 @@ MATO_GROSSO_FEED = f"{MATO_GROSSO_HOST}/feed/"
 MATO_GROSSO_ARTICLE = re.compile(re.escape(MATO_GROSSO_HOST) + r"/[a-z0-9]+(?:-[a-z0-9]+){1,35}/")
 _READ_FAILURES = {2: "response", 3: "limit", 4: "unavailable"}
 _MAX_BYTES = 160 * 1024
+JTWC_ACTIVE_FEED = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss?layout=enhanced"
+JTWC_SOUTHERN_WARNING = re.compile(r"https://www\.metoc\.navy\.mil/jtwc/products/sh[0-9]{4}web\.txt")
 JMA_SNOW_BASE = "https://www.data.jma.go.jp/stats/data/mdrr/snc_rct/alltable"
 JMA_STATION_CATALOG = "https://www.jma.go.jp/bosai/amedas/const/amedastable.json"
 _JMA_SNOW_DAILY = re.compile(re.escape(JMA_SNOW_BASE) + r"/snd24h[0-9]{4}\.csv")
@@ -73,6 +75,11 @@ def _gwis_read(url: str, params: dict[str, str] | None) -> bool:
 
 
 def _validate(url: str, media_type: str, limit: int, params: dict[str, str] | None) -> None:
+    if params is None and (
+        (media_type == "application/rss+xml" and url == JTWC_ACTIVE_FEED and 0 < limit <= 96 * 1024)
+        or (media_type == "text/plain" and JTWC_SOUTHERN_WARNING.fullmatch(url) and 0 < limit <= 8192)
+    ):
+        return
     if params is None and (
         (media_type == "application/rss+xml" and url == MATO_GROSSO_FEED and 0 < limit <= 160 * 1024)
         or (media_type == "text/html" and len(url) <= 255 and MATO_GROSSO_ARTICLE.fullmatch(url)

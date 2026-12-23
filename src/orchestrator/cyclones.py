@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import cast
 
 from src import state
+from src.data import cyclone_rarity, jtwc
 from src.data._witness import degraded_via
 from src.data.cyclone_wind import retained_wind_analysis, verified_wind_window, wind_instant
 from src.data.cyclones import (
@@ -338,16 +339,62 @@ def _process_cyclone_source(
                 on_draft_success=_on_lt_success,
             )
 
+        verify_position = source_key == "jtwc" and detect_module is jtwc
         for advisory in advisories:
+            position_analysis = None
+            if verify_position and advisory.wind_analysis is not None and jtwc.southern_pacific_center(advisory) is not None:
+                position_analysis = advisory.wind_analysis.analysis_sha256
             state.record_cyclone_wind_observation(
                 bot_state,
                 advisory.tracking_key,
                 advisory.issued_at,
                 advisory.wind_kt,
                 wind_analysis=advisory.wind_analysis,
+                south_pacific_position=position_analysis,
             )
             if advisory.category >= 1:
                 state.update_cyclone_tier(bot_state, advisory.tracking_key, advisory.category)
+
+        event_details = []
+        if verify_position:
+            from src.editorial import jtwc_position_story
+            from src.editorial.scoring._shared import _build_score
+
+            observations = cyclone_rarity.observed_cyclones(
+                advisories, bot_state.get("cyclone_wind_history", {}), now=datetime.now(UTC),
+            )
+            event_details = [cyclone_rarity.event_details(observation) for observation in observations]
+            if jtwc_position_story.enabled():
+                drafted_ids = {draft.get("event_id") for draft in bot_state.get("drafts", [])}
+                for observation in observations:
+                    bundle = jtwc_position_story.build_bundle(observation)
+                    if bundle.event_id in drafted_ids or state.is_duplicate(bot_state, bundle.event_id):
+                        continue
+                    score = _build_score(
+                        bundle.signal_kind, severity=74, novelty=90, timeliness=93, confidence=90,
+                        shareability=80, sensitivity=5, threshold=80,
+                        reasons=["Observed South Pacific cyclone position with a same-agency historical comparison"],
+                    )
+                    if not _should_draft(score, bundle.event_id):
+                        continue
+                    context = _review_context(
+                        source=source_label, source_key=source_key,
+                        headline=f"Cyclone {observation.name} is unusually far east",
+                        current_run=current_run,
+                        facts=[_fact("Analyzed center", f"{abs(observation.center.lon):g}°W"),
+                               _fact("Official warning", observation.wind.product_url)],
+                    )
+                    source_promoted += int(_enqueue_story_candidate(
+                        bot_state, bundle=bundle, score=score, source=source_key, legacy_type=bundle.signal_kind,
+                        event_id=bundle.event_id, review_context=context,
+                    ))
+        event_details.extend({
+            "event_id": event.event_id,
+            "kind": event.kind,
+            "storm_id": event.storm_id,
+            "storm_name": event.storm_name,
+            "basin": event.basin,
+        } for event in events[:50])
 
         degraded_note = degraded_via(advisories)
         _record_source_run(
@@ -357,18 +404,7 @@ def _process_cyclone_source(
             promoted=source_promoted,
             drafted=0,
             note=degraded_note,
-            details={
-                "events": [
-                    {
-                        "event_id": event.event_id,
-                        "kind": event.kind,
-                        "storm_id": event.storm_id,
-                        "storm_name": event.storm_name,
-                        "basin": event.basin,
-                    }
-                    for event in events[:50]
-                ]
-            } if events else None,
+            details={"events": event_details[:50]} if event_details else None,
         )
     except Exception as e:
         print(f"[alerts] {source_label} cyclone error: {e}")
