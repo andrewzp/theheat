@@ -11,6 +11,114 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-24 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 24 11:50Z, `_state_rev` 4041,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–23: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~324.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 25 gist revisions read (Dec 23 15:44Z to Dec 24 11:50Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 23 pull (Dec 23 15:44Z, 18:59Z, 21:16Z; Dec 24
+02:28Z, 05:55Z, 11:45Z), one writer attempt in each, `drafted: 0` six times. All six attempts went to one
+event: the Argentina rain cell at (-30.75, -61.25) for 22 Dec (`rain_report_imerg_cell_1187_592_2026-12-22`,
+227.6 mm, 81 against 72). Five were killed at the critic, `missing_qualifier` each time, identical text hash
+and bundle hash. The sixth (21:16Z) stopped at the safety check (`safety_unavailable: google_http_503`) before
+the critic saw it. Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~81.5h back.
+
+The text, five times:
+
+> 227.6 mm of water-equivalent precipitation in one grid cell in Argentina and at least 150 mm in 4 adjacent
+> cells in 24h on 22 Dec UTC, NASA satellites estimate.
+
+First rain text since Dec 17. Killed, never pending, so not graded. Read against the #923 reference sentence
+(Bolivia, Dec 17: "195.2 mm of water-equivalent precipitation over one grid cell in Bolivia in 24 hours on
+15 Dec UTC, NASA satellites estimate."):
+- New clause: "and at least 150 mm in 4 adjacent cells". The bundle now carries `nearby_qualified_cells: 4`
+  and `nearby_minimum_mm: 150`. First rain text with any sense of extent. It is the nearest thing to a second
+  beat this type has had, and it is delivered as a second measurement inside the first sentence, two figures
+  and two cell counts before the reader gets a date.
+- "24h" for "24 hours", "in one grid cell" for "over one grid cell". Compression to fit the clause.
+- Still "227.6 mm" to a tenth, still no inches, still no place below the country. 160 characters before the
+  link.
+- Each qualifier once: estimate, satellite, water-equivalent, one grid cell, UTC date. No tilde, no restated
+  scope, no disclaimer close. The Dec 10–11 stack is not here.
+- The critic said `missing_qualifier` 5/5. On the three earlier events it said `missing_qualifier` once and
+  `weak_signal` the rest (Peru, Brazil, Bolivia). The verdict text is not kept, so which qualifier it wants
+  is not known. The one new thing in the sentence is the adjacent-cell clause, which carries no "estimate" or
+  "water-equivalent" of its own; that is a guess, logged as one.
+
+What the runs saw and did not write:
+- Rain: IMERG served all six runs (633 readings, 4 promoted, 2 through triage). Two more Argentina cells for
+  22 Dec, (-29.75, -60.05) and (-29.65, -59.75), ~160 km from the drafted one, held at `triage_cap`
+  (`global_cap=1`) in every run, twelve rows. Same storm, same day. #927 rotates past unchanged
+  `weak_signal` rain rejections; these were `missing_qualifier`, so the same cell came back six times and the
+  other two never got the slot.
+- `precipitation_extreme`: Podgorica, Montenegro, 74 against 70, `type_has_no_automatic_arming_route`, all
+  six runs.
+- Coastal (`storm_surge` rows), `type_has_no_automatic_arming_route`, every run: Panama City, FL (63, 62),
+  Anchorage, AK (62, 65, 63), The Battery, NY (62), Baltimore, MD (64, 66), against 60. Eight held rows, four
+  gauges, no text. Confirms the Dec 23 correction: the hold stops the candidate before the writer.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 7, 8, 7 rows in the three Dec 23 runs, none in the
+  three Dec 24 runs, when the GHCN read dropped to 852 observations (`degraded`, 0 bundles).
+- `cyclone_rapid_intensification`: Zita, 70 against 70, no arming route, two runs.
+- `fire`: FIRMS rows with no arming route: Sudan (64 against 64, three runs), near Dammam (67), near Kigali
+  (68), near Christchurch (74). Under the gate: Kigali (61), Australia ×2 (62). FIRMS served via MODIS_NRT
+  fallback in the last two runs. `fire_footprint`: the Colorado complex (41,279 ha), 60 against 72.
+- `record`: Kenora (72), Verdi (74) and Grand Canyon E Entrance (72), against 72, held
+  `autoship_source_stale`; two more under the score gate (65, 64). `anomaly`: seven warm rows one to four
+  points under the gate (+8.0 to +10.0C, 70–73 against 74).
+- `severe_weather`: 7, 2, 1 NWS alerts in three runs, `editorial_forecast_excluded`. Working as designed.
+- Air quality ran in the 11:45Z run: 14 `dust_event` rows (Riyadh 75, the rest 71, against 66) and 8
+  `air_quality_hazard` rows (Lahore and Faisalabad 78, six at 74, against 68), all
+  `editorial_forecast_excluded`. CAMS forecasts, out of scope by design.
+- `ocean_sst_anomaly`: 0 of 13 at 15:44Z (the one `partial_failure` run), then 13/13 on fallback in the other
+  five (`degraded`). `water_levels`: one station withheld at 11:45Z.
+- METAR: no pair or gust row in any of the six runs.
+
+No commits on main since #959 (Dec 23 06:04Z). Runtime 0.9.109.239 in all six runs. The story types added in
+#945–#959 have still not produced a draft.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** thirteenth cycle in a row with nothing to grade. The writer did run, six times, on one
+Argentina rain cell, and the critic killed the same sentence five times while two neighbouring cells from the
+same storm waited behind the cap. The sentence itself is the #923 reference with a new adjacent-cells clause.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~324.5h (created Dec 11 02:35Z), reports "9 Dec UTC", fifteen days back. Strict
+  stale, 12th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  fourteenth cycle. Still `pending` six and a half days past the 7-day TTL, `updated_at` unchanged,
+  thirty-seven alert runs since the TTL passed.
+
+### Patterns
+1. **P_event_sat: counted, weak (27 cycles).** Observational, killed, nothing posted. One event took the
+   single writer slot on six consecutive runs with an unchanged bundle. Fourth rain event in this shape
+   (Peru, Brazil, Bolivia, Argentina), seventeen attempts. First where the repeat kill is `missing_qualifier`,
+   which #927 does not rotate past.
+2. **P_sat_rain (addressed): not seen, with text; 4th confirming cycle, cell-only again.** No qualifier
+   stack. Residue unchanged: tenth-of-a-millimetre figure, no inches. The named-place text is still
+   outstanding. New input: the adjacent-cells facts, which the writer used on first sight.
+3. **P_close: not counted** (13th cycle without a graded draft). The killed text closes on its attribution,
+   not a disclaimer.
+4. **P_coastal_lead (archived): no coastal text.** 9/9 stands. Four gauges held before the writer.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations. One
+   Wodehouse note on the killed text: "227.6 mm" claims a precision a single-cell estimate does not have.
+   No graded text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: the Argentina cell was retried six times on an unchanged bundle. #927 covers `weak_signal`
+  repeats only; a `missing_qualifier` repeat holds the slot the same way. Worth reading one critic response
+  to see which qualifier it is asking for: if it is the adjacent-cells clause, every rain text built on the
+  new facts will die the same way.
+- Operator: `ocean_sst_anomaly` has run on fallback in ten of the last twelve runs and failed the other two; GHCN is
+  `degraded` at 852 observations since Dec 24 02:28Z.
+- Operator: state gist is 9.01 MB, "approaching gist inline cliff" on every write.
+- Routine: gist write 403 and `ROUTINE_BEACON` write 403 again (session bound to the repository; Actions
+  variables not reachable). The beacon is not updated by this run; a stale beacon does not mean the routine
+  missed a cycle.
+
 ## 2026-12-23 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 23 14:23Z, `_state_rev` 4018,
