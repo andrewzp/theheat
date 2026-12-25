@@ -22,6 +22,7 @@ The critic kills 5 of 6 and keeps the strongest one.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from datetime import UTC, datetime
@@ -203,6 +204,7 @@ def _parse_critic_result(
     *,
     allow_revise: bool = False,
     slate_size: int | None = None,
+    rainfall_request_sha: str | None = None,
 ) -> CriticResult:
     """Parse the critic's JSON verdict into a CriticResult.
 
@@ -295,6 +297,10 @@ def _parse_critic_result(
             verdict="KILL",
             quality=quality,
             quality_note=quality_note,
+            rainfall_request_sha=rainfall_request_sha if (
+                verdict_raw == "KILL" and kill_reason_raw == "missing_qualifier"
+                and selected is None and parsed.get("revise_instruction") is None
+            ) else None,
         )
     if verdict == "REVISE":
         if not allow_revise:
@@ -365,10 +371,15 @@ def prepare_request(
                 config=dict(max_output_tokens=CHECK_OUTPUT_TOKENS))
 
 
+def request_fingerprint(request: dict) -> str:
+    return hashlib.sha256(json.dumps(request, sort_keys=True, allow_nan=False).encode()).hexdigest()
+
+
 def _call_gemini(
     draft_text: str, bundle: StoryBundle, pending_today: list[dict], shipped_recent: list[str],
     *, retry_suffix: str = "", allow_revise: bool = False,
     candidate_drafts: list[str] | None = None,
+    prepared_request: dict | None = None,
 ) -> str:
     """Synchronous transport retains its existing retry behavior and timeout."""
     api_key = os.environ.get("GEMINI_API_KEY", "")
@@ -378,9 +389,11 @@ def _call_gemini(
     from google.genai import types as genai_types
 
     client = genai.Client(api_key=api_key, http_options=genai_types.HttpOptions(timeout=90000, **google_trial_options()))
-    request = prepare_request(draft_text, bundle, pending_today, shipped_recent,
-                              retry_suffix=retry_suffix, allow_revise=allow_revise,
-                              candidate_drafts=candidate_drafts)
+    request = prepared_request
+    if request is None:
+        request = prepare_request(draft_text, bundle, pending_today, shipped_recent,
+                                  retry_suffix=retry_suffix, allow_revise=allow_revise,
+                                  candidate_drafts=candidate_drafts)
     response = call_with_retries(
         "gemini critic",
         lambda: provider_call("critic", "google", request, client.models.generate_content),
@@ -422,6 +435,11 @@ def critic_review(
             if isinstance(row, dict)
         ]
 
+    from src.data import rainfall_grid
+
+    contextual_rainfall = (not allow_revise and bundle.signal_kind == rainfall_grid.KIND
+                           and bundle.raw_signal_dump.get("report_schema") == rainfall_grid.CONTEXT_SCHEMA)
+
     # JSON-parse retry loop — mirrors writer + fact_check. Gemini 2.5 Pro
     # is much more reliable than Flash on structured output, but stochastic
     # mid-truncation / refusal still happens (~1 in 50 calls observed in
@@ -451,13 +469,19 @@ def critic_review(
                 '"revise_instruction": null, "selected_index": null}'
                 f"{revise_example}.]"
             )
-        raw = _call_gemini(
-            draft_text, bundle, pending_today, shipped_recent,
-            retry_suffix=retry_suffix,
-            allow_revise=allow_revise,
-        )
+        request_sha = None
+        if contextual_rainfall and parse_attempt == 0:
+            request = prepare_request(draft_text, bundle, pending_today, shipped_recent)
+            request_sha = request_fingerprint(request)
+            raw = _call_gemini(draft_text, bundle, pending_today, shipped_recent, prepared_request=request)
+        else:
+            raw = _call_gemini(
+                draft_text, bundle, pending_today, shipped_recent,
+                retry_suffix=retry_suffix,
+                allow_revise=allow_revise,
+            )
         try:
-            return _parse_critic_result(raw, allow_revise=allow_revise)
+            return _parse_critic_result(raw, allow_revise=allow_revise, rainfall_request_sha=request_sha)
         except ModelJSONIntegrityError as exc:
             return CriticResult(
                 passed=False, kill_reason=f"Critic output integrity rejected: {exc}",

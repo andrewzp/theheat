@@ -3,9 +3,9 @@
 Adapted from PR #464, exact head 2b70565a44faaecef4c2c818ca5f89a1841e799f
 (econ/p13-negative-cache). Retains its two independently fresh failures,
 per-kill TTL, pure lookup, kill switch and bounded store. Narrowed to explicit
-writer evidence dispositions: generated-text, style, queue-context, parser,
-transport and billing failures cannot declare an event unviable. A cached
-verdict remains the model's judgment, never proof that the source is wrong.
+writer evidence dispositions and the critic's exact missing-qualifier verdict
+on mandatory IMERG context copy. Other copy, style, parser, transport and
+billing failures remain retryable. Cached verdicts remain model judgments.
 """
 
 from __future__ import annotations
@@ -21,8 +21,9 @@ from src.state_schema import BotState
 
 from src.two_bot.json_utils import json_default
 
-CACHEABLE_KILL_STAGES = frozenset({"writer"})
 EVIDENCE_KILL_CODES = frozenset({"insufficient_evidence", "conflicting_evidence"})
+_RAINFALL_COPY_CODE = "missing_qualifier"
+_RAINFALL_COPY_SCOPE = "rainfall_copy"
 CACHE_POLICY_VERSION = "p08-evidence-rejection-v1"
 
 NEGATIVE_CACHE_MAX_ENTRIES = 200
@@ -143,6 +144,8 @@ def decision_epoch() -> str:
             "src/two_bot/types.py",
             "src/two_bot/json_utils.py",
             "src/data/temperature_evidence.py",
+            "src/data/rainfall_grid.py",
+            "src/data/rainfall_observed.py",
             "src/data/places.py",
             "src/config.py",
         )
@@ -207,6 +210,15 @@ def parse_at(raw: object) -> datetime | None:
         return None
 
 
+def _cacheable_disposition(event_id, stage, scope, code) -> bool:
+    if stage == "writer" and scope == "evidence":
+        return isinstance(code, str) and code in EVIDENCE_KILL_CODES
+
+    from src.data.rainfall_grid import EVENT_PREFIX
+    return (stage == "critic" and scope == _RAINFALL_COPY_SCOPE and code == _RAINFALL_COPY_CODE
+            and isinstance(event_id, str) and event_id.startswith(EVENT_PREFIX))
+
+
 def valid_entry(entry: object) -> TypeGuard[dict[str, Any]]:
     """Structural validity shared by the merge and read paths: malformed or
     out-of-contract entries are dropped, never trusted (codex r1+r2 P2).
@@ -249,12 +261,9 @@ def valid_entry(entry: object) -> TypeGuard[dict[str, Any]]:
         and len(epoch) == 64
         and all(c in "0123456789abcdef" for c in epoch)
         and isinstance(stage, str)
-        and stage in CACHEABLE_KILL_STAGES
         and isinstance(entry.get("reason"), str)
         and len(entry["reason"]) <= _REASON_MAX_LEN
-        and entry.get("scope") == "evidence"
-        and isinstance(entry.get("code"), str)
-        and entry.get("code") in EVIDENCE_KILL_CODES
+        and _cacheable_disposition(entry["event_id"], stage, entry.get("scope"), entry.get("code"))
         and at is not None
         and isinstance(kills_at, list)
         and 1 <= len(kills_at) <= _KILLS_AT_CAP
@@ -289,8 +298,46 @@ def entry_key(event_id, sha, epoch, stage, code):
     ).hexdigest()
 
 
-def should_skip(bot_state: Any, event_id: str, bundle: Any, *, now=None) -> str | None:
-    """Pure lookup; changed evidence, policy or actual writer context reopens."""
+def _rainfall_copy(bundle, now) -> str | None:
+    from src.data import rainfall_grid, rainfall_observed
+    from src.editorial.automatic_text import automatic_text_hold
+
+    if (not rainfall_grid.is_family(bundle)
+            or bundle.raw_signal_dump.get("report_schema") != rainfall_grid.CONTEXT_SCHEMA):
+        return None
+    try:
+        evidence = rainfall_grid.validate_bundle(bundle, now=now)
+        copy = rainfall_observed.context_copy_body(bundle, evidence) + "\n" + rainfall_grid.SOURCE_URL
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        return None
+    return copy if automatic_text_hold(copy) is None else None
+
+
+def _rainfall_retry_sha(writer_sha: str, request_sha: str) -> str:
+    return hashlib.sha256(f"imerg-context-critic:{writer_sha}:{request_sha}".encode()).hexdigest()
+
+
+def _rainfall_lookup_sha(bundle, bot_state, writer_sha: str, now: datetime) -> str | None:
+    from src.two_bot import critic
+    from src.two_bot.memory import build_memory_slice
+
+    copy = _rainfall_copy(bundle, now)
+    if copy is None:
+        return None
+    memory_state = dict(bot_state)
+    memory_state["memory"] = deepcopy(memory_state.get("memory"))
+    memory = build_memory_slice(cast(BotState, memory_state), bundle, now=now)
+    pending = critic._collect_pending_today(bot_state, exclude_event_id=bundle.event_id,
+                                           today=now.astimezone(timezone.utc).date().isoformat())
+    request = critic.prepare_request(copy, bundle, pending, memory.shipped_tweet_texts[:10])
+    return _rainfall_retry_sha(writer_sha, critic.request_fingerprint(request))
+
+
+def should_skip(
+    bot_state: Any, event_id: str, bundle: Any, *, now=None, synchronous_critic: bool = False,
+) -> str | None:
+    """Pure lookup; only the ordinary synchronous caller reuses its critic verdict."""
+
     try:
         if not enabled() or not event_id:
             return None
@@ -302,14 +349,22 @@ def should_skip(bot_state: Any, event_id: str, bundle: Any, *, now=None) -> str 
             return None
         current = now or datetime.now(timezone.utc)
         ttl = timedelta(hours=ttl_hours())
-        for code in sorted(EVIDENCE_KILL_CODES):
-            key = entry_key(event_id, sha, epoch, "writer", code)
+        lookups = [("writer", code, sha) for code in sorted(EVIDENCE_KILL_CODES)]
+        if synchronous_critic and any(
+               valid_entry(row) and row["stage"] == "critic" and row["event_id"] == event_id
+               and row["epoch"] == epoch for row in rows.values()):
+            critic_sha = _rainfall_lookup_sha(bundle, bot_state, sha, current)
+            if critic_sha is not None:
+                lookups.append(("critic", _RAINFALL_COPY_CODE, critic_sha))
+        for stage, code, input_sha in lookups:
+            key = entry_key(event_id, input_sha, epoch, stage, code)
             entry = rows.get(key)
             if (
                 not valid_entry(entry)
                 or entry.get("event_id") != event_id
-                or entry["sha"] != sha
+                or entry["sha"] != input_sha
                 or entry["epoch"] != epoch
+                or entry["stage"] != stage
                 or entry["code"] != code
             ):
                 continue
@@ -317,8 +372,9 @@ def should_skip(bot_state: Any, event_id: str, bundle: Any, *, now=None) -> str 
             if len(fresh) < min_kills():
                 continue
             retry_after = fresh[min_kills() - 1] + ttl
+            subject = "evidence" if stage == "writer" else "mandatory rainfall copy"
             return (
-                f"model-attributed evidence rejection ({code}) x{len(fresh)}; "
+                f"model-attributed {subject} rejection ({code}) x{len(fresh)}; "
                 f"unchanged inputs; reconsider after {retry_after.isoformat()} "
                 "or use THEHEAT_NEGATIVE_CACHE_ENABLED=0"
             )
@@ -339,7 +395,7 @@ def record_kill(
     code: str | None = None,
     epoch: str | None = None,
 ) -> None:
-    """Remember one explicitly scoped writer evidence judgment.
+    """Remember one explicitly scoped model judgment.
 
     Each event/input/policy/code revision has its own bounded row. Only
     independently fresh judgments of that same revision accrue; the verdict
@@ -348,11 +404,7 @@ def record_kill(
     try:
         if not enabled() or not event_id or not sha:
             return
-        if (
-            stage not in CACHEABLE_KILL_STAGES
-            or scope != "evidence"
-            or code not in EVIDENCE_KILL_CODES
-        ):
+        if not _cacheable_disposition(event_id, stage, scope, code):
             return
         epoch = epoch or decision_epoch()
         if not epoch:
@@ -460,18 +512,35 @@ def record_result(bot_state, event_id, bundle, result, *, now=None):
     """Shared queue/direct-dispatch accounting; record one actual verdict once."""
     if result.get("negative_cache_recorded") is True:
         return
-    if result.get("cacheable") is not True or result.get("kill_scope") != "evidence":
-        return
-    sha = result.get("negative_cache_input_sha") or bundle_fingerprint(bundle, bot_state)
-    epoch = result.get("negative_cache_epoch") or decision_epoch()
+    stage = result.get("kill_stage")
+    scope, code = result.get("kill_scope"), result.get("kill_code")
+    sha, epoch = result.get("negative_cache_input_sha"), result.get("negative_cache_epoch")
+    if stage == "critic":
+        request_sha = result.get("rainfall_critic_request_sha")
+        if (result.get("kill_reason") != _RAINFALL_COPY_CODE or not sha or not epoch
+                or not isinstance(request_sha, str) or len(request_sha) != 64
+                or any(char not in "0123456789abcdef" for char in request_sha)):
+            return
+        rejection = result.get("rejected_candidate") or {}
+        if (rejection.get("status") != "retained" or rejection.get("attempt") != 1
+                or not isinstance(rejection.get("text"), str)
+                or rejection["text"] != _rainfall_copy(bundle, now)):
+            return
+        sha = _rainfall_retry_sha(sha, request_sha)
+        scope, code = _RAINFALL_COPY_SCOPE, _RAINFALL_COPY_CODE
+    else:
+        if result.get("cacheable") is not True or scope != "evidence":
+            return
+        sha = sha or bundle_fingerprint(bundle, bot_state)
+        epoch = epoch or decision_epoch()
     record_kill(
         bot_state,
         event_id,
         sha,
-        result.get("kill_stage"),
+        stage,
         result.get("kill_reason", ""),
-        scope=result.get("kill_scope"),
-        code=result.get("kill_code"),
+        scope=scope,
+        code=code,
         epoch=epoch,
         now=now,
     )

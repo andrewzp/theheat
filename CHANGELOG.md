@@ -1,3 +1,11 @@
+## 0.9.109.241 — 2026-12-25
+
+- Clarify that the daily NASA precipitation threshold applies to each
+  neighboring grid cell in contextual rainfall reports.
+- Defer another ordinary writer attempt after two fresh missing-qualifier
+  rejections of the same mandatory rainfall copy and check inputs. Changed
+  evidence or editorial context gets a fresh attempt within the existing limit.
+
 ## 0.9.109.240 — 2026-12-23
 
 - Discover SAnews reports of lightning casualties within the existing
