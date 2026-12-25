@@ -1,3 +1,9 @@
+## 0.9.109.240 — 2026-12-23
+
+- Discover SAnews reports of lightning casualties within the existing
+  source request limit. Require the article to support a reported impact
+  and retain the hold for mixed forecast coverage.
+
 ## 0.9.109.239 — 2026-12-23
 
 - Add an optional scheduled story for an observed tornado with preliminary
