@@ -11,6 +11,120 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-25 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 25 15:03Z, `_state_rev` 4065,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–24: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~348.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 29 gist revisions read (Dec 24 11:45Z to Dec 25 15:03Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 24 pull (Dec 24 15:39Z, 18:43Z, 21:15Z; Dec 25
+03:00Z, 05:49Z, 14:57Z). One writer attempt in each of the first five, none in the sixth, `drafted: 0` six
+times. All five attempts went to one event: the Mozambique rain cell at (-23.55, 33.45) for 23 Dec
+(`rain_report_imerg_cell_2134_664_2026-12-23`, 174.6 mm, 81 against 72). All five were killed at the critic on
+an identical text hash and bundle hash: `weak_signal`, `weak_signal`, `missing_qualifier`, `weak_signal`,
+`weak_signal`. Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~105.5h back.
+
+The text, five times:
+
+> 174.6 mm of water-equivalent precipitation over one grid cell in Mozambique in 24 hours on 23 Dec UTC, NASA
+> satellites estimate.
+
+Killed, never pending, so not graded. Read against the #923 reference sentence (Bolivia, Dec 17):
+- It is the reference sentence with the figure, country and date swapped. Word for word otherwise. Fifth
+  event on this sentence (Peru, Brazil, Bolivia, Argentina, Mozambique), twenty-two attempts, none drafted.
+- No adjacent-cells clause. The Mozambique bundle carries no `nearby_qualified_cells` facts, so the Dec 24
+  clause was the writer using what it was given, not a new habit. "over one grid cell" and "24 hours" are
+  back.
+- Still "174.6 mm" to a tenth, no inches, no place below the country. 128 characters before the link.
+- Each qualifier once: estimate, satellite, water-equivalent, one grid cell, UTC date. No tilde, no restated
+  scope, no disclaimer close.
+- The critic gave two different kill reasons for one text hash on one bundle hash: `weak_signal` four times,
+  `missing_qualifier` once (21:21Z). Bolivia on Dec 17 did the same (one `missing_qualifier`, then three
+  `weak_signal`). So the reason code is not stable on identical input. That retires the Dec 24 guess that
+  `missing_qualifier` was about the adjacent-cells clause: this text has no such clause and drew the same
+  code. The verdict text is still not kept (only a length and hash), and three different response hashes
+  sit behind the four `weak_signal` kills.
+- #927 was live and four of the five kills were `weak_signal`, the case it covers. The cell still came back
+  each run. IMERG promoted two rows per run; the other looks to be the Podgorica multi-day total, which has
+  no arming route, so there was probably no second eligible rain candidate to rotate to. That is an
+  inference from the row counts: no `triage_cap` row was logged this cycle.
+
+What the runs saw and did not write:
+- Rain: IMERG served all six runs (633 readings; 2 promoted in the first five, 0 at 14:57Z, when the 23 Dec
+  cell was gone). `precipitation_extreme`: Podgorica, Montenegro, 73 against 70,
+  `type_has_no_automatic_arming_route`, five runs.
+- Coastal (`storm_surge` rows), `type_has_no_automatic_arming_route`: The Battery, NY (66, 63, 62, 63),
+  Baltimore, MD (67, 66, 65, 62), Anchorage, AK (63), Seattle, WA (63), against 60. Ten held rows, four
+  gauges, no text.
+- `regional_anomaly`: Central Brazil (6 sampled cities, +7.15C mean, z 3.1, three days), 80 against 76,
+  stopped at the evidence contract at Dec 25 03:02Z: `missing_provenance (raw_signal_dump)`. First reganom
+  row logged here in months. It cleared the score gate and never reached the writer.
+- `anomaly`: six rows at or over the gate stopped at `bundle_retention`, `bundle_capture_too_large`: Gann
+  Valley (74) on Dec 24; Grampian (75), Tygart Dam ×2 (77), Denmark Wwtp (76), Markesan Wwtp (74) at 14:57Z,
+  against 74. Fourteen more under the gate (+8.2 to +10.5C and one −8.4C, 70–73 against 74).
+- `record`: Grand Canyon E Entrance (72), Denmark Wwtp (72), Peshtigo (73), Steuben (72), Boulder Rearing
+  Stn (74), against 72, held `autoship_source_stale`; two under the gate (68, 67). `record_low`: two under
+  the gate (62, 69).
+- `fire`: FIRMS rows with no arming route: a point at 9.0N, 19.9E (68 against 64, three runs), near Kigali
+  (74, 68, 68), Australia ×3 (64–67). Four under the gate (62, 62, 62, 63). FIRMS served via MODIS_NRT at
+  05:49Z. `fire_footprint`: the Colorado complex (41,279 ha), 60 against 72.
+- `river_flood`: one gauge 0.8 ft over flood stage, 52 against 62.
+- Air quality ran at 14:57Z: 13 `dust_event` rows (In Salah 75, the rest 71, against 66) and 5
+  `air_quality_hazard` rows (74 against 68), all `editorial_forecast_excluded`. CAMS forecasts, out of scope
+  by design.
+- METAR: 1–3 profiles a run, nothing promoted. The 14:57Z run nominated one pair and one gust and held both
+  (`awc_contrast_reader_context_unavailable`, `awc_gust_reader_context_unavailable`).
+- GHCN `degraded` in all six runs: 852 observations in the three Dec 24 runs, 16–20 in the three Dec 25 runs.
+  `ocean_sst_anomaly` on fallback in five of six, clean at 03:00Z. `ocean_sst` timed out at 21:15Z (the one
+  `partial_failure` run). NWS alerts: 0 observed in every run.
+
+One commit on main: #960 (Dec 25 14:34Z, lightning casualty reports from SAnews). Runtime 0.9.109.240 in the
+14:57Z run, .239 in the five before. No draft from it or from the #945–#959 story types.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** fourteenth cycle in a row with nothing to grade. Five writer attempts, one Mozambique
+rain cell, the reference sentence verbatim, five critic kills. Two different kill codes on identical input
+says the code is noise at this margin, and four `weak_signal` repeats under #927 says rotation does nothing
+when there is no second candidate.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~348.5h (created Dec 11 02:35Z), reports "9 Dec UTC", sixteen days back. Strict
+  stale, 13th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  fifteenth cycle. Still `pending` seven and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: counted, weak (28 cycles).** Observational, killed, nothing posted. One event took the
+   single writer slot on five consecutive runs with an unchanged bundle. Fifth rain event in this shape,
+   twenty-two attempts. Four of the five repeats were `weak_signal` with #927 live.
+2. **P_sat_rain (addressed): not seen, with text; 5th confirming cycle, cell-only again.** The reference
+   sentence exactly. Residue unchanged: tenth-of-a-millimetre figure, no inches. The named-place text is
+   still outstanding.
+3. **P_close: not counted** (14th cycle without a graded draft). The killed text closes on its attribution.
+4. **P_coastal_lead (archived): no coastal text.** 9/9 stands. Four gauges held before the writer.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations. Same
+   Wodehouse note as Dec 24: "174.6 mm" claims a precision a single-cell estimate does not have. No graded
+   text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: the rain route has now spent twenty-two writer and critic calls on five events and shipped
+  nothing since Dec 11. The same sentence passed the critic then and fails it now. The critic's response is
+  hashed, not kept; one retained response would say whether it wants a qualifier or just more signal.
+- Operator: the repeat still holds the slot when nothing else is eligible. #927 needs a second candidate; a
+  hold on an unchanged event id and bundle after any critic kill does not.
+- Operator: Central Brazil reganom (80 against 76) failed the evidence contract on `raw_signal_dump`
+  provenance; six `anomaly` rows over the gate failed `bundle_capture_too_large`. Both are candidates that
+  scored in and were lost to packaging, not to editorial judgment.
+- Operator: GHCN `degraded` for six more runs and down to 16–20 observations on Dec 25; `ocean_sst_anomaly` on
+  fallback in five of six.
+- Operator: state gist is 9.17 MB, "approaching gist inline cliff" on every write.
+- Routine: gist API 403 and `ROUTINE_BEACON` 403 again (session bound to the repository; Actions variables
+  not reachable). The beacon is not updated by this run; a stale beacon does not mean the routine missed a
+  cycle.
+
 ## 2026-12-24 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 24 11:50Z, `_state_rev` 4041,
