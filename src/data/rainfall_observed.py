@@ -527,9 +527,9 @@ def context_copy_body(bundle: StoryBundle, evidence: dict) -> str:
     facts = {row["label"]: row["value"] for row in bundle.current_facts}
     amount = f"{facts['precipitation_mm']:.1f}".removesuffix(".0")
     count = len(evidence["neighbors"])
-    return (f"{amount} mm of water-equivalent precipitation in one grid cell in {facts['map_region']} "
-            f"and at least {rainfall_grid.NEIGHBOR_MIN_MM} mm in {count} adjacent cells "
-            f"in 24h on {facts['source_date_utc']} UTC, NASA satellites estimate.")
+    return (f"{facts['map_region']}: NASA satellites estimate {amount} mm of water-equivalent "
+            f"precipitation in one grid cell and at least {rainfall_grid.NEIGHBOR_MIN_MM} mm "
+            f"in each of {count} adjacent cells in 24h on {facts['source_date_utc']} UTC.")
 
 
 def _context_copy_over_budget(bundle: StoryBundle, evidence: dict) -> bool:

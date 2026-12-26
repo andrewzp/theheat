@@ -418,7 +418,7 @@ def generate_draft(
         for field in ("cacheable", "kill_scope", "kill_code", "negative_cache_recorded",
                       "negative_cache_input_sha", "negative_cache_epoch", "provider_preflight",
                       "kill_stage", "kill_reason", "model_diagnostics", "evidence_readiness",
-                      "rejected_candidate"):
+                      "rejected_candidate", "rainfall_critic_request_sha"):
             result_out.pop(field, None)
         result_out["stage_outcomes"] = stage_outcomes
         # Explicit operation accounting: False until the first writer call starts.
@@ -932,9 +932,13 @@ def generate_draft(
                     f"draft ({model_response_diagnostic(critic_result.raw_response)})"
                 )
                 if result_out is not None and critic_input is not None:
-                    result_out["rejected_candidate"] = capture_critic_rejection(
+                    rejection = capture_critic_rejection(
                         critic_text, bundle, critic_input, critic_result, attempt=critic_attempt,
                     )
+                    result_out["rejected_candidate"] = rejection
+                    if (critic_attempt == 1 and critic_result.rainfall_request_sha
+                            and rejection.get("status") == "retained"):
+                        result_out["rainfall_critic_request_sha"] = critic_result.rainfall_request_sha
                 _mark_stage("critic", "kill")
                 _record_kill("critic", critic_result.kill_reason or "unknown")
                 return None

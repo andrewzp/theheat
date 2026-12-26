@@ -1479,7 +1479,8 @@ def _drain_and_write_triage_queue(
             _legacy_pre_writer_row(candidate, reason, f"pre-writer: {reason}")
             continue
         negcache_reason = _negcache.should_skip(
-            bot_state, candidate.event_id, candidate.bundle
+            bot_state, candidate.event_id, candidate.bundle,
+            synchronous_critic=generation_client is None,
         )
         if negcache_reason is not None:
             if candidate.event_id:

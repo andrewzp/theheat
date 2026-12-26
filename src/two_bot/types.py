@@ -302,6 +302,8 @@ class CriticResult:
     # Soft craft details (C2): never a verdict, factual pass or human rating.
     quality: dict[str, str] | None = None
     quality_note: str | None = None
+    # Private retry identity for the initial contextual rainfall request.
+    rainfall_request_sha: str | None = None
 
     def __post_init__(self) -> None:
         if not self.verdict:

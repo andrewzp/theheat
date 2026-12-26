@@ -15,8 +15,8 @@ from tests.test_rainfall_grid_pipeline import (
 
 NEIGHBORS = ((-1, 0, 161.25, 48), (0, -1, 150, 48))
 SEPARATE_CLUSTER = ((-4, -4, 190.5, 48), (-5, -4, 161.25, 48), (-4, -5, 150, 48))
-BODY = ("190.5 mm of water-equivalent precipitation in one grid cell in Brazil and at least 150 mm "
-        "in 2 adjacent cells in 24h on 15 Nov UTC, NASA satellites estimate.")
+BODY = ("Brazil: NASA satellites estimate 190.5 mm of water-equivalent precipitation in one grid cell "
+        "and at least 150 mm in each of 2 adjacent cells in 24h on 15 Nov UTC.")
 
 
 def scan_result(payload):
@@ -255,3 +255,52 @@ def test_same_frame_context_reaches_real_checks_and_keeps_existing_call_limit(
         assert len(transport.nasa_calls) == 5
         assert transport.x_posts == [draft["text"]]
         assert state["publish_ledger"][draft["event_id"]]["phase"] == "confirmed"
+
+
+@pytest.mark.parametrize(("mode", "changed"), [("legacy", "source"), ("triage", "pending")])
+def test_repeated_exact_context_rejection_yields_the_writer_slot(
+    ordinary_grid_world, monkeypatch, mode, changed,  # noqa: F811
+):
+    from src.two_bot import negative_cache
+
+    transport, state, run, models, module = ordinary_grid_world
+    monkeypatch.setenv("THEHEAT_TRIAGE_ENABLED", "0" if mode == "legacy" else "1")
+    monkeypatch.setenv("THEHEAT_PORTFOLIO_SELECTION", "0")
+    monkeypatch.setenv("THEHEAT_WRITER_SAMPLES", "1")
+    transport.payload = nasa_frame(neighbors=NEIGHBORS)
+    models.copies[rainfall_grid.KIND] = BODY
+    models.critic = {"verdict": "KILL", "kill_reason": "missing_qualifier",
+                     "revise_instruction": None, "selected_index": None}
+
+    def cycle(minute):
+        run.update(id=f"invented-grid-{minute}", sources=[])
+        with freeze_time(NOW + timedelta(minutes=minute), tick=True):
+            module.run_alerts(state, run)
+
+    cycle(0)
+    cycle(1)
+    assert models.stages().count("writer") == models.stages().count("critic") == 2
+    [row] = state["writer_negative_cache"].values()
+    assert (row["stage"], row["scope"], row["code"], row["kills"]) == (
+        "critic", "rainfall_copy", "missing_qualifier", 2,
+    )
+    [evidence] = discover(transport.payload)
+    packet = rainfall_grid.build_bundle(evidence, now=NOW)
+    current = NOW + timedelta(minutes=2)
+    assert negative_cache.should_skip(state, packet.event_id, packet, now=current) is None
+    assert negative_cache.should_skip(state, packet.event_id, packet, now=current, synchronous_critic=True)
+    previous = len(models.requests)
+    cycle(2)
+    assert len(models.requests) == previous
+    assert any(entry.get("stage") == "negative_cache" for entry in state["suppressions"])
+    assert not state["drafts"] and not transport.x_posts
+
+    if changed == "source":
+        # Changed measurement bytes keep the lead, copy and event ID identical.
+        transport.payload = nasa_frame(neighbors=((-1, 0, 162.25, 48), NEIGHBORS[1]))
+    else:
+        state["drafts"] = [{"event_id": "invented_other", "status": "pending",
+                            "created_at": NOW.isoformat(), "text": "Another invented story."}]
+    cycle(3)
+    assert models.stages().count("writer") == models.stages().count("critic") == 3
+    assert sorted(row["kills"] for row in state["writer_negative_cache"].values()) == [1, 2]

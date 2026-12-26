@@ -162,7 +162,8 @@ def _try_two_bot_draft(
         prompt_ready = audit_story_bundle(bundle).prompt_ready
     except Exception:
         prompt_ready = False
-    skip_reason = negative_cache.should_skip(bot_state, event_id, bundle) if prompt_ready else None
+    skip_reason = (negative_cache.should_skip(bot_state, event_id, bundle, synchronous_critic=True)
+                   if prompt_ready else None)
     if skip_reason is not None:
         for field in ("rejected_candidate", "model_diagnostics", "evidence_readiness"):
             pipeline_result.pop(field, None)
