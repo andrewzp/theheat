@@ -11,6 +11,107 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-26 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 26 14:55Z, `_state_rev` 4090,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–25: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~372.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 29 gist revisions read (Dec 25 14:57Z to Dec 26 14:55Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 25 pull (Dec 25 15:39Z, 18:42Z, 21:17Z; Dec 26
+02:38Z, 05:42Z, 14:52Z). `writer_attempted: 0` in the first five, one attempt in the sixth, `drafted: 0` six
+times. The Mozambique cell did not come back: its 23 Dec frame had already left the slate at the Dec 25
+14:57Z run. The one attempt went to a new Argentina rain cell at (-26.05, -65.45) for 25 Dec
+(`rain_report_imerg_cell_1145_639_2026-12-25`, 186 mm, 81 against 72) and was killed at the critic,
+`missing_qualifier`. Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~129.5h back.
+
+The text, once:
+
+> 186 mm of water-equivalent precipitation in one grid cell in Argentina and at least 150 mm in 3 adjacent
+> cells in 24h on 25 Dec UTC, NASA satellites estimate.
+
+Killed, never pending, so not graded. Read against the #923 reference sentence (Bolivia, Dec 17):
+- It is the Dec 24 Argentina sentence with the figure, the neighbour count and the date swapped. Same
+  adjacent-cells clause, same "24h" and "in one grid cell" compressions. The bundle carries
+  `nearby_qualified_cells: 3` and `nearby_minimum_mm: 150`, so the clause follows the bundle again: present
+  on Dec 24 and today, absent on Dec 25 when the facts were absent.
+- "186 mm", no decimal. The bundle value is 186.0, so this is a whole-number reading, not evidence the
+  one-decimal habit is gone. Still no inches, no place below the country. 158 characters before the link.
+- Each qualifier once: estimate, satellite, water-equivalent, one grid cell, UTC date. No tilde, no restated
+  scope, no disclaimer close.
+- Kill code `missing_qualifier`, as on all five Dec 24 Argentina kills. Tally by sentence shape:
+  adjacent-cells sentence 6/6 `missing_qualifier`; plain sentence (Bolivia Dec 17, Mozambique Dec 25) 2/9
+  `missing_qualifier`, 7/9 `weak_signal`. Dec 25 withdrew the reading that the code tracks the clause because
+  the plain sentence drew it too. It still does, but the clause sentence has never drawn anything else. Six
+  for six is worth one look by the operator; it is not established. The verdict is still a length and a hash
+  (`response_chars=362`), so the critic's stated reason cannot be read from the log.
+- Two more Argentina cells for 25 Dec, (-25.85, -65.95) and (-25.85, -66.05), both 81 against 72, held at
+  `triage_cap` (`global_cap=1`) in the same run. They sit ~55–65 km west of the drafted cell, five and six
+  cells over, so they are not the "3 adjacent cells" the sentence counts (the bundle's `nearby_scope` is
+  directly neighbouring cells). Same storm, three rows, one slot: the cap did the dedupe, as on Dec 24.
+
+What the runs saw and did not write:
+- Rain: IMERG served all six runs (633 readings; 0 promoted in the first five, 3 at 14:52Z). No
+  `precipitation_extreme` row: Podgorica is gone.
+- Coastal: no row logged this cycle. First cycle since Dec 23 with no tide-gauge hold.
+- `anomaly`: 27 rows at or over the gate stopped at `bundle_retention`, `bundle_capture_too_large` (74–80
+  against 74; Topsfield 2 at 80, Des Moines and Necedah at 78, Quincy Rgnl 77). Six on Dec 25. A warm spell
+  across the US Midwest and Northeast (+8 to +11C on the under-gate rows), and every row that cleared the
+  score gate was lost to capture size before the writer. About fifty more under the gate, warm and cold.
+- `absolute_extreme`: 22 cold rows (Snowslide Canyon 88, Webster Flat 86, Summit Meadow, Gardner Peak,
+  Forestdale Creek, Bristlecone Trail; 83–88 against 78) also stopped at `bundle_capture_too_large`. Until
+  Dec 24 this type was held on `type_has_no_automatic_arming_route`; the stop has moved a stage earlier.
+- `record`: Champaign Urbana Willard (75), Stillwater (75, twice), Garden Corners (74), against 72, held
+  `autoship_source_stale`. `record_low`: Gutz Peak (75), Vacarro Spring (75), same hold. Ten more under the
+  gate.
+- `fire`: FIRMS rows with no arming route: Australia (64–67 against 64, ten rows), Central African Rep. (66,
+  69), Brazil (64). Five under the gate. FIRMS served via MODIS_NRT at 05:42Z. `fire_footprint`: the
+  Colorado complex (41,279 ha), under the gate again.
+- `river_flood`: six gauge rows, 0.8 to 2.4 ft over flood stage, all under the gate.
+- No reganom row, no CAMS dust/PM2.5 row, no METAR nomination in the suppression log this cycle.
+- GHCN `degraded` in all six runs. `ocean_sst_anomaly` on fallback in five of six, clean at 05:42Z. No
+  `partial_failure` run: all six `success`.
+
+No commits on main since #960. Runtime 0.9.109.240 in all six runs. No draft from the #945–#960 story types.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** fifteenth cycle in a row with nothing to grade. One writer attempt in six runs, a
+third Argentina-shaped rain sentence, one critic kill. The adjacent-cells sentence is now six for six on
+`missing_qualifier`. The larger loss this cycle is upstream: 49 rows that cleared their score gates (27 warm
+anomalies, 22 cold extremes) never reached the writer because the bundle was too large to capture.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~372.5h (created Dec 11 02:35Z), reports "9 Dec UTC", seventeen days back. Strict
+  stale, 14th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  sixteenth cycle. Still `pending` eight and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: not counted.** One writer attempt in six runs, so no repeat inside the cycle. The event was
+   drafted in the last run before the pull; whether it is retried on an unchanged bundle will show tomorrow.
+   Same-storm multiples (three Argentina cells) were held to one by `triage_cap`. Sixth rain event on the
+   #923 sentence, twenty-three attempts, none drafted.
+2. **P_sat_rain (addressed): not seen, with text; 6th confirming cycle, cell-only again.** The Dec 24
+   variant. No qualifier stack. Residue: no inches. The named-place text is still outstanding.
+3. **P_close: not counted** (15th cycle without a graded draft). The killed text closes on its attribution.
+4. **P_coastal_lead (archived): no coastal text, no coastal row.** 9/9 stands.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations. No
+   Wodehouse note today: "186 mm" is the bundle's figure. No graded text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: `bundle_capture_too_large` took 49 over-gate rows this cycle, up from 6. It now stops
+  `absolute_extreme` as well as `anomaly`. These are the record-adjacent temperature types the voice work was
+  built on, and none has reached the writer in weeks. Logged as pipeline state; no proposal (not a
+  voice/prompt change).
+- Operator: the rain route is at twenty-three writer and critic calls on six events with nothing shipped
+  since Dec 11. Every adjacent-cells sentence (6/6) has drawn `missing_qualifier`. One retained critic
+  response on that sentence would say what qualifier it wants; the candidates are the scope of "adjacent"
+  (the bundle's `nearby_scope` says "same map tile and daily satellite frame") and whether "at least 150 mm"
+  reads as a second estimate without its own attribution.
+- Watch tomorrow: whether the Argentina 25 Dec cell holds the slot again on an unchanged bundle.
+
 ## 2026-12-25 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 25 15:03Z, `_state_rev` 4065,
