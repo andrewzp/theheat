@@ -11,6 +11,3622 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-26 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 26 14:55Z, `_state_rev` 4090,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–25: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~372.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 29 gist revisions read (Dec 25 14:57Z to Dec 26 14:55Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 25 pull (Dec 25 15:39Z, 18:42Z, 21:17Z; Dec 26
+02:38Z, 05:42Z, 14:52Z). `writer_attempted: 0` in the first five, one attempt in the sixth, `drafted: 0` six
+times. The Mozambique cell did not come back: its 23 Dec frame had already left the slate at the Dec 25
+14:57Z run. The one attempt went to a new Argentina rain cell at (-26.05, -65.45) for 25 Dec
+(`rain_report_imerg_cell_1145_639_2026-12-25`, 186 mm, 81 against 72) and was killed at the critic,
+`missing_qualifier`. Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~129.5h back.
+
+The text, once:
+
+> 186 mm of water-equivalent precipitation in one grid cell in Argentina and at least 150 mm in 3 adjacent
+> cells in 24h on 25 Dec UTC, NASA satellites estimate.
+
+Killed, never pending, so not graded. Read against the #923 reference sentence (Bolivia, Dec 17):
+- It is the Dec 24 Argentina sentence with the figure, the neighbour count and the date swapped. Same
+  adjacent-cells clause, same "24h" and "in one grid cell" compressions. The bundle carries
+  `nearby_qualified_cells: 3` and `nearby_minimum_mm: 150`, so the clause follows the bundle again: present
+  on Dec 24 and today, absent on Dec 25 when the facts were absent.
+- "186 mm", no decimal. The bundle value is 186.0, so this is a whole-number reading, not evidence the
+  one-decimal habit is gone. Still no inches, no place below the country. 158 characters before the link.
+- Each qualifier once: estimate, satellite, water-equivalent, one grid cell, UTC date. No tilde, no restated
+  scope, no disclaimer close.
+- Kill code `missing_qualifier`, as on all five Dec 24 Argentina kills. Tally by sentence shape:
+  adjacent-cells sentence 6/6 `missing_qualifier`; plain sentence (Bolivia Dec 17, Mozambique Dec 25) 2/9
+  `missing_qualifier`, 7/9 `weak_signal`. Dec 25 withdrew the reading that the code tracks the clause because
+  the plain sentence drew it too. It still does, but the clause sentence has never drawn anything else. Six
+  for six is worth one look by the operator; it is not established. The verdict is still a length and a hash
+  (`response_chars=362`), so the critic's stated reason cannot be read from the log.
+- Two more Argentina cells for 25 Dec, (-25.85, -65.95) and (-25.85, -66.05), both 81 against 72, held at
+  `triage_cap` (`global_cap=1`) in the same run. They sit ~55–65 km west of the drafted cell, five and six
+  cells over, so they are not the "3 adjacent cells" the sentence counts (the bundle's `nearby_scope` is
+  directly neighbouring cells). Same storm, three rows, one slot: the cap did the dedupe, as on Dec 24.
+
+What the runs saw and did not write:
+- Rain: IMERG served all six runs (633 readings; 0 promoted in the first five, 3 at 14:52Z). No
+  `precipitation_extreme` row: Podgorica is gone.
+- Coastal: no row logged this cycle. First cycle since Dec 23 with no tide-gauge hold.
+- `anomaly`: 27 rows at or over the gate stopped at `bundle_retention`, `bundle_capture_too_large` (74–80
+  against 74; Topsfield 2 at 80, Des Moines and Necedah at 78, Quincy Rgnl 77). Six on Dec 25. A warm spell
+  across the US Midwest and Northeast (+8 to +11C on the under-gate rows), and every row that cleared the
+  score gate was lost to capture size before the writer. About fifty more under the gate, warm and cold.
+- `absolute_extreme`: 22 cold rows (Snowslide Canyon 88, Webster Flat 86, Summit Meadow, Gardner Peak,
+  Forestdale Creek, Bristlecone Trail; 83–88 against 78) also stopped at `bundle_capture_too_large`. Until
+  Dec 24 this type was held on `type_has_no_automatic_arming_route`; the stop has moved a stage earlier.
+- `record`: Champaign Urbana Willard (75), Stillwater (75, twice), Garden Corners (74), against 72, held
+  `autoship_source_stale`. `record_low`: Gutz Peak (75), Vacarro Spring (75), same hold. Ten more under the
+  gate.
+- `fire`: FIRMS rows with no arming route: Australia (64–67 against 64, ten rows), Central African Rep. (66,
+  69), Brazil (64). Five under the gate. FIRMS served via MODIS_NRT at 05:42Z. `fire_footprint`: the
+  Colorado complex (41,279 ha), under the gate again.
+- `river_flood`: six gauge rows, 0.8 to 2.4 ft over flood stage, all under the gate.
+- No reganom row, no CAMS dust/PM2.5 row, no METAR nomination in the suppression log this cycle.
+- GHCN `degraded` in all six runs. `ocean_sst_anomaly` on fallback in five of six, clean at 05:42Z. No
+  `partial_failure` run: all six `success`.
+
+No commits on main since #960. Runtime 0.9.109.240 in all six runs. No draft from the #945–#960 story types.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** fifteenth cycle in a row with nothing to grade. One writer attempt in six runs, a
+third Argentina-shaped rain sentence, one critic kill. The adjacent-cells sentence is now six for six on
+`missing_qualifier`. The larger loss this cycle is upstream: 49 rows that cleared their score gates (27 warm
+anomalies, 22 cold extremes) never reached the writer because the bundle was too large to capture.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~372.5h (created Dec 11 02:35Z), reports "9 Dec UTC", seventeen days back. Strict
+  stale, 14th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  sixteenth cycle. Still `pending` eight and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: not counted.** One writer attempt in six runs, so no repeat inside the cycle. The event was
+   drafted in the last run before the pull; whether it is retried on an unchanged bundle will show tomorrow.
+   Same-storm multiples (three Argentina cells) were held to one by `triage_cap`. Sixth rain event on the
+   #923 sentence, twenty-three attempts, none drafted.
+2. **P_sat_rain (addressed): not seen, with text; 6th confirming cycle, cell-only again.** The Dec 24
+   variant. No qualifier stack. Residue: no inches. The named-place text is still outstanding.
+3. **P_close: not counted** (15th cycle without a graded draft). The killed text closes on its attribution.
+4. **P_coastal_lead (archived): no coastal text, no coastal row.** 9/9 stands.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations. No
+   Wodehouse note today: "186 mm" is the bundle's figure. No graded text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: `bundle_capture_too_large` took 49 over-gate rows this cycle, up from 6. It now stops
+  `absolute_extreme` as well as `anomaly`. These are the record-adjacent temperature types the voice work was
+  built on, and none has reached the writer in weeks. Logged as pipeline state; no proposal (not a
+  voice/prompt change).
+- Operator: the rain route is at twenty-three writer and critic calls on six events with nothing shipped
+  since Dec 11. Every adjacent-cells sentence (6/6) has drawn `missing_qualifier`. One retained critic
+  response on that sentence would say what qualifier it wants; the candidates are the scope of "adjacent"
+  (the bundle's `nearby_scope` says "same map tile and daily satellite frame") and whether "at least 150 mm"
+  reads as a second estimate without its own attribution.
+- Watch tomorrow: whether the Argentina 25 Dec cell holds the slot again on an unchanged bundle.
+
+## 2026-12-25 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 25 15:03Z, `_state_rev` 4065,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–24: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~348.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 29 gist revisions read (Dec 24 11:45Z to Dec 25 15:03Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 24 pull (Dec 24 15:39Z, 18:43Z, 21:15Z; Dec 25
+03:00Z, 05:49Z, 14:57Z). One writer attempt in each of the first five, none in the sixth, `drafted: 0` six
+times. All five attempts went to one event: the Mozambique rain cell at (-23.55, 33.45) for 23 Dec
+(`rain_report_imerg_cell_2134_664_2026-12-23`, 174.6 mm, 81 against 72). All five were killed at the critic on
+an identical text hash and bundle hash: `weak_signal`, `weak_signal`, `missing_qualifier`, `weak_signal`,
+`weak_signal`. Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~105.5h back.
+
+The text, five times:
+
+> 174.6 mm of water-equivalent precipitation over one grid cell in Mozambique in 24 hours on 23 Dec UTC, NASA
+> satellites estimate.
+
+Killed, never pending, so not graded. Read against the #923 reference sentence (Bolivia, Dec 17):
+- It is the reference sentence with the figure, country and date swapped. Word for word otherwise. Fifth
+  event on this sentence (Peru, Brazil, Bolivia, Argentina, Mozambique), twenty-two attempts, none drafted.
+- No adjacent-cells clause. The Mozambique bundle carries no `nearby_qualified_cells` facts, so the Dec 24
+  clause was the writer using what it was given, not a new habit. "over one grid cell" and "24 hours" are
+  back.
+- Still "174.6 mm" to a tenth, no inches, no place below the country. 128 characters before the link.
+- Each qualifier once: estimate, satellite, water-equivalent, one grid cell, UTC date. No tilde, no restated
+  scope, no disclaimer close.
+- The critic gave two different kill reasons for one text hash on one bundle hash: `weak_signal` four times,
+  `missing_qualifier` once (21:21Z). Bolivia on Dec 17 did the same (one `missing_qualifier`, then three
+  `weak_signal`). So the reason code is not stable on identical input. That retires the Dec 24 guess that
+  `missing_qualifier` was about the adjacent-cells clause: this text has no such clause and drew the same
+  code. The verdict text is still not kept (only a length and hash), and three different response hashes
+  sit behind the four `weak_signal` kills.
+- #927 was live and four of the five kills were `weak_signal`, the case it covers. The cell still came back
+  each run. IMERG promoted two rows per run; the other looks to be the Podgorica multi-day total, which has
+  no arming route, so there was probably no second eligible rain candidate to rotate to. That is an
+  inference from the row counts: no `triage_cap` row was logged this cycle.
+
+What the runs saw and did not write:
+- Rain: IMERG served all six runs (633 readings; 2 promoted in the first five, 0 at 14:57Z, when the 23 Dec
+  cell was gone). `precipitation_extreme`: Podgorica, Montenegro, 73 against 70,
+  `type_has_no_automatic_arming_route`, five runs.
+- Coastal (`storm_surge` rows), `type_has_no_automatic_arming_route`: The Battery, NY (66, 63, 62, 63),
+  Baltimore, MD (67, 66, 65, 62), Anchorage, AK (63), Seattle, WA (63), against 60. Ten held rows, four
+  gauges, no text.
+- `regional_anomaly`: Central Brazil (6 sampled cities, +7.15C mean, z 3.1, three days), 80 against 76,
+  stopped at the evidence contract at Dec 25 03:02Z: `missing_provenance (raw_signal_dump)`. First reganom
+  row logged here in months. It cleared the score gate and never reached the writer.
+- `anomaly`: six rows at or over the gate stopped at `bundle_retention`, `bundle_capture_too_large`: Gann
+  Valley (74) on Dec 24; Grampian (75), Tygart Dam ×2 (77), Denmark Wwtp (76), Markesan Wwtp (74) at 14:57Z,
+  against 74. Fourteen more under the gate (+8.2 to +10.5C and one −8.4C, 70–73 against 74).
+- `record`: Grand Canyon E Entrance (72), Denmark Wwtp (72), Peshtigo (73), Steuben (72), Boulder Rearing
+  Stn (74), against 72, held `autoship_source_stale`; two under the gate (68, 67). `record_low`: two under
+  the gate (62, 69).
+- `fire`: FIRMS rows with no arming route: a point at 9.0N, 19.9E (68 against 64, three runs), near Kigali
+  (74, 68, 68), Australia ×3 (64–67). Four under the gate (62, 62, 62, 63). FIRMS served via MODIS_NRT at
+  05:49Z. `fire_footprint`: the Colorado complex (41,279 ha), 60 against 72.
+- `river_flood`: one gauge 0.8 ft over flood stage, 52 against 62.
+- Air quality ran at 14:57Z: 13 `dust_event` rows (In Salah 75, the rest 71, against 66) and 5
+  `air_quality_hazard` rows (74 against 68), all `editorial_forecast_excluded`. CAMS forecasts, out of scope
+  by design.
+- METAR: 1–3 profiles a run, nothing promoted. The 14:57Z run nominated one pair and one gust and held both
+  (`awc_contrast_reader_context_unavailable`, `awc_gust_reader_context_unavailable`).
+- GHCN `degraded` in all six runs: 852 observations in the three Dec 24 runs, 16–20 in the three Dec 25 runs.
+  `ocean_sst_anomaly` on fallback in five of six, clean at 03:00Z. `ocean_sst` timed out at 21:15Z (the one
+  `partial_failure` run). NWS alerts: 0 observed in every run.
+
+One commit on main: #960 (Dec 25 14:34Z, lightning casualty reports from SAnews). Runtime 0.9.109.240 in the
+14:57Z run, .239 in the five before. No draft from it or from the #945–#959 story types.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** fourteenth cycle in a row with nothing to grade. Five writer attempts, one Mozambique
+rain cell, the reference sentence verbatim, five critic kills. Two different kill codes on identical input
+says the code is noise at this margin, and four `weak_signal` repeats under #927 says rotation does nothing
+when there is no second candidate.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~348.5h (created Dec 11 02:35Z), reports "9 Dec UTC", sixteen days back. Strict
+  stale, 13th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  fifteenth cycle. Still `pending` seven and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: counted, weak (28 cycles).** Observational, killed, nothing posted. One event took the
+   single writer slot on five consecutive runs with an unchanged bundle. Fifth rain event in this shape,
+   twenty-two attempts. Four of the five repeats were `weak_signal` with #927 live.
+2. **P_sat_rain (addressed): not seen, with text; 5th confirming cycle, cell-only again.** The reference
+   sentence exactly. Residue unchanged: tenth-of-a-millimetre figure, no inches. The named-place text is
+   still outstanding.
+3. **P_close: not counted** (14th cycle without a graded draft). The killed text closes on its attribution.
+4. **P_coastal_lead (archived): no coastal text.** 9/9 stands. Four gauges held before the writer.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations. Same
+   Wodehouse note as Dec 24: "174.6 mm" claims a precision a single-cell estimate does not have. No graded
+   text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: the rain route has now spent twenty-two writer and critic calls on five events and shipped
+  nothing since Dec 11. The same sentence passed the critic then and fails it now. The critic's response is
+  hashed, not kept; one retained response would say whether it wants a qualifier or just more signal.
+- Operator: the repeat still holds the slot when nothing else is eligible. #927 needs a second candidate; a
+  hold on an unchanged event id and bundle after any critic kill does not.
+- Operator: Central Brazil reganom (80 against 76) failed the evidence contract on `raw_signal_dump`
+  provenance; six `anomaly` rows over the gate failed `bundle_capture_too_large`. Both are candidates that
+  scored in and were lost to packaging, not to editorial judgment.
+- Operator: GHCN `degraded` for six more runs and down to 16–20 observations on Dec 25; `ocean_sst_anomaly` on
+  fallback in five of six.
+- Operator: state gist is 9.17 MB, "approaching gist inline cliff" on every write.
+- Routine: gist API 403 and `ROUTINE_BEACON` 403 again (session bound to the repository; Actions variables
+  not reachable). The beacon is not updated by this run; a stale beacon does not mean the routine missed a
+  cycle.
+
+## 2026-12-24 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 24 11:50Z, `_state_rev` 4041,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–23: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~324.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 25 gist revisions read (Dec 23 15:44Z to Dec 24 11:50Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 23 pull (Dec 23 15:44Z, 18:59Z, 21:16Z; Dec 24
+02:28Z, 05:55Z, 11:45Z), one writer attempt in each, `drafted: 0` six times. All six attempts went to one
+event: the Argentina rain cell at (-30.75, -61.25) for 22 Dec (`rain_report_imerg_cell_1187_592_2026-12-22`,
+227.6 mm, 81 against 72). Five were killed at the critic, `missing_qualifier` each time, identical text hash
+and bundle hash. The sixth (21:16Z) stopped at the safety check (`safety_unavailable: google_http_503`) before
+the critic saw it. Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~81.5h back.
+
+The text, five times:
+
+> 227.6 mm of water-equivalent precipitation in one grid cell in Argentina and at least 150 mm in 4 adjacent
+> cells in 24h on 22 Dec UTC, NASA satellites estimate.
+
+First rain text since Dec 17. Killed, never pending, so not graded. Read against the #923 reference sentence
+(Bolivia, Dec 17: "195.2 mm of water-equivalent precipitation over one grid cell in Bolivia in 24 hours on
+15 Dec UTC, NASA satellites estimate."):
+- New clause: "and at least 150 mm in 4 adjacent cells". The bundle now carries `nearby_qualified_cells: 4`
+  and `nearby_minimum_mm: 150`. First rain text with any sense of extent. It is the nearest thing to a second
+  beat this type has had, and it is delivered as a second measurement inside the first sentence, two figures
+  and two cell counts before the reader gets a date.
+- "24h" for "24 hours", "in one grid cell" for "over one grid cell". Compression to fit the clause.
+- Still "227.6 mm" to a tenth, still no inches, still no place below the country. 160 characters before the
+  link.
+- Each qualifier once: estimate, satellite, water-equivalent, one grid cell, UTC date. No tilde, no restated
+  scope, no disclaimer close. The Dec 10–11 stack is not here.
+- The critic said `missing_qualifier` 5/5. On the three earlier events it said `missing_qualifier` once and
+  `weak_signal` the rest (Peru, Brazil, Bolivia). The verdict text is not kept, so which qualifier it wants
+  is not known. The one new thing in the sentence is the adjacent-cell clause, which carries no "estimate" or
+  "water-equivalent" of its own; that is a guess, logged as one.
+
+What the runs saw and did not write:
+- Rain: IMERG served all six runs (633 readings, 4 promoted, 2 through triage). Two more Argentina cells for
+  22 Dec, (-29.75, -60.05) and (-29.65, -59.75), ~160 km from the drafted one, held at `triage_cap`
+  (`global_cap=1`) in every run, twelve rows. Same storm, same day. #927 rotates past unchanged
+  `weak_signal` rain rejections; these were `missing_qualifier`, so the same cell came back six times and the
+  other two never got the slot.
+- `precipitation_extreme`: Podgorica, Montenegro, 74 against 70, `type_has_no_automatic_arming_route`, all
+  six runs.
+- Coastal (`storm_surge` rows), `type_has_no_automatic_arming_route`, every run: Panama City, FL (63, 62),
+  Anchorage, AK (62, 65, 63), The Battery, NY (62), Baltimore, MD (64, 66), against 60. Eight held rows, four
+  gauges, no text. Confirms the Dec 23 correction: the hold stops the candidate before the writer.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 7, 8, 7 rows in the three Dec 23 runs, none in the
+  three Dec 24 runs, when the GHCN read dropped to 852 observations (`degraded`, 0 bundles).
+- `cyclone_rapid_intensification`: Zita, 70 against 70, no arming route, two runs.
+- `fire`: FIRMS rows with no arming route: Sudan (64 against 64, three runs), near Dammam (67), near Kigali
+  (68), near Christchurch (74). Under the gate: Kigali (61), Australia ×2 (62). FIRMS served via MODIS_NRT
+  fallback in the last two runs. `fire_footprint`: the Colorado complex (41,279 ha), 60 against 72.
+- `record`: Kenora (72), Verdi (74) and Grand Canyon E Entrance (72), against 72, held
+  `autoship_source_stale`; two more under the score gate (65, 64). `anomaly`: seven warm rows one to four
+  points under the gate (+8.0 to +10.0C, 70–73 against 74).
+- `severe_weather`: 7, 2, 1 NWS alerts in three runs, `editorial_forecast_excluded`. Working as designed.
+- Air quality ran in the 11:45Z run: 14 `dust_event` rows (Riyadh 75, the rest 71, against 66) and 8
+  `air_quality_hazard` rows (Lahore and Faisalabad 78, six at 74, against 68), all
+  `editorial_forecast_excluded`. CAMS forecasts, out of scope by design.
+- `ocean_sst_anomaly`: 0 of 13 at 15:44Z (the one `partial_failure` run), then 13/13 on fallback in the other
+  five (`degraded`). `water_levels`: one station withheld at 11:45Z.
+- METAR: no pair or gust row in any of the six runs.
+
+No commits on main since #959 (Dec 23 06:04Z). Runtime 0.9.109.239 in all six runs. The story types added in
+#945–#959 have still not produced a draft.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** thirteenth cycle in a row with nothing to grade. The writer did run, six times, on one
+Argentina rain cell, and the critic killed the same sentence five times while two neighbouring cells from the
+same storm waited behind the cap. The sentence itself is the #923 reference with a new adjacent-cells clause.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~324.5h (created Dec 11 02:35Z), reports "9 Dec UTC", fifteen days back. Strict
+  stale, 12th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  fourteenth cycle. Still `pending` six and a half days past the 7-day TTL, `updated_at` unchanged,
+  thirty-seven alert runs since the TTL passed.
+
+### Patterns
+1. **P_event_sat: counted, weak (27 cycles).** Observational, killed, nothing posted. One event took the
+   single writer slot on six consecutive runs with an unchanged bundle. Fourth rain event in this shape
+   (Peru, Brazil, Bolivia, Argentina), seventeen attempts. First where the repeat kill is `missing_qualifier`,
+   which #927 does not rotate past.
+2. **P_sat_rain (addressed): not seen, with text; 4th confirming cycle, cell-only again.** No qualifier
+   stack. Residue unchanged: tenth-of-a-millimetre figure, no inches. The named-place text is still
+   outstanding. New input: the adjacent-cells facts, which the writer used on first sight.
+3. **P_close: not counted** (13th cycle without a graded draft). The killed text closes on its attribution,
+   not a disclaimer.
+4. **P_coastal_lead (archived): no coastal text.** 9/9 stands. Four gauges held before the writer.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations. One
+   Wodehouse note on the killed text: "227.6 mm" claims a precision a single-cell estimate does not have.
+   No graded text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: the Argentina cell was retried six times on an unchanged bundle. #927 covers `weak_signal`
+  repeats only; a `missing_qualifier` repeat holds the slot the same way. Worth reading one critic response
+  to see which qualifier it is asking for: if it is the adjacent-cells clause, every rain text built on the
+  new facts will die the same way.
+- Operator: `ocean_sst_anomaly` has run on fallback in ten of the last twelve runs and failed the other two; GHCN is
+  `degraded` at 852 observations since Dec 24 02:28Z.
+- Operator: state gist is 9.01 MB, "approaching gist inline cliff" on every write.
+- Routine: gist write 403 and `ROUTINE_BEACON` write 403 again (session bound to the repository; Actions
+  variables not reachable). The beacon is not updated by this run; a stale beacon does not mean the routine
+  missed a cycle.
+
+## 2026-12-23 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 23 14:23Z, `_state_rev` 4018,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–22: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~300.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 26 gist revisions read (Dec 22 16:39Z to Dec 23 14:23Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 22 pull (Dec 22 16:39Z, 19:18Z, 21:25Z; Dec 23
+02:11Z, 05:51Z, 14:19Z) and no writer attempt in any of them. `writer_attempted: 0`, `drafted: 0` six times.
+Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~58h back. Third cycle in four with no writer
+text at all. No text, so no voice observation.
+
+What the runs saw and did not write:
+- `coastal_observed_report`: Panama City, FL, 63 against 60, in the 14:19Z run. Stopped before the writer on
+  `type_has_no_automatic_arming_route`. First coastal candidate since #944, and it corrects the Dec 22 note:
+  the #944 hold does not park a text in the queue, it stops the candidate before any text is written. So
+  there is still no coastal draft to grade, and on this path there will not be one.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 48, 48, 49 rows a run, then 8, 7, 7 once the GHCN
+  read dropped from 4,372 to 3,695 observations (Dec 23 02:11Z on). All cold, 83–91 against 78, for 18–19 Dec.
+  Colorado again (Lake City, Lake George, Monte Vista, Crested Butte, Dillon), plus Mauna Loa. Nineteen runs
+  in a row with no route to the writer.
+- `precipitation_extreme`: Podgorica, Montenegro, 3-day total, 73 against 70, no arming route, five runs. The
+  one row IMERG promoted each time it ran.
+- `cyclone_rapid_intensification`: Zita (JTWC 08P), 70 against 70, no arming route, 14:19Z run.
+- `fire`: FIRMS rows with no arming route every run but one: four cells at 39.9S, 147.9E (65–71 against 64,
+  three runs), Central African Rep. and 8.8N, 19.4E (64), two in Argentina (70), near Kigali (64), Sudan (64).
+  Three more two points under the gate (near Atlanta, Argentina ×2). `fire_footprint`: a Colorado complex
+  (41,279 ha), 60 against 72.
+- `record`: Kenora, 72 against 72, held `autoship_source_stale`; two more under the score gate (65, 64).
+  `anomaly`: Stony Rapids, 76 against 74, held `bundle_capture_too_large`; eight warm rows one to four points
+  under the gate (+8.0 to +10.4C).
+- `severe_weather`: 4–7 NWS alerts a run, `editorial_forecast_excluded`. Working as designed.
+- Rain: IMERG served five runs (633 readings each), no cell report promoted; no IMERG row in the 14:19Z run.
+  Sixth cycle without a rain text.
+- `ocean_sst_anomaly`: 0 of 13 at 16:39Z, then 13/13 on fallback in the other five runs (`degraded`).
+  `coral_dhw` failed twice (16:39Z, 19:18Z; schema drift on the regional source). Those two runs closed
+  `partial_failure`; the last four closed `success`.
+- METAR: no pair or gust row in any of the six runs.
+
+Nine commits on main in the window, runtime 0.9.109.231 to .239:
+- #951 Asunción gauge handling; #952 sea-ice record comparison; #953 NOAA station-record recovery; #954
+  Newfoundland pressure stories and charts; #955 South Pacific cyclone comparisons; #956 South African storm
+  discovery; #957 Reno River flooding; #958 Asunción river highs; #959 observed tornado reports and a
+  timeline. New story types and source repairs. None produced a draft this cycle. Read the first text from
+  each fresh.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** twelfth cycle in a row with nothing to grade, and the second running with no text of
+any kind. The one thing learned is about the queue, not the voice: the Panama City coastal candidate was
+stopped before the writer, so #944 will not deliver coastal texts to this routine the way the Dec 22 entry
+expected.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~300.5h (created Dec 11 02:35Z), reports "9 Dec UTC", fourteen days back. Strict
+  stale, 11th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  thirteenth cycle. Still `pending` five and a half days past the 7-day TTL, `updated_at` unchanged,
+  thirty-one alert runs since the TTL passed.
+
+### Patterns
+1. **P_coastal_lead (archived): no coastal text.** 9/9 stands. The candidate that appeared (Panama City) never
+   reached the writer. The residue ("about N ft", no metric) stays ungraded.
+2. **P_event_sat: not counted.** No writer call in six runs, so no repeat was possible.
+3. **P_close: not counted** (12th cycle without a graded draft). **P_sat_rain:** no rain text, sixth cycle;
+   not a confirming cycle and not a counter-instance.
+4. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations. No text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: coastal candidates are now held with `type_has_no_automatic_arming_route` and no text. If the
+  intent of #944 was a pending draft for review, that is not what the Panama City row did.
+- Operator: `coral_dhw` failed twice on a schema-drift contract check (Dec 22 16:39Z, 19:18Z);
+  `ocean_sst_anomaly` has run on fallback for five runs.
+
+## 2026-12-22 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 22 12:04Z, `_state_rev` 3995,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–21: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~276.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 25 gist revisions read (Dec 21 16:10Z to Dec 22 12:04Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 21 pull (Dec 21 16:10Z, 17:51Z, 21:03Z; Dec 22
+02:05Z, 08:46Z, 11:26Z) and no writer attempt in any of them. `writer_attempted: 0`, `drafted: 0` six times.
+Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~33.5h back. Second cycle in three with no
+writer text at all. No text, so no voice observation.
+
+What the runs saw and did not write:
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 93, 91, 91 rows a run, then 42, 49, 49 once GHCN
+  came back `success` (Dec 22 02:05Z on). All cold, 83–91 against 78, Taylor Park and Park Cone on top. Same
+  Colorado high-country set, thirteen runs in a row with no route to the writer.
+- `record_low`: Eden, 74 against 72, held `autoship_source_stale` in four runs. `record`: two rows under the
+  score gate in the 21:03Z run (69 and 63 against 72; one "beat prior record by 1.3C").
+- `fire`: one FIRMS row a run with no arming route (near Juba, 68 against 64), then two (39.9S, 147.9E, 64
+  against 64) once FIRMS fell back to VIIRS_NOAA20_NRT on Dec 22. Three more a run one or two points under
+  the gate (Sydney, Juba, Cape Town). `fire_footprint`: the Oregon complex (38,029 ha), 60 against 72.
+- `severe_weather`: 1–3 NWS alerts a run, `editorial_forecast_excluded`. Working as designed.
+- `sea_ice_record`: Arctic, 81 against 60, held at the evidence contract (`missing_provenance`), three runs.
+- Rain: IMERG served four runs (633, 633, 74, 633 readings), nothing promoted; failed twice (HTTP 503 ×3 at
+  17:51Z, HTTP 401 at 21:03Z). Fifth cycle without a rain text.
+- `ocean_sst_anomaly`: recovered at 16:10Z (13/13) after six failed runs, ran on fallback for two (12 and 13
+  regions), clean at 02:05Z, then 0 of 13 again at 08:46Z and 11:26Z. Four of six runs closed
+  `partial_failure` (IMERG ×2, SST ×2).
+- Coastal: no candidate in the log. METAR: no pair or gust row in the three Dec 22 runs. The three Dec 21
+  runs filled the 100-row suppression log with `absolute_extreme`, so those cannot be read either way.
+- GHCN: `degraded` for three runs (4,516 observations), `success` from Dec 22 02:05Z (4,021–4,372).
+
+Five releases on main in the window, runtime 0.9.109.222 to .230:
+- #944 (.224): tide-gauge residuals are held for manual review, no longer auto-posted; fresh temperature
+  record leads get a bounded archive check. This is the answer to the Dec 21 note that coastal texts at 62–64
+  against 60 were passing or dying on the critic. It also means the next coastal text should sit in the queue
+  where this routine can grade it. Not exercised: no coastal candidate since it landed.
+- #945 (.225) Japanese snowfall records; #946 (.226) NOAA record preparation keeps station coverage; #949
+  (.229) Seattle snowfall and Asuncion flood stories with graphics; #950 (.230) Brazil flood stories and
+  charts. New story types, none produced a draft this cycle. Read the first text from each fresh.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** eleventh cycle in a row with nothing to grade, and this one has no text of any kind.
+The change that matters for this log is #944: coastal texts now wait for a human, so the frame that has
+posted twice ungraded will next arrive as a pending draft.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~276.5h (created Dec 11 02:35Z), reports "9 Dec UTC", thirteen days back. Strict
+  stale, 10th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  twelfth cycle. Still `pending` four and a half days past the 7-day TTL, `updated_at` unchanged, twenty-five
+  alert runs since the TTL passed.
+
+### Patterns
+1. **P_coastal_lead (archived): no coastal text.** 9/9 stands. #944 moves coastal to manual, so the residue
+   ("about N ft", no metric) can be graded on the next one.
+2. **P_event_sat: not counted.** No writer call in six runs, so no repeat was possible.
+3. **P_close: not counted** (11th cycle without a graded draft). **P_sat_rain:** no rain text, fifth cycle;
+   not a confirming cycle and not a counter-instance.
+4. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations. No text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: `ocean_sst_anomaly` is flapping: 13/13, fallback ×2, 13/13, then 0 of 13 twice (Dec 22 08:46Z,
+  11:26Z).
+- Operator: IMERG failed twice on the 20 Dec file (HTTP 503, then HTTP 401 on the city fetch). The 401 is new
+  and may be a credential matter, not an outage.
+- Operator: 42–93 cold `absolute_extreme` rows a run (83–91 against 78) held on
+  `type_has_no_automatic_arming_route`, thirteen runs running. They also fill the 100-row suppression log on
+  a busy run and push every other hold out of it.
+- Operator: state gist is 8.81 MB (8.70 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before its send is reconciled in any case. `ROUTINE_BEACON` write: see the PR body.
+
+## 2026-12-21 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 21 07:13Z, `_state_rev` 3972,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–20: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~252.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 24 gist revisions read (Dec 20 14:25Z to Dec 21 07:13Z).
+
+**Why there's nothing fresh:** four alert runs since the Dec 20 pull (Dec 20 17:19Z, 19:58Z, 23:26Z; Dec 21
+05:23Z), one writer attempt, and it posted before any pull could see it:
+
+> Seattle, WA gauge (NOAA preliminary): about 2 ft above the predicted tide at 05:18 UTC, 21 Dec.
+
+Drafted Dec 21 05:27:04Z, auto-posted 05:28:36Z (92s), `publish_outcome: confirmed`. 62 against 60; critic
+PASS (`focus: single`, `consequence: none`). Never pending at a pull, so not graded. Ends a ~51.5h gap since
+Virginia Key (Dec 19 01:48Z). The gist has not been written since 07:13Z, so no alert run in the ~9.5h before
+this pull.
+
+Voice observation only (ungraded):
+- The #906 frame again: gauge label, source and quality in the parenthesis, the difference first, one
+  amount, the clock. 0.523 m written "about 2 ft", no metric. Ninth coastal text in the frame, second on the
+  timeline. Pure data delivery; no mechanic, no close, nothing trying.
+- It is the Anchorage sentence. Anchorage Dec 18 (0.521 m, 62 against 60) and Dec 18 17:30Z (0.645 m, 64
+  against 60) produced "about 2 ft above the predicted tide" and were killed `weak_signal`. Seattle at 0.523 m
+  and 62 against 60 passes. Same score, amounts 2 mm apart, opposite critic verdicts. The copy
+  did not change between a kill and a post; the critic did.
+- The writer's own reasoning notes the overlap with the feed: "Same gauge, same magnitude (0.5 m / 2 ft above
+  predicted tide) as the 30 Nov Seattle tweet already shipped; however, that is a different event date." So
+  the timeline now has Seattle at 2 ft twice in three weeks (Nov 30 in the old datum-first frame, Dec 21 in the
+  new one). Two feet over prediction at Seattle is evidently not rare; the score sits two points over the
+  floor both times.
+
+What the runs saw and did not write:
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 94, 95, 92, 92 rows a run, all cold, 83–91
+  against 78, the same Colorado high-country set as Dec 20 (Park Cone and Taylor Park 91; Middle Fork Camp 90;
+  Crested Butte, Nast Lake 89). Dates have moved on a day: 17 Dec ×50, 18 Dec ×41, 19 Dec ×1 in the last run.
+  Seven runs in a row at the top of the score table with no route to the writer.
+- `fire`: one FIRMS row a run with no arming route (near Kigali, 77 against 64), 1–3 a run under the score
+  gate. FIRMS via MODIS_NRT at Dec 21 05:23Z. `fire_footprint`: the Oregon complex (38,029 ha) under the gate.
+- `severe_weather`: 4 then 3 NWS alerts, `editorial_forecast_excluded`. Working as designed.
+- `anomaly`: one row, +8.6°C, under the score gate. The Maine/Maritimes warm spell is out of the log.
+- `usgs_earthquake`: M5.8 under the gate, two runs, then gone.
+- `marine_heatwave` and `sea_ice_record`: one each, held at the evidence contract (`missing_provenance`).
+- METAR: a pair and 1–2 gusts nominated every run, all held on `awc_contrast_reader_context_unavailable` /
+  `awc_gust_reader_context_unavailable`. Eleventh day without a pair or gust text.
+- Rain: IMERG served all four runs (633 readings each), nothing promoted. Fourth cycle without a rain text.
+- `ocean_sst_anomaly`: 0 of 13 regions in all four runs, six runs in a row now. Every alert run this cycle
+  closed `partial_failure` on it. `river_gauges` timed out once (Dec 20 17:19Z), then 12 observed, 0 promoted.
+- GHCN still `degraded`: 5,281 observations for three runs, 4,516 in the last (2 of 4 diff dates, up from 1).
+
+No release in the window: main and the runtime are both at 0.9.109.222 (#941). #927, #932, #936, #939 and
+#941 still not exercised.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** tenth cycle in a row with nothing to grade. One text in four runs, and it went from
+writer to timeline in 92 seconds. The sentence that posted from Seattle is the sentence the critic killed
+twice from Anchorage on Dec 18, at the same score. That is a critic-consistency note, not a voice one.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~252.5h (created Dec 11 02:35Z), reports "9 Dec UTC", twelve days back. Strict stale,
+  9th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, eleventh
+  cycle. Still `pending` three and a half days past the 7-day TTL, `updated_at` unchanged, nineteen alert runs
+  since the TTL passed.
+
+### Patterns
+1. **P_coastal_lead (archived): holds, 9/9.** Seattle leads with the difference, one amount, no gauge height,
+   no "MLLW". Second new-frame coastal on the timeline after Virginia Key.
+2. **P_event_sat: not counted.** One writer text, no retry of an event inside the cycle. Seattle repeats its
+   own Nov 30 post in station and amount, 21 days apart and a new event id. That is outside every window the
+   proposal names (24h, 48h), so it is logged here and not as evidence. If Seattle comes back at 2 ft a third
+   time it is worth a line in the proposal.
+3. **P_close: not counted** (10th cycle without a graded draft). **P_sat_rain:** no rain text, fourth cycle;
+   not a confirming cycle and not a counter-instance.
+4. **Critic verdict split on one sentence.** Anchorage ×2 killed `weak_signal`, Seattle passed, all at 62–64
+   against 60 with the same words. Logging only. No proposal: the copy is not the variable.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations. No graded text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: `ocean_sst_anomaly` has failed 0 of 13 regions six runs in a row (since Dec 20 11:08Z). Every
+  alert run this cycle is `partial_failure` because of it.
+- Operator: no gist write between Dec 21 07:13Z and this pull (~8h), and no alert run since 05:23Z (~9.5h).
+  Longer than the usual spacing; worth a look at the Actions schedule.
+- Operator: ~92 cold `absolute_extreme` stations (83–91 against 78) held on
+  `type_has_no_automatic_arming_route`, seven runs running. Same note as yesterday.
+- Operator: METAR pairs and gusts still held on reader context, eleventh day.
+- Operator: coastal texts at 62–64 against 60 are passing or dying on the critic's mood (Anchorage ×2 killed,
+  Seattle posted, same sentence). If "about 2 ft" at a gauge that does it every few weeks is not worth a
+  post, the floor is the place to say so, not the critic.
+- Operator: state gist is 8.70 MB (8.61 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before its send is reconciled in any case. `ROUTINE_BEACON` write 403 (Actions paths blocked at the proxy).
+
+## 2026-12-20 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 20 14:33Z, `_state_rev` 3951,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–19: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~228.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 31 gist revisions read (Dec 19 14:03Z to Dec 20 14:33Z), since the
+suppression log holds one run.
+
+**Why there's nothing fresh:** six alert runs since the Dec 19 pull (Dec 19 17:02Z, 19:47Z, 22:58Z; Dec 20
+04:49Z, 11:08Z, 14:25Z) and no writer attempt in any of them. The funnel reads `writer_attempted: 0`,
+`drafted: 0` six times. First cycle with no writer text at all since Dec 13. Nothing posted either: the last
+post is still Virginia Key (Dec 19 01:48Z), ~37h back. The auto-publish sweep ran 22 times and reported "No
+drafts due" each time.
+
+No text of any kind this cycle, so there is nothing to log as a voice observation.
+
+What the runs saw and did not write:
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 95, 90, 95 rows in the three Dec 20 runs, 96
+  stations in all, every one cold, 16–18 Dec. Colorado high country mostly (Fraser, Crested Butte, Taylor
+  Park, Park Cone at 91 against 78; Antero Reservoir 90; Gunnison, Dillon, Independence Pass 87), 70 of the 96
+  SNOTEL sites. Range 83–91 against 78. These are the cycle's highest scores by a wide margin and the type has
+  no route to the writer. In the three Dec 19 runs the same source produced one row a run (Taos Powderhorn,
+  84), held `bundle_capture_too_large`.
+- The jump is GHCN coming back: 20 observations a run through Dec 19 22:58Z, 5,281 from Dec 20 04:49Z (1 of 4
+  diff dates fetched, up from 0). Still labelled `degraded`.
+- `anomaly`: the Maine/Maritimes warm spell is nearly out of the log. Three rows held
+  `bundle_capture_too_large` (Blue Hill Coop, MA 76; Fredericton, NB 75; Leverett, MA 75; against 74, all
+  16 Dec), four more rows missed the score gate at 71–73. Down from 27 rows yesterday.
+- `record`: Boston/Norton NWS calendar high for 16 Dec, 72 against 72, `autoship_source_stale`.
+- `usgs_earthquake`: M5.8, PAGER yellow, 60 against 70, score gate, four runs. The M7.1 east of Hokkaido is
+  gone from the log.
+- `fire`: 5, 5, 5, 1, 1, 1 FIRMS rows a run with no arming route (the last three near Kigali), plus 2–4 a
+  run under the score gate (South Sudan, Mozambique, Australia). FIRMS served via MODIS_NRT in two runs (Dec 20 04:49Z, 11:08Z).
+  `fire_footprint`: the Oregon complex again (38,029 ha), 60 against 72.
+- METAR: a pair nominated every run and a gust in four of six, all held before the writer on
+  `awc_contrast_reader_context_unavailable` / `awc_gust_reader_context_unavailable`. Tenth day without a pair
+  or gust text.
+- Rain: IMERG served the first five runs (633 readings each) and promoted nothing; the sixth failed (HTTP 503
+  ×3 fetching 19 Dec). Third cycle without a rain text.
+- `ocean_sst_anomaly`: fell back for all 13 regions at Dec 19 22:58Z, then failed outright (0 of 13) at Dec 20
+  11:08Z and 14:25Z. Both of those runs closed `partial_failure`; the last carries two failures (SST, IMERG).
+- No coastal, river-gauge (12 observed, 0 promoted every run), NWS or cyclone candidate.
+
+No release in the window: main and the runtime are both at 0.9.109.222 (#941). #927, #932, #936, #939 and
+#941 still not exercised.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** ninth cycle in a row with nothing to grade, and the first of the nine with no writer
+text to read either. The strongest signals in the log, 96 cold stations at 83–91, are a type with no automatic
+route, so the writer was never called. Not a voice finding; there was no voice.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~228.5h (created Dec 11 02:35Z), reports "9 Dec UTC", eleven days back. Strict stale,
+  8th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, tenth
+  cycle. Still `pending` two and a half days past the 7-day TTL, `updated_at` unchanged, fifteen alert runs
+  since the TTL passed.
+
+### Patterns
+1. **No text, so no pattern evidence.** P_close not counted (9th cycle without a graded draft). P_event_sat
+   not counted: no writer call, so no repeat. Anchorage did not come back a third time. P_sat_rain: no rain
+   text, third cycle; not a confirming cycle and not a counter-instance.
+2. **P_coastal_lead (archived): nothing to check.** No coastal text. 8/8 stands.
+3. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations are possible on zero texts. No A-grade mechanic to log.
+
+### Followups
+- Operator: zero writer calls in six runs. The gap since the last post is ~37h and will keep growing unless a
+  coastal gauge, a rain cell or a METAR pair clears, because those are the only types that have reached the
+  writer since Dec 11.
+- Operator: 96 cold `absolute_extreme` stations (83–91 against 78) are held on
+  `type_has_no_automatic_arming_route`. Yesterday the same type was held on `bundle_capture_too_large`. If the
+  type is meant to stay manual-only that is fine, but it is the top of the score table three runs running.
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: `ocean_sst_anomaly` failed 0 of 13 regions twice (Dec 20 11:08Z, 14:25Z). IMERG HTTP 503 ×3 at
+  14:25Z, the second 503 episode in four days.
+- Operator: GHCN is back to 5,281 observations a run but still `degraded` (1 of 4 diff dates).
+- Operator: METAR pairs and gusts still held on reader context, tenth day.
+- Operator: state gist is 8.61 MB (8.57 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before its send is reconciled in any case. `ROUTINE_BEACON` write 403 (Actions paths blocked at the proxy).
+
+## 2026-12-19 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 19 14:06Z, `_state_rev` 3924,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–18: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~204.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 32 gist revisions read (Dec 18 14:59Z to Dec 19 14:06Z), since the
+suppression log holds one run.
+
+**Why there's nothing fresh:** six alert runs since the Dec 18 pull (Dec 18 17:43Z, 20:29Z; Dec 19 01:40Z,
+04:59Z, 11:54Z, 14:03Z) and two writer attempts, both coastal. One was killed at the critic. The other passed,
+auto-approved and posted 86 seconds after it was drafted, so it was never in the queue at a pull. That post
+ends the gap: the account had been silent since Shepherd Bay (Dec 10 08:19Z), ~209.5h.
+
+Auto-posted (not graded; logged as a voice observation):
+- Virginia Key, FL `coastal_observed_report`, drafted Dec 19 01:47:30Z, posted 01:48:56Z (`publish_outcome:
+  confirmed`, score 67 against 60, label `borderline`): "Virginia Key, FL gauge (NOAA preliminary): about 3 ft
+  above the predicted tide at 01:36 UTC, 19 Dec." 100 characters before the link.
+
+Killed pre-pending with text (not graded; logged as a voice observation):
+- Anchorage, AK `coastal_observed_report`, killed at the critic on `weak_signal` (64 against 60; Dec 18
+  17:44Z): "Anchorage, AK gauge (NOAA preliminary): about 2 ft above the predicted tide at 17:30 UTC, 18 Dec."
+
+Virginia Key is the first coastal text to pass the critic since #906 (1 of 8) and the first time the new frame
+has reached the timeline; the last coastal post before it was the old datum-first frame (Baltimore, Dec 7).
+The sentence is the house sentence unchanged: gauge label, difference from the predicted tide, clock, date.
+What changed is the number. 0.902 m is the largest difference in the eight texts (the seven killed ones run
+0.505 to 0.645 m), and the critic that returned `weak_signal` six times at 62–64 passed this at 67. So the
+gate is tracking magnitude, not wording. "about 3 ft" is honest here (2.96 ft), again with no metric beside
+it. The figure carries more at this gauge than it did at Anchorage: the predicted tide was 0.079 m and the
+water stood at 0.981 m, so nearly all of the water on the gauge was the difference. The text cannot say that,
+and by its claim scope (no cause, no flood impact, no record) it is not allowed to say much else. It is a
+clean data card: one figure, attributed, no hedge stack. It has no second beat and was not built to have one.
+
+Anchorage is the same gauge and the same reporting day as yesterday's killed text (event
+`coastal_report_9455920_2026-12-18`), 15.5 hours on: 0.645 m at 17:30 UTC against 0.521 m at 02:00 UTC. The
+sentence is identical except for the clock, because both round to "about 2 ft". Second writer call on one
+event, second `weak_signal`.
+
+No rain text, second cycle running. IMERG is back: served on all six runs (grid route ×4, 633 readings;
+OPeNDAP ×2, 73 readings), nothing promoted. One release in the window, 0.9.109.222 (#941, first observed
+major-flood crossings at Astor), live from the Dec 19 01:40Z run; `river_gauges` observed 12, promoted 0 every
+run, so not exercised. #927, #932, #936 and #939 still not exercised: no rain cell cleared.
+
+Held without writer text:
+- `anomaly`, `bundle_capture_too_large`: 0, 0, 0, 11, 13, 3 rows a run. Still the warm spell over Maine, New
+  Brunswick and Quebec, 74–82 against 74 (Topsfield 82, Edmundston 80, Turner 80), plus Assiniboia, SK (77).
+  Third cycle the highest-scoring signals are held on capture size (infra, logged only).
+- `absolute_extreme`, `bundle_capture_too_large`: 4 rows in the first run, SNOTEL cold in New Mexico and Utah
+  for 14 and 16 Dec (Taos Powderhorn ×2, Santa Fe, Beaver Dams; 83–84 against 78). None after.
+- `monthly_record`: Bethel, ME (80 against 76) and Topsfield (81 against 76) December highs,
+  `autoship_source_stale`, second cycle. `record_low` Eden (74 against 72), same hold.
+- `usgs_earthquake`: M7.1 east of Hokkaido, 71 against 70, `type_has_no_automatic_arming_route` in five runs,
+  gone in the sixth.
+- `fire`: 2, 2, 0, 0, 3, 5 FIRMS rows a run, no arming route. FIRMS fetch failed twice (HTTP 404, Dec 19
+  01:46Z and 05:04Z; both runs closed `partial_failure`), then served via MODIS_NRT. `fire_footprint`: one
+  Oregon complex (38,029 ha), 60 against 72.
+- METAR: one pair nominated every run and one gust in the last, all held before the writer on
+  `awc_contrast_reader_context_unavailable` / `awc_gust_reader_context_unavailable`. Ninth day without a pair
+  or gust text.
+- GHCN still `degraded`: 10–20 observations a run, 0 of 4 diff dates fetched. No cyclone candidate (NHC and
+  JTWC observed 0).
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** eighth cycle in a row with nothing to grade, but the first with a post. The coastal
+house sentence went out at the one gauge where the difference was large enough for the critic, and went out
+too fast to be graded. Same sentence, eighth gauge-reading; the only variable that moved was the metres.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~204.5h (created Dec 11 02:35Z), reports "9 Dec UTC", ten days back. Strict stale,
+  7th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, ninth
+  cycle. Still `pending` a day and a half past the 7-day TTL, `updated_at` unchanged, nine alert runs since.
+  The auto-publish sweep ran 20 times in the window and reported "No drafts due" each time it had nothing
+  else, so nothing is going to touch this draft without a hand.
+
+### Patterns
+1. **P_coastal_lead (archived): stays archived, and is now confirmed on the timeline.** Virginia Key and
+   Anchorage both lead with the difference, 8/8 since #906, no gauge height, no "MLLW". The archive note's one
+   gap (nothing had posted) is closed. Residue unchanged, now on eight texts: "about N ft" with no metric,
+   covering 0.505 to 0.902 m.
+2. **P_event_sat +1 (26 cycles, weak, observational).** Anchorage took the writer slot twice on one event id,
+   Dec 18 02:15Z and 17:44Z, and produced one sentence twice with the clock changed. Killed both times. Small:
+   two calls, nothing posted from it. It is the retry shape #927 addressed for rain cells, on a coastal gauge,
+   where #927 does not reach.
+3. **P_sat_rain: no rain text.** Second cycle without one, and this time IMERG was serving, so it is scores,
+   not an outage. Not a fourth confirming cycle and not a counter-instance. Named-place branch still unseen.
+4. **P_close not counted.** No graded draft, 8th cycle. Both coastal texts end on the timestamp.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in either text. No
+   Wodehouse violation: "about 3 ft" for 2.96 ft and "about 2 ft" for 2.12 ft are the bundle's
+   `difference_ft_rounded`, and the first is as near exact as a whole foot gets. No stranded mechanic; neither
+   sentence has a second beat. No A-grade mechanic to log.
+
+### Followups
+- Operator: the account posted again (Virginia Key, Dec 19 01:48Z) after ~209.5h. 19 writer texts since
+  Dec 11: one posted, 17 killed at the critic, one at fact-check, none pending.
+- Operator: coastal is 1 for 8 since #906. Six of the seven kills are critic `weak_signal`, 0.505–0.645 m at 62–64 against 60 (the
+  seventh was a fact-check); the pass is
+  0.902 m at 67. The effective bar sits somewhere between 64 and 67 while the score gate admits at 60, so
+  each gauge in that band costs a writer call and a critic call for a text that will not post. Anchorage paid
+  twice in one day.
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: auto-posts cannot be graded here. Virginia Key was pending for 86 seconds. The A-rate has had no
+  input since Dec 11 and will not get any from types that auto-approve.
+- Operator: the cycle's strongest signals (Maine/Maritimes December warmth, 74–82; SNOTEL cold, 83–84) are
+  still held `bundle_capture_too_large`, 31 rows; two monthly records still `autoship_source_stale`.
+- Operator: GHCN `degraded` a third day (10–20 observations a run). FIRMS HTTP 404 twice.
+- Operator: state gist is 8.57 MB (8.54 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before its send is reconciled in any case. `ROUTINE_BEACON` write 403 (Actions paths blocked at the proxy).
+
+## 2026-12-18 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 18 14:59Z, `_state_rev` 3897,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–17: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~180.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 31 gist revisions read (Dec 17 15:01Z to Dec 18 14:59Z), since the
+suppression log holds one run.
+
+**Why there's nothing fresh:** six alert runs since the Dec 17 pull (Dec 17 19:58Z, 20:31Z; Dec 18 02:10Z,
+05:08Z, 13:20Z, 14:57Z) and one writer attempt among them, a coastal text killed at the critic. The first four
+runs closed `partial_failure`: the IMERG fetch failed in each (HTTP 503 ×3 at the NASA host, for 16 Dec), so no
+rain cell was offered. The last two served IMERG by the grid route (633 readings) and promoted nothing. Nothing
+drafted, nothing posted: the last post is still Shepherd Bay (Dec 10 08:19Z), ~199h ago.
+
+Killed pre-pending with text (not graded; logged as voice observations):
+- Anchorage, AK `coastal_observed_report`, one run, killed at the critic on `weak_signal` (62 against 60;
+  Dec 18 02:15Z): "Anchorage, AK gauge (NOAA preliminary): about 2 ft above the predicted tide at 02:00 UTC,
+  18 Dec." 96 characters before the link.
+
+The #906 coastal frame a sixth time: gauge label, difference from the predicted tide, clock, date. No gauge
+height, no "MLLW". "about 2 ft" again with no metric beside it, this time for 0.521 m (1.71 ft). The gauge is
+new and the sentence is not: Boston, Galveston, Charleston, Panama City and now Anchorage all read "about 2 ft
+above the predicted tide". Anchorage is the one place where the bare figure says least. The same reading shows
+4.21 m on the gauge against 3.69 m predicted, on one of the largest tidal ranges in the country; half a metre
+there is a smaller event than half a metre at Galveston, and the text has no way to show it. The critic's
+`weak_signal` is hard to argue with.
+
+No rain text this cycle, the first since Dec 11 without the #923 sentence. That is the fetch, not a fix: IMERG
+failed four runs and nominated nothing in two. Thirteen releases landed on main in the window (0.9.109.207 to
+.221, #927–#940). Three bear on what this corpus has been logging, none exercised yet:
+- #927 rotates past unchanged `weak_signal` rainfall rejections. That is the retry shape logged under
+  P_event_sat on six events. No rain cell was offered, so no evidence either way.
+- #932 gives observed satellite rainfall local context; #936 renders neighbouring IMERG cells; #939 prefers
+  contextual NASA reports within a tile. The rain sentence will probably not be the #923 reference next time.
+- #931 adds observed storm rainfall from NWS gauge statements, a new text type for this corpus when it fires.
+
+Held without writer text:
+- `anomaly`, `bundle_capture_too_large`: 1, 5, 12, 11 rows in the last four runs with any. A warm spell over
+  Maine and the Maritimes, 14–16 Dec, scoring 74–82 against 74 (Topsfield 82, Edmundston 80, Turner 80). The
+  highest-scoring signals of the cycle, all held on capture size (infra, logged only).
+- `monthly_record`: Bethel, ME December high (80 against 76) and Topsfield (81 against 76), both
+  `autoship_source_stale`. `record` daily highs at four Wisconsin stations for 13 Dec (74–75 against 72), same hold.
+- `usgs_earthquake`: M7.1 east of Hokkaido with the tsunami flag. 68 against 70 at Dec 18 13:21Z, then 71
+  against 70 at 14:58Z and held `type_has_no_automatic_arming_route`.
+- `absolute_extreme`, same hold: 5, 5, then none. GHCN is still `degraded` and thinner: 760 observations a
+  run on Dec 17, 8–20 a run on Dec 18 (3,717 before Dec 17 05:41Z).
+- `fire`: 1, 1, 0, 2, 0, 2 FIRMS rows a run, no arming route. `fire_footprint`: one Colorado complex
+  (26,256 ha), 60 against 72.
+- `severe_weather`, NWS, Aleutians East Borough, `editorial_forecast_excluded` (Dec 18 05:09Z).
+- METAR: nominations each run (1–3 gusts, 1 pair), all held before the writer on a new reason,
+  `awc_contrast_reader_context_unavailable` (and the gust equivalent in the first three runs). Eighth day
+  without a pair or gust text.
+- No rain cell offered or capped. No cyclone candidate (JTWC observed 0). `river_gauges` observed 12, promoted 0
+  every run; #926 still unexercised.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** seventh cycle in a row with nothing to grade. One writer text in 24 hours, the coastal
+house sentence at a sixth gauge, killed for the fifth time on `weak_signal`. The draft that was due to expire is
+still in the queue.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~180.5h (created Dec 11 02:35Z), reports "9 Dec UTC", nine days back. Strict stale,
+  6th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, eighth
+  cycle. Yesterday's note expected the 7-day TTL to clear it at ~Dec 18 02:35Z. It did not: three alert runs
+  have passed since (05:08Z, 13:20Z, 14:57Z) and it is still `pending`, `updated_at` unchanged. Cause not
+  confirmed from the state file; the unresolved send is the obvious suspect.
+
+### Patterns
+1. **P_coastal_lead (archived): stays archived.** Anchorage leads with the difference, 6/6 since #906. Nothing
+   to re-open. Residue unchanged and now on six texts: "about 2 ft" with no metric, covering 0.505 to 0.631 m.
+2. **P_event_sat: not counted.** One text, one event, one run. No repeat of an event, a station or a cell.
+   25 cycles, last seen Dec 17. The retry half may be closed by #927; unexercised.
+3. **P_sat_rain: no rain text.** Not a fourth confirming cycle and not a counter-instance. The named-place
+   branch is still unseen, and #932/#936/#939 change what the next rain text will be measured against.
+4. **P_close not counted.** No graded draft, 7th cycle. Anchorage ends on its timestamp.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in the killed text. No
+   Wodehouse violation in the strict sense ("about 2 ft" for 1.71 ft is the bundle's `difference_ft_rounded`,
+   not the writer's approximation) and no stranded mechanic: the sentence has no second beat. No A-grade
+   mechanic to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~199h, past eight days). Every writer text since
+  Dec 11 (17 of 17) was killed before pending, 16 at the critic.
+- Operator: Bolivia outlived its TTL. It is past seven days, strict stale, and still carries an unproven send
+  from Dec 11 02:37Z. Check the timeline for that text, then reject or mark it posted by hand; the sweep is not
+  going to do it.
+- Operator: IMERG failed four runs in a row on the OPeNDAP point route (HTTP 503 ×3, gesdisc, Dec 17 19:58Z to
+  Dec 18 05:08Z), five of the last twelve runs in all. The grid route served the last two.
+- Operator: GHCN `degraded` since Dec 17 05:41Z and falling (8–20 observations a run against 3,717). The
+  `absolute_extreme` rows are gone because the feed is, not because the cold is.
+- Operator: the cycle's strongest signals (Maine/Maritimes December warmth, 74–82) never reached the writer:
+  29 `bundle_capture_too_large` rows and two stale-source monthly records.
+- Operator: coastal texts are 0 for 6 since #906, five on `weak_signal` at 62–64 against 60. A threshold that
+  admits a 0.5 m difference and a critic that rejects it every time are spending a writer call per gauge.
+- Operator: state gist is 8.54 MB (8.47 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before reconciliation in any case.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
+
+## 2026-12-17 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 17 15:05Z, `_state_rev` 3872,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–16: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~156.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 24 gist revisions read (Dec 16 15:00Z to Dec 17 15:05Z), since the
+suppression log holds one run.
+
+**Why there's nothing fresh:** six alert runs since the Dec 16 pull (Dec 16 15:19Z, 21:02Z, 23:00Z; Dec 17
+05:41Z, 11:37Z, 15:01Z). The writer ran once in each of the middle four, on the same event each time, and each
+text was killed at the critic before pending. The first run had no writer attempt: the IMERG fetch failed again
+(HTTP 503 ×3 at the NASA host, for 15 Dec) and the run closed `partial_failure`. The last run had none either:
+no rain cell was offered and nothing else was eligible. Nothing drafted, nothing posted: the last post is
+still Shepherd Bay (Dec 10 08:19Z), ~175h ago.
+
+Killed pre-pending with text (not graded; logged as voice observations):
+- Bolivia `satellite_precipitation_report`, four runs, one text, killed at the critic each time (81 against
+  72; Dec 16 21:04Z, 23:03Z, Dec 17 05:43Z, 11:39Z): "195.2 mm of water-equivalent precipitation over one grid
+  cell in Bolivia in 24 hours on 15 Dec UTC, NASA satellites estimate." Cell-only bundle (-17.25, -65.15), 125
+  characters, 157 with the link. Text hash and bundle hash identical across the four. The verdict was not:
+  `missing_qualifier` at 21:04Z, then `weak_signal` three times (three distinct critic response hashes in four
+  calls).
+
+The #923 `observed_rainfall_compact_reference` a third time, character for character: Peru, Brazil, Bolivia.
+Three events, eleven attempts, one sentence shape, eleven critic kills. Still no inch figure (43 scalars
+spare), still one decimal on a single-cell satellite estimate ("195.2 mm").
+
+`missing_qualifier` is new for this sentence. It carries every qualifier the bundle has: water-equivalent, one
+grid cell, 24 hours, the UTC date, satellite, estimate. The same input drew `weak_signal` two hours later. Gate
+behaviour, logged only.
+
+The cell is the one behind the pending draft. `rain_report_imerg_cell_1148_727` is in the queue for 9 Dec
+(~159 mm, "~17°S/65°W") and was drafted again for 15 Dec (195.2 mm). Two days, two events by id, one 0.1° cell.
+Side by side they show what #923 changed: label opener, two tildes, coordinates and "IMERG" in the pending
+text; none of them in the killed one.
+
+#926 (release 0.9.109.206, on main Dec 17, first run 15:01Z) qualifies observed INA river stages through the
+ordinary story path. Not exercised: `river_gauges` observed 12, promoted 0 in its one run. #925 (.205) is still
+unexercised too: in all four runs where a cell was offered, nothing else was eligible. No
+`standalone_rainfall_cell_fallback` row in any revision.
+
+Held without writer text:
+- `precipitation_extreme`, pre-writer automatic-policy hold: 6 rows in each of the four middle runs. Five are
+  the Hong Kong 7-day names again (74–75 against 70); the sixth is new, Dar es Salaam 3-day (73).
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 91, 86, 86 rows a run, then 5, 5, 5. The drop is
+  the feed, not the weather: GHCN went `degraded` from Dec 17 05:41Z (760 observations against 3,717).
+- `fire`: 6, 7, 7, 1, 2, 4 FIRMS rows a run, same hold (Chad Basin among them). `fire_footprint`: one complex
+  at Dec 17 05:42Z, 63 against 72.
+- `record_low` Deadman Hill, 77 against 72, `autoship_source_stale` (Dec 16 15:19Z, second cycle). Anomaly at
+  the same station, 72 against 74.
+- `severe_weather`, NWS, Aleutians East Borough, `editorial_forecast_excluded` (Dec 16 15:19Z).
+- METAR: no pair or gust hold rows in any run this cycle (`awc_observed` observed 1–2 profiles a run, promoted
+  0). Seventh day without a pair or gust text.
+- No rain cell capped behind Bolivia. No coastal candidate. No cyclone candidate (JTWC observed 0–3, promoted 0).
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** sixth cycle in a row with nothing to grade. The pipeline's only text is still the
+code-built rain sentence, sent to the critic four more times, and the critic gave two different reasons for
+killing the same string.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~156.5h (created Dec 11 02:35Z), reports "9 Dec UTC", eight days back. Strict stale,
+  5th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, seventh
+  cycle. Bot TTL ~Dec 18 02:35Z, before the next cycle; expect the queue empty tomorrow.
+
+### Patterns
+1. **P_sat_rain: not seen, with text. 3rd confirming cycle.** Bolivia has none of the stack: figure first,
+   each qualifier once, no tildes, no restated scope. Cell-only bundle a third time, so the named-place branch
+   ("near {location}, {country}") is still unseen and the archive condition still wants one such text.
+2. **P_event_sat +1 (25 cycles), observational, weak, nothing posted.** The Bolivia cell `(-17.25, -65.15)`
+   for 15 Dec took the writer slot in four consecutive runs over ~14.5 hours, same text hash, same bundle
+   hash, killed each time. Sixth event with this retry shape (Brazil Dec 6, The Battery, Boston, Peru, Brazil
+   Dec 14). The same cell's 9 Dec text is still pending.
+3. **P_close not counted.** No graded draft, 6th cycle. The Bolivia sentence ends on its attribution.
+4. **P_coastal_lead, P_metar_card (archived):** no coastal text, no pair or gust text. Nothing to re-open.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in the killed text. No
+   Wodehouse violation in the strict sense and no stranded mechanic: the sentence has no second beat. The
+   unrounded "195.2 mm" is the reference's, not the writer's. No A-grade mechanic to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~175h, past a week). Every writer text since
+  Dec 11 (16 of 16) was killed before pending, 15 at the critic. The last eleven are the #923 rain reference
+  returned unchanged.
+- Operator: the critic is not stable on that sentence. Same text hash, same bundle hash: `missing_qualifier`
+  once, `weak_signal` three times. If the reference is meant to be postable, the critic is rejecting the
+  house sentence; if it is not, the writer slot is being spent on it every run.
+- Operator: an unchanged text on an unchanged bundle is still retried every run. Bolivia cost four writer and
+  four critic calls for one outcome (Brazil four, Peru three).
+- Operator: IMERG fetch failed a second run in a row (Dec 16 14:15Z connection refused, 15:19Z HTTP 503 ×3,
+  gesdisc), then recovered at 21:02Z.
+- Operator: GHCN `degraded` since Dec 17 05:41Z (760 observations a run, down from 3,717); three runs so far.
+- Operator: reconcile Bolivia before the TTL takes it (~Dec 18 02:35Z). Check the timeline for the Dec 11
+  02:37Z text. After the TTL the draft is `rejected` with the send still unproven.
+- Operator: state gist is 8.47 MB (8.36 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before reconciliation in any case.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
+
+## 2026-12-16 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 16 14:17Z, `_state_rev` 3849,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~132.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. Six gist revisions read (Dec 15 17:05Z, Dec 16 02:58Z, 03:44Z,
+05:59Z, 08:09Z, 14:17Z), since the suppression log holds one run.
+
+**Why there's nothing fresh:** five alert runs since the Dec 15 pull (Dec 15 17:02Z; Dec 16 02:55Z, 03:41Z,
+05:56Z, 14:13Z). The writer ran once in each of the first four, on the same event each time, and each text
+was killed at the critic before pending. The fifth run had no writer attempt: the IMERG fetch failed
+(connection refused at the NASA host, three tries) and the run closed `partial_failure`. Nothing drafted,
+nothing posted: the last post is still Shepherd Bay (Dec 10 08:19Z), ~151h ago.
+
+Killed pre-pending with text (not graded; logged as voice observations):
+- Brazil `satellite_precipitation_report`, four runs, one text, critic `weak_signal` each time (81 against
+  72; Dec 15 17:04Z, Dec 16 02:57Z, 03:43Z, 05:58Z): "178.2 mm of water-equivalent precipitation over one
+  grid cell in Brazil in 24 hours on 14 Dec UTC, NASA satellites estimate." Cell-only bundle (-28.55, -53.95),
+  124 characters, 156 with the link. Text hash and bundle hash identical across the four; the critic's
+  response hash is identical too.
+
+This is the Peru sentence with the figure, country and date changed: the #923
+`observed_rainfall_compact_reference`, returned character for character again. Two events, seven attempts,
+one sentence shape, seven `weak_signal` kills. Still no inch figure (44 scalars spare). The figure carries a
+decimal the estimate does not earn: "178.2 mm" from a satellite retrieval at one 0.1° cell. The reference
+prints the bundle value as given.
+
+#925 (release 0.9.109.205, on main Dec 15 20:12Z, first run Dec 16 02:55Z) puts standalone rain cells behind
+other eligible events for the single scheduled writer slot. It has not been exercised: in all three runs on
+.205 where a cell was offered, nothing else was eligible, so the cell took the slot anyway. No
+`standalone_rainfall_cell_fallback` row in any revision.
+
+Held without writer text:
+- `satellite_precipitation_report`, `triage_cap` (`global_cap=1`): a second Brazil cell (-29.15, -54.85),
+  14 Dec, 81 against 72, in each of the four runs, behind the first. The two cells are about 110 km apart.
+- METAR pairs and gusts: one pair nominated in each of the five runs, one gust in three (02:55Z, 03:41Z,
+  05:56Z); all held before the writer (`awc_contrast_reader_context_unavailable`,
+  `awc_gust_reader_context_unavailable`). Sixth day without a pair or gust text.
+- `precipitation_extreme`, pre-writer automatic-policy hold: 6 rows in each of the first four runs, the same
+  six Pearl River estuary names (75–76 against 70); none in the fifth.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 84, 90, 91, 91, 96 rows a run, all cold, US
+  mountain snow stations (Utah, Colorado), up to 89 against 78.
+- `fire`: 8 FIRMS rows at Dec 15 17:02Z (New South Wales, Queensland, Western Australia, East Africa ×2,
+  Chad Basin ×3; 66–70), then 1 a run, same hold. `fire_footprint`: one complex at 02:55Z, 63 against 72.
+- `record_low` Deadman Hill, 77 against 72, `autoship_source_stale` (14:13Z). Anomaly at the same station,
+  72 against 74.
+- `severe_weather`, NWS, Aleutians East Borough, `editorial_forecast_excluded` (14:13Z).
+- No coastal candidate in any run. No cyclone candidate.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** fifth cycle in a row with nothing to grade. The only text the pipeline produced is the
+code-built rain sentence, and it was sent to the critic four more times for the same verdict.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~132.5h (created Dec 11 02:35Z), reports "9 Dec UTC", seven days back. Strict stale,
+  4th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, sixth
+  cycle; the publish ledger records the outcome as `create_rejected_unproven`. Bot TTL ~Dec 18 02:35Z.
+
+### Patterns
+1. **P_sat_rain: not seen, with text. 2nd confirming cycle.** Brazil has none of the stack: figure first,
+   each qualifier once, no tildes, no restated scope. Cell-only bundle again, so the named-place branch
+   ("near {location}, {country}") is still unseen, and the archive condition wants one such text.
+2. **P_event_sat +1 (24 cycles), observational, weak, nothing posted.** The Brazil cell `(-28.55, -53.95)`
+   for 14 Dec took the writer slot in four consecutive runs over ~13 hours, same text hash, same bundle hash,
+   same verdict. Fifth event with this retry shape (Brazil Dec 6, The Battery, Boston, Peru). A neighbouring
+   cell for the same day was capped behind it all four times.
+3. **P_close not counted.** No graded draft, 5th cycle. The Brazil sentence ends on its attribution.
+4. **P_coastal_lead, P_metar_card (archived):** no coastal text; pairs and gusts still held before the
+   writer. Nothing to re-open.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in the killed text. No
+   Wodehouse violation in the strict sense and no stranded mechanic: the sentence has no second beat. The
+   unrounded "178.2 mm" is false precision, but it is the reference's, not the writer's. No A-grade mechanic
+   to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~151h). Every writer text since Dec 11 (12 of 12)
+  was killed before pending, 11 at the critic on `weak_signal`. The last seven are the #923 rain reference
+  returned unchanged.
+- Operator: an unchanged text on an unchanged bundle is still retried every run. Brazil cost four writer and
+  four critic calls for one outcome; Peru cost three. #925 does not address this when the cell is the only
+  eligible candidate.
+- Operator: the rain reference prints one decimal ("178.2 mm", "150.9 mm"). The Dec 10–11 drafts rounded to
+  whole millimetres.
+- Operator: reconcile Bolivia. Check the timeline for the Dec 11 02:37Z text, then reject or mark posted. The
+  bot will expire it ~Dec 18 02:35Z either way.
+- Operator: IMERG fetch failed at Dec 16 14:15Z (connection refused, gesdisc). One run; watch for a second.
+- Operator: state gist is 8.36 MB (8.28 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before reconciliation in any case.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
+
+## 2026-12-15 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 15 10:08Z, `_state_rev` 3833,
+`publication_control.enabled=true`). 1 pending, down from 3: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~108.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. Macau and Tuen Mun were rejected by the bot at Dec 14 23:25:04Z,
+`rainfall_source_window_elapsed`. That is #923 (release 0.9.109.204, on main Dec 14, first run 23:22Z): it
+retires expired rain drafts that were never sent and keeps the one with an unresolved send. Earlier pulls were
+read from the last retained suppression log only; today the Dec 14 15:58Z, 23:25Z and Dec 15 05:01Z gist
+revisions were read as well, since the log holds one run.
+
+**Why there's nothing fresh:** four alert runs since the Dec 14 pull (Dec 14 15:53Z, 23:23Z; Dec 15 04:58Z,
+10:04Z). The writer ran once in each. All four texts were killed at the critic before pending. Nothing
+drafted, nothing posted: the last post is still Shepherd Bay (Dec 10 08:19Z), ~127h ago.
+
+Killed pre-pending with text (not graded; logged as voice observations):
+- Panama City `coastal_observed_report`, Dec 14 15:58Z, critic `weak_signal` (64 against 60): "Panama City,
+  FL gauge (NOAA preliminary): about 2 ft above the predicted tide at 15:48 UTC, 14 Dec." Bundle: 0.547 m
+  observed, −0.084 m predicted, difference 0.631 m (2.07 ft, so "about 2 ft" is right this time).
+- Peru `satellite_precipitation_report`, three runs, one text, critic `weak_signal` each time (81 against 72;
+  Dec 14 23:25Z, Dec 15 05:01Z, 10:06Z): "150.9 mm of water-equivalent precipitation over one grid cell in
+  Peru in 24 hours on 13 Dec UTC, NASA satellites estimate." Cell-only bundle (-13.45, -70.55), 122
+  characters, 154 with the link. Capped at 15:58Z behind the three pending drafts (`pending_type_cap=3`); it
+  reached the writer in the first run after #923 freed two slots.
+
+The Peru sentence is not the writer's. #923 added `observed_rainfall_compact_reference` to the rain prompt, a
+sentence built in code from the bundle ("{amount} mm of water-equivalent precipitation over one grid cell in
+{region} in 24 hours on {date} UTC, NASA satellites estimate.") with the instruction "Use or improve this
+body". The writer returned it character for character, three times. Against the Dec 10–11 drafts it leads
+with the figure, has no tilde, no place-label opener, no coordinates, scope once, source once at the end, no
+disclaimer close. It also has no inch figure: the prompt line that offered one now says to leave it out if it
+breaks the budget, and the reference omits it at 154 of 200.
+
+So both types that still reach the writer now hand it a finished sentence, and the critic kills the result as
+`weak_signal`: coastal 4 of 5 since #906 (the fifth died at fact-check), rain 3 of 3 since #923. Eight writer
+texts since Bolivia on Dec 11, none pending, none posted.
+
+Held without writer text:
+- `coastal_observed_report`, `triage_cap` (`global_cap=1`): Baltimore at Dec 15 05:01Z and 10:06Z (64, 65
+  against 60), both times behind the Peru cell.
+- METAR pairs and gusts: nominated again after a day of none. One pair in each of the four runs, two gusts at
+  04:58Z; all held before the writer (`awc_contrast_reader_context_unavailable`,
+  `awc_gust_reader_context_unavailable`). Fifth day without a pair or gust text.
+- `precipitation_extreme`, pre-writer automatic-policy hold: 6 rows a run, the same six Pearl River estuary
+  names (75–76 against 70).
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 33, 33, 84, 89 rows a run, US mountain snow
+  stations (Colorado, Utah, Nevada), 83–91 against 78.
+- `fire`: 11, 13, 7, 3 FIRMS rows a run, same hold; the last run's three are New South Wales, Queensland and
+  Western Australia (66–70 against 64). `fire_footprint`: one complex at 04:59Z, 63 against 72.
+- `dust_event` ×16 and `air_quality_hazard` ×4, `editorial_forecast_excluded` (Dec 14 15:57Z).
+- Anomaly: two rows held `bundle_capture_too_large` (76 and 74 against 74); two more at 72 under the gate.
+- Earthquake M5.4, 59 against 70, once more.
+- Cyclone: JTWC read four systems in three runs, none promoted.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** fourth cycle in a row with nothing to grade, and the first where the reason is visible
+in one line: the writer wrote four times and each text was a supplied sentence that the critic then rejected.
+The rain type's qualifier stack is gone because the sentence is no longer written by the model.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~108.5h (created Dec 11 02:35Z), reports "9 Dec UTC", six days back. Strict stale,
+  3rd cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled, fifth
+  cycle. #923 left it pending on purpose; bot TTL ~Dec 18 02:35Z.
+
+### Patterns
+1. **P_sat_rain: not seen, with text. Addressed by #923, 1st confirming cycle.** The Peru sentence has none
+   of the stack (figure first, each qualifier once, no tildes, no restated scope). It is the code reference
+   verbatim, so this confirms the reference, not the writer. Cell-only bundle; no named-place text yet (that
+   branch reads "over one grid cell near {location}, {country}", which would print "near Macau, Macao").
+2. **P_coastal_lead: confirmed in text, 3rd cycle. Archived.** Panama City leads with the difference, one
+   amount, no gauge height, no "MLLW". 5/5 since #906. None posted: critic ×4, fact-check ×1.
+3. **P_event_sat +1 (23 cycles), observational, weak, nothing posted.** The Peru cell `(-13.45, -70.55)` for
+   13 Dec took the single writer slot in three consecutive runs over ~11 hours, produced the same sentence
+   and drew the same verdict each time. Same retry shape as Brazil (Dec 6), The Battery (Dec 7) and Boston
+   (Dec 12). Baltimore was capped behind it twice.
+4. **P_close not counted.** No graded draft, 4th cycle. The Peru sentence ends on its attribution; no
+   disclaimer close.
+5. **P_metar_card (archived Dec 13):** pairs and gusts are nominated again but still held before the writer.
+   Stays parked.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in the two killed
+   texts. No Wodehouse violation and no stranded mechanic: neither sentence has a second beat to strand. No
+   A-grade mechanic to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~127h). Every writer text since Dec 11 (8 of 8)
+  was killed before pending, 7 at the critic on `weak_signal`. The texts are the fixed coastal sentence and
+  the #923 rain reference returned unchanged.
+- Operator: the Peru cell cost three writer and three critic calls for one outcome. A text the critic has
+  already killed comes back on the next run unchanged.
+- Operator: reconcile Bolivia. Check the timeline for the Dec 11 02:37Z text, then reject or mark posted.
+- Operator: state gist is 8.28 MB (8.21 MB yesterday), "approaching gist inline cliff" on every write.
+- Infra: gist API 403 (sessions bound to the repo). No staleness write; Bolivia should not be rejected
+  before reconciliation in any case.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
+
+## 2026-12-14 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 14 07:45Z, `_state_rev` 3821,
+`publication_control.enabled=true`). 3 pending, the same three as Dec 11, 12 and 13, all
+`satellite_precipitation_report`, all score 81, all `approval_mode: manual`, none touched since Dec 11 02:37Z.
+Not re-graded: Macau `draft_20261209_175346_79` (B-, ~117h), Tuen Mun `draft_20261210_200159_82` (B-, ~91h),
+Bolivia `draft_20261211_023537_83` (B-, ~84.5h, still `publish_outcome: unknown`).
+
+**Why there's nothing fresh:** three alert runs since the Dec 13 pull (Dec 14 01:09Z, 03:46Z, 06:22Z; none
+between Dec 13 13:52Z and Dec 14 01:09Z). The writer ran twice, the first attempts since Dec 12 01:27Z, both
+coastal, both killed before pending. Nothing drafted, nothing posted: the last post is still Shepherd Bay
+(Dec 10 08:19Z), ~103h ago.
+
+Killed pre-pending with text (not graded; logged as voice observations):
+- Galveston `coastal_observed_report`, Dec 14 03:48Z, critic `weak_signal` (62 against 60): "Galveston, TX
+  gauge (NOAA preliminary): about 2 ft above the predicted tide at 03:42 UTC, 14 Dec." Bundle: 0.903 m observed,
+  0.36 m predicted, difference 0.543 m.
+- Charleston `coastal_observed_report`, Dec 14 06:25Z, fact-check (62 against 60): "Charleston, SC gauge (NOAA
+  preliminary): about 2 ft above the predicted tide at 06:18 UTC, 14 Dec." The checker returned `passed: true`
+  with three claims; the local rule failed it on `uncovered material span 'NOAA'`. Same kill as The Battery ×2
+  on Dec 7.
+
+Same sentence as Boston on Dec 11–12 with the station and clock swapped. Difference lead, one amount, no gauge
+height, no "MLLW". Four coastal texts since #906, four kills: critic ×3, fact-check ×1. The fixed sentence
+contains "NOAA", and whether the checker lists it as a claim decides the fact-check outcome; the text can't
+change that.
+
+Held without writer text:
+- `coastal_observed_report`, `triage_cap` (`global_cap=1`): Galveston and Panama City at 06:25Z, behind
+  Charleston. Three Gulf and Atlantic gauges over the score line in one run, one writer slot.
+- `satellite_precipitation_report`: no daily cell nominated in any of the three runs. The cap was not
+  exercised; there was nothing behind it.
+- `precipitation_extreme`, pre-writer automatic-policy hold: 6 rows a run, down from 12, all 7-day totals for
+  12 Dec in the Pearl River estuary (Hong Kong, Hong Kong Island, Kowloon, Victoria, Tuen Mun, Macau; 75–76
+  against 70). The 3-day rows are gone.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 33 rows in each of the last two runs, all cold, all
+  US stations for 10–12 Dec, mostly Colorado SNOTEL sites (83–86 against 78).
+- `fire`: one Brazil FIRMS row at 06:22Z (68 against 64). `fire_footprint` ran 01:09Z, three complexes, none
+  promoted.
+- `dust_event` ×5 and `air_quality_hazard` ×2, `editorial_forecast_excluded` (01:09Z).
+- Anomaly: two Canadian warm anomalies (+8.3°C, +9.5°C) at 71 and 72 against 74. No `bundle_capture_too_large`
+  row in the retained log.
+- Earthquake M5.4, 59 against 70, twice.
+- METAR pairs and gusts: no nominations. `awc_observed` reports one profile observed, none promoted, in every
+  run. Fourth day without a pair or gust text.
+- Cyclone: JTWC read four systems at 01:09Z, none promoted.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** third cycle in a row with nothing to grade. The writer came back for two coastal
+attempts and produced the Boston sentence twice more; neither reached the queue. The queue is three B- rain
+drafts describing 8 and 9 Dec, now 3.5 to 5 days old, untouched.
+
+### Carry-overs (not re-graded)
+- Macau — B- (Dec 10). ~117h (created Dec 9 17:53Z), reports "8 Dec UTC", six days back. Strict stale, 3rd
+  cycle past the line. Bot TTL would clear it ~Dec 16 17:53Z.
+- Tuen Mun — B- (Dec 11). ~91h (created Dec 10 20:01Z), reports "9 Dec UTC". Strict stale, 2nd cycle. Bot TTL
+  ~Dec 17 20:01Z.
+- Bolivia — B- (Dec 11). ~84.5h (created Dec 11 02:35Z), reports "9 Dec UTC". Strict stale, 2nd cycle.
+  `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`. Not reconciled, fourth cycle.
+
+### Patterns
+1. **P_coastal_lead: confirmed in text, 2nd cycle.** Galveston and Charleston both lead with the tide
+   difference. 4/4 since #906 (Boston ×2 Dec 11–12, then these). Still none on the timeline: all four were
+   killed.
+2. **P_sat_rain not seen, 3rd cycle. Kept active, against the 3-cycle rule.** No new satellite-rain text and
+   today no cell was nominated at all. The rule would archive it. It stays because nothing changed about the
+   failure: the fix has not shipped, the type has had no chance to write since Dec 11, and its three graded
+   examples are the whole pending queue. Operator can overrule; the reasoning is under the proposal.
+3. **P_event_sat not counted.** Galveston and Charleston are two gauges, not one event twice, and neither
+   repeats a prior draft. Log side: the Pearl River wet spell is still two pending daily cells plus six 7-day
+   rows a run. Last Dec 12.
+4. **P_close not counted.** No graded draft. Last Dec 11.
+5. **P_metar_card (archived Dec 13):** no pair or gust text. Stays parked.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits in the two killed texts.
+   No Wodehouse violation and no stranded mechanic: the coastal sentence is a fixed report line with nothing in
+   it to strand. No A-grade mechanic to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~103h).
+- Operator: reject or approve the three rain drafts from the dashboard. All three are past 48h and describe
+  8–9 Dec.
+- Operator: reconcile Bolivia first. Check the timeline for the Dec 11 02:37Z text.
+- Operator: coastal has written four texts since #906 and posted none. Three died at the critic on
+  `weak_signal` with a score two points over the gate; one died at fact-check on the word "NOAA" in the fixed
+  sentence.
+- Operator: state gist is 8.21 MB (8.13 MB yesterday) and warning "approaching gist inline cliff" on every
+  write.
+- Infra: gist API 403 (sessions bound to the repo), so the staleness reject was skipped again.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
+
+## 2026-12-13 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 13 13:55Z, `_state_rev` 3810,
+`publication_control.enabled=true`). 3 pending, the same three as Dec 11 and Dec 12, all
+`satellite_precipitation_report`, all score 81 against 72, all `approval_mode: manual`, none touched since
+Dec 11 02:37Z. Not re-graded: Macau `draft_20261209_175346_79` (B-, ~93h), Tuen Mun `draft_20261210_200159_82`
+(B-, ~67h), Bolivia `draft_20261211_023537_83` (B-, ~60.5h, still `publish_outcome: unknown`).
+
+**Why there's nothing fresh:** five alert runs since the Dec 12 pull (Dec 12 19:30Z; Dec 13 00:32Z, 04:23Z,
+08:31Z, 13:52Z). Zero writer attempts in all five. On Dec 12 the writer at least ran twice (Boston); since
+then nothing has reached it. Nothing drafted, nothing killed, nothing posted: the last post is still Shepherd
+Bay (Dec 10 08:19Z), ~79h ago. No writer text exists for this cycle, so there is nothing to quote or observe.
+
+Held without writer text:
+- `satellite_precipitation_report`, `triage_cap` (`pending_type_cap=3`): a Peru cell for 11 Dec (score 81,
+  "satellite grid cell (-11.05, -74.85)"), once in each of the first four runs. Gone from the 13:52Z run; the
+  preflight note there reads "0 potential; 13 held". The Madagascar cell capped four times on Dec 12 is gone
+  too. Two score-81 rain cells have now aged out behind the three pending drafts without a writer attempt.
+- `precipitation_extreme`, `type_has_no_automatic_arming_route`: 12 rows in every run, and all 12 are the
+  Pearl River estuary: 3-day and 7-day totals for Hong Kong, Hong Kong Island, Kowloon, Victoria, New
+  Territories, Tuen Mun and Macau (75–76 against 70). Tuen Mun and Macau are also the two pending daily cells.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 73, 32, 39, 26, 39 rows a run.
+- `fire`, `type_has_no_automatic_arming_route`: 14, 0, 0, 1, 1 FIRMS rows (Queensland, 67–71 against 64).
+  `fire_footprint` ran Dec 13 00:32Z: three complexes (24,839 / 27,142 / 41,280 ha), all 63 against 72.
+- `anomaly`, `bundle_capture_too_large`: three rows at 08:31Z (Assiniboia Airport ×2, one at 80 against 74;
+  Merritt). 7th cycle of this hold. Five more warm anomalies (+8.4 to +10.6°C) fell one or two points under
+  the score gate.
+- METAR pairs and gusts: no nominations at all. `awc_observed` reports one profile observed and none promoted
+  in each run, and there is no `awc_*_reader_context_unavailable` row. The hold that stopped eleven
+  nominations Dec 10–12 had nothing to stop.
+- Coastal: no candidate. Boston did not recur.
+- Cyclone: no Bertrand row. The RFC-822 hold was not exercised.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** nothing to grade and nothing to read. Second cycle in a row with no fresh draft and the
+first since the Dec 10 release with no writer attempt at all. The whole queue is now past 48h: three B- rain
+drafts describing 8 and 9 Dec, all manual, none approved or rejected. They are also the reason the only armed
+type that still nominates can't draft: the cap is three and they are the three.
+
+### Carry-overs (not re-graded)
+- Macau — B- (Dec 10). ~93h (created Dec 9 17:53Z), reports "8 Dec UTC", five days back. Strict stale, 2nd
+  cycle past the line. Bot TTL would clear it ~Dec 16 17:53Z.
+- Tuen Mun — B- (Dec 11). ~67h (created Dec 10 20:01Z), reports "9 Dec UTC". Strict stale, 1st cycle past the
+  line. Bot TTL ~Dec 17 20:01Z.
+- Bolivia — B- (Dec 11). ~60.5h (created Dec 11 02:35Z), reports "9 Dec UTC". Strict stale, 1st cycle past
+  the line. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, "reconcile before another
+  attempt". Not reconciled, third cycle.
+
+### Patterns
+1. **P_metar_card: 3rd unseen cycle, archived.** No pair or gust text since Dec 10. Dec 11–12 the nominations
+   were held before the writer; today there were none. The card was never fixed. It is parked because the two
+   types stopped drafting, and the archive note says so.
+2. **P_sat_rain not seen, 2nd cycle.** No new satellite-rain text; the type is capped by its own three
+   pending drafts. Last Dec 11. A third capped cycle would archive it on a technicality while its three
+   graded examples sit in the queue; the plan notes it should stay open in that case.
+3. **P_event_sat not counted.** No writer text, so no repeat in copy. The log-side overlap is larger than on
+   Dec 12: the one Pearl River wet spell is two pending daily cells plus twelve multi-day rows a run. Recorded
+   under the proposal, not added to its cycle count. Last Dec 12.
+4. **P_close not counted.** No graded draft. Last Dec 11.
+5. **P_coastal_lead:** no coastal candidate. Confirmed in text Dec 12 (2/2) stands; no second cycle yet.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No Wodehouse violation
+   and no stranded mechanic, because no text. No A-grade mechanic to log.
+
+### Followups
+- Operator: the account has not posted since Dec 10 08:19Z (~79h) and the writer has not run since Dec 12
+  01:27Z (~38h).
+- Operator: reject or approve the three rain drafts from the dashboard. All three are past 48h and describe
+  8–9 Dec. Until one clears, `pending_type_cap=3` blocks every new rain cell; Madagascar (10 Dec) and Peru
+  (11 Dec) have already aged out behind them.
+- Operator: reconcile Bolivia before doing anything else with it. Check the timeline for the Dec 11 02:37Z
+  text.
+- Operator: state gist is 8.13 MB and warning "approaching gist inline cliff" on every write.
+- Infra: gist write 403 (sessions bound to the repo), so the staleness reject was skipped again.
+- Infra: `ROUTINE_BEACON` write 403 ("Access to this GitHub Actions path is not permitted through this proxy").
+  The beacon is not updated by this run; a stale beacon does not mean the routine missed a cycle.
+
+## 2026-12-12 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 12 11:02Z, `_state_rev` 3794,
+`publication_control.enabled=true`). 3 pending, the same three as Dec 11, all `satellite_precipitation_report`,
+all score 81 against 72, all `approval_mode: manual`, none touched since Dec 11 02:37Z. Graded Dec 10 and
+Dec 11 and not re-graded: Macau `draft_20261209_175346_79` (B-, ~69h), Tuen Mun `draft_20261210_200159_82`
+(B-, ~43h), Bolivia `draft_20261211_023537_83` (B-, ~36.5h, still `publish_outcome: unknown`).
+
+**Why there's nothing fresh:** four alert runs since the Dec 11 pull (Dec 11 15:48Z; Dec 12 01:27Z, 05:52Z,
+10:59Z). Two writer attempts, both Boston `coastal_observed_report`, both passed fact-check and were killed by
+the critic. Nothing drafted. Nothing posted: the last post is still Shepherd Bay (Dec 10 08:19Z), ~55h ago.
+The three pending rain drafts are the type cap, so no satellite-rain candidate can reach the writer.
+
+Killed before pending, with writer text (both `coastal_observed_report`, score 62 against 60, stage `critic`,
+reason `weak_signal`):
+- Dec 11 15:50Z: "Boston, MA gauge (NOAA preliminary): about 2 ft above the predicted tide at 15:42 UTC,
+  11 Dec."
+- Dec 12 01:28Z: "Boston, MA gauge (NOAA preliminary): about 2 ft above the predicted tide at 01:18 UTC,
+  12 Dec."
+
+Held without writer text:
+- METAR pairs and gusts, `awc_contrast_reader_context_unavailable` in all four runs and
+  `awc_gust_reader_context_unavailable` at 10:59Z. Five nominations, none reached the writer. Eleven in eight
+  runs since the hold began.
+- `satellite_precipitation_report`, `triage_cap` (`pending_type_cap=3`): a Madagascar cell for 10 Dec
+  (score 81, "satellite grid cell (-17.05, 47.95)"), once in each of the four runs.
+- `cyclone_rapid_intensification`, `evidence_contract`: Bertrand again (Dec 11 15:49Z, score 79 against 70),
+  now 125 kt, up 45 kt in 24 hours from category 1. Same fault as the six holds before it: the advisory
+  timestamp arrives as RFC-822 ("Fri, 11 Dec 26 15:48:02 +0000") and the contract wants ISO. 7th hold.
+- `precipitation_extreme`, `type_has_no_automatic_arming_route`: 13 rows in every run. Macau's 7-day total
+  (76) and Hong Kong's 3-day total are among them.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 78, 81, 84, 73 rows a run. One more on
+  `bundle_capture_too_large` (Clayton Springs, 85 against 78).
+- `fire`, `type_has_no_automatic_arming_route`: 5, 0, 1, 10 FIRMS rows; a Brazil row scored 81.
+  `fire_footprint` ran Dec 12 01:27Z without the stale-data error, three complexes all under the score gate.
+- Under the score gate: two warm anomalies (+8.6°C, +10.5°C), an M5.2 earthquake.
+- The suppression log holds 100 rows and each run fills it, so the three earlier runs were read from gist
+  history.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the first coastal text since #906 has the new lead. Both Boston texts open on the
+difference from the predicted tide, give one amount, and carry no gauge height and no "MLLW". That is the
+P_coastal_lead fix working, 2/2. The critic killed both as a weak signal, and it has a point: half a metre
+over the tide table with no cause attached is a reading, not a story. So the fix is confirmed in text and
+unconfirmed on the timeline. Meanwhile the account has not posted in 55 hours and the queue is three B-
+rain drafts that nobody has approved or rejected.
+
+### Observed (not graded)
+**Boston, MA ×2 (killed)** — 94 characters before the link, the shortest coastal text on record here; the
+Battery and Baltimore texts ran past 150.
+- Lead: the difference, first and alone. The 10/10 datum leads before #906 are 0/2 after it.
+- "about 2 ft": the bundle has `difference_m` 0.505 and 0.523 and `difference_ft_rounded` 2. 0.505 m is
+  1.66 ft and 0.523 m is 1.72 ft, so "about 2 ft" rounds up by roughly a sixth both times, and the exact
+  metric figure was on hand. The prompt line allows either; the writer took the looser one twice. Approximation
+  where exact is available. The whole-foot rounding is the bundle's.
+- No metric at all. Every posted coastal text before this led metric. A US gauge in feet is defensible; no
+  second unit is a change.
+- "gauge (NOAA preliminary)": source and quality in one parenthesis, once. "NOAA" passed fact-check both
+  times; that span killed 4 of 5 coastal texts Dec 2–7.
+- The two texts are one sentence with the clock changed. Same gauge, ~9.5 hours apart, the difference moved
+  from 0.505 to 0.523 m and the copy did not move at all. Event ids are dated, so each UTC day is a new event.
+- Label opener, timestamp close, no verb. The METAR card's shape on a third source.
+
+### Carry-overs (not re-graded)
+- Macau — B- (Dec 10). ~69h (created Dec 9 17:53Z), reports "8 Dec UTC", a day now four days back. Strict
+  stale, 1st cycle past the line. Bot TTL would clear it ~Dec 16 17:53Z.
+- Tuen Mun — B- (Dec 11). ~43h (created Dec 10 20:01Z), reports "9 Dec UTC". Crosses 48h at Dec 12 20:01Z,
+  five hours after this run. Not a strict candidate yet.
+- Bolivia — B- (Dec 11). ~36.5h. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`,
+  "reconcile before another attempt". Not reconciled. `twitter_metrics` ran clean at Dec 12 01:27Z (10 samples
+  stored), so the 403 logged beside the failed send did not persist.
+
+### Patterns
+1. **P_coastal_lead: fix confirmed in text, 1st cycle (2/2).** Difference lead, one amount, no gauge height,
+   no "MLLW". Both killed at the critic, so nothing on the timeline yet. Residue, logged and not a proposal:
+   "about 2 ft" for 1.66 and 1.72 ft.
+2. **P_event_sat +1 (22 cycles, observational, weak).** Boston took the single writer slot twice in ~9.5 hours
+   and produced the same sentence twice. Macau is pending as a daily cell and logged as a 7-day
+   `precipitation_extreme` row in every run. The Madagascar cell was nominated and capped four times. Nothing
+   posted, so no repeat in copy.
+3. **P_sat_rain not seen.** No new satellite-rain text; the type is capped by its own three pending drafts.
+   Last Dec 11. 1st cycle unseen, no opportunity.
+4. **P_metar_card not seen, 2nd cycle.** Held before the writer in all four runs. Last text Dec 10.
+5. **P_close not counted.** No graded draft. Last Dec 11.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No stranded mechanic.
+   No A-grade mechanic to log.
+
+### Followups
+- Operator: nothing has posted since Dec 10 08:19Z. The four types that were posting are each stopped for a
+  different reason: pairs and gusts held before the writer, rain capped behind three manual drafts, coastal
+  killed at the critic.
+- Operator: reject Macau from the dashboard unless it is going out as written. It is 69h old and describes
+  8 Dec. Tuen Mun crosses 48h at 20:01Z today, Bolivia at Dec 13 02:35Z.
+- Operator: reconcile Bolivia. Check the timeline for the Dec 11 02:37Z text. The metrics call works again,
+  so X read access is fine.
+- Operator: `pending_type_cap=3` has blocked the Madagascar cell four runs running. Clearing Macau reopens
+  the slot.
+- Operator: Bertrand is a category 4 that gained 45 kt in a day and has been held seven times on a timestamp
+  format. The storm will not wait for the parser.
+- Operator: coastal clears the 60 threshold at 62 and then dies at the critic on `weak_signal`, twice on one
+  gauge. If a 0.5 m difference is not worth a post, the score floor is the cheaper place to say so than a
+  writer call and a critic call per run.
+- Operator: confirm the airport hold is meant to be total (second ask). If it is, P_metar_card can be parked.
+- Operator: `absolute_extreme` (73–84 rows a run) and `precipitation_extreme` (13 a run) still have no arming
+  route, and they fill the 100-row log on every run.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped for
+  Macau. State gist 8.06 MB at HEAD and touched 8.09 MB at Dec 12 01:28Z, the highest logged, with the size
+  warning on every run. `EARTHDATA_TOKEN` expires Dec 29. `ROUTINE_BEACON` write blocked again (403 on the
+  Actions variables path), 6th cycle.
+
+---
+
+## 2026-12-11 — Daily corpus grading (2 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 11 08:10Z, `_state_rev` 3780,
+`publication_control.enabled=true`). 3 pending, all `satellite_precipitation_report`, all score 81 against 72,
+all `approval_mode: manual`. 2 fresh: Tuen Mun `draft_20261210_200159_82` (created Dec 10 20:01Z, ~19h) and
+Bolivia `draft_20261211_023537_83` (created Dec 11 02:35Z, ~12.5h). 1 carry-over, graded Dec 10 and not
+re-graded: Macau `draft_20261209_175346_79` (B-, ~45h). Yakutsk/Newman is gone: rejected by the bot's
+`staleness_ttl_7d` at Dec 10 20:01Z.
+
+**Why these stayed in pending:**
+- Tuen Mun: `automatic_text_over_200_scalars`, same hold as Macau. 205 scalars with the link.
+- Bolivia: 174 scalars, under the line, so auto-approve armed and the send ran at Dec 11 02:37Z. The send
+  failed. `publish_outcome: unknown`, no `tweet_id`, `post_error: "Publication outcome unknown; reconcile before
+  another attempt"`, and the draft dropped back to manual. The same alerts run logged `twitter_metrics` failed
+  with `403 Forbidden`. It was the first send since Shepherd Bay (Dec 10 08:19Z), and the first under a new
+  editorial-policy hash (`execution_sha256` `b37ba050…` on Tuen Mun, `d429f164…` on Bolivia); main took #906,
+  #908 and #909 between Dec 10 19:51Z and Dec 11 02:06Z, and they touch `src/posting/`. Nothing has posted
+  since.
+
+Four alert runs since the Dec 10 pull (Dec 10 19:57Z; Dec 11 02:33Z, 05:51Z, 08:02Z). Two writer attempts,
+both `gpm_imerg`, two drafts, both pending. Nothing auto-posted. Nothing killed with writer text.
+
+Held without writer text:
+- METAR pairs and gusts, new reasons: `awc_format_spacing` (Dec 10 19:57Z), then
+  `awc_contrast_reader_context_unavailable` in all three Dec 11 runs and `awc_gust_reader_context_unavailable`
+  at 05:51Z. Six nominations, none reached the writer. This is the release note "Hold bare airport temperature
+  comparisons and single gust readings before routine and automatic-only drafting" taking effect.
+- `satellite_precipitation_report`, `triage_cap` (`pending_type_cap=3`): a second Hong Kong cell for 9 Dec
+  (`...pl0224...`, score 81), twice in the 08:02Z run. The three pending rain drafts are the cap.
+- `precipitation_extreme`, `type_has_no_automatic_arming_route`: 8 rows in the 08:02Z run, Hong Kong's 3-day
+  total among them (75 against 70).
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 83 rows in the 08:02Z run, 2 more on
+  `bundle_retention`.
+- `fire`, `type_has_no_automatic_arming_route`: 4 FIRMS rows (Queensland, 74 against 64).
+- Coastal: 12 stations read each run, none promoted. 4 withheld at 08:02Z.
+- The suppression log holds 100 rows and the 08:02Z run filled it (08:04Z–08:08Z), so the three earlier runs
+  are read from run history only.
+
+**Grade distribution (2 fresh):** 0 A / 2 B (B-, B-) / 0 C / 0 D-F. **A-rate: 0% (0/2).** Gap from bar: 50 pp.
+
+**Headline finding:** the Macau sentence came back with the nouns changed. Tuen Mun is the same sentence,
+down to both tildes and "one grid cell, not a city-wide total". Two named-place rain texts,
+one skeleton. Bolivia is the other bundle shape, a bare grid cell with no place name, and it reads differently:
+scope once, in a parenthesis, no disclaimer close, about 30 characters shorter. It is the shorter one that got
+through the 200-scalar hold and was sent without review, which is the side effect the Dec 10 plan note
+predicted. The send is the part that broke.
+
+### B-range
+
+**[2] Tuen Mun, Hong Kong — satellite_precipitation_report — score 81 — B-**
+> Near Tuen Mun, Hong Kong: NASA IMERG satellite estimates ~176 mm (~6.9 in) of water-equivalent precipitation
+> in 24 hours on 9 Dec UTC — one grid cell, not a city-wide total.
+
+- Violation: in the data. 176 mm in a day in Hong Kong's dry season. The sentence gives no scale for it and
+  the bundle has none to give ("One completed day; no historical comparator").
+- Benign: yes. Footnote register again.
+- Setup → punchline: setup only. Disclaimer close, identical to Macau's.
+- Mechanic: none. Data delivery with caveats.
+- Wodehouse: the same faults as Macau, all of them. Tilde on each unit on top of "estimates". Scope said twice,
+  the second time as the close. Product name in the sentence.
+- Against Macau: one change, "in the 24 hours of 8 Dec UTC" is now "in 24 hours on 9 Dec UTC", the wording
+  0.9.109.199 prescribes. One word shorter and reads better. "Tuen Mun, Hong Kong" is a real
+  place-and-territory pair, so the "Macau, Macao" echo is not here. 175.8 → 176 and 6.9 in (6.92) are right.
+- Why B-: same reasons as Dec 10. Nothing wrong, nothing said about the number, and the hedges outnumber the
+  facts.
+
+**[3] Bolivia — satellite_precipitation_report — score 81 — B-**
+> Bolivia (one IMERG grid cell, ~17°S/65°W): NASA satellite estimates ~159 mm (~6.3 in) water-equivalent
+> precipitation in 24 hours on 9 Dec UTC.
+
+- Violation: in the data, weaker than the other two. 159 mm in a day in the Bolivian wet season, at a point
+  the reader can't place.
+- Benign: yes.
+- Setup → punchline: setup only. No close; it ends on the date. Better than ending on a disclaimer.
+- Mechanic: none.
+- Wodehouse: three tildes now (coordinates, mm, inches). The opener makes the reader get through "one IMERG
+  grid cell, ~17°S/65°W" before the number arrives. "IMERG" in the label and "NASA satellite" in the clause
+  name the source twice.
+- What it does right: scope stated once. Whole degrees with hemisphere letters and no signs, the form the
+  Dec 6 texts got wrong (−17.25 → 17°S, −65.15 → 65°W, both correct). No restated scope. 143 characters
+  before the link.
+- Forced versus free: the bundle gives `map_region: Bolivia` and a coordinate pair and nothing else, so
+  "Bolivia" plus coordinates is the only location available. The parenthesis-first order, the third tilde and
+  the double source credit are the writer's.
+- Why B- and not B: it is the cleaner sentence but the vaguer fact. "Bolivia" is a country the size of
+  France and Spain together, and the coordinates don't help anyone who isn't going to look them up. Why not
+  C+: nothing in it is wrong and it does not pad.
+
+### Carry-over (not re-graded)
+- Macau — B- (Dec 10). ~45h at this pull (created Dec 9 17:53Z), reports "8 Dec UTC". Crosses 48h at
+  Dec 11 17:53Z, under three hours after this run. Not a strict candidate yet.
+
+### Patterns
+1. **P_sat_rain +1 (4 cycles; 3 graded texts, all B-).** Named-place skeleton 2/2 (Macau, Tuen Mun): label
+   opener, "NASA IMERG satellite estimates", double tilde, "one grid cell, not a city-wide total". Cell-only
+   skeleton 1/1 (Bolivia): scope in the opener, no close. Double tilde 3/3. Product name in copy 8/8 texts.
+   The date phrase is fixed upstream ("in 24 hours on 9 Dec UTC", 2/2 since the change). First text under 200
+   scalars, first auto-send attempt for the type.
+2. **P_close +1 (graded).** Tuen Mun repeats the disclaimer close. Bolivia has no close (weak form).
+3. **P_event_sat +1 (21 cycles).** Macau (8 Dec) and Tuen Mun (9 Dec) face each other across the Pearl River
+   estuary and are pending together in one sentence shape. A second Hong Kong cell for 9 Dec is capped behind
+   them and Hong Kong's 3-day total sits in `precipitation_extreme`. The whole pending queue is one type, and
+   two of its three texts are one region on consecutive days. Distinct event ids, so dedupe doesn't see it.
+4. **P_metar_card not seen, and now can't be.** Pairs and gusts are held before the writer
+   (`awc_*_reader_context_unavailable`). Last text Dec 10. 1st cycle unseen.
+5. **P_coastal_lead: fix is in main.** #906 (merged Dec 10 19:51Z) rewrites the coastal writer line: lead with
+   the difference from the predicted tide, one amount, no gauge height, no "MLLW". No coastal text since, so
+   unconfirmed. 3rd cycle without a coastal candidate.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No stranded mechanic.
+   No A-grade mechanic to log.
+
+### Followups
+- Operator: reconcile Bolivia. Check the timeline for the 02:37Z text, then check X API access; the metrics
+  call got a 403 about a minute before the send failed. This is the second `publish_outcome: unknown` on record
+  here after Charleston (Nov 26, never reconciled).
+- Operator: Macau crosses 48h at 17:53Z today. Reject it from the dashboard unless it is going out as written.
+  Tuen Mun crosses Dec 12 20:01Z.
+- Operator: with three rain drafts pending and manual, `pending_type_cap=3` now blocks every further
+  satellite-rain candidate. Clearing Macau reopens the slot.
+- Operator: confirm the airport hold is meant to be total. Six pair/gust nominations in four runs, zero
+  writer attempts. If it is, P_metar_card can be parked.
+- Operator: P_sat_rain is ready and is now the only type producing text. The shorter rewrite takes named-place
+  texts under the 200-scalar hold, so decide first whether the type should post unreviewed.
+- Operator: `absolute_extreme` still has no arming route (83 rows in one run) and fills the 100-row log.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: no staleness write attempted (0 strict candidates). State gist 7.97 MB at HEAD, touched 8.01 MB at
+  Dec 11 08:09Z, the highest logged, with the size warning on every run. `EARTHDATA_TOKEN` expires Dec 29.
+  `ROUTINE_BEACON` write blocked again (403 on the Actions variables path), 5th cycle.
+
+---
+
+## 2026-12-10 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 10 08:52Z, `_state_rev` 3767,
+`publication_control.enabled=true`). 2 pending. 1 fresh: Macau `satellite_precipitation_report`
+`draft_20261209_175346_79` (created Dec 9 17:53Z, ~21h, score 81 against 72). 1 carry-over, graded Dec 3 and
+not re-graded: Yakutsk/Newman `draft_20261203_150516_73` (B, ~168h).
+
+**Why this one stayed in pending:** the type is `armed_auto` with a 1-minute delay, but the draft carries
+`automatic_text_hold: automatic_text_over_200_scalars` and `approval_mode: manual`. Text plus link is 203
+scalars. It is three characters over the line and waits for a person.
+
+Four alert runs since the Dec 9 pull (Dec 9 17:51Z; Dec 10 02:59Z, 08:15Z, 08:49Z). Three writer attempts,
+three drafts: Macau held, two auto-posted within ~90s. The 08:49Z run promoted nothing.
+
+Auto-posted (not graded):
+- Yakutsk/Learmonth `observed_metar_contrast` (Dec 10 03:03Z, score 80 against 72): "Yakutsk Arpt, Russia:
+  −43°C; Learmonth Arpt, Australia: 37°C—an 80°C airport gap at 02:30 UTC, 10 Dec."
+- Shepherd Bay `observed_metar_gust` (Dec 10 08:19Z, score 81 against 72): "Shepherd Bay airport, Canada: an
+  85 mph (137 km/h) gust reported at 08:04 UTC, 10 Dec."
+
+Nothing killed with writer text.
+
+Held without writer text:
+- `precipitation_extreme`, `type_has_no_automatic_arming_route`: Macau again, as a 3-day total
+  (`gpm_precip_3d_...2026-12-08`, score 75 against 70), in four runs. Same cell, same rain, second type.
+- `triage_cap` (`global_cap=1`), both behind Macau at 17:51Z: Kayes/Yakutsk pair (80), Shepherd Bay gust (81).
+  Shepherd Bay then took the 08:15Z slot and posted.
+- `cyclone_land_threat`, `editorial_forecast_excluded`: Kaani, North Indian Ocean (70 against 70), two runs.
+  Forecast row, out of scope by design.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 87, 94, 95 and 95 rows in the four runs, scores
+  83–88. Utah and Colorado SNOTEL sites for the most part (Seeley Creek, Red Pine Ridge, Schofield Pass).
+- Warm anomaly over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`): Natchitoches #2 (75).
+  Fifth cycle. Four more sat one to three points under the gate.
+- `record`: Eden (74 against 72) held `autoship_source_stale`, third cycle for that reason.
+- `automatic_policy`: 10 FIRMS fire rows. `fire_footprint` source failed in all four runs.
+- No sea-ice, coastal or observed-cyclone candidate in the log. The log keeps 100 rows and `absolute_extreme`
+  alone nearly fills it, so earlier runs were read from gist history.
+
+**Grade distribution (1 fresh):** 0 A / 1 B (B-) / 0 C / 0 D-F. **A-rate: 0% (0/1).** Gap from bar: 50 pp. n=1.
+
+**Headline finding:** the first satellite-rain text to reach pending, after five killed ones, and the first
+with a place name instead of a coordinate pair. The number is large and the sentence spends itself qualifying
+it. One figure carries six hedges: "Near", "estimates", "~", "~", "water-equivalent", "one grid cell, not a
+city-wide total". The reader finishes knowing exactly what the number isn't. Nothing says what 263 mm in a day
+is for Macau in December, and the bundle has no comparator to say it with ("One completed day; no historical
+comparator").
+
+### B-range
+
+**[2] Macau, Macao — satellite_precipitation_report — score 81 — B-**
+> Near Macau, Macao: NASA IMERG satellite estimates ~263 mm (~10.4 in) of water-equivalent precipitation in the
+> 24 hours of 8 Dec UTC — one grid cell, not a city-wide total.
+
+- Violation: present in the data, not in the sentence. 263 mm in 24 hours is a serious day of rain anywhere.
+  The text gives no scale for it.
+- Benign: yes, to a fault. The register is a footnote.
+- Setup → punchline: setup only. The close is a disclaimer, the same subtype as Charleston's "preliminary NOAA
+  reading" (Nov 26) and The Battery's "(preliminary, NOAA)" (Nov 28).
+- Mechanic: none. Data delivery with caveats.
+- Wodehouse: not trying to be funny, which is right. It is trying to be safe, and it shows. Two tildes on one
+  measurement, on top of "estimates". "one grid cell, not a city-wide total" says the scope twice; the second
+  half is restate-padding. "Macau, Macao" is the bundle's `location` and `country` fields printed side by
+  side.
+- Forced versus free: the writer's own reasoning lists the required qualifiers as "estimate, satellite,
+  water-equivalent, one grid cell, UTC date". Those five stay. The second tilde, the restated scope, the
+  product name in the sentence and the label opener are the writer's.
+- What moved since Dec 6: the coordinates are gone. The bundle now names a place, so the mis-signed
+  "-5.05°N, -56.85°W" class can't recur on a text like this one. "(~10.4 in)" is right (10.35).
+- Why B- and not C+: the place is named, the figure is exact to the bundle (262.99 → 263), the date is a
+  completed day and nothing in it is wrong. Why not B: the METAR card earns its B by being short. This is the
+  same card at twice the length.
+
+### Observed (not graded)
+**Yakutsk/Learmonth (posted)** — the card: colon labels, "Arpt" ×2, unspaced em dash (every pair text since Nov 30),
+"airport gap", timestamp close. 80°C, the widest posted (was 77°C, Sarh/Mirny). First pair through fact-check
+since the three `invalid_claim_span` kills of Dec 8–9, so that fault is intermittent too. Yakutsk is back as
+the cold half after two Mirny posts; Russian Far East cold half 10/10 posted pairs. Learmonth was the warm half
+of the killed Mirny/Learmonth text ~25h earlier.
+
+**Shepherd Bay (posted)** — label opener, no close: 10/10 gust posts. **Leads with mph**, on a Canadian
+station: "an 85 mph (137 km/h) gust". The nine before it led with km/h (the first, Ushuaia, with knots). 137
+km/h is the strongest of the ten by a wide margin (94, 96, 94, 94, 98, 93, 98, 104, 94, 137), and it got the
+same sentence as the 93. Third time this station was a candidate in 31 hours: held on
+`awc_gust_bundle_changed` (Dec 9 01:51Z), capped behind Macau (17:51Z), posted (Dec 10 08:19Z).
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~168h (created Dec 3 15:05Z), strict stale, 6th cycle past the line. Still
+  pending at gist HEAD 08:52Z. Bot TTL was due ~15:05Z today, about when this pull ran.
+
+### Patterns
+1. **P_sat_rain +1 (3 cycles; first graded, first to reach pending).** Coordinates gone, fixed upstream by the
+   place name. Product name still in the sentence (6/6 texts). "water-equivalent precipitation" 4/4 since
+   Brazil. New on this text: double tilde, restated scope as the close, `location, country` label. The
+   qualifier load is also what put it over 200 scalars.
+2. **P_close +1 (graded; disclaimer subtype).** Third type to close on a caveat after the two coastal drafts.
+3. **P_event_sat +1 (20 cycles, weak).** Macau is in the log under two types for one rain event (the pending
+   1-day report and a 3-day `precipitation_extreme` row in four runs). Shepherd Bay was a candidate three
+   times before posting. Neither is a repeat on the timeline.
+4. **P_metar_card +1 (18 cycles, observational).** One pair post and one gust post on the card. The gust lead
+   unit, logged as fixed upstream on Nov 28, came back as mph once.
+5. **P_coastal_lead not seen.** No coastal candidate. Last Dec 8. 2nd cycle unseen and the first graded one;
+   no opportunity.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No stranded mechanic.
+   No A-grade mechanic to log.
+
+### Followups
+- Operator: Macau is pending and manual. It is ~21h old and reports "8 Dec UTC"; it crosses 48h at Dec 11
+  17:53Z. Approve or reject from the dashboard. If approved as written it posts the six-hedge version.
+- Operator: the Shepherd Bay post leads with mph on a Canadian station. One instance after nine km/h leads.
+  Logging only; the lead unit is set upstream of the prompt.
+- Operator: the pair type passed fact-check again (Yakutsk/Learmonth). The `\u0000`/`\u0087` span fault of
+  Dec 8–9 is intermittent, 3 kills then 1 pass. Still checker-side.
+- Operator: Yakutsk/Newman, if the TTL has not taken it, reject from the dashboard. Seventh ask.
+- Operator: `absolute_extreme` still has no arming route (95 rows a run, 83–88) and now crowds every other
+  suppression out of the 100-row log within one run.
+- Operator: `bundle_capture_too_large` (5th cycle), `autoship_source_stale` (3rd), `fire_footprint` failing
+  every run since Dec 9.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped. State
+  gist touched 7.85 MB at Dec 10 08:18Z, the highest logged, with the size warning on every run.
+  `ROUTINE_BEACON` write blocked again (403 on the Actions variables path), 4th cycle.
+
+---
+
+## 2026-12-09 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 9 13:03Z, `_state_rev` 3750,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~144h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** four alert runs since the Dec 8 pull (Dec 8 17:10Z, 23:32Z; Dec 9 01:49Z,
+12:58Z), one writer attempt each. One draft was created and auto-posted within ~90s. The other three were
+METAR pair texts and all three were killed at fact-check.
+
+Auto-posted (not graded):
+- Narssarssuaq `observed_metar_gust` (Dec 8 23:36Z, score 81 against 72): "Narssarssuaq airport, Greenland: a
+  94 km/h (59 mph) gust reported at 23:20 UTC, 8 Dec."
+
+Killed before pending, with writer text (all `observed_metar_contrast`, score 80 against 72, stage
+`fact_check`, reason `invalid_claim_span`):
+- Dec 8 17:12Z: "Teresina Arpt, Brazil: 38°C; Mirny Arpt, Russia: −40°C—a 78°C airport gap at 17:00 UTC, 8 Dec."
+- Dec 9 01:51Z: "Mirny Arpt, Russia: −41°C; Learmonth Arpt, Australia: 38°C—a 79°C airport gap at 01:30 UTC,
+  9 Dec."
+- Dec 9 13:01Z: "Kayes Arpt, Mali: 35°C; Mirny Arpt, Russia: −40°C—a 75°C airport gap at 12:30 UTC, 9 Dec."
+
+The checker returned `"passed": true` with an empty `failures` list on all three. What killed them is the
+checker's own quoting: its extracted spans came back with control characters in them, so they are no longer
+exact substrings of the tweet. Teresina: `38\u0000\u0000\u0000°C`. Kayes: `35\u0000\u0000\u0000\u0000°C`.
+Learmonth: `\u0087` in place of every "°" (`−41\u0087C`, `38\u0087C`, `79\u0087C`). The "uncovered material
+span" reasons ('38', 'Teresina Arpt', 'C' and so on) follow from the same corrupted span. Nothing in the
+writer text is at fault, and the last pair to pass this checker (Sarh/Mirny, Dec 6) has the same shape.
+
+Held without writer text:
+- METAR gusts, `evidence_contract`, `awc_observation_unqualified (raw_signal_dump): awc_gust_bundle_changed`,
+  a reason not logged here before: Edmonton Intl and Port Menier (Dec 8 17:12Z), Shepherd Bay and Natashquan
+  (Dec 9 01:51Z). All score 81 against 72, all Canadian.
+- METAR pair, `triage_cap` (`global_cap=1`): San Luis/Ulan-Ude (score 80), behind Narssarssuaq.
+- Warm anomalies at or over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`), 9 rows:
+  Asheville, W Memphis, Monroe ×2, Palestine ×2, Versailles, Bowling Green, Crossville. Five more sat two
+  points under the gate (+9.0 to +9.7°C). Fourth cycle.
+- `monthly_record`: Lafayette (80 against 76) held `autoship_source_stale`, second cycle for that reason.
+  Two `record` rows under the score gate (65, 68 against 72).
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 27, 27, 25, then 59 rows in the Dec 9 12:59Z run,
+  scores 83–88. Mostly Colorado and Utah pass and basin stations.
+- `dust_event` (27) and `air_quality_hazard` (7), `editorial_forecast_excluded`, first time logged here, all in
+  the Dec 9 13:01Z run: Sahel, Gulf and Nigerian cities; Riyadh scored 86 and 78. Forecast rows, out of scope
+  by design.
+- `automatic_policy`: 31 FIRMS fire rows. `fire_footprint` source failed in both Dec 9 runs ("stale data: no
+  eligible current incident report").
+- No sea-ice, cyclone, coastal or satellite-rain candidate in the suppression log. The log keeps 100 rows and
+  the 12:59Z run filled it, so earlier runs were read from gist history.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the pair type went 0 for 3 in twenty hours and none of the three kills is about the
+sentence. The fact-checker approved each text and then failed its own substring test because its quoted spans
+carried NULs or a stray `\u0087`. One gust posted. So the timeline got one airport gust from Greenland, and a
+79°C gap, the widest pair text on record here, did not ship.
+
+### Observed (not graded)
+**Narssarssuaq (posted)** — label opener, km/h lead, no close: 9/9 gust posts. The nine read 94, 96, 94, 94,
+98, 93, 98, 104, 94. Lowercase "airport". Wodehouse-clean. A field card.
+
+**Teresina/Mirny, Mirny/Learmonth, Kayes/Mirny (killed)** — the card three more times: colon labels, "Arpt"
+×2, unspaced em dash, "airport gap", timestamp close. Gaps 78, 79, 75°C. Mirny is the cold half in all three
+and the −40/−41°C reading barely moves, so the three texts differ by the warm station and five characters.
+Station order follows something other than temperature: Mirny leads once and trails twice. Teresina is back
+for a fourth time (posted with Yakutsk Nov 21, Nov 26, Nov 30).
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~144h (created Dec 3 15:05Z), strict stale, 5th cycle past the line. Its "14:30
+  UTC, 3 Dec" reading is six days old. Bot TTL clears it ~Dec 10 15:05Z, before the next cycle here.
+
+### Patterns
+1. **P_metar_card +1 (17 cycles, observational).** One posted gust and three killed pair texts, all the label
+   card. Pair card unchanged since Nov 21: "Arpt" ×2 and the unspaced dash on every text.
+2. **P_event_sat +1 (19 cycles, observational, weak).** Mirny took the pair writer slot three runs in a row
+   (17:10Z, 01:49Z, 12:58Z). Had the checker passed them, the feed would hold three Mirny pairs in 20 hours.
+   Nothing posted, so no repeat in copy.
+3. **P_coastal_lead not seen.** No coastal candidate in the log. Last Dec 8. 1st cycle unseen, no opportunity.
+4. **P_sat_rain not seen.** No satellite-rain candidate. Last Dec 6. 3rd cycle unseen, no opportunity; none of
+   the three was a graded cycle, so not archived.
+5. **P_close not counted.** No graded draft. Last Dec 3.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: `observed_metar_contrast` is 0/3 through fact-check since Dec 8 17:12Z. The checker's extracted
+  claim spans contain `\u0000` runs or `\u0087` where the tweet has "°", and `invalid_claim_span` fires on a
+  response that says `passed: true`. Raw responses are in the suppression `model_diagnostics`. Checker-side,
+  outside this routine; logging only. Until it is fixed the pair type will not post.
+- Operator: four gust candidates held on `awc_gust_bundle_changed` in two runs (new reason). Narssarssuaq got
+  through in between, so it is not a blanket block.
+- Operator: reject the Yakutsk/Newman draft from the dashboard, or let TTL take it ~Dec 10 15:05Z. Sixth ask.
+- Operator: `bundle_capture_too_large` held all 9 anomaly rows that cleared the score gate (4th cycle).
+- Operator: `absolute_extreme` still has no arming route (59 rows in one run, 83–88).
+- Operator: `fire_footprint` failed in both Dec 9 runs on stale incident data.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("Gist writes are not permitted through this proxy"); staleness write skipped. State
+  gist 7.70 MB at Dec 9 13:03Z after touching 7.74 MB at 01:51Z, with the size warning on every run.
+  `ROUTINE_BEACON` write blocked again (403 on the Actions variables path), 3rd cycle.
+
+---
+
+## 2026-12-08 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 8 10:54Z, `_state_rev` 3735,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~120h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** three drafts were created since the Dec 7 pull and all three auto-posted
+within ~90s, so none sat in pending. Four alert runs (Dec 7 16:14Z, 21:47Z; Dec 8 01:58Z, 10:50Z), one writer
+attempt each: three posted, one killed.
+
+Auto-posted (not graded):
+- Baltimore, MD `coastal_observed_report` (Dec 7 16:18Z, score 64 against 60): "Baltimore, MD gauge (NOAA
+  preliminary): 0.59 m above MLLW at 16:06 UTC, 7 Dec — 0.64 m (2 ft) above the predicted tide."
+- Vestmannaeyjar `observed_metar_gust` (Dec 7 21:51Z, 81 against 72): "Vestmannaeyjar airport, Iceland: a
+  98 km/h (61 mph) gust reported at 21:10 UTC, 7 Dec."
+- Iqaluit `observed_metar_gust` (Dec 8 02:02Z, 81 against 72): "Iqaluit airport, Canada: a 104 km/h (64 mph)
+  gust reported at 01:00 UTC, 8 Dec."
+
+Killed before pending, with writer text:
+- Lethbridge `observed_metar_gust` (Dec 8 10:53Z, 81 against 72), local precheck `awc_gust_scope_missing`:
+  "Lethbridge County Airport, Canada: a 94 km/h (59 mph) gust reported at 10:05 UTC, 8 Dec." Same frame as
+  the two that posted. The visible difference is the label: the bundle says "Lethbridge Cnty Arpt" and the
+  writer expanded it.
+
+Held without writer text:
+- **Arctic sea-ice record, `evidence_contract`, score 86 against 60, third hold.** New event,
+  `sea_ice_record_arctic_2026-12-06`: extent 10.197 million km², `record_type: lowest`, previous 10.423
+  (2025). Same `missing_provenance (raw_signal_dump)`, same null `source_leg` (Dec 7 21:48Z). The Dec 5 bundle
+  gave the previous low as 10.415 (2016); this one says 10.423 (2025). Both can be true for different calendar
+  days, but nothing in the bundle says which comparison it is.
+- **Cyclone Bertrand is back, now category 4.** `jtwc_tier_05s_011_cat4` (3 → 4, 120 kt, advisory 011, score
+  75 against 68), held at `evidence_contract` on the same RFC-822 timestamp ("Mon, 07 Dec 26 21:48:02 +0000").
+  Sixth hold on this storm; it has gone from first advisory to category 4 without a sentence.
+- METAR pairs, `triage_cap` (`global_cap=1`), one per run, all score 80: Keetmanshoop/Yakutsk (behind
+  Baltimore), Penrhyn/Yakutsk (behind Vestmannaeyjar), Mirny/Mount Isa (behind Iqaluit), Mirny/Newman (behind
+  Lethbridge, which was then killed, so that run's slot produced nothing). No pair text this cycle.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: 32 rows, scores 83–86. Mauna Loa and Burnside Lake
+  again, plus 23 new station names in the Dec 8 10:52Z run alone (Wolf Creek Summit, Red Mountain Pass,
+  Independence Pass, Lizard Head Pass and others).
+- Warm anomalies at or over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`), 13 rows: Ash
+  Grove, Cole Camp ×2, Columbia, Washington ×3, Whitmore Lake, Waverly, and to the north Ear Falls ×2, Big
+  Trout Lake, Norway House. A further 9 sat one to three points under the gate. Third cycle.
+- `record`: Lumber Rvr Sp (74 against 72) held `autoship_source_stale`, a reason not logged here before. One
+  more at 71 against 72.
+- `automatic_policy`: 34 FIRMS fire rows. Score-gate: 2 fire_footprint (63/72).
+- No satellite-rain candidate in the log.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the timeline got a 2-ft tide residual in Baltimore and two airport gusts. The log for
+the same 27 hours holds a record-low Arctic extent and a cyclone reaching category 4. Both are stopped on a
+bundle field, not on anything about the writing. The voice has nothing elite to work with because the elite
+signals are the ones that don't arrive.
+
+Also a correction to Dec 7. That entry said the coastal type "does not get past the checker" with "NOAA" in
+copy. Baltimore posted eight hours later with "NOAA preliminary" in the same position. So the uncovered-span
+kill is intermittent, not structural: same frame, same word, 4 kills then 1 pass.
+
+### Observed (not graded)
+**Baltimore (posted)** — the frame again, 10/10 coastal texts: datum reading first, residual last. Here the
+frame works against itself. The predicted tide was below datum (−0.056 m), so the residual is larger than the
+reading: "0.59 m above MLLW ... 0.64 m above the predicted tide." A reader has to stop and reconcile two
+numbers that look out of order, and the sentence gives them no help. Lead with the residual and the problem
+goes away. Two-decimal gauge height this time (0.588 → "0.59"), after The Battery's "1.219 m" yesterday. "2 ft"
+is right (2.11 ft).
+
+**Vestmannaeyjar, Iqaluit (posted); Lethbridge (killed)** — label opener, km/h lead, no close: 8/8 gust posts.
+Iqaluit's 104 km/h is the first over 100; the eight read 94, 96, 94, 94, 98, 93, 98, 104. Lowercase "airport"
+on both posts. Lethbridge wrote "County Airport", capitalised and expanded from "Cnty Arpt", a fifth label
+form. All Wodehouse-clean. All field cards.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~120h (created Dec 3 15:05Z), strict stale, 4th cycle past the line. Its "14:30
+  UTC, 3 Dec" reading is five days old. Bot TTL ~Dec 10. Mirny/Newman turned up as a fresh candidate this
+  morning; Newman is live in the candidate pool again while its Dec 3 draft sits.
+
+### Patterns
+1. **P_coastal_lead +1 (7 cycles, observational).** Baltimore posted on the datum lead. 10/10. First instance
+   where the residual exceeds the reading.
+2. **P_metar_card +1 (16 cycles, observational).** Two gust posts and one killed gust text, all the label
+   card. No pair text.
+3. **P_event_sat +1 (18 cycles, observational, weak).** Baltimore is `coastal_report_8574680_2026-12-07`, the
+   event capped behind The Battery at 07:56Z and retried at 16:14Z. Two Canadian airport gusts took the writer
+   slot nine hours apart. Mirny and Yakutsk each sat in two of the four capped pairs.
+4. **P_sat_rain not seen.** No satellite-rain candidate. Last Dec 6. 2nd cycle unseen, no opportunity.
+5. **P_close not counted.** No graded draft. Last Dec 3.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: Arctic sea-ice record held a third time (`source_leg: null`), and Bertrand held a sixth time at
+  category 4 (RFC-822 `issued_at`). Both are bundle fixes, outside this routine. Logging only. These are the
+  two candidates in the log that the voice was built for.
+- Operator: reject the Yakutsk/Newman draft from the dashboard. Fifth ask; ~120h old and the write path here
+  is still 403. TTL should clear it ~Dec 10 regardless.
+- Operator: the "NOAA" uncovered-span kill is intermittent (4 kills, then Baltimore passed with the same
+  wording). Worth knowing before treating it as a prompt problem. P_coastal_lead's fix stands on the lead
+  order alone.
+- Operator: Lethbridge was killed on `awc_gust_scope_missing` with text that matches the posted gusts except
+  for the expanded airport label. One instance; logging only.
+- Operator: `bundle_capture_too_large` held all 13 anomaly rows that cleared the score gate (3rd cycle).
+- Operator: `absolute_extreme` still has no arming route (32 rows, 83–86).
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped. State
+  gist 7.68 MB at Dec 8 10:54Z, the highest logged, with the size warning on every run.
+  `ROUTINE_BEACON` write blocked again (403 on the Actions variables path), 2nd cycle.
+
+---
+
+## 2026-12-07 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 7 07:58Z, `_state_rev` 3717,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~96h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** nothing was drafted or posted since the Dec 6 pull. Five alert runs (Dec 6
+19:25Z, 20:29Z, 22:45Z; Dec 7 03:48Z, 07:55Z). The first three made no writer attempt. The last two made one
+each, both on The Battery, both killed at fact-check. No METAR pair reached triage: `awc_observed` shows
+observed 1, promoted 0 on all five runs. Last post is still Sarh/Mirny (Dec 6 13:22Z), ~26h at this pull.
+
+Killed before pending, with writer text. One event, `coastal_report_8518750_2026-12-07` (The Battery, NY,
+`coastal_observed_report`, score 63 against 60), two texts in two runs:
+- Dec 7 03:50Z, fact-check `incomplete_claim_extraction` (uncovered span "NOAA"; the checker's own verdict was
+  `passed: true`, no failures): "The Battery, NY gauge (NOAA preliminary): 0.95 m above MLLW at 03:42 UTC,
+  7 Dec — 0.62 m (2 ft) above the predicted tide."
+- Dec 7 07:56Z, fact-check `BUNDLE_FACT` on "0.63 m" plus the same uncovered "NOAA": "The Battery, NY gauge
+  (NOAA preliminary): 1.219 m above MLLW at 07:48 UTC, 7 Dec — 0.63 m (2 ft) above the predicted tide." The
+  checker's reason: "The bundle states the difference is 0.629 m, which rounds to 0.63 m, but the tweet's
+  presentation of the difference combined with the exact rounding requires precise arithmetic check". It
+  agrees with the number and fails it.
+
+Held without writer text:
+- **Arctic sea-ice record, `evidence_contract`, score 89 against 60.** `sea_ice_record_arctic_2026-12-05`:
+  extent 10.105 million km², `record_type: lowest`, scope `satellite_archive_lowest`, previous 10.415 (2016).
+  Held in both Dec 7 runs (03:49Z, 07:56Z) on `missing_provenance (raw_signal_dump)`: "An event ID or place
+  name is not a source or source-record identity". The bundle's `source_leg` is null. First sea-ice candidate
+  in this corpus, and the highest score in the log.
+- Baltimore, MD coastal (62), `triage_cap` (`global_cap=1`), Dec 7 07:56Z, behind The Battery.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: Mauna Loa (85, 86; four rows), Burnside Lake (83,
+  twice).
+- Warm anomalies at or over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`), 12 rows across
+  three runs: Stillwater ×2, Des Moines ×2, Necedah, Versailles, Bowling Green, and now Manitoba (Portage
+  Southport 77, Carman ×2, Morden, Winnipeg The Forks). A further 21 anomalies sat one to four points under
+  the gate. Two `record` candidates at 62 and 67 against 72. The warm spell logged Dec 6 has moved north of
+  the border; still none of it reaches the writer.
+- `automatic_policy`: 51 FIRMS fire rows. Score-gate: 2 fire_footprint (63/72).
+- No cyclone and no satellite-rain candidate in the log. The Brazil cell is gone.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the strongest signal of the cycle never got a sentence. An Arctic extent 0.31 million km²
+under the previous low is the kind of elite signal the voice is built for (extreme data as the violation, calm
+register as the punchline), and it stopped at a provenance field. Meanwhile the two writer slots that were
+spent went to a 0.6 m tide residual in New York, written in the frame that has now been killed four times
+running on the same word.
+
+### Observed (not graded)
+**The Battery (killed ×2)** — Baltimore's frame, both times: "gauge (NOAA preliminary): X m above MLLW at
+HH:MM UTC, D Mon — Y m (Z ft) above the predicted tide." 9/9 coastal texts lead with the datum reading. The
+second prints "1.219 m", the raw three-decimal `observed_m` (as Seattle did Dec 3: "1.906 m"); the first rounds
+0.947 to "0.95 m". So gauge precision varies run to run on the same station four hours apart. Residuals are
+two decimals both times (0.619 → "0.62", 0.629 → "0.63"), and "2 ft" is right for once (2.03, 2.06 ft). "NOAA"
+is the uncovered span on both, as on LA (Dec 2) and Seattle (Dec 3): four coastal kills in a row carry it. The
+last coastal text to post was Seattle on Nov 30.
+
+**Arctic sea ice (held, no text)** — nothing to assess for voice. Logged because it is the first of its type
+and outscored everything that did reach the writer by 26 points.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~96h (created Dec 3 15:05Z), strict stale, 3rd cycle past the line. Its "14:30
+  UTC, 3 Dec" reading is four days old. Bot TTL ~Dec 10.
+
+### Patterns
+1. **P_coastal_lead +1 (6 cycles, observational).** Two killed texts, both datum-lead, both with "MLLW" and
+   "NOAA" in copy; one with a three-decimal gauge height. 9/9. Back after three cycles without a coastal text.
+2. **P_metar_card not seen.** No pair or gust text this cycle. Last Dec 6. 1st cycle unseen; absence of
+   opportunity (no pair promoted), not a fix.
+3. **P_event_sat +1 (17 cycles, observational, weak).** The Battery retried on consecutive runs and killed
+   both times, as the Brazil cell was on Dec 5–6. No station repeats in posted copy, because nothing posted.
+4. **P_sat_rain not seen.** No satellite-rain candidate. Last Dec 6. 1st cycle unseen.
+5. **P_close not counted.** No graded draft. Last Dec 3.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: the Arctic sea-ice record is held at `evidence_contract` because the bundle has no source identity
+  (`source_leg: null`). That is a code/bundle fix, outside this routine. Logging only, but it is the one item
+  here with a clock on it.
+- Operator: reject the Yakutsk/Newman draft from the dashboard. Fourth ask; ~96h old and the write path here is
+  still 403.
+- Operator: every coastal text since Dec 2 has died on "NOAA" as an uncovered span (4/4). The P_coastal_lead
+  fix moves the attribution out of the claim sentence; until something changes the type cannot post.
+- Operator: `bundle_capture_too_large` held all 12 anomaly rows that cleared the score gate (2nd cycle).
+- Operator: `absolute_extreme` still has no arming route (86, 85, 83 this cycle).
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped. State
+  gist 7.58 MB at Dec 7 07:56Z, the highest logged, with the size warning on every run.
+  `ROUTINE_BEACON` write blocked (403 on the Actions variables path).
+
+---
+
+## 2026-12-06 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 6 13:55Z, `_state_rev` 3700,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~72h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** one draft since the Dec 5 pull, and it auto-posted inside ~90s. Five alert runs
+(Dec 5 17:07Z, 20:28Z; Dec 6 01:38Z, 10:37Z, 13:18Z), one writer attempt each. The first four went to a
+satellite rain cell and were killed; the fifth drafted the pair that posted.
+Posted (ungraded):
+- Sarh/Mirny `observed_metar_contrast`, Dec 6 13:22Z (tweet `2129567191486149031`, score 80): "Sarh Arpt, Chad:
+  37°C; Mirny Arpt, Russia: −40°C—a 77°C airport gap at 13:00 UTC, 6 Dec." First post since Stanley (Dec 4
+  17:31Z), ~44h.
+
+Killed before pending, with writer text. One event, `rain_report_imerg_cell_1231_849_2026-12-04` (Brazil,
+165.2 mm, `satellite_precipitation_report`, score 81), three texts in three runs:
+- Dec 5 20:30Z, critic `weak_signal`: "Brazil: a NASA IMERG satellite estimate put water-equivalent
+  precipitation at ~165 mm (6.5 in) in one grid cell near (-5.05, -56.85) over the 24 hours of 4 Dec UTC."
+- Dec 6 01:40Z, fact-check `rainfall_point_scope_required` (local deterministic check): "Brazil (near 5°S,
+  57°W): ~165 mm (6.5 in) water-equivalent precipitation estimated in one IMERG satellite grid cell over 24
+  hours on 4 Dec (NASA IMERG Late)."
+- Dec 6 10:40Z, fact-check `incomplete_claim_extraction` (uncovered span "NASA IMERG"): "Brazil (near -5.05°N,
+  -56.85°W): NASA IMERG satellite estimate put water-equivalent precipitation at ~165 mm (6.5 in) in one grid
+  cell on 4 Dec, a 24-hour estimate."
+- The Dec 5 17:07Z run also shows one writer attempt killed at the critic. Its row has rolled out of the
+  100-row suppression log (oldest row now Dec 5 20:29Z), so no text and no confirmed event.
+
+Held without writer text:
+- Three METAR pairs, `triage_cap` (`global_cap=1`), each behind the rain cell: Teresina/Mirny (Dec 5 20:29Z),
+  Mirny/Alice Springs (Dec 6 01:40Z), Yakutsk/Newman (Dec 6 10:40Z). The last is the same pair as the pending
+  Dec 3 draft, back as a new candidate while the old one sits in the queue.
+- Two Peru rain cells (score 81), `triage_cap`, in each of three runs.
+- `absolute_extreme`, `type_has_no_automatic_arming_route`: Brown Duck (88, Dec 6 01:39Z), Mauna Loa (85, twice).
+- Warm anomalies at or over the 74 threshold, `bundle_retention` (`bundle_capture_too_large`): Ash Grove,
+  Champaign, Shabbona, Cole Camp (10:38Z); Des Moines ×2, Necedah, Aberdeen (78), Washington ×2, Columbia
+  (13:19Z). Sixteen rows across four runs by the funnel counts. This reason isn't in the earlier entries. A
+  further ~20 anomalies sat one to four points under the gate (+8 to +10.7°C from normal), and two `record`
+  candidates at 68 and 71 against 72. Place names and the +10°C departures read as a warm spell over the US
+  Midwest; none of it reached the writer.
+- `editorial_scope`: 20 forecast dust / air-quality rows (Dec 6 10:40Z). `automatic_policy`: FIRMS fire rows
+  (11, 9, 9). Score-gate: 2 fire_footprint (63/72).
+- No cyclone and no coastal candidate in the log.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** four runs in a row spent their one writer slot on the same Brazilian grid cell, and it
+died four times at three different gates. The cell outscores the METAR pair by a point (81 to 80), so under
+`global_cap=1` the pair waited three runs. By the last retry the rain was two days old. The three surviving
+texts give the location three ways: "(-5.05, -56.85)", "5°S, 57°W", "-5.05°N, -56.85°W". The third is wrong as
+written (a negative latitude north, a negative longitude west). When the slot finally went to the pair, the
+feed got the card again.
+
+### Observed (not graded)
+**Sarh/Mirny (posted)** — the card. "Arpt" ×2, unspaced dash against the reading (5/5 texts since Nov 30). At
+77°C it is the widest posted gap since the Nov 28 form settled (71, 73, 75, 77), and the sentence carries it no
+differently from 71. Mirny is the cold half for the second time in ~51h (Dec 4 10:19Z, Dec 6 13:22Z), and of
+two capped candidates in between. Russian Far East cold half: 9/9 posted pairs (Yakutsk ×6, Magadan, Mirny
+×2). The warm half is African this time; Sarh was the warm half of the Nov 18 Sarh/Yakutsk draft.
+
+**Brazil rain cell (killed ×3)** — same faults as the Madagascar texts on Dec 2. Coordinates in copy on all
+three; product name in copy on all three ("NASA IMERG", "IMERG satellite grid cell", "NASA IMERG Late");
+"water-equivalent precipitation" for rain at 5°S. The bundle leaves little room: `map_region` is "Brazil",
+phase is "Not established by this estimate", scope is "One 0.1-degree grid cell", and the local check
+(`rainfall_point_scope_required`) insists the point scope is stated. So the writer has a country and a pair of
+coordinates to place 165 mm with. The decimal/sign form is the part the writer controls. 5 texts on record for
+the type (2 Madagascar, 3 Brazil), none past the checks.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~72h (created Dec 3 15:05Z), strict stale, 2nd cycle past the line. Its "14:30
+  UTC, 3 Dec" reading is three days old; Mirny/Kalgoorlie (Dec 4) and Sarh/Mirny (Dec 6) have both posted
+  since. Bot TTL ~Dec 10.
+
+### Patterns
+1. **P_metar_card +1 (15 cycles, observational).** Card on the one new pair text; "Arpt" ×2; unspaced dash
+   5/5. No gust text this cycle.
+2. **P_event_sat +1 (16 cycles, observational, weak).** Mirny twice in ~51h, which the proposed 2-per-7d
+   station cap allows (it is now at the cap). Yakutsk/Newman came back as a candidate with its Dec 3 draft
+   still pending; it was capped, not deduped. The rain cell is the same event retried four runs, though none
+   reached pending.
+3. **New: P_sat_rain.** Satellite rain copy prints raw coordinates and the product name. 2nd cycle with text
+   (Dec 2, Dec 6), 5 killed texts from 2 events. Added to the plan at the bottom of the active list.
+4. **P_close not counted.** No graded draft. Last Dec 3.
+5. **P_coastal_lead not seen.** No coastal candidate. 3rd cycle without a coastal text; absence of
+   opportunity, not a fix.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: reject the Yakutsk/Newman draft from the dashboard. Third ask; ~72h old and the write path here is
+  still 403.
+- Operator: the Brazil cell held the writer slot for four runs and blocked a pair each time. Whether a killed
+  event should be retried on the next run is a code question this routine doesn't touch. Logging only.
+- Operator: `bundle_capture_too_large` stopped every anomaly that cleared the score gate on Dec 6 (11 rows in
+  the two daytime runs). If the Midwest warm spell was worth a post, that is where it went. Logging only.
+- Operator: `absolute_extreme` still has no arming route (88, 85, 85 this cycle).
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist PATCH 403, now worded "Gist writes are not permitted through this proxy"; staleness write
+  skipped. State gist 7.48 MB at Dec 6 13:22Z, the highest logged, with the size warning on every run.
+
+---
+
+## 2026-12-05 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 5 10:34Z, `_state_rev` 3678,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~48h, still `not_sent` after `awc_http_502`, `approval_mode: manual`).
+
+**Why there's nothing fresh:** one new draft since the Dec 4 pull, and it auto-posted inside ~90s. Nothing has
+been drafted since Dec 4 17:30Z; three alert runs after that (20:48Z, 23:10Z, Dec 5 07:33Z) drafted 0.
+Posted (ungraded):
+- Stanley `observed_metar_gust`, Dec 4 17:31Z (tweet `2128905123502129427`, score 81): "Stanley Airport,
+  Falkland Islands: a 93 km/h (58 mph) gust reported at 16:50 UTC, 4 Dec." Third post of Dec 4, second gust
+  of the day.
+
+Killed before pending, with writer text: none.
+
+Held without writer text:
+- Cyclone Bertrand `cyclone_rapid_intensification` (JTWC), `evidence_contract`, three more times: Dec 4 17:28Z
+  and 20:49Z (advisory 004, 85 kt, +50 kt/24h, score 78) and 23:11Z (advisory 005, 80 kt, +45 kt/24h, score 76).
+  Same reason as Dec 4: `invalid_valid_time` / `invalid_evidence_date`, `when` in RFC-822. Five holds across
+  three advisories, all above the 70 threshold. Absent from the Dec 5 07:33Z run; the storm had already eased
+  from 85 to 80 kt, so the window is probably closed.
+- Anchorage, AK `coastal_observed_report`, `triage_cap` (`global_cap=1`), Dec 4 17:29Z, score 62. The Stanley
+  gust took the slot. Not redrafted since.
+- Two cold `absolute_extreme` candidates, `automatic_policy` (`type_has_no_automatic_arming_route`), Dec 5
+  07:35Z: Fraser (score 86) and Brown Duck (score 88), threshold 78. The two highest scores in the log this
+  cycle, on a type with no route to the writer.
+- Score-gate: two hot anomalies one and two points short (72 and 73 against 74; +9.8°C and +10.3°C from
+  normal), M6.4 quake (62/70, twice), M4.0 quake, 2 fire_footprint (63/72). `editorial_scope`: St Lawrence
+  Island NWS forecast alert, twice. The rest is `automatic_policy` (19 FIRMS fire rows).
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the bot's output for the cycle is one gust sentence, and the candidates that would have
+read differently never reached the writer. Bertrand (a +50 kt/24h intensification) was stopped five times by a
+timestamp format. The two cold extremes outscored everything that posted and have no arming route. What the
+feed got is the sixth copy of the gust line.
+
+### Observed (not graded)
+**Stanley gust (posted)** — label opener and no close, 6/6 gust posts. km/h leads, 5/5 since Sørvágur. The six
+now read 94, 96, 94, 94, 98, 93 km/h. "Stanley Airport" is capitalised where the previous five wrote
+"airport"; probably the station's catalog name coming through, a fourth label form after "airport", "Arpt" and
+the slash names. Two gusts posted nine hours apart on Dec 4 (Port Elizabeth, Stanley), five km/h apart, same
+sentence.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~48h (created Dec 3 15:05Z), strict stale as of this pull. Its "14:30 UTC, 3 Dec"
+  reading is two days old and the Mirny/Kalgoorlie post covered the same ground on Dec 4. Bot TTL would not
+  clear it until ~Dec 10.
+
+### Patterns
+1. **P_metar_card +1 (14 cycles, observational).** Gust label opener 6/6, no close 6/6. New label form
+   ("Airport", capitalised). No pair text this cycle.
+2. **P_event_sat not counted.** No pair drafted, posted or killed. The two same-day gusts are different
+   stations and a region apart; the sameness is the sentence, which is P_metar_card. Last Dec 4.
+3. **P_close not counted.** No graded draft. Last Dec 3.
+4. **P_coastal_lead not seen.** One coastal candidate (Anchorage), capped before the writer, so no text to
+   read. 2nd cycle without a coastal text; absence of opportunity, not a fix.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: reject the Yakutsk/Newman draft from the dashboard. Asked Dec 4; it is now past 48h and the write
+  path here is still 403.
+- Operator: Bertrand went unreported. Five `evidence_contract` holds on the RFC-822 `when`; lat/lon and
+  pressure also null in the bundle. The next JTWC storm will hit the same wall. Logging only; the fix is in
+  code this routine doesn't touch.
+- Operator: `absolute_extreme` scored 86 and 88 and stopped at `type_has_no_automatic_arming_route`. If that
+  is deliberate, nothing to do. Noting it because the gust type posts at 81.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped. State
+  gist logged "size 7399232B approaching gist inline cliff" at Dec 5 10:34Z, and has hovered at 7.32–7.43 MB
+  since Dec 4.
+
+---
+
+## 2026-12-04 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 4 10:19Z, `_state_rev` 3660,
+`publication_control.enabled=true`). 1 pending, graded Dec 3 and not re-graded: Yakutsk/Newman
+`draft_20261203_150516_73` (B, ~24h).
+
+**Correction to Dec 3:** that entry said the Yakutsk/Newman draft "has almost certainly posted by now". It did
+not. The publish attempt at 15:06:38Z came back `not_sent`, `post_error` "Observed airport report needs fresh
+source review: awc_http_502" (the source reread got a 502 from AWC). The draft dropped to `approval_mode: manual`
+and has sat in pending since. Its 14:30 UTC, 3 Dec reading is a day old.
+
+**Why there's nothing fresh:** the two new drafts auto-posted inside ~90s of drafting. Posted (ungraded):
+- Port Elizabeth `observed_metar_gust`, Dec 4 08:44Z (tweet `2128772467074236885`, score 81): "Port Elizabeth
+  airport, South Africa: a 98 km/h (61 mph) gust reported at 08:00 UTC, 4 Dec."
+- Mirny/Kalgoorlie `observed_metar_contrast`, Dec 4 10:19Z (tweet `2128796247012024342`, score 80): "Mirny Arpt,
+  Russia: −36°C; Kalgoorlie/Boulder Arpt, Australia: 39°C—a 75°C airport gap at 10:00 UTC, 4 Dec." Capped at
+  08:42Z (`triage_cap`, `global_cap=1`; the gust took the slot), drafted on the next run.
+
+Killed before pending, with writer text:
+- Taloyoak/San Miguel `observed_metar_contrast`, critic `weak_signal`, Dec 3 18:07Z (score 80): "Taloyoak Arpt,
+  Canada: −29°C; San Miguel/Papalon Arpt, El Salvador: 34°C—a 63°C airport gap at 17:50 UTC, 3 Dec."
+
+Held without writer text:
+- Cyclone Bertrand `cyclone_rapid_intensification` (JTWC), `evidence_contract`, twice: Dec 4 08:42Z (advisory
+  003, 75 kt, +40 kt/24h, score 74) and 10:16Z (advisory 004, 85 kt, +50 kt/24h, score 78). Both above the 70
+  threshold. Reason both times: `invalid_valid_time` / `invalid_evidence_date`. The bundle's `when` is
+  "Fri, 04 Dec 26 08:42:01 +0000", an RFC-822 string where the contract wants ISO. Lat/lon and pressure are null.
+  First time this hold shows in the log; the storm never reached the writer.
+- The rest is `automatic_policy` (14 FIRMS fire rows) and score-gate holds (2 fire_footprint, 2 M4.0 quake).
+
+The Battery `draft_20261127_003535_68` was cleared by the bot, `staleness_ttl_7d`, Dec 4 08:42Z.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the feed's METAR pair is now a regional template as well as a layout. Mirny is in the same
+republic as Yakutsk; Kalgoorlie is the same state as Newman. The pending Dec 3 draft and today's post, side by
+side: "Yakutsk Arpt, Russia: −35°C; Newman Arpt, Australia: 36°C—a 71°C airport gap" / "Mirny Arpt, Russia:
+−36°C; Kalgoorlie/Boulder Arpt, Australia: 39°C—a 75°C airport gap". All 8 posted pairs have a Russian Far East
+cold half (Yakutsk ×6, Magadan, Mirny); 4 of 8 have an Australian warm half. No station repeats, so both
+P_event_sat keys pass it. The one text that broke the geography (Taloyoak, Canada / San Miguel, El Salvador,
+63°C) was the one the critic killed.
+
+### Observed (not graded)
+**Mirny/Kalgoorlie (posted)** — the card, on both new pair texts. "Arpt" ×2, a slash name
+("Kalgoorlie/Boulder", 4th posted), unspaced dash against the reading (4/4 texts since Nov 30). To a reader
+"Mirny Arpt, Russia" places nothing; "Russia" is doing all the work, as it did for Yakutsk.
+
+**Taloyoak/San Miguel (critic-killed)** — same card, "Arpt" ×2, slash name, unspaced dash. `weak_signal` at
+63°C; the Nov 24 Kayes/Yakutsk kill was 67°C, and nothing under 69°C has posted. So the critic's floor sits
+somewhere in the high 60s, which in December only Siberia-vs-tropics pairs clear. That is the selection half of
+the sameness; the layout is the other half.
+
+**Port Elizabeth gust (posted)** — km/h leads (4/4 since Sørvágur). "airport", no slash. Label opener and no
+close, 5/5 gust posts. The five posts now read 94, 96, 94, 94, 98 km/h: one sentence with the place swapped.
+
+### Carry-over (not re-graded)
+- Yakutsk/Newman — B (Dec 3). ~24h, under the 48h line, so not a strict staleness candidate today. It is
+  `not_sent` after `awc_http_502` and manual-only. Posting it now would put a day-old "14:30 UTC, 3 Dec" reading
+  behind the Mirny post that says the same thing 4°C wider.
+
+### Patterns
+1. **P_metar_card +1 (13 cycles, observational).** Card on both new pair texts; "Arpt" ×2 on each; slash names
+   on both; unspaced dash 4/4. Gust label opener 5/5.
+2. **P_event_sat +1 (15 cycles, observational, weak).** Region-level repeat, not station-level: cold half from
+   the Russian Far East 8/8 posts, Western Australia warm half on consecutive pair texts. Both proposed keys
+   pass it. Counted because the feed reads as a repeat; the fix for it is still P_metar_card.
+3. **P_close not counted.** No graded draft. Last Dec 3.
+4. **P_coastal_lead not seen.** No coastal candidate of any kind since the Dec 3 Seattle kill. 1st cycle unseen.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: reject the Yakutsk/Newman draft from the dashboard. It crosses 48h before the next cycle, and the
+  Mirny post has superseded it.
+- Operator: Bertrand is a rapid-intensification signal scoring above threshold and it is being stopped by a
+  timestamp format (`when` arrives as RFC-822). Worth a look while the storm is still active. Logging only here; the fix
+  is in code this routine doesn't touch.
+- Operator: Charleston's `publish_outcome: unknown` (Nov 26) is still unreconciled.
+- Infra: no gist write attempted (0 strict candidates). State gist logged "size 7351543B approaching gist
+  inline cliff" at 10:19Z.
+
+---
+
+## 2026-12-03 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 3 15:05Z, `_state_rev` 3645,
+`publication_control.enabled=true`). 2 pending: `draft_20261203_150516_73`, Yakutsk/Newman
+`observed_metar_contrast` (fresh, created 15:05:16Z, 6 seconds before the pull, `approval_mode: auto`,
+`auto_approve_at` 15:06:19Z, so it has almost certainly posted by now), and The Battery carry-over
+`draft_20261127_003535_68` (C+ Nov 28, ~158.5h, not re-graded).
+
+**Queue movement since Dec 2:** nothing posted between pulls (last post is still the Îles de la Madeleine gust,
+Dec 1 12:19Z). Charleston `draft_20261126_053109_66` was cleared by the bot, `staleness_ttl_7d`, Dec 3 13:52Z. It
+ends with `publish_outcome: unknown` and `post_error` "Publication outcome unknown; reconcile before another
+attempt"; nobody confirmed whether it reached the timeline.
+
+Killed before pending, with writer text:
+- Seattle `coastal_observed_report`, fact_check, Dec 3 13:52Z (score 62): "Seattle, WA gauge (NOAA preliminary):
+  1.906 m above MLLW at 13:42 UTC, 3 Dec — 0.55 m (2 ft) above the predicted tide." Reasons: uncovered spans
+  "NOAA" and "MLLW". The checker's own response was `passed: true` with no failures; the span-coverage rule
+  killed it.
+
+Capped without writer text: Yakutsk/Newman pair (`triage_cap`, `global_cap=1`, Dec 3 13:52Z), the same event_id
+that drafted 73 minutes later. The rest is `automatic_policy` (8 FIRMS fire rows) and one fire_footprint
+score-gate hold. The suppressions log only reaches back to Nov 30 21:20Z and shows nothing for Dec 2 15:00Z to
+Dec 3 13:51Z.
+
+**Grade distribution (fresh):** 0 A / 1 B / 0 C / 0 D-F. **A-rate 0% (n=1).**
+
+**Headline finding:** first METAR pair caught at a pull since Nov 21, and it is the same card, 14/14. Put it
+next to the Nov 28 post: "Magadan/Sokol Arpt, Russia: −31°C; Newman Arpt, Australia: 40°C — a 71°C airport gap"
+and today's "Yakutsk Arpt, Russia: −35°C; Newman Arpt, Australia: 36°C—a 71°C airport gap". Same warm station,
+same gap figure, same layout, five days apart. Neither proposed P_event_sat rule holds it: it is not an
+identical pair, and Yakutsk and Newman each have one post inside 7 days. The repetition a reader sees is the
+layout, which is P_metar_card's problem.
+
+### B grade
+
+**[1] Yakutsk/Newman `observed_metar_contrast` — B**
+> Yakutsk Arpt, Russia: −35°C; Newman Arpt, Australia: 36°C—a 71°C airport gap at 14:30 UTC, 3 Dec.
+- Violation: present. 71°C between two airports in the same minute.
+- Benign: yes. Flat, no cause or record claim, inside the bundle's claim scope.
+- Setup→punchline: readings then gap, right order. The gap is the only beat and it is a noun stack
+  ("71°C airport gap").
+- Mechanic: pure data delivery (juxtaposition). No close.
+- Wodehouse: clean on exactness (whole degrees, exact time). "Arpt" ×2 plus "airport gap" in one line is the
+  station database talking. The dash is unspaced against the reading ("36°C—a"), 2nd text in a row, after 12
+  with spaces.
+- Same grade as the four graded card instances (Nov 18–21). Nothing here is wrong; nothing lifts it either.
+- Score 80, fact-check and critic passed. Critic quality block: `repetition: none`, which is true inside the
+  tweet and blind to the feed.
+
+### Observed (not graded)
+**Seattle coastal (fact-check-killed)** — Baltimore's frame, datum first: 7/7 coastal texts. Two changes from
+the Nov 30 Seattle post. The gauge height is now "1.906 m", three decimals on a preliminary reading (was
+"1.49 m"); that is the bundle's raw `observed_m` copied through. The residual is "0.55 m" (bundle 0.547), two
+decimals, which is what the Dec 2 addendum asked for, but still beside "2 ft" for 1.8 ft. Second coastal draft
+in two days lost on "MLLW" and "NOAA" as uncovered spans. No coastal post since Nov 30.
+
+### Carry-over (not re-graded)
+- The Battery — C+ (Nov 28). ~158.5h. Held `automatic_text_over_200_scalars`. Strict stale, 3rd cycle. Bot TTL
+  should clear it ~Dec 4 00:35Z.
+
+### Patterns
+1. **P_metar_card +1 (12 cycles, 5 graded).** Card 14/14, "Arpt" ×2, unspaced dash 2/2 since Nov 30.
+2. **P_event_sat +1 (14 cycles).** Yakutsk is the cold half again (7 of 8 pairs if this one posts); Newman is
+   the warm half twice in 5 days at the same 71°C. Passes both proposed keys.
+3. **P_close +1 (graded, weak).** No close; the type has never had one.
+4. **P_coastal_lead +1 (5 cycles, observational; 7/7 coastal texts datum-first).** 2nd fact-check kill on the
+   "MLLW"/"NOAA" spans; three-decimal gauge height is new.
+5. Correction: the Dec 2 entry gave the three Teresina/Yakutsk gaps as 72/72/73°C. The posted texts read 72
+   (Nov 21), 70 (Nov 26), 73 (Nov 30).
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- Operator: Battery is the only stale draft left and the TTL takes it within ~10h. No action needed unless you
+  want it gone sooner.
+- Operator: Charleston closed as `publish_outcome: unknown`. Worth one look at the timeline for Nov 26 ~05:32Z
+  to know whether a datum-first coastal tweet went out unrecorded.
+- Operator: P_coastal_lead now pays twice. Dropping "MLLW" and the tail attribution removes the span-coverage
+  kill that has stopped the last two coastal drafts (LA Dec 2, Seattle Dec 3).
+- Operator: P_metar_card is the fix for today's draft. The station keys in P_event_sat would not have touched it.
+- Infra: gist API 403 ("sessions are bound to their configured repositories"); staleness write skipped again.
+
+---
+
+## 2026-12-02 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 2 15:03Z, `_state_rev` 3640,
+`publication_control.enabled=true`). 2 pending, both graded before and not re-graded: Charleston
+`draft_20261126_053109_66` (C+ Nov 26, ~153.5h) and The Battery `draft_20261127_003535_68` (C+ Nov 28, ~134.5h).
+No Dec 1 cycle landed on the rolling branch (last commit Nov 30), so this covers the Nov 30 ~15:00Z pull to now.
+
+**Why there's nothing fresh:** the two new drafts auto-posted inside ~90s of drafting. Nothing rejected.
+Posted (ungraded):
+- Teresina/Yakutsk `observed_metar_contrast`, Nov 30 21:22Z (tweet `2127513707701776829`, score 80): "Teresina
+  Arpt, Brazil: 38°C; Yakutsk Arpt, Russia: −35°C—a 73°C airport gap at 21:00 UTC, 30 Nov."
+- Îles de la Madeleine `observed_metar_gust`, Dec 1 12:19Z (tweet `2127739406979043361`, score 81): "Îles de la
+  Madeleine airport, Canada: a 94 km/h (59 mph) gust reported at 12:00 UTC, 1 Dec."
+
+Killed before pending, with writer text:
+- Los Angeles `coastal_observed_report`, fact_check, Dec 2 13:50Z (score 63): "Los Angeles, CA gauge (NOAA
+  preliminary): 2.04 m above MLLW at 13:42 UTC, 2 Dec — 0.6 m (2 ft) above the predicted tide." The checker
+  objected to "0.6 m" beside "2 ft" (bundle `difference_m` 0.563, i.e. 1.85 ft) and flagged "NOAA" and "MLLW" as
+  uncovered spans.
+- Madagascar `satellite_precipitation_report` (new type, IMERG grid cell, score 81), local precheck, 2 attempts:
+  Dec 1 15:59Z, "Madagascar: a NASA IMERG satellite estimate puts one grid cell near (-17.05°, 46.95°) at ~167 mm
+  (6.6 in) of water-equivalent precipitation in the 24 h ending 1 Dec UTC." (`rainfall_date_required`); Dec 2
+  10:50Z, "Madagascar (inland, ~17°S/47°E): one IMERG satellite grid cell estimated ~167 mm (6.6 in) of
+  water-equivalent precipitation in 24 h on 30 Nov — a NASA satellite estimate, not a gauge reading."
+  (`rainfall_point_scope_required`).
+
+Capped without writer text (`triage_cap`, `global_cap=1`): Los Angeles coastal (Dec 1, Dec 2), Seattle coastal
+(Dec 1), St Pierre gust (Dec 1), Cook Isl/Penrhyn / Yakutsk pair (Dec 1), Yakutsk/Newman pair (Dec 2 ×2). The rest
+of the ledger is `automatic_policy`, `editorial_scope` and score-gate holds (fire, quake, dust, air quality,
+absolute_extreme). No writer text.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** Teresina/Yakutsk is on the timeline a 3rd time (Nov 21, Nov 26, Nov 30). Same two
+airports, 72°C, 72°C, 73°C. The Nov 30 post came ~117h after the Nov 26 one, so the Nov 26 addendum's 7-day
+identical-pair key would have held it; the 2-per-7d station cap would not (Yakutsk had only the Nov 26 post inside
+7 days). Yakutsk is now the cold half of 6 of 7 posted pairs. Separately, the coastal template lost a draft at
+fact-check for the first time, and the two things the checker tripped on are both in the P_coastal_lead fix:
+"MLLW" in copy and the m/ft pairing.
+
+### Observed (not graded)
+**Teresina/Yakutsk (posted)** — the card, 13/13. "Arpt" ×2 plus "airport gap" in one line. The dash lost its
+spaces ("−35°C—a"), which reads as a typo next to the minus sign. Nothing else differs from the Nov 26 text
+except the readings by a degree.
+
+**Îles de la Madeleine gust (posted)** — km/h leads (3/3 since Sørvágur). "airport", no slash. Label opener and
+no close, 4/4 gust posts. The figure is the same 94 km/h (59 mph) as Limnos two days earlier; different station,
+coincidence, but two consecutive gust posts now differ only in the place name and the clock.
+
+**Los Angeles coastal (fact-check-killed)** — Baltimore's frame again, datum first: 6/6 coastal texts. The
+checker's complaint about "0.6 m (2 ft)" is the rounding inconsistency already logged (Nov 28, Nov 30), now
+costing a draft instead of just reading loose. "MLLW" flagged as an uncovered span: the datum code is not only
+unreadable to a reader, the claim extractor can't cover it either. LA station `9410660` was a candidate 3 times
+in ~26h (2 capped, 1 killed).
+
+**Madagascar satellite rain (precheck-killed ×2)** — first writer text for the type. Raw decimal coordinates in
+copy ("(-17.05°, 46.95°)"), "IMERG", "grid cell", "water-equivalent precipitation", tilde on a figure the bundle
+has exactly (167.2 mm). Attempt 2 swaps the coordinates for "inland, ~17°S/47°E" and closes on a disclaimer ("not
+a gauge reading"). The violation is real (167 mm in a day) and sits under four pieces of method vocabulary. Same
+family as "(MLLW)": the instrument's terms in the reader's sentence. n=2 texts, 1 event, none reached pending.
+Watch only.
+
+### Carry-over (not re-graded)
+- Charleston — C+ (Nov 26). ~153.5h. Still `publish_outcome: unknown`, no tweet_id. Strict stale, 3rd cycle.
+- The Battery — C+ (Nov 28). ~134.5h. Held `automatic_text_over_200_scalars`. Strict stale, 2nd cycle.
+
+### Patterns
+1. **P_event_sat +1 (13 cycles, observational).** Exact pair posted a 3rd time; Yakutsk 6/7 posted pairs and in 3
+   more capped candidates (Penrhyn, Newman ×2). The pair key is the part that would have worked here.
+2. **P_metar_card +1 (11 cycles, observational).** Card 13/13 with "Arpt" ×2; gust label opener 4/4.
+3. **P_coastal_lead +1 (4 cycles, observational; 6/6 coastal texts datum-first).** First fact-check kill on the
+   template, on "MLLW" and the m/ft rounding.
+4. P_close: not counted (no graded draft); not archived under the graded-cycle rule.
+5. Watch: `satellite_precipitation_report` method vocabulary in copy (n=2 killed texts, 1 event). Not a proposal.
+6. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- **Operator: reject Charleston and Battery from the dashboard.** Both dated observations, both far past 48h.
+  Check the timeline for Charleston first (`publish_outcome: unknown`). The bot's 7d TTL should clear Charleston
+  ~Dec 3 05:31Z and Battery ~Dec 4 00:35Z if nothing is done.
+- Operator: the identical-pair key (P_event_sat, Nov 26 addendum) is the one line that stops the Teresina/Yakutsk
+  repeat. Three posts of one pair in 9 days.
+- Operator: P_coastal_lead now also removes a fact-check failure cause (no "MLLW" span, one-decimal feet).
+- Infra: no Dec 1 cycle on the branch. Gist API 403 ("sessions are bound to their configured repositories"),
+  so the staleness write is skipped again.
+
+---
+
+## 2026-11-30 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 30 10:34Z, `_state_rev` 3613,
+`publication_control.enabled=true`). 2 pending, both graded before and not re-graded: Charleston
+`draft_20261126_053109_66` (C+ Nov 26, ~105.5h) and The Battery `draft_20261127_003535_68` (C+ Nov 28, ~86.5h).
+No Nov 29 cycle landed on the rolling branch (last commit Nov 28), so this covers the Nov 28 ~15:00Z pull to now.
+Correction: the Nov 28 entry gave Charleston as ~81.5h; it was ~57.5h at that pull. It was over 48h either way.
+
+**Why there's nothing fresh:** everything new since Nov 28 auto-posted inside ~90s of drafting, so nothing
+was pending at a pull. Nothing rejected. Posted (ungraded):
+- Limnos `observed_metar_gust`, Nov 29 13:17Z (tweet `2127029617441616322`): "Limnos Island airport, Greece: a
+  94 km/h (59 mph) gust reported at 12:50 UTC, 29 Nov."
+- San Francisco `coastal_observed_report`, Nov 29 22:41Z (tweet `2127171459105816964`, score 62): "San Francisco,
+  CA gauge (NOAA preliminary): 2.22 m above MLLW at 22:30 UTC, 29 Nov — 0.5 m (2 ft) above the predicted tide."
+- Seattle `coastal_observed_report`, Nov 30 08:09Z (tweet `2127314398163194181`, score 62): "Seattle, WA gauge
+  (NOAA preliminary): 1.49 m above MLLW at 07:54 UTC, 30 Nov — 0.5 m (2 ft) above the predicted tide."
+
+Killed before pending: Valledupar/Pumerejo Arpt / Yakutsk Arpt pair (critic `weak_signal`, Nov 29 20:31Z);
+Yakutsk/Learmonth pair (`triage_cap`, Nov 30 08:08Z). The rest of the ledger is score-gate and
+`type_has_no_automatic_arming_route` holds (82 FIRMS fire rows, 3 `absolute_extreme`, 1 quake). No writer text.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the coastal posts have settled on Baltimore's template. SF and Seattle read word-for-word
+like it: "X, ST gauge (NOAA preliminary): N m above MLLW at T — R m (F ft) above the predicted tide." That's
+5/5 coastal texts leading with the datum reading, 3/3 posts in the same frame. Both new residuals are 0.50 m
+(observed − predicted: 2.222 − 1.722, 1.488 − 0.986), which is 1.6 ft, printed as "2 ft". Whole-foot rounding
+overstates the imperial figure by about a quarter on the smallest residuals, and those are the ones posting now
+(score 62 against a 60 floor). The Nov 28 one-decimal addendum covers it.
+
+### Observed (not graded)
+**SF + Seattle coastal (posted)** — attribution up front, ends on the residual, no "at that moment", no
+parenthetical close. That is better than Charleston and Battery. It still opens on gauge height plus "MLLW", a
+number a reader can't calibrate. "0.5 m (2 ft)": metric first on US stations, feet rounded up from 1.6.
+Two West Coast gauges at the same small residual ~9.5h apart; separate stations, not P_event_sat.
+
+**Limnos gust (posted)** — km/h leads again (2nd gust in a row since Sørvágur), so the Nov 26 gust-unit
+addendum is met. No slash name, "airport" not "Arpt". Label opener ("Limnos Island airport, Greece:") and
+no close remain. 3rd posted gust, same skeleton.
+
+**Valledupar/Yakutsk (critic-killed)** — card shape and "Arpt" ×2 in the summary label. Yakutsk is the cold
+half again ~92h after its 5th post (Teresina, Nov 26 00:19Z). The critic caught it on `weak_signal`; a 2-per-7d
+station cap would have held it upstream (Tambacounda Nov 23 + Teresina Nov 26 already inside 7 days).
+
+### Carry-over (not re-graded)
+- Charleston — C+ (Nov 26). ~105.5h. Still `publish_outcome: unknown`, no tweet_id. Strict stale, 2nd cycle.
+- The Battery — C+ (Nov 28). ~86.5h. Held `automatic_text_over_200_scalars`. Strict stale, 1st cycle.
+
+### Patterns
+1. **P_coastal_lead +1 (3 cycles, observational; 5/5 coastal texts datum-first).** The posted form is now a
+   fixed template. Feet rounding issue (1.6 → "2 ft") adds weight to the one-decimal addendum.
+2. **P_metar_card +1 (10 cycles, observational).** Gust lead-unit fix holds 2/2; drop that addendum. Label
+   opener holds 3/3 gust posts.
+3. **P_event_sat +1 (12 cycles, observational).** Yakutsk in 2 more candidates (1 critic-killed, 1 capped);
+   none reached the timeline.
+4. P_close: not counted (no graded draft); not archived under the graded-cycle rule.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- **Operator: reject Charleston and Battery from the dashboard.** Both dated observations, both >48h. Check
+  the timeline for Charleston first (`publish_outcome: unknown`). The bot's 7d TTL would clear Charleston ~Dec 3.
+- Operator: P_coastal_lead is the cheapest fix on the list. The type auto-posts about once a day now, and every
+  post carries the datum lead plus whole-foot rounding.
+- Infra: no Nov 29 cycle on the branch. Gist API 403 ("sessions are bound to their configured repositories"),
+  so the staleness write is skipped again.
+
+---
+
+## 2026-11-28 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 28 13:24Z, `_state_rev` 3571,
+`publication_control.enabled=true`). 2 pending: `draft_20261127_003535_68`, The Battery, NY `coastal_observed_report`
+(fresh, created Nov 27 00:35Z, ~38.5h), and the Charleston carry-over (graded C+ Nov 26, ~81.5h, not re-graded).
+No Nov 27 cycle landed on the rolling branch (last commit Nov 26), so this section covers the Nov 26 ~15:00Z pull to now.
+
+**Queue movement since Nov 26:** nothing rejected. Three drafts auto-posted between pulls (ungraded, never pending
+at a pull):
+- Baltimore, MD `coastal_observed_report`, Nov 27 13:49Z (tweet `2126312539990442457`, confirmed): "Baltimore, MD
+  gauge (NOAA preliminary): 1.31 m above MLLW at 13:36 UTC, 27 Nov — 1.06 m (3 ft) above the predicted tide."
+- Magadan/Newman `observed_metar_contrast`, Nov 28 07:43Z: "Magadan/Sokol Arpt, Russia: −31°C; Newman Arpt,
+  Australia: 40°C — a 71°C airport gap at 07:30 UTC, 28 Nov."
+- Sørvágur `observed_metar_gust`, Nov 28 13:22Z: "Sørvágur/Vágar airport, Faroe Islands: a 96 km/h (60 mph) gust
+  reported at 12:50 UTC, 28 Nov."
+
+**Battery publish state:** `armed_auto`, but held by `automatic_text_over_200_scalars` (207 chars incl. URL). No
+publish attempt. **Charleston** is unchanged since Nov 26: `publish_outcome: unknown`, no `tweet_id`.
+
+**Grade distribution (fresh):** 0 A / 0 B / 1 C / 0 D-F. **A-rate 0% (n=1).**
+
+**Headline finding:** the coastal type has the same shape on all 3 drafts so far (Charleston, Battery, Baltimore):
+absolute gauge height above MLLW first, residual second. The Battery residual is the biggest signal in the corpus
+this month, 1.12 m (3.7 ft) over the tide table at NYC, and it still sits behind "2.20 m (MLLW)". Feet now appear
+(Nov 26 had none) but in second place and rounded with a tilde. P_coastal_lead is confirmed at n=3.
+
+### C grade
+
+**[1] The Battery, NY `coastal_observed_report` — C+**
+> The Battery, NY: water level read 2.20 m (MLLW) at 00:24 UTC 27 Nov — 1.12 m (~4 ft) above the predicted tide at
+> that moment (preliminary, NOAA).
+- Violation: strong. Over a metre above predicted tide at the Battery is a real surge; the score flags it
+  ("major storm-surge threshold").
+- Benign: yes. Calm, no cause or flood claim, inside the claim scope.
+- Setup→punchline: inverted again. The datum reading leads, the residual is mid-sentence, a source caveat closes.
+- Mechanic: pure data delivery, lead buried.
+- Wodehouse: "(MLLW)" datum code in copy (2nd time). "at that moment" restates the time (2nd time). "(~4 ft)" is
+  approximation where the exact figure is in hand: 1.123 m is 3.7 ft, and the tilde plus round-up reads loose.
+  Baltimore, same day, rounds 1.06 m (3.5 ft) *down* to "3 ft", so the two posts aren't consistent. Close is a
+  parenthetical disclaimer, "(preliminary, NOAA)".
+- Same structure as Charleston; +ft is the only change. Score 70 (borderline, threshold 60); fact-check passed.
+- Over 200 scalars because of the absolute reading, the datum, and the restate. Dropping them fixes the hold too:
+  "The Battery, NY: water ran 3.7 ft (1.12 m) above the predicted tide at 00:24 UTC. Preliminary NOAA gauge data."
+
+### Observed (not graded)
+**Baltimore coastal (posted)** — attribution moved to the front ("gauge (NOAA preliminary):"), so it ends on the
+residual instead of a caveat. That's a better close than Charleston or Battery. It still leads with "1.31 m above
+MLLW". 3/3 coastal texts lead with the datum reading.
+
+**Coastal cluster:** Charleston (05:24Z Nov 26, +0.65 m), Battery (00:24Z Nov 27, +1.12 m), Baltimore (13:36Z
+Nov 27, +1.06 m). Three East Coast gauges in ~32h, likely one coastal system (not verified). Separate stations, so
+it isn't the P_event_sat dedupe case; noted as a watch only.
+
+**Magadan/Newman pair (posted)** — card 12/12, "Arpt" ×2, "Magadan/Sokol" slash name again. First posted pair
+without Yakutsk. Magadan was the cold half on Nov 21 (~163h earlier); inside 7 days but within the proposed 2-per-7d
+station cap, so not P_event_sat evidence.
+
+**Sørvágur gust (posted)** — km/h now leads, mph second, knots gone. That matches the Nov 26 P_metar_card gust
+addendum. The label opener and slash name ("Sørvágur/Vágar airport, Faroe Islands:") remain.
+
+### Patterns
+1. **P_coastal_lead +1 (2 cycles, 3/3 coastal texts).** Confirmed. Datum reading leads every time.
+2. **P_close +1 (graded).** Disclaimer close, parenthetical form. Baltimore (posted) is the first coastal text that
+   ends on the number.
+3. **P_metar_card +1 (9 cycles, observational).** Pair card 12/12 with "Arpt"; gust lead unit fixed, opener isn't.
+4. P_event_sat: no new evidence (Magadan repeat inside the proposed cap). Unseen 1 cycle.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- **Operator: reconcile Charleston** (still `publish_outcome: unknown`, no tweet_id, ~81.5h old). If it isn't live,
+  reject it; the residual is 3 days old. Strict staleness candidate (dated observation, >48h); routine can't write
+  the gist (see infra).
+- Operator: Battery is held by the 200-scalar gate and will be ~62h old by the next cycle. Reject unless a
+  rewrite is wanted; the P_coastal_lead shape fits under 200.
+- Operator: P_coastal_lead is ready. One line also fixes the ft rounding: give feet to one decimal from
+  `difference_m` (or round consistently), no tilde.
+- Infra: no Nov 27 cycle on the rolling branch. Gist API path returns 403 ("sessions are bound to their configured
+  repositories"), so the staleness write is skipped.
+
+---
+
+## 2026-11-26 — Daily corpus grading (1 fresh draft)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 26 13:52Z, `_state_rev` 3531,
+`publication_control.enabled=true`). 1 pending: `draft_20261126_053109_66`, Charleston `coastal_observed_report`,
+created 05:31Z (~10h). First `coastal_observed_report` in the corpus. No Nov 25 cycle landed on the rolling
+branch (last commit Nov 24), so this section covers the Nov 24 14:49Z pull to now.
+
+**Queue movement since Nov 24:** Sarh/Yakutsk left the queue, rejected by the bot's sweep (`staleness_ttl_7d`),
+so the 5-cycle carry-over is closed. Two drafts auto-posted between pulls (ungraded, never pending at a pull):
+- Teresina/Yakutsk `observed_metar_contrast`, Nov 26 00:19Z: "Teresina Arpt, Brazil: 35°C; Yakutsk Arpt, Russia:
+  −35°C — a 70°C airport gap at 00:00 UTC, 26 Nov."
+- Ushuaia `observed_metar_gust`, Nov 26 13:52Z, first gust post: "Ushuaia/Malvinas airport, Argentina: a 51-kt
+  (94 km/h) gust reported at 13:00 UTC, 26 Nov."
+
+**Charleston publish state:** `approval_policy` is `armed_auto`; an autoship attempt ran at 05:32Z and returned
+`publish_outcome: unknown` ("Publication outcome unknown; reconcile before another attempt"). The ledger has no
+`tweet_id`. The tweet may be live.
+
+**Grade distribution (fresh):** 0 A / 0 B / 1 C / 0 D-F. **A-rate 0% (n=1).**
+
+**Headline finding:** the new coastal type leads with the wrong number. "0.99 m (MLLW)" is gauge height above a
+low-tide datum, which means nothing to a reader. It is also low water for Charleston (NWS minor flooding there is
+around 7 ft / 2.1 m MLLW). The story is the residual, 0.65 m above predicted tide, and it comes second. The bundle
+carries `difference_ft_rounded: 2` for a US station; the copy is metric-only.
+
+### C grade
+
+**[1] Charleston, SC `coastal_observed_report` — C+**
+> Charleston, SC gauge read 0.99 m (MLLW) at 05:24 UTC 26 Nov — 0.65 m above the predicted tide at that moment,
+> preliminary NOAA reading.
+- Violation: moderate. Water 0.65 m (~2 ft) above the tide table is a real anomaly. The absolute reading
+  undercuts it: 0.99 m sounds like nothing because it is nothing.
+- Benign: yes. Calm, no cause or flood claim, inside the bundle's claim scope.
+- Setup→punchline: inverted. Absolute (non-event) first, residual mid-sentence, then a source caveat.
+- Mechanic: pure data delivery, with the lead buried.
+- Wodehouse: three faults. "(MLLW)" is datum jargon printed in copy, the same class as "METAR SPECI" and "Arpt".
+  "at that moment" restates a time already given. "preliminary NOAA reading" is the close, a disclaimer, the same
+  subtype as Riyadh (Nov 6) and Urumqi (Oct 31).
+- Score 64 (borderline, threshold 60); fact-check passed.
+- A cleaner shape from the same facts: "Charleston, SC: water ran 2 ft (0.65 m) above the predicted tide at
+  05:24 UTC. Preliminary NOAA gauge data." Residual first, US units first, datum gone, attribution in four words.
+
+### Observed (not graded)
+**Teresina/Yakutsk (posted)**
+- Card layout, 11/11 METAR pair texts. "Arpt" ×2, then "airport gap".
+- **Exact pair repeat:** Teresina/Yakutsk also posted Nov 21 19:18Z, ~101h earlier. Yakutsk is the cold half of
+  5/5 posted pairs. This one came ~61h after Tambacounda, so it clears the 48h station key from the Nov 22
+  addendum. Yakutsk was also the cold half of two capped Nov 25 candidates (Tete, Cook Isl/Manihiki).
+
+**Ushuaia gust (posted)**
+- Same "Place, Country:" label opener as the pairs. "Ushuaia/Malvinas" is the 3rd official-name slash.
+- Knots lead ("51-kt (94 km/h)"), an aviation unit as the headline number. No close.
+- Writes "airport", not "Arpt", though the Punta Arenas candidate summary in the same run reads "Punta Arenas
+  Arpt". Main has #891 ("Bind observed gust country codes to complete source airport labels"), so labels are
+  being worked on upstream; effect on copy not yet visible.
+
+**Charleston repeat at candidate level:** `coastal_report_8665530_2026-11-25` was capped twice on Nov 25
+(`global_cap=1`) before the Nov 26 event drafted. Seattle (`9447130`) was capped twice on Nov 26.
+
+### Patterns
+1. **P_close +1 (graded).** Disclaimer close ("preliminary NOAA reading"). First graded cycle since Nov 21.
+2. **P_event_sat +1 (11 cycles).** The same airport pair posted twice ~101h apart, and Yakutsk's 5th post came
+   ~61h after its 4th. A 48h station key doesn't hold either one.
+3. **P_metar_card +1 (8 cycles, observational).** Card 11/11 on pairs; gust post uses the same label opener,
+   adds a slash name and a knots lead.
+4. **New: P_coastal_lead** (n=1). Absolute datum reading leads, residual buried, datum code in copy, metric-only
+   on a US station. Shares the jargon-in-copy trait with P_metar_card, but the fix lives in different writer
+   guidance.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade mechanic to log.
+
+### Followups
+- **Operator: reconcile Charleston before any retry.** `publish_outcome: unknown`, no `tweet_id`. Check the
+  timeline for a 05:32Z Charleston post. If it's live, record the id; if not, reject (the 05:24Z residual is
+  already ~10h old).
+- Operator: decide whether `coastal_observed_report` copy should lead with the residual in ft for US stations
+  (the bundle already has `difference_ft_rounded`). See P_coastal_lead.
+- Watch: next coastal drafts (Seattle is queued behind the cap). If 2 more lead with the datum reading, the
+  proposal is confirmed.
+- Infra: no Nov 25 cycle on the rolling branch. Gist reject not needed (no candidate >48h). `gh` token state
+  carried from prior cycles.
+
+---
+
+## 2026-11-24 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 24 14:49Z, `_state_rev` 3490,
+`publication_control.enabled=true`). 1 pending: `draft_20261118_143656_56` (Sarh/Yakutsk, graded B Nov 18,
+not re-graded). No fresh pending draft.
+
+**Why the queue is dry:** nothing was drafted, posted or rejected since the Nov 23 pull. Last draft of any
+status: Tambacounda/Yakutsk, created Nov 23 11:18Z (~28h). Alerts runs are succeeding (`drafted_count: 0`).
+The suppression ledger shows three METAR candidates that got as far as a writer text and were killed:
+- `metar_pair_GAKD_UEEE` (14:48Z, critic `weak_signal`): "Kayes Arpt, Mali: 40°C; Yakutsk Arpt, Russia:
+  −27°C — a 67°C airport gap at 14:30 UTC, 24 Nov."
+- `metar_gust_CYUS` (10:54Z, critic `weak_signal`): "Shepherd Bay airport, Canada: a 115 km/h (71 mph) gust
+  reported at 10:34 UTC, 24 Nov."
+- `metar_gust_CYZP` (02:56Z, fact_check `awc_gust_scope_missing`): "Sandspit Arpt, Canada: a gust of
+  122 km/h (76 mph) reported at 02:07 UTC, 24 Nov (METAR SPECI)."
+
+None reached pending, so none is graded. METAR pairs posted: still 4 of 13.
+
+**Staleness:** Sarh/Yakutsk is ~144.5h old with a dated observation ("14:00 UTC, 18 Nov"), a strict
+candidate for the 5th cycle. Still `not_sent`, `post_error` "NWS warning needs fresh source review:
+awc_current_source_unavailable". Gist PATCH 403 again ("Gist writes are not permitted through this proxy");
+reject skipped.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** "Arpt" is in the bundle, not invented by the writer. The `airport` fact in all three
+killed candidates reads "Kayes Arpt", "Sandspit Arpt", "Shepherd Bay Arpt". Shepherd Bay was "Shepherd Bay
+airport" in the Nov 20 draft, so the catalog label changed upstream between Nov 20 and Nov 21. That answers
+the Nov 23 followup. The writer sometimes repairs it (CYUS gust: "Shepherd Bay airport") and sometimes copies
+it (Kayes, Sandspit). A name normaliser at the catalog field fixes it for both METAR types.
+
+### Observed (not graded)
+**Kayes / Yakutsk observed_metar_contrast (critic-killed)**
+- Card layout again, 10/10 METAR pair texts since Nov 18. "Arpt" ×2, then "airport gap".
+- Yakutsk is the cold half for the 12th time in 14 pairs, ~27h after the Tambacounda post. The critic
+  killed it as `weak_signal` (67°C, the smallest gap since Shepherd Bay's 68.2°C). Whether the critic
+  weighed the repeat is not visible in the stored verdict.
+
+**observed_metar_gust (new type in the ledger, 2 candidates)**
+- Same colon-label opener as the pairs: "Sandspit Arpt, Canada: a gust of …". "(METAR SPECI)" is report-type
+  jargon printed in copy. CYUS is cleaner ("a 115 km/h (71 mph) gust reported at …") but has no close.
+- n=2, both killed, neither graded. Logged as a watch under P_metar_card, not a new proposal.
+
+### Carry-over (not re-graded)
+- Sarh/Yakutsk — B (Nov 18). ~144.5h old; strict staleness candidate, 5th cycle.
+
+### Patterns
+1. **P_metar_card +1 cycle (observational; 7 cycles).** Card 10/10. "Arpt" source confirmed (bundle
+   `airport` field). The gust type opens with the same "Place, Country:" label, so the fix should cover
+   both METAR types.
+2. **P_event_sat +1 cycle (10 cycles).** Yakutsk drafted again ~27h after its 4th post. It was killed
+   before pending, so the critic caught this one, but not via a station key. The 48h station key would
+   have held it upstream at no model cost.
+3. **P_close:** not counted (no graded draft). Not archived: the 3-cycle rule counts graded cycles (see
+   Nov 16 note), and there has been none since Nov 21. The Nov 23 plan note ("archives if unseen Nov 24")
+   was wrong on this and is corrected in the plan.
+4. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade
+   mechanic to log.
+
+### Followups
+- **Operator: Sarh/Yakutsk is ~144h old.** Reject from the dashboard. 5th cycle flagged.
+- Operator: normalise the catalog `airport` field ("Arpt" → place name, or drop the suffix) before it
+  reaches the writer. This covers `observed_metar_contrast` and `observed_metar_gust`.
+- Watch: if `observed_metar_gust` drafts reach pending, grade them against P_metar_card (label opener,
+  "METAR SPECI" jargon, no close).
+- Infra (carried): `gh` token invalid; gist writes 403 at the proxy. Gist reject, `gh pr` and
+  `ROUTINE_BEACON` writes blocked.
+
+---
+
+## 2026-11-23 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 23 14:32Z, `_state_rev` 3474,
+`publication_control.enabled=true`). 1 pending: `draft_20261118_143656_56` (Sarh/Yakutsk, graded B Nov 18,
+not re-graded). No fresh pending draft.
+
+**Why the queue is dry:** one METAR pair was created since the Nov 22 pull and it auto-posted, so it never
+reached pending. Tambacounda/Yakutsk (`draft_20261123_111857_64`) was created 11:18:57Z and posted 11:20:30Z
+(tweet 2124825410018181304): "Tambacounda Arpt, Senegal: 36°C; Yakutsk Arpt, Russia: −36°C — a 72°C airport
+gap at 11:00 UTC, 23 Nov." Not graded, since it was never pending at a pull. Logged as observational
+evidence. No drafts were created and rejected between pulls. METAR pairs posted: 4 of 13.
+
+**Staleness:** Sarh/Yakutsk is ~120.5h old with a dated observation ("14:00 UTC, 18 Nov"), a strict
+candidate for the 4th cycle. Still `not_sent`, `post_error` "NWS warning needs fresh source review:
+awc_current_source_unavailable". Gist PATCH 403 again ("Gist writes are not permitted through this proxy");
+reject skipped.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** "Arpt" is now on two posts in a row (Teresina Nov 21, Tambacounda Nov 23), on both
+stations each time. It looks like a pipeline change in the station-name field around Nov 21, not a one-off
+writer choice: every pair before Teresina wrote "airport". Yakutsk is the cold half of all 4 posted pairs,
+the latest ~40h after Teresina. A 24h station key misses it; the 48h key from the Nov 22 addendum holds it.
+
+### Observed (not graded)
+**Tambacounda / Yakutsk observed_metar_contrast (posted, auto)**
+- Same colon-label card, 9/9 since Nov 18. "Arpt" ×2, then "airport gap", the same mixed form as Teresina.
+- Repeats: Yakutsk 11/13 pairs, 4/4 posts. Senegal is a repeat country for the warm half (Saint Louis,
+  Nov 17). The 72°C gap matches Teresina's to the degree, so two consecutive posts read almost alike.
+- Whole-degree readings; no precision issue. Would likely grade B−, as Teresina would.
+
+### Carry-over (not re-graded)
+- Sarh/Yakutsk — B (Nov 18). ~120.5h old; strict staleness candidate, 4th cycle.
+
+### Patterns
+1. **P_metar_card +1 cycle (observational; 6 cycles).** 9/9 on the card. Raw station-name forms: 4
+   instances (slash ×2, "Arpt" ×2). Two "Arpt" posts in a row suggests the source label changed; the fix
+   should normalise the name before it reaches the writer, as well as telling the writer not to print it.
+2. **P_event_sat +1 cycle (9 cycles).** Yakutsk on the feed 4× in ~105h (Nov 19 01:56Z, Nov 20 07:10Z,
+   Nov 21 19:18Z, Nov 23 11:20Z). Intervals ~29h, ~36h, ~40h: every one clears a 24h key, none clears 48h.
+3. **P_close:** not counted (ungraded, folded into P_metar_card).
+4. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade
+   mechanic to log.
+
+### Followups
+- **Operator: Sarh/Yakutsk is ~120h old.** Reject from the dashboard. 4th cycle flagged; the AWC sweep
+  has not cleared it.
+- Operator: check where "Arpt" enters the station name (catalog field vs writer). If it's the field, a
+  name normaliser fixes all future pairs without a prompt change.
+- Infra (carried): `gh` token invalid; gist writes 403 at the proxy. Gist reject, `gh pr` and
+  `ROUTINE_BEACON` writes blocked.
+
+---
+
+## 2026-11-22 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 22 07:28Z, `_state_rev` 3455,
+`publication_control.enabled=true`). 1 pending: `draft_20261118_143656_56` (Sarh/Yakutsk, graded B Nov 18,
+not re-graded). No fresh pending draft.
+
+**Why the queue is dry:** one METAR pair was created since the Nov 21 pull and it auto-posted, so it never
+reached pending. Tete/Magadan was rejected `awc_source_window_elapsed` at 19:16:54Z. Teresina/Yakutsk
+(`draft_20261121_191726_63`) was created 32s later (19:17:26Z) and auto-posted at 19:18:55Z (tweet
+2124221032890261771): "Teresina Arpt, Brazil: 39°C; Yakutsk Arpt, Russia: −33°C — a 72°C airport gap at
+19:00 UTC, 21 Nov." It's not graded, since it was never pending at a pull. It's logged here as observational
+evidence. METAR pairs posted: 3 of 12.
+
+**Staleness:** Sarh/Yakutsk is ~96.5h old with a dated observation ("14:00 UTC, 18 Nov"), a strict candidate
+for the 3rd cycle. It's still `not_sent`, and its `post_error` reads "NWS warning needs fresh source review:
+awc_current_source_unavailable". That's an NWS label on a METAR draft, which looks like a shared error
+string. The AWC sweep has now cleared 6 other METAR drafts but not this one. Gist PATCH 403 again
+("Gist writes are not permitted through this proxy"); reject skipped.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** the posted Teresina pair shows a new name form: "Arpt" in place of "airport" on both
+stations, while the gap clause still says "airport gap". The card is otherwise unchanged (8/8 since Nov 18).
+Yakutsk is back as the cold anchor (10/12) and on the feed for the 3rd time in ~66h (Nov 19 01:56Z, Nov 20
+07:10Z, Nov 21 19:18Z).
+
+### Observed (not graded)
+**Teresina / Yakutsk observed_metar_contrast (posted, auto)**
+- Same colon-label card. "Arpt" is a station-database abbreviation pasted into copy, the 3rd raw-name
+  artifact after "Nouakchott/Oumtounsy" (Nov 19) and "Magadan/Sokol" (Nov 21). It's also inconsistent inside
+  one sentence: "Arpt" ×2, then "airport gap".
+- It auto-posted, while Tete/Magadan (111 chars before the URL) was held `automatic_text_over_200_scalars`.
+  Teresina is 99 chars. Whether the abbreviation is what got it under the hold is unverified.
+- Would likely grade B−: the same B ceiling, plus a visible abbreviation on the timeline.
+
+### Carry-over (not re-graded)
+- Sarh/Yakutsk — B (Nov 18). ~96.5h old; strict staleness candidate, 3rd cycle.
+
+### Patterns
+1. **P_metar_card +1 cycle (observational; 5 cycles).** 8/8 METAR drafts on the card. Raw station-name
+   forms are now 3 instances across 3 different shapes (slash ×2, "Arpt" ×1). The proposed fix's "name each
+   place once, as a place" covers all three.
+2. **P_event_sat +1 cycle (8 cycles).** Yakutsk is the cold anchor of all 3 posted METAR pairs, and the 3
+   posts are ~29h and ~36h apart. The two-station 24h key would not have held this one (Yakutsk's previous
+   post was >24h earlier). A 48h repeat window per station would have held it.
+3. **P_close:** not counted. Teresina ends on the gap, but it's ungraded and the type is already folded
+   into P_metar_card.
+4. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade
+   mechanic to log.
+
+### Followups
+- **Operator: Sarh/Yakutsk is ~96h old.** Reject from the dashboard. It's the only `not_sent` METAR draft,
+  and the AWC sweep has missed it for 3 cycles. Its `post_error` says "NWS warning", which is worth a look
+  when checking that path.
+- Operator: when P_metar_card ships, include the "Arpt" case. Station names come from a database field and
+  need normalising before they reach copy.
+- Infra (carried): `gh` token invalid; gist writes 403 at the proxy. Gist reject, `gh pr` and
+  `ROUTINE_BEACON` writes blocked.
+
+---
+
+## 2026-11-21 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 21 12:37Z, `_state_rev` 3442,
+`publication_control.enabled=true`). 2 pending: fresh `draft_20261121_123609_62` (`observed_metar_contrast`,
+created Nov 21 12:36Z, ~2.5h old at grading, score 80, held `automatic_text_over_200_scalars`) and
+`draft_20261118_143656_56` (Sarh/Yakutsk, graded B Nov 18, not re-graded).
+
+**Since the Nov 20 pull:** Shepherd Bay/Tete rejected `awc_source_window_elapsed`. No new posts and no
+drafts created and rejected between pulls. METAR pairs posted: still 2 of 11.
+
+**Staleness:** Sarh/Yakutsk is now ~72.5h old with a dated observation ("14:00 UTC, 18 Nov"). It's a strict
+candidate for the 2nd cycle running. The AWC sweep has now cleared five other METAR drafts but still not
+this one, the only one with `publish_outcome: not_sent`. That supports Nov 20's guess that a failed publish
+attempt exempts a draft from the sweep. Gist write 403 again ("Gist writes are not permitted through this
+proxy"); reject skipped.
+
+**Grade distribution (fresh):** 0 A / 1 B / 0 C / 0 D-F. **A-rate 0% (n=1)**; bar not cleared.
+
+**Headline finding:** the card skeleton is now 7 for 7. Mixed precision is gone (both readings whole
+degrees), and Magadan is a new cold anchor. But Tete is the warm half again, ~23h after Shepherd Bay/Tete.
+So the repeat-anchor problem isn't just Yakutsk: either end of the pair can recur.
+
+### B
+**[2] Tete / Magadan observed_metar_contrast (score 80)** — "Tete airport, Mozambique: 42°C; Magadan/Sokol
+airport, Russia: −31°C — a 73°C airport gap at 12:00 UTC, 21 Nov." + source URL.
+- Violation: yes. 42°C in the Zambezi valley and −31°C on the Sea of Okhotsk coast in the same hour.
+- Benign: yes. Flat, no record claim, scope held to two observations.
+- Setup→punchline: correct (readings, then gap). Mechanic: deadpan juxtaposition / pure data delivery.
+- Wodehouse: clean. Whole degrees on both sides, so the "73°C" gap reads as a fact, not a calculation.
+  Fixes Nov 20's "68.2°C".
+- Caps: same colon-label card; "airport" ×3; "airport gap" noun stack. "Magadan/Sokol" is the official
+  station name pasted in with a slash, the 2nd time after "Nouakchott/Oumtounsy" (Nov 19). Nothing past
+  the gap.
+- Grade parity with Sarh/Nouakchott/Shepherd Bay (B). Clean precision and a new cold anchor, offset by
+  the slash name and the repeat warm anchor.
+
+### Carry-over (not re-graded)
+- Sarh/Yakutsk — B (Nov 18). ~72.5h old; strict staleness candidate, 2nd cycle (see above).
+
+### Patterns
+1. **P_metar_card +1 cycle (4 graded cycles).** 7/7 METAR drafts since Nov 18 on the card layout, every
+   graded instance B. The station-name slash is a 2nd instance; the proposed fix already covers it
+   ("name each place once, as a place").
+2. **P_event_sat +1 cycle, warm-anchor subtype.** Tete is the warm half of 2 pairs in ~23h (Shepherd Bay
+   Nov 20 13:42Z, Magadan Nov 21 12:36Z). The Nov 18 addendum keys on "the anchor station"; the fix should
+   key on both stations of the pair. Yakutsk 9/11.
+3. **P_close +1 (weak).** Ends on the gap again. Same caveat as before; folded into P_metar_card's fix.
+4. Mixed-precision gap (Nov 20) did not recur. One instance, not a proposal; the rounding line in
+   P_metar_card's fix stays.
+5. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade
+   mechanic to log.
+
+### Followups
+- **Operator: Sarh/Yakutsk is ~72h old** with a dated observation. Reject from the dashboard, and check
+  whether `not_sent` drafts are excluded from the `awc_source_window_elapsed` sweep. It's now the only
+  METAR draft the sweep has missed, 2 cycles running.
+- Operator: when P_event_sat ships, key the METAR repeat window on both stations, not only the cold one.
+- Infra (carried): `gh` token invalid; gist writes 403 at the proxy. Gist reject, `gh pr` and
+  `ROUTINE_BEACON` writes blocked.
+
+---
+
+## 2026-11-20 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 20 13:43Z, `_state_rev` 3425,
+`publication_control.enabled=true`). 2 pending: fresh `draft_20261120_134223_61` (`observed_metar_contrast`,
+created Nov 20 13:42Z, ~1.5h old at grading, score 80, held `automatic_text_over_200_scalars`) and
+`draft_20261118_143656_56` (Sarh/Yakutsk, graded B Nov 18, not re-graded).
+
+**Since the Nov 19 pull:** Nouakchott/Yakutsk rejected `awc_source_window_elapsed` (Nov 19 20:36Z).
+San José de Chiquitos/Yakutsk created Nov 19 20:36Z and rejected the same way 23:04Z — never pending at a
+pull, not graded. **Kununurra/Yakutsk posted again** (`draft_20261120_070904_60`, auto, Nov 20 07:10Z):
+"Yakutsk airport, Russia: −33°C; Kununurra airport, Australia: 40°C — a 73°C airport gap at 06:30 UTC,
+20 Nov." Same pair as the Nov 19 01:56Z post, ~29h apart. The writer's own reasoning cleared it as "gap
+widened 69°C → 73°C … a material update". METAR pairs posted: 2 of 10.
+
+**Staleness:** Sarh/Yakutsk is ~48.5h old with a dated observation ("14:00 UTC, 18 Nov"), so it's the first
+strict candidate since Nov 15. The bot's AWC window sweep cleared Nouakchott and San José within ~8h but
+has not cleared Sarh. Sarh is the only METAR draft carrying a failed publish attempt (`publish_outcome:
+not_sent`, `awc_current_source_unavailable`), so a failed attempt may exempt a draft from the sweep.
+Gist write 403 ("Gist writes are not permitted through this proxy"); reject skipped.
+
+**Grade distribution (fresh):** 0 A / 1 B / 0 C / 0 D-F. **A-rate 0% (n=1)**; bar not cleared.
+
+**Headline finding:** first METAR pair without Yakutsk (now 9 of 10), but the layout hasn't moved: six
+METAR drafts in a row (Sarh, Kununurra ×2, Nouakchott, San José, Shepherd Bay) use the same colon-label
+card. It's clean and grades B every time, so the card itself is now the B ceiling for this type.
+
+### B
+**[1] Shepherd Bay / Tete observed_metar_contrast (score 80)** — "Shepherd Bay airport, Canada: −28.2°C;
+Tete airport, Mozambique: 40°C — a 68.2°C airport gap at 13:00 UTC, 20 Nov." + source URL.
+- Violation: yes — Nunavut at −28°C and the Zambezi valley at 40°C in the same hour.
+- Benign: yes — flat, no record claim, scope held to two observations.
+- Setup→punchline: correct (readings, then gap). Mechanic: deadpan juxtaposition / pure data delivery.
+- Wodehouse: mostly clean. One new cost: mixed precision. One reading has a decimal and one doesn't, so
+  the gap comes out "68.2°C", which reads like a calculator result rather than a fact. "−28°C … 40°C —
+  a 68°C gap" is the same claim with the arithmetic hidden.
+- Caps: same card skeleton; "airport" ×3; "airport gap" noun stack. Smallest gap of the ten pairs, posted
+  ~6.5h after a 73°C one, so on the feed it reads as a step down.
+- Plus: a new cold anchor. Breaks the Yakutsk run, and Shepherd Bay is a real place most readers can't
+  picture, which helps the juxtaposition.
+- Grade parity with Sarh/Nouakchott (B). The new anchor and the decimal roughly cancel.
+
+### Carry-over (not re-graded)
+- Sarh/Yakutsk — B (Nov 18). ~48.5h old; strict staleness candidate (see above).
+
+### Patterns
+1. **Card skeleton promoted to proposal (P_metar_card).** 6/6 consecutive METAR drafts, 3 graded cycles
+   (Nov 18, 19, 20), 2 posted. Every graded instance is a B, held there by the same things: the
+   field-value layout, "airport" ×3 and nothing past the gap. The Mount Isa sentence form (Nov 18, not
+   graded) is the only variant on record.
+2. **P_event_sat +1 cycle.** Same airport pair (Kununurra/Yakutsk) on the timeline twice in ~29h. The
+   writer justified the repeat as material because the gap widened by 4°C. Yakutsk 9/10. The fix already
+   drafted (one pair per anchor station per 24h) would have held it.
+3. **P_close +1 (weak).** Ends on the gap again. Same caveat as before; folded into P_metar_card's fix.
+4. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No A-grade
+   mechanic to log.
+
+### Followups
+- **Operator: Sarh/Yakutsk is >48h** with a dated observation. Reject from the dashboard. Also check
+  whether `not_sent` drafts are excluded from the `awc_source_window_elapsed` sweep; this is the only
+  METAR draft the sweep hasn't cleared.
+- Operator: Kununurra/Yakutsk is now on the feed twice. Before the next auto-post, decide whether
+  "gap widened" should count as material for a repeat pair.
+- Operator: round both METAR readings to the same precision (integer) before the gap is computed.
+- Infra (carried): `gh` token invalid; gist writes 403 at the proxy. Gist reject, `gh pr` and
+  `ROUTINE_BEACON` writes all blocked.
+
+---
+
+## 2026-11-19 — Daily corpus grading (1 fresh draft; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 19 13:52Z, `_state_rev` 3410,
+`publication_control.enabled=true`). 2 pending: `draft_20261118_143656_56` (Sarh/Yakutsk, graded B
+Nov 18, not re-graded) and fresh `draft_20261119_125829_58` (`observed_metar_contrast`, created
+Nov 19 12:58Z, ~2h old at grading, score 80). Fresh draft held from auto-publish
+(`automatic_text_hold: automatic_text_over_200_scalars`; policy `armed_auto`, mode manual).
+
+**Publish path: first METAR pair posted.** `draft_20261119_015524_57` (Yakutsk −35°C / Kununurra 34°C,
+"a 69°C airport gap at 01:30 UTC, 19 Nov.") auto-published Nov 19 01:56Z (`publish_outcome:
+confirmed`, ~85s after creation). Ends the 0-for-5 run logged Nov 18 — now 1 of 7. It went straight
+from creation to posted, so it never sat in pending at a pull and isn't graded into the A-rate.
+Sarh/Yakutsk is still pending with its Nov 18 `awc_current_source_unavailable` error and no retry.
+
+**Staleness:** none. Sarh is ~24h old (dated observation, "14:00 UTC, 18 Nov"), under the 48h line.
+Fresh draft ~2h old.
+
+**Grade distribution (fresh):** 0 A / 1 B / 0 C / 0 D-F. **A-rate 0% (n=1)**; bar not cleared.
+
+**Headline finding:** the skeleton has settled — on the weaker form. Nov 18's "4 skeletons in 5
+drafts" is now 3 identical colon-label cards in a row (Sarh, Kununurra, Nouakchott): "A airport,
+Country: X°C; B airport, Country: Y°C — a Z°C airport gap at HH:MM UTC, DD Mon." The Mount Isa sentence
+shape ("logged … while … hit … a 74°C gap at the same hour") hasn't come back. Yakutsk is the cold
+half of 7/7 pairs, 3 of them in the last 22h, one now on the timeline.
+
+### B
+**[2] Nouakchott / Yakutsk observed_metar_contrast (score 80)** — "Nouakchott/Oumtounsy airport,
+Mauritania: 37°C; Yakutsk airport, Russia: −35°C — a 72°C airport gap at 12:30 UTC, 19 Nov." + source URL.
+- Violation: yes — 37°C and −35°C at the same half-hour.
+- Benign: yes — flat, no adjectives, no record claim; matches the two-observation scope.
+- Setup→punchline: correct (readings, then gap). Mechanic: deadpan juxtaposition / pure data delivery.
+- Wodehouse: clean. Exact figures, one derived number, no restate.
+- Caps: same data-card layout as Sarh; "airport" ×3 again, "airport gap" noun stack again. New
+  wrinkle: "Nouakchott/Oumtounsy" — the station's official name pasted in with a slash, which reads
+  as a field value, not a place. "Nouakchott airport" would do. No close past the gap.
+- Grade parity with Sarh (B): same skeleton, same strengths; the slash name is a small extra cost,
+  not a full step.
+
+### Carry-over (not re-graded)
+- [1] Sarh/Yakutsk — B (Nov 18). ~24h old; the AWC reread failed Nov 18 14:38Z and nothing has
+  retried it. Probably ages out on `awc_source_window_elapsed` like the four before it.
+
+### Patterns
+1. **Skeleton convergence on the card form (n=3).** Nov 18 closed the telegraphic-skeleton watch as
+   "not a template". Three in a row since then use one layout, including the posted one. Watch
+   reopened. Not a proposal yet: the form is Wodehouse-clean and grades B, and the fix (prefer the
+   Mount Isa sentence form) is already in the Nov 18 followups.
+2. **P_event_sat +1 cycle.** Yakutsk anchor: 7/7 METAR pairs since Nov 17, 3 inside 22h
+   (Sarh Nov 18 14:36Z, Kununurra Nov 19 01:55Z [posted], Nouakchott Nov 19 12:58Z). With one live,
+   the next Yakutsk pair to post will read as a repeat on the feed. The Nov 18 addendum (one pair per
+   anchor station per 24h) would have held the Nouakchott draft.
+3. **P_close +1 (weak).** Ends on the gap again. Same caveat as Nov 18: for a pure juxtaposition the
+   gap may be the right close.
+4. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No P4
+   violations. No A-grade mechanic to log.
+
+### Followups
+- **Operator: METAR pair now posting (1/7).** Kununurra/Yakutsk went out 01:56Z. Next, look at the
+  feed before another Yakutsk pair posts. Nouakchott/Yakutsk is held by `automatic_text_over_200_scalars`,
+  so it won't auto-publish; reject it or post it by hand.
+- Operator: Sarh/Yakutsk still pending ~24h after its failed reread. Reject, or confirm the AWC
+  sweep will clear it.
+- Operator (carried): if this type stays on, pin the sentence form and the station display name
+  (drop the "/Oumtounsy"-style official suffix).
+- Infra (carried): `gh` token invalid ("Failed to log in to github.com using token (GH_TOKEN)") — gist
+  write, `gh pr` and `ROUTINE_BEACON` write all blocked.
+
+---
+
+## 2026-11-18 — Daily corpus grading (1 fresh draft)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 18 14:38Z). 1 pending, fresh:
+`draft_20261118_143656_56` (`observed_metar_contrast`, created Nov 18 14:36Z, <1h old at grading,
+score 80). Yesterday's Saint Louis/Yakutsk draft left the queue — rejected `awc_source_window_elapsed`.
+Three more METAR-pair drafts were created and rejected between pulls (Neiva/Yakutsk Nov 17 23:34Z,
+Mount Isa/Yakutsk Nov 18 04:44Z, Kununurra/Yakutsk Nov 18 07:18Z), all `awc_source_window_elapsed`.
+They never sat in pending at a grading pull, so they're logged below as context, not in the A-rate.
+
+**Publish path:** today's draft is `armed_auto` (`observed_airport_pair`, `can_auto_approve: true`)
+but its 14:38Z publish attempt returned `not_sent` — `post_error`: "NWS warning needs fresh source
+review: awc_current_source_unavailable". **0 of 5 METAR-pair drafts have posted.** Four aged out on
+the AWC source window; the fifth failed the current-source reread. Unless the reread recovers inside
+the window, this one goes the same way.
+
+**Staleness:** none. Observed reading, <1h old.
+
+**Grade distribution (fresh):** 0 A / 1 B / 0 C / 0 D-F. **A-rate 0% (n=1)**; bar not cleared.
+
+**Headline finding:** the writer isn't locked into a template for this type — 5 drafts, 4 different
+skeletons. Today's version puts the readings first and the gap last, which fixes yesterday's inverted
+setup→punchline. But the colon-label layout ("Sarh airport, Chad: 40°C; Yakutsk airport, Russia:
+−38°C") is still a data card, and "a 78°C airport gap" stacks nouns. Yakutsk is the cold half of all
+five pairs.
+
+### B
+**[1] Sarh / Yakutsk observed_metar_contrast (score 80)** — "Sarh airport, Chad: 40°C; Yakutsk
+airport, Russia: −38°C — a 78°C airport gap at 14:00 UTC, 18 Nov." + source URL.
+- Violation: yes — 40°C and −38°C at the same minute.
+- Benign: yes — no adjectives, no record claim, scoped to two observations.
+- Setup→punchline: correct this time. Readings set up, the gap lands after the dash.
+- Mechanic: deadpan juxtaposition / pure data delivery. Wodehouse-clean: exact figures, no restate,
+  no math-out-loud beyond the single derived gap.
+- Caps: "airport" three times (twice in labels, once as an adjective on "gap"); "airport gap" is a
+  noun stack that reads like a field name. Colon-label + semicolon format is a spreadsheet row. No
+  close beyond the gap — for this type the gap may be the right close, so P_close is weak here.
+- Best version in the set is the rejected Mount Isa draft: "Yakutsk airport (Russia) logged −36°C
+  while Mount Isa airport (Australia) hit 38°C — a 74°C gap at the same hour." Full sentence, verbs
+  ("logged"/"hit"), gap last, no repeat. That's the shape to keep for this type.
+
+### Context — METAR-pair drafts rejected between pulls (not graded into A-rate)
+| created | text skeleton | note |
+|---|---|---|
+| Nov 17 23:34Z | "74°C gap at 23:00 UTC 17 Nov: Neiva/Salas airport, Colombia 34°C; Yakutsk … −40°C — same hour, two METAR observations." | gap-first, like Saint Louis; appended scope clause |
+| Nov 18 04:44Z | "At 04:30 UTC on 18 Nov, Yakutsk airport (Russia) logged −36°C while Mount Isa airport (Australia) hit 38°C — a 74°C gap at the same hour." | sentence form; best of the five |
+| Nov 18 07:18Z | "At 07:00 UTC on 18 Nov, Yakutsk airport (Russia) read −36°C while Kununurra airport (Australia) read +39°C — a 75°C gap at the same hour (NOAA METAR)." | same as Mount Isa; "read/read" flat, "+39°C" sign prefix back |
+
+### Patterns
+1. **Telegraphic-skeleton watch (opened Nov 17): closed.** Not a fixed template — 4 skeletons in 5
+   drafts. The variance is the issue now: sentence form (Mount Isa) is clearly stronger than the
+   data-card forms, and nothing pins the writer to it.
+2. **P_event_sat +1 cycle (new subtype: fixed anchor station).** Yakutsk is the cold half of 5/5
+   METAR pairs in ~25h. Each draft is a different event_id, so dedupe doesn't see it; on the feed it
+   would read as the same tweet with the warm city swapped. Logged under P_event_sat rather than a new
+   proposal.
+3. **P_close +1 (weak).** No close past the gap. For a pure juxtaposition the gap probably is the
+   punchline; flagged so the operator can decide whether this type should be exempt.
+4. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No P4
+   violations. No named humor move beyond deadpan juxtaposition (P5 not observed → archived).
+
+### Followups
+- **Operator: METAR-pair publish path is 0 for 5.** Four aged out on `awc_source_window_elapsed`; today's
+  failed the current-source reread (`awc_current_source_unavailable`). Either the source window is
+  shorter than the writer→review→publish latency or the AWC reread is failing. The voice work on this
+  type doesn't matter until one posts.
+- Operator: if METAR pairs stay on, consider pinning the Mount Isa sentence shape ("A logged X while B
+  hit Y — a Z gap at the same hour") and rotating the cold anchor so Yakutsk isn't in every pair.
+- Infra (carried): `gh` token invalid — gist write, PR edit via `gh`, and `ROUTINE_BEACON` write all blocked.
+- Operator (carried): `daily-plan-current` (PR #207) still unmerged.
+
+---
+
+## 2026-11-17 — Daily corpus grading (1 fresh draft)
+
+**Context:** Gist read via git-clone path (success). 1 pending, fresh: `draft_20261117_131754_52`
+(`observed_metar_contrast`, created Nov 17 13:17Z, ~2h old at grading, score 80). **First
+`observed_metar_contrast` draft in the corpus.** Ends a 7-cycle no-fresh-draft run (Nov 10–16).
+Held from auto-publish (`automatic_text_hold: automatic_text_over_200_scalars`; policy `armed_auto`,
+mode manual).
+
+**Staleness:** none. Observed reading, ~2h old; no forecast day to elapse. Nothing to reject.
+
+**Grade distribution (fresh):** 0 A / 1 B / 0 C / 0 D-F. **A-rate 0% (n=1)**; bar not cleared.
+
+**Headline finding:** the new type's skeleton is a data-feed line, not a sentence. The contrast
+itself is a sound benign violation (same minute, 77°C apart) and the writer doesn't try to sell it —
+Wodehouse-clean. But slash-separated, sign-prefixed figures ("+39°C / −38°C") read as a ticker, and
+there is no close.
+
+### B
+**[1] Saint Louis / Yakutsk observed_metar_contrast (score 80)** — "77°C gap at 13:00 UTC 17 Nov:
+Saint Louis airport, Senegal +39°C / Yakutsk airport, Russia −38°C (NOAA METAR observations)." + source URL.
+- Violation: yes — simultaneous 39°C and −38°C on one planet is the setup and the punchline at once.
+- Benign: yes — flat register, no adjectives, scoped to "two reported observations" (matches bundle
+  `claim_scope`, no record claim).
+- Setup→punchline: inverted — the gap (derived figure) leads, the readings follow. Defensible; the gap
+  is the hook. The juxtaposition is the mechanic (deadpan/pure data delivery).
+- Wodehouse: clean. Exact figures, no restate, no math-out-loud, no poetry.
+- Caps: telegraphic slash syntax and "+39°C" sign notation read as a data feed rather than the voice;
+  "airport" twice; no close. The more surprising half — 39°C at a coastal Senegal station in
+  mid-November — is left unremarked, but the bundle carries no normal for it, so not a writer strand.
+- Source URL in tweet text is by design for this type (`docs/AWC_OBSERVATIONS.md`: exact target
+  citation required), unlike the Jul 3 Typhoon Bavi leak. Not graded against.
+
+### Patterns
+1. **P_close** +1 cycle (closeless data delivery; same shape as Nov 4/9 hot10).
+2. New type, n=1: telegraphic contrast skeleton ("N°C gap at HH:MM UTC DD Mon: A +x / B −y (source)").
+   Logged as a watch, not a proposal; needs a second draft to tell template from one-off.
+3. No era-anchor, political-anchor, banned-opener (P3 regex) or plant-comparison hits. No P4 violations.
+
+### Followups
+- Operator: Saint Louis/Yakutsk is clean and same-day; post or reject manually (it won't auto-publish).
+- Operator: if this pair type will run often, consider whether the slash format is the intended
+  house style before it accumulates.
+
+---
+
+## 2026-11-16 — Daily corpus grading (0 fresh drafts; queue empty)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 16 12:11Z, `_state_rev` 3362 — bot
+running, `publication_control.enabled=true`, epoch `live-20261030…`). **0 pending.** 52 drafts in state:
+45 posted, 7 rejected. Shymkent hot10 (`draft_20261108_180324_55`, B Nov 9) moved to `rejected` at
+Nov 15 18:56Z — the bot's 7-day TTL sweep, as forecast yesterday. Rejected count fell 8→7 net, so two
+older rejected records were also pruned from state.
+
+**Why the queue is dry:** still zero new drafts of any status since the Nov 13 06:15Z
+monthly_climate_report (~81h). Run history shows candidates are reaching selection but are held:
+`automatic_selection` reports 9 candidates at 06:16Z and 4 at 12:02Z, all `held_manual_types`
+(absolute_extreme ×1, fire ×8 / ×3), 0 auto-eligible. One writer attempt in the last 24h
+(water_levels, Nov 15 23:21Z) left no draft in state. `open_meteo_extreme_signals` reports `degraded`
+every alerts run (ghcn verification `diff_missing:1`). So the drought is policy holds + no hot10
+trigger, not a dead scheduler.
+
+**Staleness:** nothing pending — no candidates.
+
+**A-rate:** N/A (no fresh drafts). Last graded cycle: 0% (n=1, Nov 9).
+
+### Patterns
+1. No new graded evidence for any active proposal. 7th consecutive no-fresh-draft cycle (Nov 10–16).
+2. First fully empty queue since Oct 30. With auto-publish on and fire/absolute_extreme held
+   manual-only, the pending queue — the only thing this routine grades — gets nothing unless an
+   operator promotes a held candidate.
+
+### Followups
+- Operator: the held fire/absolute_extreme candidates are where today's drafts would be. If you want
+  grading signal, promote one or more through the manual path.
+- Operator: `open_meteo_extreme_signals` degraded on every alerts run Nov 15–16 (ghcn `diff_missing:1`).
+- Operator (carried): decide whether this routine should grade `posted` drafts from the last 24h.
+- Operator (carried): `daily-plan-current` still unmerged; `main` lacks graded cycles since 2026-07-06.
+- Infra (carried): `gh` token in the routine env is invalid — blocks gist write, PR create/edit, and the
+  `ROUTINE_BEACON` variable write.
+
+## 2026-11-15 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 15 11:28Z, `_state_rev` 3345 — bot
+is running, `publication_control.enabled=true`, epoch `live-20261030…`). 1 pending:
+`draft_20261108_180324_55` (Shymkent hot10, B Nov 9) — same id/text/score, not re-graded. 54 drafts in
+state: 45 posted, 8 rejected, 1 pending — identical counts to Nov 14.
+
+**Why the queue is dry:** no draft has entered state since the Nov 13 06:15Z monthly_climate_report.
+No auto-publishes either — hot10 skeleton watch holds at n=5. Second straight day of zero intake, not
+just zero pending.
+
+**Staleness (~15:10 UTC Nov 15):** Shymkent ~165h, "Sunday" (Nov 8) elapsed — strict bulk-reject
+candidate, 7th day running. Gist write skipped (`gh` token invalid). Bot's `staleness_ttl_7d` sweep is
+due ~18:03Z today; next cycle should find the queue empty.
+
+**A-rate:** N/A (no fresh drafts). Last graded cycle: 0% (n=1, Nov 9).
+
+### Patterns
+1. No new graded evidence for any active proposal. 6th consecutive no-fresh-draft cycle (Nov 10–15).
+2. Intake has been zero for ~57h. Under auto-publish this is the only signal the routine can see;
+   whether that's a quiet weather window or a stalled writer path isn't visible from state alone.
+
+### Followups
+- Operator: confirm the zero-intake stretch since Nov 13 is signal-driven, not a pipeline stall.
+- Operator (carried): decide whether this routine should grade `posted` drafts from the last 24h.
+- Operator (carried): `daily-plan-current` still unmerged; `main` lacks graded cycles since 2026-07-06.
+- Infra (carried): `gh` token in the routine env is invalid — blocks gist write, PR create/edit, and the
+  `ROUTINE_BEACON` variable write.
+
+## 2026-11-14 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 14 15:04Z — bot is running,
+`publication_control.enabled=true`, epoch `live-20261030…`). 1 pending: `draft_20261108_180324_55`
+(Shymkent hot10, B Nov 9) — same id/text/score, not re-graded. 54 drafts in state: 45 posted,
+8 rejected, 1 pending.
+
+**Why the queue is dry:** nothing new entered the draft list since the Nov 13 06:15Z
+monthly_climate_report (already logged Nov 13). No new auto-published drafts either — the hot10
+skeleton watch stays at n=5. Latest run_history entries are `auto_publish_due` sweeps with "No drafts
+due for auto-approval."
+
+**Staleness (~15:05 UTC Nov 14):** Shymkent ~141h, "Sunday" (Nov 8) elapsed — strict bulk-reject
+candidate, 6th day running. Gist write skipped (`gh` token invalid). Bot's 7d TTL sweep should clear it
+~Nov 15 18:03Z.
+
+**A-rate:** N/A (no fresh drafts). Last graded cycle: 0% (n=1, Nov 9).
+
+### Patterns
+1. No new graded evidence for any active proposal. 5th consecutive no-fresh-draft cycle (Nov 10–14).
+2. First day since Nov 9 with no auto-published draft either — intake itself was quiet, not just
+   bypassing pending.
+
+### Followups
+- Operator: reject Shymkent via dashboard, or let TTL clear it Nov 15.
+- Operator (carried): decide whether this routine should grade `posted` drafts from the last 24h —
+  under auto-publish, pending-only grading measures almost nothing.
+- Operator (carried): `daily-plan-current` still unmerged; `main` lacks graded cycles since 2026-07-06.
+- Infra (carried): `gh` token in the routine env is invalid — blocks gist write, PR create/edit, and the
+  `ROUTINE_BEACON` variable write.
+
+## 2026-11-13 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 13 12:11Z). 1 pending:
+`draft_20261108_180324_55` (Shymkent hot10, B Nov 9) — same id/text/score, not re-graded. Riyadh dust_event
+(`draft_20261105_121936_65`, B- Nov 6) left the queue: `rejected_reason: staleness_ttl_7d`, rejected
+Nov 12 16:52Z — the bot's own 7d TTL sweep, not an operator action.
+
+**Why the queue is dry:** same as Nov 12 — auto-publish (`publication_control.enabled=true`, epoch
+`live-20261030…`) routes new drafts straight to posted. Two more since the last run, not graded here
+(routine grades pending only):
+- Tunis hot10, Nov 12 21:06Z: "Tunis, Tunisia is forecast to reach 32.1°C Thursday — 10.6°C above its
+  November normal, the largest departure among 417 sampled cities (Open-Meteo/Meteostat)." Same skeleton
+  as Verkhoyansk / Shymkent / Ulan Bator ×2 — hot10 convergence watch now **n=5 consecutive**, 3 live.
+- monthly_climate_report, Nov 13 06:20Z: "October 2026 was the warmest October on record in Copernicus/ERA5
+  data — 1.75°C above the 1850–1900 pre-industrial average, 0.9°C above the 1991–2020 baseline." Pure data
+  delivery, source URL on its own line. Has `approved_at`/`publish_requested_at` (dashboard path), so the
+  operator saw it before it went out.
+
+**Staleness (~16:00 UTC Nov 13):** Shymkent ~118h, "Sunday" (Nov 8) elapsed — strict bulk-reject
+candidate. Gist write skipped (`gh` token invalid). The 7d TTL sweep should clear it ~Nov 15 18:03Z if the
+operator doesn't first.
+
+**A-rate:** N/A (no fresh drafts). Last graded cycle: 0% (n=1, Nov 9).
+
+### Patterns
+1. No new graded evidence for any active proposal.
+2. hot10 skeleton (watch, n=5): "[City] is forecast to [hit/reach] X°C [Day] — Y°C above its November
+   normal …, the largest departure among 417 sampled cities (Open-Meteo/Meteostat[, forecast])." Tunis drops
+   the trailing ", forecast" — only variation in five drafts. Pure data delivery is valid, but five
+   identical frames in a row on a live account is the template-convergence failure P6/P7/P9 named for
+   other types. Logged as a watch, not a proposal: the evidence is auto-published, not graded.
+3. TTL sweep is now doing the staleness job this routine can't (Riyadh cleared at 7d). Strict 48h policy
+   still unenforced for the 2–7d window.
+
+### Followups
+- Operator: reject Shymkent via dashboard (forecast day elapsed), or let TTL clear it Nov 15.
+- Operator: auto-published drafts bypass grading — 5 hot10 + 1 monthly report since Nov 9 have no corpus
+  grade. Decide whether this routine should grade `posted` drafts from the last 24h too.
+- Operator: `daily-plan-current` still unmerged; `main` lacks graded cycles since 2026-07-06.
+
+## 2026-11-12 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Nov 12 13:14Z). 2 pending, exact match to
+Nov 11: `draft_20261105_121936_65` (Riyadh dust_event, B- Nov 6) and `draft_20261108_180324_55` (Shymkent
+hot10, B Nov 9) — same ids/text/scores, not re-graded.
+
+**Why the queue is dry:** not an intake drought. Two newer `hot10` drafts were created and auto-published
+without passing through pending (`publication_control.enabled=true`, live epoch since Oct 30): Ulan Bator
+Nov 9 22:27Z ("forecast to hit 9.7°C Tuesday — 14.2°C above its November normal …") and Ulan Bator Nov 10
+19:48Z ("forecast to reach 8.4°C Wednesday — 12.9°C above its November normal …"). Not graded here (routine
+grades pending only), but both reuse the Verkhoyansk/Shymkent hot10 skeleton verbatim — template-convergence
+watch now n=4 across 4 consecutive hot10 drafts, two of them already live. Same location two days running.
+
+**Staleness (~15:00 UTC Nov 12):** both strict bulk-reject candidates — Riyadh ~7.1d ("Thursday", Nov 5),
+Shymkent ~93h ("Sunday", Nov 8). Gist write skipped (`gh` token invalid).
+
+**A-rate:** N/A (no fresh drafts). Last graded cycle: 0% (n=1, Nov 9).
+
+### Patterns
+1. No new graded evidence for any active proposal.
+2. hot10 skeleton convergence (watch, n=4, incl. 2 auto-published): "[City] is forecast to [hit/reach] X°C
+   [Day] — Y°C above its November normal …, the largest departure among N sampled cities
+   (Open-Meteo/Meteostat, forecast)." If the operator wants this graded, auto-published posts need a
+   corpus path; logged only.
+3. State gist still logging `state_size` warnings (7.89 MB at 13:14Z, up from 7.79 MB Nov 11).
+
+### Followups
+- Operator: reject Riyadh and Shymkent via dashboard (forecast days elapsed).
+- Operator: decide whether auto-published drafts should be graded — the pending queue no longer
+  reflects writer output while auto-publish is enabled.
+- Operator: `daily-plan-current` still unmerged; `main` lacks graded cycles since 2026-07-06.
+
+## 2026-11-11 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success). 2 pending: `draft_20261105_121936_65` (Riyadh
+dust_event, B- Nov 6) and `draft_20261108_180324_55` (Shymkent hot10, B Nov 9) — same ids/text, not
+re-graded. Verkhoyansk hot10 (B, Nov 4) has left the queue (cause unconfirmed; likely operator reject or
+TTL sweep). No new pending drafts since Nov 8 18:03Z (~2.9 days).
+
+**Staleness (~15:00 UTC Nov 11):** both now strict bulk-reject candidates — Riyadh ~6.1d ("Thursday",
+Nov 5 elapsed), Shymkent ~69h ("Sunday", Nov 8 elapsed). Gist write skipped (`gh` token invalid).
+
+**A-rate:** N/A (no fresh drafts). Last graded cycle: 0% (n=1, Nov 9).
+
+### Patterns
+No new evidence for any active proposal. Infra note: the state gist logs repeated `state_size` warnings
+(7.79 MB, "approaching gist inline cliff") through Nov 11 08:22Z — if it crosses the cliff, this routine's
+git-clone read path may still work but the bot's own writes may not; operator should check.
+
+### Followups
+- Operator: reject Riyadh and Shymkent via dashboard (forecast days elapsed).
+- Operator: `daily-plan-current` still unmerged; `main` lacks graded cycles since 2026-07-06.
+
+## 2026-11-10 — Daily corpus grading (0 fresh drafts; 3 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success). 3 pending, exact match to Nov 9's queue: Verkhoyansk
+hot10 (B, Nov 4), Riyadh dust_event (B-, Nov 5), Shymkent hot10 (B, Nov 8). No re-grading; grades stand.
+
+**Staleness (~15:00 UTC Nov 10):** Verkhoyansk (~6.5d, "Wednesday") and Riyadh (~5.1d, "Thursday") are
+strict bulk-reject candidates (>48h, forecast day elapsed). Shymkent is ~45h (crosses 48h at ~18:00Z today;
+"Sunday" already elapsed). Gist write skipped: `gh` token invalid and gist API path blocked by the sandbox.
+
+**A-rate:** N/A (no fresh drafts). Last graded cycle: 0% (n=1, Nov 9).
+
+### Patterns
+No new evidence for any active proposal; queue static for 24h (cycle-cadence note only).
+
+## 2026-11-09 — Daily corpus grading (1 fresh draft; 2 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success). 3 pending: `draft_20261104_022119_64` (Verkhoyansk
+hot10, B Nov 4) and `draft_20261105_121936_65` (Riyadh dust_event, B- Nov 6) — same ids/text, not
+re-graded. **1 fresh:** `hot10` Shymkent (created Nov 8 18:03Z, ~21h old).
+
+**Staleness (~15:00 UTC Nov 9):** Verkhoyansk (~5.5d, "Wednesday") and Riyadh (~3.1d, "Thursday") are strict
+candidates (>48h, forecast day elapsed). Shymkent is <48h but its "Sunday" (Nov 8) forecast day has
+already elapsed; it crosses the threshold Nov 10. Gist write skipped (`gh` token invalid; gist API
+blocked by sandbox proxy).
+
+**Grade distribution (fresh):** 0 A / 1 B / 0 C. **A-rate 0% (n=1)**; bar not cleared.
+
+### B
+**[3] Shymkent hot10 (score 87)** — "Shymkent, Kazakhstan is forecast to hit 27°C Sunday — 14.7°C above
+its November normal, the largest departure among 417 sampled cities (Open-Meteo/Meteostat, forecast)."
+Pure data delivery, valid register: forecast status and sample scope stated, no banned opener, no
+Wodehouse violation. Violation is real but milder than Verkhoyansk (27°C is a warm day, not a
+physically strange one) and the normal is left implicit (~12.3°C), so the reader does the subtraction.
+Ends on a parenthetical source tag, not a close. Capped at B; arguably the low end of B.
+
+### Patterns
+1. **P_close** +1 cycle (hot10 closeless, 2nd consecutive hot10 draft; 0 positive).
+2. Template convergence watch: Shymkent and Verkhoyansk share an identical skeleton ("is forecast to
+   [verb] X — Y°C above its November normal, the largest departure among N sampled cities
+   (Open-Meteo/Meteostat, forecast)"). n=2, logged only; not yet a proposal.
+3. No era-anchor, political-anchor, banned-opener or plant-comparison hits.
+
+### Followups
+- Operator: reject Verkhoyansk and Riyadh (forecast days elapsed); Shymkent next cycle.
+- Operator: `daily-plan-current` still unmerged; `main` lacks graded cycles since 2026-06-08.
+
+---
+
+## 2026-11-08 — Daily corpus grading (0 fresh drafts; 2 carry-overs, previously graded)
+
+**Context:** Gist read via git-clone path (success). 2 pending, both already graded: `draft_20261104_022119_64`
+(Verkhoyansk hot10, B Nov 4) and `draft_20261105_121936_65` (Riyadh dust_event, B- Nov 6) — same ids/text/scores,
+not re-graded. Brazil fire (Oct 31, B-) is gone from the queue (cause unconfirmed). No new drafts since Nov 5 12:19Z.
+
+**Staleness (~Nov 8):** Both now strict bulk-reject candidates (>48h, dated forecast day elapsed):
+Verkhoyansk ~4.5d ("Wednesday", Nov 4); Riyadh ~2.5d ("Thursday", Nov 5). Gist write attempted/skipped
+(`gh` token invalid; gist API blocked) — operator should reject via dashboard.
+
+**Grade distribution:** none fresh. No proposal evidence updates. `daily-plan-current` remains unmerged to `main`.
+
+---
+
+## 2026-11-06 — Daily corpus grading (1 fresh draft; 2 carry-overs from Oct 31 / Nov 4, previously graded)
+
+**Context:** Gist read via git-clone path (success). 3 pending: `draft_20261031_032828_68` (Brazil fire,
+B- Oct 31) and `draft_20261104_022119_64` (Verkhoyansk hot10, B Nov 4) — same ids/text, not re-graded.
+**1 fresh:** `draft_20261105_121936_65`, `dust_event` (created Nov 5 12:19Z).
+
+**Staleness (~15:00 UTC Nov 6):** Brazil fire ~132h, past-tense/dated — not a strict candidate, but
+low news value. Verkhoyansk ~109h, "Wednesday" (Nov 4) forecast day now elapsed — strict candidate
+(>48h, dated forecast). Riyadh dust ~27h, "Thursday" (Nov 5) peak day elapsed but under 48h — watch
+next cycle. Gist write skipped (`gh` token invalid; gist API blocked by sandbox proxy).
+
+**Grade distribution (fresh):** 0 A / 0 B / 1 B-. **A-rate 0% (n=1)**; bar not cleared.
+
+### B-
+**[3] Riyadh dust_event (score 78)** — "dust is forecast to peak near 6,015 µg/m³ Thursday, with PM10
+averaging ~55× the WHO 24-hour guideline — CAMS model forecast, not station-measured." WHO multiple
+stated unprompted (55×45 = 2,475 µg/m³ mean, checks; P_dust counter-evidence, 3rd consecutive dust
+cycle). Peak-vs-mean gap is the implicit violation and the setup is strong, but the draft spends its
+close on a source disclaimer — same subtype as Urumqi Oct 31 (C+) and Riyadh Oct 31 [B-]. "near 6,015"
+hedges an exact figure (mild P4). No mechanism named (no source region, no why-now). Pure data
+delivery, valid register; capped by P_close.
+
+### Patterns
+1. **P_close** +1 cycle (disclaimer close, 0 positive of 2 drafts evaluated across Nov 4–6).
+2. **P_dust** counter-evidence cycle 3: WHO anchor present again (4 of 4 recent dust_event drafts).
+3. **P_event_sat** +1: Riyadh dust_event is the 4th Riyadh dust draft since Oct 28 (Jun 13, Oct 28,
+   Oct 31, Nov 5) — same city repeats across cycles, though not same-day this time.
+4. No era-anchor, political-anchor, banned-opener or plant-comparison hits.
+
+### Followups
+- Operator: reject Verkhoyansk (forecast day elapsed) and consider the Oct 31 Brazil fire.
+- Operator: `daily-plan-current` still unmerged; `main` lacks graded cycles since 2026-06-08.
+
+---
+
+## 2026-11-04 — Daily corpus grading (1 fresh draft; 1 carry-over from Oct 31, previously graded)
+
+**Context:** Gist read via git-clone path (success). 2 pending: `draft_20261031_032828_68` (Brazil
+fire, 978.7 MW) — same id/text as Oct 31/Nov 3, graded B- then; no re-grading. **1 fresh:**
+`draft_20261104_022119_64`, `hot10` (created 02:21Z; first hot10 in this corpus section run).
+Intake resumed after the Oct 31 → Nov 4 dry spell.
+
+**Staleness (~15:00 UTC Nov 4):** Brazil fire ~98h old, past-tense, dated "Oct 31", no forecast
+language — not a strict candidate, but weak news value; operator may reject. Gist write skipped
+(`gh` token invalid; gist API blocked by sandbox proxy).
+
+**Grade distribution (fresh):** 0 A / 1 B. **A-rate 0% (n=1)**; bar not cleared.
+
+### B
+**[2] Verkhoyansk hot10 (score 87)** — "Verkhoyansk, Russia is forecast to reach −9.9°C Wednesday —
+20.2°C above its November normal of −30.1°C, the largest departure among 440 sampled cities
+(Open-Meteo/Meteostat, forecast)." Pure data delivery, valid register: exact figures, forecast
+status and sample scope stated, no Wodehouse violations, no banned opener. Capped at B: violation
+is real (a −30°C town forecast to 20° above normal) but the voice never takes a turn — ends on a
+parenthetical source tag, not a close. P_close failing (data stops at the comparison).
+
+### Patterns
+1. **P_close** +1 cycle (hot10 closeless). Other proposals untested (no dust/NWS/tier-jargon/
+   event-saturation content).
+2. No era-anchor, political-anchor, banned-opener or plant-comparison hits.
+
+### Followups
+- Operator: consider rejecting the Oct 31 Brazil fire (98h, dated).
+- Operator: `daily-plan-current` still unmerged; `main` lacks graded cycles since 2026-06-08.
+
+---
+
+## 2026-11-03 — Daily corpus grading (0 fresh drafts; 1 carry-over from Oct 31, previously graded)
+
+**Context:** Gist read via git-clone path (success). 1 pending: `draft_20261031_032828_68` (Brazil fire,
+978.7 MW) — same text/id as Oct 31's [4], graded B- then. No re-grading; grade stands. The other 3 Nov 2
+carry-overs (Riyadh dust, Riyadh PM2.5, Urumqi) are no longer pending — removed by an operator
+reject/publish or sweep outside this routine (cause unconfirmed). Intake: nothing new since Oct 31
+03:28 UTC (~3.5 days; third dry-spell day in a row — check source health / suppression ledger).
+
+**Staleness (~15:00 UTC Nov 3):** Brazil fire is ~83.5h old, past-tense ("detected … 00:09 UTC Oct 31"),
+no forecast language — not a strict candidate, but a 3.5-day-old satellite pass has little news value;
+operator may reject. Gist write skipped (`gh` token invalid; not attempted further).
+
+**A-rate:** — (no fresh drafts). Last graded cycle: 0% (0/4, Oct 31).
+
+### Notes
+- No proposal evidence updates (P_close, P_dust, P_event_sat, P4, P_tier, P_nws unchanged).
+- Operator: `daily-plan-current` still unmerged; `main` has no graded cycles since 2026-06-08.
+
+---
+
+## 2026-11-02 — Daily corpus grading (0 fresh drafts; 4 carry-overs from Oct 30–31, previously graded)
+
+**Context:** Gist read via git-clone path (success). 4 pending, identical to the Oct 31 queue (same
+`draft_id`s `_20261030_034425_67`, `_104126_68`, `_175304_69`, `_20261031_032828_68`; same text). Nothing new
+since Oct 31 03:28 UTC. No re-grading; Oct 31 grades stand (0 A · 3 B- · 1 C+). The pre-run main sync
+(`reset --hard` / `clean -fd`) was denied by the sandbox classifier; the checkout was verified clean with
+HEAD == origin/main instead, then the rolling branch was used.
+
+**Staleness (as of ~15:20 UTC Nov 2):** [1] Riyadh dust 83.6h, [2] Riyadh PM2.5 76.7h, [3] Urumqi 69.5h —
+all >48h, all "forecast … on Oct 30", forecast date now 3 days elapsed → **3 strict bulk-reject candidates**.
+[4] Brazil fire is 59.9h old but past-tense ("detected … 00:09 UTC Oct 31"), no forecast language — not a
+mechanical candidate, though a 3-day-old satellite pass is weak news value. Gist write skipped: `gh` token
+invalid and the sandbox blocks the gist API path (403). Operator should reject via dashboard.
+
+**A-rate:** — (no fresh drafts). Last graded cycle: 0% (0/4, 2026-10-31).
+
+### Patterns / notes
+1. No proposal evidence updates (P_close, P_dust, P_event_sat, P4, P_tier, P_nws unchanged from Oct 31).
+2. Intake after Oct 31 03:28 UTC: nothing for ~2.5 days. Second dry spell in a month (Oct 17–30 earlier);
+   worth checking source health / suppression ledger.
+
+### Followups
+- Operator: bulk-reject [1][2][3] (elapsed Oct 30 forecasts); consider [4] too.
+- Operator: merge `daily-plan-current` — `main` has no graded cycles since 2026-06-08.
+
+### Numbers
+- Pending: 4 (0 fresh) · A-rate N/A · staleness candidates: 3 (write skipped)
+
+---
+
+## 2026-10-31 — Daily corpus grading (4 fresh drafts; 0 carry-overs)
+
+**Context:** Gist read via git-clone path (success). 4 pending, all new to the corpus; none of Oct 28's
+15 remain (queue turned over — intake resumed Oct 30 after a 12-day drought; cause of the old 15
+leaving unconfirmed, likely operator reject). Oldest 35h, newest 12h. Graded cold against the Oct 28 baseline.
+
+**Distribution:** 0 A · 0 B · 3 B- · 1 C+ · 0 D → **A-rate 0% (0/4)**. Bar (50%) missed by 50 pp.
+
+**Headline:** Accurate, number-led data delivery with a WHO anchor on all three PM drafts (second
+consecutive cycle of P_dust counter-evidence), but still no close and no mechanic. Two of four are
+the same city on the same day (Riyadh ×2). "A CAMS air-quality model forecast puts…" is now a shared
+opener template across 3 of 3 PM drafts.
+
+### B- (3)
+- **[1] Riyadh dust_event** — peak ~4,227 µg/m³, 24h PM10 mean ~35× WHO (35×45 ≈ 1,575 checks). Peak-vs-mean gap is the implicit violation and the biggest numbers in the corpus for the type. But "~4,227" puts a tilde on an exact figure (P4 approximation tell), and the draft ends on the date. No close. B-.
+- **[2] Riyadh air_quality_hazard** — PM2.5 173 µg/m³, 11.5× WHO (173/15 = 11.5 ✓). Same city, same day as [1]; "co-reported dust values above 3,000" is jargon and just restates [1]. Em-dash aside, no close. B-.
+- **[4] Brazil fire (MODIS)** — 978.7 MW, then "Two nearby signals registered 624 and 465 MW the same pass" — exact numbers, deadpan cluster, the best raw material of the batch. But located by lat/lon ("near 3.7°S, 45.7°W") not a place name (geographic-orientation miss), "satellite confidence 100%" is filler, and nothing says what the fire is burning or what season it is. B-.
+
+### C+ (1)
+- **[3] Urumqi dust_event** — 668 µg/m³, PM10 ~5.8× WHO. Modest multiple, "Urumqi, China:" colon opener, "up to", and a disclaimer close ("model estimates, not station readings") that spends the punchline slot on hedging. C+.
+
+### Patterns named
+1. **P_close:** 0 of 4 positive. Disclaimer close ([3]), date/none ([1], [2], [4]).
+2. **P_dust:** 2 of 2 dust_event drafts carry WHO multiples (Oct 28: 3 of 3). Anchor now holds 2 cycles; archive at 3.
+3. **P_event_sat:** Riyadh ×2 (dust_event + air_quality_hazard, same forecast day).
+4. **P4 (Wodehouse):** tilde on exact number in [1]; hedging disclaimer in [3].
+5. **Opener template:** "A CAMS air-quality model forecast puts X's…" in [1], [2], [3 variant].
+6. **P_tier / P_nws:** not observed (no cyclone/severe_weather drafts).
+7. **No A-grade mechanic** this cycle; nothing to promote.
+
+### Followups
+- Operator: P_close and P_event_sat are the leverage points; a per-city/day dedupe would have cut [2] outright.
+- Staleness: none >48h; Oct 30-dated forecasts will cross the elapsed-date line in the next cycle. Gist write still blocked (gh token invalid) — skipped.
+
+## 2026-10-29 — Daily corpus grading (0 fresh drafts; 15 carry-overs from Oct 28, previously graded)
+
+**Context:** Gist read via git-clone path (success). 15 pending, identical to the Oct 28 queue
+(same text, same created_at timestamps Oct 7–17; newest is 12 days old, oldest 22). No new drafts
+reached pending since Oct 17. No re-grading performed; all Oct 28 grades stand
+(0 A · 2 B · 5 B- · 6 C+ · 2 D).
+
+**Headline:** Queue static for 12+ days. Nothing new to grade, so no evidence updates to any active
+proposal. All 15 remain staleness bulk-reject candidates (time-baked: Oct 8 forecasts, live NHC
+advisories, Guam "tonight"); the gist write is still blocked (`gh` token invalid, gist API 403).
+
+### Followups
+- Operator: reject all 15 via the dashboard (stale, time-baked). Guam pair first (manual proposals, D).
+- Operator: check suppression ledger / source health for why nothing has reached pending since Oct 17.
+
+## 2026-10-28 — Daily corpus grading (15 fresh drafts; 0 carry-overs)
+
+**Context:** Gist read via git-clone path (success). 15 pending, all new to the corpus (draft_ids
+`draft_20261007_*`–`draft_20261009_*` plus two manual severe_weather proposals from Oct 16–17).
+Newest is 11 days old, oldest 21. `main`'s corpus ended at Jul 6, so there is no documented grading
+for Jul 7 – Oct 27; this section is graded cold against the Jul 5 baseline. The rolling
+`daily-plan-current` branch no longer exists on remote (merged/deleted); this cycle starts fresh from `main`.
+
+**Distribution:** 0 A · 2 B · 5 B- · 6 C+ · 2 D → **A-rate 0% (0/15)**. Bar (50%) missed by 50 pp.
+
+**Headline:** Cyclone, PM2.5/dust and fire drafts are accurate but flat data delivery with no
+mechanic and weak closes. Two things are new: (1) `dust_event` drafts now state a WHO multiple
+unprompted (3 of 3), breaking the 11-of-11 no-anchor run; (2) 7 of 15 drafts are same-event or
+same-text duplicates (Isaias ×3, Klang/Shah Alam, Guam ×2, Quetta/Arequipa template twins).
+
+### B (2)
+- **[2] Quetta dust_event** (523 µg/m³ peak, PM10 mean 173, "nearly 4× the WHO daily guideline") — 173/45 = 3.8, checks. First WHO-anchored dust_event; peak-vs-mean gap is the implicit violation. Close is a bare source credit (P_close failing). B.
+- **[4] Riyadh dust_event** (peak 2,347 µg/m³ vs mean ~10.7× WHO) — same anchor, plus the peak/mean contrast is the best setup in the batch. Ends on a disclaimer ("model estimates, not station measurements") that spends the punchline slot on hedging. B.
+
+### B- (5)
+- **[3] Arequipa dust_event** — 2.7× WHO anchor present, near-template twin of [2]; close is "(CAMS global model, 45 km resolution)", a parenthetical, not a close. B-.
+- **[6] Shah Alam air_quality_hazard** — 152 µg/m³, ~10× WHO; ends "No station data to verify; model forecast only." Honest, not a close. B-.
+- **[7] Kano air_quality_hazard** — 230 µg/m³, 15× WHO, dust >300 in the same run; biggest multiple of the batch but no named cause (harmattan) and no close. B-.
+- **[9] Eastern Mongolian steppe fire** — three anomalies 600.5/568.6/543.6 MW within 10 km at 01:13 UTC. Cluster is vivid, exact numbers (no approximation), deadpan; no consequence/mechanism. B-.
+- **[10] Isaias Cat 3 tier_crossing** — 105 kt, 959 mb, "up from Category 2 within the same advisory cycle". Clean, but "Advisory 012a" is bureaucratic and the URL sits in the text. B-.
+
+### C+ (6)
+- **[1] Papua New Guinea fire** — "is radiating 1,026 MW" (banned-formula verb family; P3 class), plus tier label "very-high-intensity". No mechanic, no close. C+.
+- **[5] Isaias rapid_intensification (35 kt)** — "surpassing the NHC rapid intensification threshold of 30 kt" + advisory number + lat/lon + URL: P_tier leak and dispatcher register. C+.
+- **[8] Klang air_quality_hazard** — same ~152 µg/m³ forecast as [6] (adjacent city, same day): redundant, would read as a repeat. C+.
+- **[11] Isaias rapid_intensification (Cat 1→3)** — "exactly the NHC rapid-intensification threshold": P_tier. Third Isaias draft; same event as [5] and [10]. C+.
+- **[12] East Pacific Simon** — "meeting the NHC threshold for rapid intensification (NHC advisory 009a)": P_tier plus advisory ID. C+.
+- **[13] Brazil Cerrado fire** — "intense enough to register in the top tier of VIIRS detections": P_tier ("top tier"). Also undercut by the second hotspot (529 MW) being larger than the lead (519 MW). C+.
+
+### D (2)
+- **[14] / [15] Guam, Typhoon Champi (severe_weather, manual proposals, identical text)** — "Guam's preparation window is closing: life-threatening winds could arrive tonight" is NWS urgency paraphrase: no figure, no distance, panic register (violates HUMOR_RESEARCH §8.4 benign-violation), and "tonight" is 11–12 days old. [15] also has no score object (`score: ?`). D ×2.
+
+### Patterns named
+1. **P_tier, 5 instances in one cycle** ([1], [5], [11], [12], [13]) across fire + both cyclone types. Threshold/tier names leak as the "so what".
+2. **P_dust partial counter-evidence:** 3/3 dust_event drafts carry a WHO multiple. Unknown whether a fix shipped in the gap; hold open until it repeats.
+3. **P_close:** 0 of 15 close on mechanism/consequence. Disclaimer closes ([4], [6], [8]), source-credit closes ([2], [3]), and no close ([1], [7], [9], [10]).
+4. **Same-event saturation:** Isaias ×3 (Oct 8–9), Shah Alam/Klang, Guam ×2. Per-event cap not working across draft types.
+5. **Mechanic census:** no comic triple, idiom flip, or era anchor in any draft. Pure data delivery everywhere; Mongolia cluster and Riyadh peak/mean are the only stranded setups.
+6. **Political anchors:** none. **Plant-comparison regex:** no hits. **Wodehouse:** no approximation where exact available; disclaimers read as defensive.
+
+### Followups
+- Operator: P_tier fix now covers cyclone + VIIRS "tier" phrases (see plan).
+- Operator: Guam pair are manual proposals; reject both (stale, panic register).
+
 ## 2026-07-06 — Daily corpus grading (0 fresh drafts; 15 carry-overs from Jul 5, previously graded)
 
 **Context:** Gist read via git-clone path (success; no rate limit). Queue: 15 pending drafts —
