@@ -11,6 +11,114 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-27 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 27 14:27Z, `_state_rev` 4112,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–26: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~396.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 26 gist revisions read (Dec 26 14:52Z to Dec 27 14:27Z).
+
+**Why there's nothing fresh:** four alert runs since the Dec 26 pull (Dec 26 17:40Z, 23:37Z; Dec 27 05:32Z,
+13:42Z), down from six. One writer attempt in each of the first three, none in the fourth, `drafted: 0` four
+times. All three attempts went to yesterday's Argentina rain cell at (-26.05, -65.45) for 25 Dec
+(`rain_report_imerg_cell_1145_639_2026-12-25`, 186 mm, 81 against 72), on the same bundle hash as the Dec 26
+14:54Z kill. All three were killed at the critic. Nothing posted: the last post is still Seattle (Dec 21
+05:28Z), ~153.5h back.
+
+One commit on main: #963 (0.9.109.241, merged Dec 26 16:40Z, live from the 17:40Z run). It rewrites the
+adjacent-cells sentence and defers a further writer attempt after two fresh `missing_qualifier` rejections of
+the same copy and inputs. All three of today's texts are the new sentence.
+
+The text, once (identical hash in all three runs):
+
+> Argentina: NASA satellites estimate 186 mm of water-equivalent precipitation in one grid cell and at least
+> 150 mm in each of 3 adjacent cells in 24h on 25 Dec UTC.
+
+Killed, never pending, so not graded. Read against the Dec 26 sentence it replaces:
+- Country first, attribution moved from the tail to the front, "in 3 adjacent cells" now "in each of 3
+  adjacent cells". The last change answers one of the two candidates named here on Dec 26 (whether "at least
+  150 mm" read as a total across the neighbours). The attribution now governs both figures from the front,
+  which answers the other.
+- 160 characters before the link, two more than the old form. Still "186 mm" (bundle value 186.0), still no
+  inches, no place below the country. Each qualifier once: estimate, satellite, water-equivalent, one grid
+  cell, UTC date. No tilde, no restated scope, no disclaimer close.
+- Kill codes: `missing_qualifier` at Dec 26 17:41Z, then `unnecessary_prose` at 23:39Z and Dec 27 05:34Z.
+  Same text hash, same bundle hash, two codes. The six-for-six run of `missing_qualifier` on the old
+  adjacent-cells sentence does not carry over cleanly: the new sentence is 1/3 `missing_qualifier`, 2/3
+  `unnecessary_prose`. This is the first `unnecessary_prose` on any adjacent-cells text. The critic is asking
+  for more qualification and less prose of one 160-character sentence, on identical input. The Dec 26 lead
+  (the clause draws `missing_qualifier`) is weaker for it, and the Dec 25 reading stands: the code is not a
+  stable signal. The verdict is still a length and a hash (`response_chars` 344, 360, 332).
+- #963's deferral did not visibly fire. It counts fresh `missing_qualifier` rejections of the same copy; the
+  new copy drew one, then two `unnecessary_prose`, so the count never reached two. `writer_negative_cache`
+  is empty in the state at the pull. The fourth run made no attempt because IMERG promoted nothing (633
+  readings, 0 promoted; no `triage_cap` rows either), which reads as the 25 Dec frame leaving the slate, not
+  as the deferral. Inferred from the absence of rows, not shown.
+- The two other Argentina cells for 25 Dec, (-25.85, -65.95) and (-25.85, -66.05), were held at `triage_cap`
+  (`global_cap=1`) in the first three runs, as on Dec 26.
+
+What the runs saw and did not write:
+- Rain: IMERG served all four runs (633 readings; 3 promoted in the first three, 0 at 13:42Z).
+- Coastal: Seattle, WA again (`coastal_report_9447130_2026-12-26`, 62 against 60), held
+  `type_has_no_automatic_arming_route` at 17:41Z and 23:39Z.
+- `anomaly`: 11 rows at or over the gate stopped at `bundle_retention`, `bundle_capture_too_large` (74–80
+  against 74; Red Pines 80, Fredericton Intl A, Bethel and Millinocket 78, Millbrook 77). 49 on Dec 26. The
+  warm spell has moved to Maine and the Maritimes (24–25 Dec). About forty more rows under the gate, warm
+  and cold. No `absolute_extreme` row this cycle, over or under.
+- `record_low`: Verdi (73 against 72), held `autoship_source_stale`. Two records and two record lows under
+  the gate.
+- `fire`: FIRMS rows in Australia with no arming route (65–72 against 64, four rows); four more under the
+  gate. FIRMS `degraded` at 13:42Z (served via MODIS_NRT). `fire_footprint` failed twice (Dec 27 05:32Z,
+  13:42Z): "no eligible current incident report".
+- CAMS is back after a day's absence: 19 dust rows (71–78 against 66) and 8 PM2.5 rows (74–78 against 68),
+  all `editorial_forecast_excluded`.
+- METAR: one contrast nomination at 17:40Z, three gust and one contrast at 23:37Z, held for reader context.
+- `river_flood`: gauge rows 0.0 to 2.6 ft over flood stage, all under the gate.
+- GHCN `degraded` in all four runs. `ocean_sst_anomaly` on fallback in two of four. Two of four runs
+  `partial_failure` (`fire_footprint` both; `ch4_milestone` connection reset at 13:42Z).
+
+Runtime 0.9.109.241 in all four runs. No draft from the #945–#960 story types.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** sixteenth cycle in a row with nothing to grade. #963 shipped the same day as the Dec 26
+notes and changed the adjacent-cells sentence; the critic killed the new sentence three times on identical
+input with two different codes, the second of them new for this sentence. The route is now at twenty-six
+writer attempts on six rain events with nothing drafted since Dec 11.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~396.5h (created Dec 11 02:35Z), reports "9 Dec UTC", eighteen days back. Strict
+  stale, 15th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  seventeenth cycle. Still `pending` nine and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: counted, weak, observational (29 cycles).** The Dec 26 watch item resolved: the Argentina
+   25 Dec cell did hold the slot on an unchanged bundle, three more runs, four attempts in all. The text
+   changed once (the #963 rewrite) and then repeated twice. Same-storm multiples were held to one by
+   `triage_cap` again. Nothing reached the queue or the timeline.
+2. **P_sat_rain (addressed): not seen, with text; 7th confirming cycle, cell-only again.** New sentence
+   order, same discipline. No qualifier stack. Residue: no inches. The named-place text is still outstanding.
+3. **P_close: not counted** (16th cycle without a graded draft). The killed text closes on its UTC date.
+4. **P_coastal_lead (archived): no coastal text.** One coastal row (Seattle), held before the writer. 9/9
+   stands.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations. No
+   Wodehouse note: "186 mm" is the bundle's figure. No graded text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: the #963 sentence was killed 3/3, twice as `unnecessary_prose`. Two codes on one text and one
+  bundle again. The deferral added in #963 is keyed on `missing_qualifier`, so the two `unnecessary_prose`
+  kills did not count toward it. This is the Dec 25 point restated with a fresh case: key on the kill, not
+  the reason. Logged against P_event_sat; no new proposal.
+- Operator: one retained critic response would still settle what the critic wants from this sentence. The
+  log keeps the length and hash only.
+- Operator: `bundle_capture_too_large` took 11 over-gate `anomaly` rows this cycle (49 on Dec 26, 6 on
+  Dec 25). Pipeline state; no proposal.
+- Operator: state gist is 9.28 MB, "approaching gist inline cliff" on every write.
+- Watch tomorrow: whether a 26 Dec IMERG frame promotes a cell, and which code the new sentence draws on a
+  different bundle.
+
 ## 2026-12-26 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 26 14:55Z, `_state_rev` 4090,
