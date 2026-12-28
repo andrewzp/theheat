@@ -120,12 +120,13 @@ def test_bot_step_runs_existing_sender_only_before_enabled_scheduled_collection(
 ):
     step = next(step for step in workflow["jobs"]["run"]["steps"] if step.get("name") == "Run bot")
     script = (step["run"].replace("${{ steps.mode.outputs.mode }}", mode)
-              .replace("${{ steps.mode.outputs.catchup }}", ""))
+              .replace("${{ steps.mode.outputs.catchup }}", "")
+              .replace("${{ steps.mode.outputs.catchup || '0' }}", "0"))
     python = tmp_path / "python"
     python.write_text(
         '#!/bin/bash\n'
         '[[ "$1" == -m && "$2" == src.main ]] || exit 99\n'
-        'printf "%s:%s\\n" "$3" "${THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT:-0}"\n'
+        'printf "%s:%s:%s\\n" "$3" "${THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT:-0}" "${THEHEAT_ALERTS_CATCHUP-unset}"\n'
         'if [[ "$3" == auto_publish_due ]]; then exit "$SENDER_EXIT"; fi\n'
     )
     python.chmod(0o755)
@@ -145,7 +146,8 @@ def test_bot_step_runs_existing_sender_only_before_enabled_scheduled_collection(
         timeout=5,
     )
     assert result.stdout.splitlines() == [
-        f"{phase}:{int(phase in ('alerts', 'both'))}" for phase in expected
+        f"{phase}:{int(phase in ('alerts', 'both'))}:{'0' if phase == mode else 'unset'}"
+        for phase in expected
     ]
     assert result.returncode == sender_exit
 
