@@ -3,7 +3,7 @@
 import base64
 import csv
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 import io
 import json
 from urllib.parse import urlsplit
@@ -42,6 +42,45 @@ def bulletin(*rows, header=None):
 def records(bulletin_bytes=None, catalog=CATALOG):
     payload = bulletin() if bulletin_bytes is None else bulletin_bytes
     return snow._qualified(payload, catalog, snow._rows(payload, DAY))
+
+
+def annual_record_row():
+    row = ROW.copy()
+    row[11] = "65"
+    row[16] = "13"
+    row[21] = f"{(DAY.month % 12) + 1:02d}"
+    return row
+
+
+def test_annual_record_flag_retains_the_same_month_comparison():
+    [record] = records(bulletin(annual_record_row()))
+    assert (record.snowfall_cm, record.previous_cm) == (65, 22)
+    text = story.body(record)
+    assert "43 cm above" in text and "before this winter" in text
+    assert story.claims_hold(text, story.build_bundle(record)) is None
+    assert story.claims_hold(text.replace("before this winter", "of all time"), story.build_bundle(record))
+
+
+@pytest.mark.parametrize(("index", "value"), [
+    (18, "70"), (18, "10"), (19, "4"), (20, "2008"), (21, "13"), (22, "32"),
+])
+def test_annual_record_requires_a_consistent_good_quality_older_annual_comparator(index, value):
+    row = annual_record_row()
+    row[index] = value
+    assert records(bulletin(row)) == []
+
+
+def test_annual_record_rejects_a_comparator_from_the_current_snow_season():
+    row = annual_record_row()
+    winter_start = date(DAY.year - (DAY.month < 8), 8, 1)
+    row[20:23] = winter_start.isoformat().split("-")
+    assert records(bulletin(row)) == []
+
+
+def test_annual_record_rejects_a_monthly_comparator_disproved_by_the_annual_row():
+    row = annual_record_row()
+    row[21] = f"{DAY.month:02d}"
+    assert records(bulletin(row)) == []
 
 
 def test_completed_snowfall_retains_previous_winter_month_and_local_end():
@@ -130,7 +169,7 @@ def test_read_scope_stays_bounded(url, media_type, limit):
 
 
 @pytest.mark.parametrize("case", [
-    "published", "disabled", "manual", "changed_before_writer", "changed_before_sender",
+    "published", "annual_record", "disabled", "manual", "changed_before_writer", "changed_before_sender",
     "changed_during_upload", "revoked_after_alt", "overlap_added_after_alt", "disabled_during_upload", "missing_graphic",
 ])
 def test_real_schedule_checks_and_x_chart_delivery(monkeypatch, ordinary_grid_world, case):  # noqa: F811
@@ -146,15 +185,16 @@ def test_real_schedule_checks_and_x_chart_delivery(monkeypatch, ordinary_grid_wo
     monkeypatch.setattr(module, "run_jma_snow_records", run_jma_snow_records)
     monkeypatch.setattr(module, "run_gpm_imerg", lambda *args: None)
     monkeypatch.setattr(http, "_request_page", http._request_inprocess)
-    [record] = records()
+    row = annual_record_row() if case == "annual_record" else ROW
+    current = bulletin(row)
+    [record] = records(current)
     bundle = story.build_bundle(record)
     text = story.body(record)
     png, alt = card.render(bundle.to_dict())
     delivery = delivery_identity(text, png, alt)
     models.copies[story.KIND] = text
-    changed = ROW.copy()
-    changed[11] = "36"
-    current = bulletin()
+    changed = row.copy()
+    changed[11] = str(int(row[11]) + 1)
     source_reads, media_calls = [], []
     original_send = transport.send
 
@@ -214,7 +254,7 @@ def test_real_schedule_checks_and_x_chart_delivery(monkeypatch, ordinary_grid_wo
         draft["review_context"].pop(card.RECIPE)
     send(monkeypatch, ordinary_grid_world)
     row = state.get("publish_ledger", {}).get(bundle.event_id, {})
-    if case == "published":
+    if case in {"published", "annual_record"}:
         assert media_calls == ["upload", "metadata", "tweets"], draft.get("post_error")
         assert row["phase"] == "confirmed" and draft["status"] == "posted"
         send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=5))

@@ -16,6 +16,7 @@ LOCAL = ZoneInfo("Asia/Tokyo")
 MAX_AGE = timedelta(hours=36)
 _STATION_ID = re.compile(r"[0-9]{5}")
 _ENGLISH_NAME = re.compile(r"[A-Za-z][A-Za-z .'-]{0,38}")
+_ANNUAL_EXTREME_UPDATE = "13"  # JMA's CSV flag takes precedence over a monthly update.
 _COLUMNS_START = ["観測所番号", "都道府県", "地点", "国際地点番号"]
 _COLUMNS_END = ["極値更新", "10年未満での極値更新", "昨冬までの観測史上1位の値(cm)",
                 "昨冬までの観測史上1位の値の品質情報", "昨冬までの観測史上1位の値の年",
@@ -99,7 +100,10 @@ def _rows(payload: bytes, day: date) -> list[tuple[list[str], datetime, int, int
         if not _STATION_ID.fullmatch(row[0]) or row[0] in known_ids:
             raise SnowHeld("jma_snow_station_identity_invalid")
         known_ids.add(row[0])
-        if (row[16], row[17], row[12], row[15], row[24]) != (str(day.month), "0", "8", "8", "8"):
+        flag = row[16]
+        if flag not in (str(day.month), _ANNUAL_EXTREME_UPDATE) or (
+            row[17], row[12], row[15], row[24]
+        ) != ("0", "8", "8", "8"):
             continue
         try:
             hour = _integer(row[13], digits=2)
@@ -110,6 +114,16 @@ def _rows(payload: bytes, day: date) -> list[tuple[list[str], datetime, int, int
             prior = _integer(row[23], digits=3)
             prior_day = date.fromisoformat("-".join(row[25:28]))
             since = _integer(row[28], digits=4)
+            if flag == _ANNUAL_EXTREME_UPDATE:
+                # This flag still has to agree with both historical comparators.
+                annual = _integer(row[18], digits=3)
+                annual_day = date.fromisoformat("-".join(row[20:23]))
+                winter_start_year = day.year if day.month >= 8 else day.year - 1
+                winter_start = date(winter_start_year, 8, 1)
+                if (row[19] != "8" or not prior <= annual <= amount
+                        or annual_day.year < since or annual_day >= winter_start
+                        or (annual_day.month == day.month and annual != prior)):
+                    continue
         except (ValueError, OverflowError):
             continue
         if record_qualifies(day, ended, amount, prior, prior_day, since):
