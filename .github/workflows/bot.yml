@@ -845,6 +845,7 @@ jobs:
           if [[ "$mode" == alerts || "$mode" == both ]]; then
             export THEHEAT_GHCN_INCLUDE_CURRENT_SNAPSHOT=1
           fi
+          export THEHEAT_ALERTS_CATCHUP="${{ steps.mode.outputs.catchup || '0' }}"
           python -m src.main "$mode"
 
       - name: Service due drafts after scheduled collection

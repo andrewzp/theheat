@@ -408,13 +408,14 @@ def test_real_run_step_sends_first_and_collects_only_after_reservation(tmp_path,
     assert all(gate in item["if"] for item in (cache, verify, bot))
     assert "continue-on-error" not in due and "continue-on-error" not in reserve
     bot_script = (bot["run"].replace("${{ steps.mode.outputs.mode }}", "alerts")
-                  .replace("${{ steps.mode.outputs.catchup }}", "1"))
+                  .replace("${{ steps.mode.outputs.catchup }}", "1")
+                  .replace("${{ steps.mode.outputs.catchup || '0' }}", "1"))
     script = due["run"] + "\n" + reserve["run"] + '\nif [[ "$(<"$GITHUB_OUTPUT")" == confirmed=1 ]]; then\n' + bot_script + "\nfi\n"
     python = tmp_path / "python"
     python.write_text('#!/bin/bash\ncase "$2 $3" in\n'
                       '  "src.main auto_publish_due") echo auto_publish_due; exit "$SENDER";;\n'
                       '  "scripts.alerts_lane_catchup --reserve") [[ "$THEHEAT_SCHEDULED_ALERTS_CATCHUP" == 1 ]] || exit 99; echo reserve; exit "$RESERVATION";;\n'
-                      '  "src.main alerts") echo alerts; exit "$COLLECTOR";;\n'
+                      '  "src.main alerts") [[ "$THEHEAT_ALERTS_CATCHUP" == 1 ]] || exit 99; echo alerts; exit "$COLLECTOR";;\n'
                       '  *) exit 99;;\nesac\n')
     python.chmod(0o755)
     timeout = tmp_path / "timeout"
