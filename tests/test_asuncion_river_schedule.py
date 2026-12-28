@@ -16,7 +16,7 @@ from src.media import asuncion_river_card as card
 from src.orchestrator.sources.asuncion_gauge import run_asuncion_river
 from src.posting.outbox_outcome import delivery_identity
 from tests import live_content_harness as h
-from tests.test_asuncion_record_milestone import RECORD_CLOCK, milestone_payload
+from tests.test_asuncion_record_milestone import RECORD_CLOCK, higher_milestone_payload, milestone_payload
 from tests.test_asuncion_river import DAY, NOW, descriptor, payload
 from tests.test_rainfall_grid_pipeline import enabled, grid_world, ordinary_grid_world, send  # noqa: F401
 
@@ -37,11 +37,13 @@ AFTER_ALT_CHANGES = {*SAVED_INTENT_CHANGES, "policy_denied", "status_replaced",
     *sorted(AFTER_ALT_CHANGES), "published", "default_off", "manual", "changed_before_writer", "changed_before_sender",
     "changed_during_upload", "revoked_after_alt", "disabled_during_upload", "missing_graphic", "pending_next_reading",
     "blank_today", "today_reported_during_upload", "historical_milestone", "historical_revision_during_upload",
+    "historical_peak_exceeded", "historical_peak_revision_during_upload",
 ])
 def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordinary_grid_world, case):  # noqa: F811
     transport, state, run, models, module = ordinary_grid_world
-    historical = case in {"historical_milestone", "historical_revision_during_upload"}
-    clock = RECORD_CLOCK if historical else NOW
+    peak_exceedance = case in {"historical_peak_exceeded", "historical_peak_revision_during_upload"}
+    historical = peak_exceedance or case in {"historical_milestone", "historical_revision_during_upload"}
+    clock = RECORD_CLOCK + timedelta(days=6) if peak_exceedance else RECORD_CLOCK if historical else NOW
     for key, value in {
         "THEHEAT_TRIAGE_ENABLED": "1", "THEHEAT_PORTFOLIO_SELECTION": "0",
         "THEHEAT_CONCURRENT_SOURCES": "1" if case == "published" else "0",
@@ -61,7 +63,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
     html = descriptor()
     blank_today = case in {"blank_today", "today_reported_during_upload"}
     anchor = DAY - timedelta(days=1) if blank_today or case == "pending_next_reading" else DAY
-    data = milestone_payload() if historical else payload(latest=anchor)
+    data = higher_milestone_payload() if peak_exceedance else milestone_payload() if historical else payload(latest=anchor)
     if case == "pending_next_reading":
         data["series_data"][-3][1] = 7.95
     if blank_today:
@@ -74,9 +76,13 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
     png, alt = card.render(bundle.to_dict())
     assert river.STATION_URL in alt and "CC BY 4.0" in alt
     if historical:
-        assert "from 5.5 to 8.68 metres" in alt and "highest observed since that year" in alt
+        if peak_exceedance:
+            assert "from 5.5 to 9.23 metres" in alt and "22 cm above that high" in alt
+            assert story.claims_hold(text.replace("22 cm", "23 cm"), bundle)
+        else:
+            assert "from 5.5 to 8.68 metres" in alt and "highest observed since that year" in alt
+            assert story.claims_hold(text.replace("since 1983", "since 1905"), bundle)
         assert "9.01 metre" in alt and river.HISTORICAL_ARCHIVE_URL in alt
-        assert story.claims_hold(text.replace("since 1983", "since 1905"), bundle)
         data["series_data"][90][1] = 5.6  # A changed older stage leaves the headline metrics intact.
     else:
         assert "from 5.5 to 8.4 metres" in alt and "8 metres" in alt
@@ -110,7 +116,8 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
             body = json.loads(request.body)
             if phase == "upload":
                 assert base64.b64decode(body["media"], validate=True) == png
-                if case in {"changed_during_upload", "today_reported_during_upload", "historical_revision_during_upload"}:
+                if case in {"changed_during_upload", "today_reported_during_upload",
+                            "historical_revision_during_upload", "historical_peak_revision_during_upload"}:
                     raw = revised
                 if case == "disabled_during_upload":
                     monkeypatch.setenv(observed_scope.ASUNCION_FLAG, "0")
@@ -179,7 +186,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
         draft["review_context"].pop(card.RECIPE)
     send(monkeypatch, ordinary_grid_world, at=clock + timedelta(minutes=2))
     row = state.get("publish_ledger", {}).get(bundle.event_id, {})
-    if case in {"published", "blank_today", "historical_milestone"}:
+    if case in {"published", "blank_today", "historical_milestone", "historical_peak_exceeded"}:
         assert media_calls == ["upload", "metadata", "tweets"], draft.get("post_error")
         assert row["phase"] == "confirmed" and draft["status"] == "posted"
         send(monkeypatch, ordinary_grid_world, at=clock + timedelta(minutes=5))
@@ -188,7 +195,7 @@ def test_scheduled_gauge_uses_one_writer_and_one_bound_image(monkeypatch, ordina
         assert not transport.x_posts and draft["status"] == "pending"
         if case in AFTER_ALT_CHANGES or case in {
             "changed_during_upload", "today_reported_during_upload", "revoked_after_alt", "disabled_during_upload",
-            "historical_revision_during_upload",
+            "historical_revision_during_upload", "historical_peak_revision_during_upload",
         }:
             assert row["phase"] == "not_sent" and row["delivery_outcome"]["proof"] == "create_not_attempted"
             assert media_calls == (["upload"] if case == "disabled_during_upload" else ["upload", "metadata"])
