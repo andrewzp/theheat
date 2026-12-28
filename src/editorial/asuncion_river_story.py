@@ -50,6 +50,8 @@ def _warrant(stage: river.AsuncionStage, *, include_milestone: bool = True) -> d
             "previous_max": _point(milestone.previous_max),
             "series_sha256": milestone.series_sha256,
         }
+        if milestone.historical_peak_crossing:
+            value["historical_milestone"]["historical_peak_crossing"] = True
     return value
 
 
@@ -97,21 +99,26 @@ def _decode_milestone(value: object, recent: tuple[river.DailyStage, ...],
         raise river.AsuncionSourceHeld(reason)
     first = _canonical_point(value["first_higher"])
     previous = _canonical_point(value["previous_max"])
+    historical_peak_crossing = value.get("historical_peak_crossing", False)
+    if (type(historical_peak_crossing) is not bool
+            or (historical_peak_crossing and previous.metres <= river.LATER_ARCHIVE_MAX_M)):
+        raise river.AsuncionSourceHeld(reason)
+    threshold = river.HISTORICAL_PEAK_M if historical_peak_crossing else river.LATER_ARCHIVE_MAX_M
     latest = recent[-1]
     by_day = {row.day: row for row in recent}
     observed_before = [row for row in recent[:-1] if row.day >= river.LIVE_COMPARISON_START]
     if (by_day.get(first.day) != first
             or not max(flood_start, river.LIVE_COMPARISON_START) <= first.day <= latest.day
             or not 0 <= (latest.day - first.day).days <= river.MILESTONE_MAX_DAYS
-            or not river.LATER_ARCHIVE_MAX_M < first.metres <= latest.metres
+            or not threshold < first.metres <= latest.metres
             or not river.LIVE_COMPARISON_START <= previous.day < latest.day
             or previous.metres >= latest.metres
             or any(row.metres > previous.metres for row in observed_before)
-            or any(row.metres > river.LATER_ARCHIVE_MAX_M for row in observed_before if row.day < first.day)
+            or any(row.metres > threshold for row in observed_before if row.day < first.day)
             or (previous.day in by_day and by_day[previous.day] != previous)
-            or (previous.day < first.day and previous.metres > river.LATER_ARCHIVE_MAX_M)):
+            or (previous.day < first.day and previous.metres > threshold)):
         raise river.AsuncionSourceHeld(reason)
-    return river.HistoricalMilestone(first, previous, value["series_sha256"])
+    return river.HistoricalMilestone(first, previous, value["series_sha256"], historical_peak_crossing)
 
 
 def _decode(value: object) -> river.AsuncionStage:
@@ -199,6 +206,9 @@ def validate_bundle(bundle: object) -> river.AsuncionStage:
 def body(stage: river.AsuncionStage) -> str:
     if stage.historical_milestone is not None:
         difference_cm = (stage.latest.metres - river.HISTORICAL_PEAK_M) * 100
+        if stage.historical_milestone.historical_peak_crossing:
+            return (f"The Paraguay River reached {quantity(stage.latest.metres)} m at Asunción on "
+                    f"{label(stage.latest.day)}, {quantity(difference_cm)} cm above the city’s 1983 flood mark.")
         reference = (
             f"{quantity(-difference_cm)} cm below that year's high" if difference_cm < 0 else
             f"{quantity(difference_cm)} cm above that year's high" if difference_cm > 0 else

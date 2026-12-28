@@ -1,3 +1,11 @@
+## 0.9.109.243 — 2026-12-28
+
+- Let the optional Asunción route recognize the first observed exceedance
+  of the 1983 flood mark after the earlier historical milestone ages out.
+  Keep the two-day window, one story per flood, and the same source,
+  editorial and image checks. Show the difference from the 1983 mark in
+  the copy and the chart description. The route defaults off.
+
 ## 0.9.109.242 — 2026-12-28
 
 - Allow one retry when a transient transfer interrupts the initial raw Gist

@@ -57,6 +57,7 @@ class HistoricalMilestone:
     first_higher: DailyStage
     previous_max: DailyStage
     series_sha256: str
+    historical_peak_crossing: bool = False
 
 
 @dataclass(frozen=True)
@@ -191,13 +192,19 @@ def _historical_milestone(points: list[tuple[date, Decimal | None]], flood_start
     if recent_height <= previous.metres:
         return None
     first = next(row for row in series if row.metres > LATER_ARCHIVE_MAX_M)
+    historical_peak_crossing = False
     if first.day < flood_start or (recent_day - first.day).days > MILESTONE_MAX_DAYS:
-        return None
+        if recent_height <= HISTORICAL_PEAK_M:
+            return None
+        first = next(row for row in series if row.metres > HISTORICAL_PEAK_M)
+        if first.day < flood_start or (recent_day - first.day).days > MILESTONE_MAX_DAYS:
+            return None
+        historical_peak_crossing = True
     # The strict date order above anchors the first day automatically. Compare
     # the numerical observations, so a new empty day or decimal spelling does
     # not invalidate the source proof before the next actual observation.
     encoded = "".join(f"{row.day.isoformat()} {row.metres.normalize():f}\n" for row in series).encode("ascii")
-    return HistoricalMilestone(first, previous, sha256(encoded).hexdigest())
+    return HistoricalMilestone(first, previous, sha256(encoded).hexdigest(), historical_peak_crossing)
 
 
 def parse_stage(html: bytes, body: bytes, *, now: datetime) -> AsuncionStage:

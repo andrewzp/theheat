@@ -9,6 +9,7 @@ import pytest
 
 from src.data import asuncion_river as river
 from src.editorial import asuncion_river_story as story
+from src.media import asuncion_river_card
 from tests.test_asuncion_river import descriptor, payload
 
 
@@ -88,3 +89,60 @@ def test_historical_milestone_from_an_older_episode_cannot_hide_a_new_crossing()
     assert stage.historical_milestone is None
     assert bundle.event_id.endswith("2026-12-22")
     assert "disaster threshold" in story.body(stage)
+
+
+def higher_milestone_payload():
+    data = milestone_payload()
+    for height in (8.82, 8.94, 9.01, 9.09, 9.17, 9.23):
+        data["series_data"].append([data["series_data"][-1][0] + river.DAILY_LABEL_MS, height])
+    return data
+
+
+def test_new_1983_exceedance_qualifies_after_the_earlier_milestone_ages_out():
+    now = RECORD_CLOCK + timedelta(days=6)
+    stage = parse_record(higher_milestone_payload(), now=now)
+    bundle = story.build_bundle(stage)
+    assert bundle.event_id == story.build_bundle(parse_record(milestone_payload())).event_id
+    assert story.validate_bundle(bundle) == stage
+    assert stage.historical_milestone.first_higher.day == date(2026, 12, 26)
+    assert "22 cm above the city’s 1983 flood mark" in story.body(stage)
+    assert story.nomination_hold(bundle, [{"event_id": bundle.event_id, "status": "posted"}]) == (
+        "asuncion_episode_already_retained"
+    )
+    _, alt = asuncion_river_card.render(bundle.to_dict())
+    assert "22 cm above" in alt
+    damaged = bundle.to_dict()
+    damaged["raw_signal_dump"]["evidence"]["historical_milestone"]["first_higher"] = ["2026-12-27", "9.17"]
+    with pytest.raises(river.AsuncionSourceHeld, match="asuncion_historical_milestone_invalid"):
+        story.validate_bundle(damaged)
+
+
+def test_fallback_flag_cannot_override_a_first_crossing_of_both_marks():
+    data = milestone_payload()
+    data["series_data"][-1][1] = 9.23
+    stage = parse_record(data)
+    bundle = story.build_bundle(stage).to_dict()
+    evidence = bundle["raw_signal_dump"]["evidence"]["historical_milestone"]
+    assert "historical_peak_crossing" not in evidence
+    evidence["historical_peak_crossing"] = True
+    with pytest.raises(river.AsuncionSourceHeld, match="asuncion_historical_milestone_invalid"):
+        story.validate_bundle(bundle)
+
+
+@pytest.mark.parametrize("change", ["older_exceedance", "held_series", "aged_out", "only_matching"])
+def test_1983_exceedance_does_not_create_a_second_chance_for_old_or_incomplete_evidence(change):
+    data = higher_milestone_payload()
+    now = RECORD_CLOCK + timedelta(days=6)
+    if change == "older_exceedance":
+        data["series_data"][90][1] = 9.02
+    elif change == "held_series":
+        data["series_data"][90][1] = None
+    elif change == "aged_out":
+        data["series_data"].append([data["series_data"][-1][0] + river.DAILY_LABEL_MS, 9.24])
+        now += timedelta(days=1)
+    else:
+        del data["series_data"][-3:]
+        now -= timedelta(days=3)
+    stage = parse_record(data, now=now)
+    with pytest.raises(river.AsuncionSourceHeld, match="asuncion_new_disaster_stage_required"):
+        story.build_bundle(stage)

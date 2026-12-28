@@ -36,6 +36,9 @@ def render(bundle: dict) -> tuple[bytes, str]:
     canvas.text((70, 331), "Asunción, Paraguay", size=58, fill=white)
     headline = (f"Highest since {river.HISTORICAL_PEAK_YEAR}" if milestone else
                 f"{story.quantity(stage.rise_m)} m rise in two weeks")
+    peak_crossing = bool(milestone and milestone.historical_peak_crossing)
+    if peak_crossing:
+        headline = f"Above the {river.HISTORICAL_PEAK_YEAR} high"
     canvas.text((70, 428), headline, size=63, fill=cyan)
     canvas.text((70, 514), "Observed daily gauge height (m)", size=48, fill=grey)
     left, right, top, bottom = 140, 1100, 670, 1110
@@ -73,8 +76,12 @@ def render(bundle: dict) -> tuple[bytes, str]:
            f"The amber line marks the local disaster threshold of {story.quantity(stage.disaster_stage_m)} metres. "
            f"Chart by TheHeat from MADES data, gauge {river.STATION_CODE}, CC BY 4.0. {river.STATION_URL}")
     if milestone:
+        final_comparison = "The final reading is the highest observed since that year."
+        if peak_crossing:
+            difference_cm = (stage.latest.metres - river.HISTORICAL_PEAK_M) * 100
+            final_comparison = f"The final reading is {story.quantity(difference_cm)} cm above that high."
         alt += (f" The white line marks the port authority's {story.quantity(river.HISTORICAL_PEAK_M)} metre "
-                f"high in {river.HISTORICAL_PEAK_YEAR}. The final reading is the highest observed since that year. "
+                f"high in {river.HISTORICAL_PEAK_YEAR}. {final_comparison} "
                 f"{river.HISTORICAL_ARCHIVE_URL}")
     return canvas.png(), alt
 
