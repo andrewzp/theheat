@@ -11,6 +11,124 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-28 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 28 12:24Z, `_state_rev` 4135,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–27: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~420.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 26 gist revisions read (Dec 27 14:27Z to Dec 28 12:24Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 27 pull (Dec 27 15:17Z, 18:03Z, 20:36Z; Dec 28
+02:59Z, 06:07Z, 11:57Z). One writer attempt in each of the first five, none in the sixth, `drafted: 0` six
+times. All five went to one storm: two Argentina rain cells for 26 Dec, both 81 against 72. The first four
+went to the cell at (-29.05, -63.85) (`rain_report_imerg_cell_1161_609_2026-12-26`, 154.8 mm), same text hash
+and bundle hash each time. The fifth went to its neighbour at (-29.15, -64.05)
+(`rain_report_imerg_cell_1159_608_2026-12-26`, 161.5 mm). All five were killed at the critic. Nothing posted:
+the last post is still Seattle (Dec 21 05:28Z), ~177.5h back.
+
+No commits on main since #963 (0.9.109.241).
+
+The two texts:
+
+> Argentina: NASA satellites estimate 154.8 mm of water-equivalent precipitation in one grid cell and at least
+> 150 mm in each of 2 adjacent cells in 24h on 26 Dec UTC.
+
+> Argentina: NASA satellites estimate 161.5 mm of water-equivalent precipitation in one grid cell and at least
+> 150 mm in each of 3 adjacent cells in 24h on 26 Dec UTC.
+
+Killed, never pending, so not graded. Notes:
+- Both are the #963 sentence with figure and neighbour count swapped. 165 characters before the link. Each
+  qualifier once: estimate, satellite, water-equivalent, one grid cell, UTC date. No tilde, no restated scope,
+  no disclaimer close.
+- The one-decimal figure is back ("154.8 mm", "161.5 mm"). Dec 26–27's "186 mm" was the bundle value 186.0,
+  not a rounding rule. Still no inches, no place below the country.
+- Kill codes on the first cell, in order: `unnecessary_prose` (Dec 27 15:19Z), `unnecessary_prose` (18:06Z),
+  `missing_qualifier` (20:39Z), `missing_qualifier` (Dec 28 03:03Z). One text, one bundle, two codes again.
+  The second cell drew `missing_qualifier` (06:10Z). The #963 sentence is now 0/8 at the critic over three
+  texts: `missing_qualifier` ×4, `unnecessary_prose` ×4.
+- **#963's deferral fired for the first time.** At 06:09Z the first cell was held at `negative_cache`
+  ("mandatory rainfall copy rejection (missing_qualifier) x2; unchanged inputs; reconsider after
+  2026-12-28T08:39Z"). It took four writer calls to get there, because the two `unnecessary_prose` kills did
+  not count. A count of kills on an unchanged text and bundle, whatever the code, would have deferred after
+  the second (18:06Z) and saved two calls.
+- The deferral is per event. Once the first cell was held, the slot went to the neighbouring cell, which had
+  sat at `triage_cap` (`global_cap=1`) in the four earlier runs. Same storm, same sentence, same kill. So the
+  deferral moved the slot one cell over and bought nothing: the critic is rejecting the sentence, not the
+  cell. `writer_negative_cache` at the pull holds both cells, one `missing_qualifier` kill each (the first
+  cell's entry restarted at one after the deferral).
+- No attempt at 11:57Z. The first cell's deferral had expired (08:39Z), so that is not why. The rainfall
+  nomination in that run has no grid-cell section (counts schema v1, city rows only, all 633
+  `rainfall_outside_automatic_range`; v2 with two grid rows in the five earlier runs). Read from the trace,
+  cause not shown.
+- The verdict is still a length and a hash (`response_chars` 363, 345, 388, 337, 341).
+
+What the runs saw and did not write:
+- Rain: IMERG served all six runs (633 readings, 26 Dec frame). Salta, Argentina 3-day rain
+  (`precipitation_extreme`, 73 against 70) held `type_has_no_automatic_arming_route` in all six.
+- Cold `absolute_extreme`: 221 rows across the three Dec 28 runs (83–91 against 78; Durango, Monte Vista,
+  Lake City, Eagle Nest among them), held `type_has_no_automatic_arming_route`. They arrived when GHCN went
+  from 16–19 observations a run to 4,891 at Dec 28 02:59Z. One more (Slidell, 88) lost to
+  `bundle_capture_too_large`.
+- `anomaly`: 37 rows at or over the gate stopped at `bundle_capture_too_large` across the six runs (74–80
+  against 74; Fredericton Intl A, Gray, Topsfield, Bethel, Millinocket). 11 on Dec 27. About twenty-four more
+  under the gate (70–73).
+- `sea_ice_record`: Arctic, 83–87 against 60, in the three Dec 28 runs (Monday source), held
+  `type_has_no_automatic_arming_route`. On Dec 22 it stopped earlier, at `missing_provenance`.
+- Coastal: Seattle, WA and The Battery, NY (62–63 against 60), no arming route, one run each.
+- `fire`: 17 FIRMS rows with no arming route (64–80 against 64; Australia, South Sudan, Central African Rep.,
+  Brazil, Kigali). FIRMS `degraded` in four of six runs. `fire_footprint` failed in all six ("no eligible
+  current incident report").
+- Records: Garden Corners and Peshtigo (73–74 against 72) and a Verdi record low (73), held
+  `autoship_source_stale`.
+- CAMS in two runs: 38 dust rows (71–78 against 66) and 7 PM2.5 rows (74–78 against 68), plus five NWS
+  alerts, all `editorial_forecast_excluded`.
+- `river_flood`: gauge rows 0.1 to 2.5 ft over flood stage, all under the gate.
+- All six runs `partial_failure` (`fire_footprint` each time; `ch4_milestone` connection reset at 15:17Z).
+  GHCN `degraded` in all six. `ocean_sst_anomaly` on fallback in three. Greenland and Antarctic ice mass
+  served last-good (2026-09-30) in the three Dec 28 runs.
+
+Runtime 0.9.109.241 in all six runs. No draft from the #945–#960 story types.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** seventeenth cycle in a row with nothing to grade. The #963 deferral worked as written
+and changed nothing: it parked one cell after four kills and the next cell of the same storm drew the same
+kill with the same sentence. Thirty-one writer attempts on seven rain events, nothing drafted since Dec 11.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~420.5h (created Dec 11 02:35Z), reports "9 Dec UTC", nineteen days back. Strict
+  stale, 16th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  eighteenth cycle. Still `pending` ten and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: counted, weak, observational (30 cycles).** One cell held the writer slot four runs on an
+   unchanged bundle and text. When the deferral released the slot it went to the adjacent cell of the same
+   storm, which is the same event by any reader's count. `triage_cap` had been doing that dedupe for four
+   runs; the deferral undid it. Nothing reached the queue or the timeline.
+2. **P_sat_rain (addressed): not seen, with text; 8th confirming cycle, cell-only again.** Two texts, same
+   discipline. No qualifier stack. Residue: one-decimal mm, no inches. The named-place text is still
+   outstanding.
+3. **P_close: not counted** (17th cycle without a graded draft). Both killed texts close on the UTC date.
+4. **P_coastal_lead (archived): no coastal text.** Two coastal rows, held before the writer. 9/9 stands.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations.
+   Wodehouse note, minor: "154.8 mm" and "161.5 mm" are tenth-of-a-millimetre precision on a satellite
+   estimate that the same sentence calls an estimate. No graded text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: the #963 sentence is 0/8 at the critic, codes split four and four. The deferral now demonstrably
+  fires, but only on the `missing_qualifier` count, and only for the one cell. Two wording-level points for
+  whoever next touches the rule: count kills on an unchanged text and bundle whatever the code, and treat
+  adjacent cells of one frame as the same copy. Logged against P_event_sat; no new proposal.
+- Operator: one retained critic response would still settle what the critic wants from this sentence. The
+  log keeps the text, the bundle, the code, and the response length and hash, not the response.
+- Operator: `bundle_capture_too_large` took 37 over-gate `anomaly` rows this cycle (11 on Dec 27, 49 on
+  Dec 26). Pipeline state; no proposal.
+- Operator: state gist is 9.42 MB (9.28 MB on Dec 27), "approaching gist inline cliff" on every write.
+- Watch tomorrow: whether a 27 Dec IMERG frame promotes a cell, and whether the first cell comes back now
+  that its deferral has expired.
+
 ## 2026-12-27 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 27 14:27Z, `_state_rev` 4112,
