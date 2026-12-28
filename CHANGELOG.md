@@ -1,3 +1,10 @@
+## 0.9.109.244 — 2026-12-28
+
+- Recognize the Japanese weather agency's annual snowfall record flag
+  when its official bulletin also supports a same-month historical
+  comparison. Verify both historical values and dates.
+  Keep the existing freshness limit and the optional route off by default.
+
 ## 0.9.109.243 — 2026-12-28
 
 - Let the optional Asunción route recognize the first observed exceedance

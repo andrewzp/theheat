@@ -1021,7 +1021,7 @@
     "src/data/gwis_wildfire_area.py": "3e8214b18e646a0dcb0159d6b89f2c8189a22dae7eada3228cf4afe526bcda60",
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
-    "src/data/jma_snow.py": "53babe86adc7ae849b446386e10166009d03913b08da4b161b2eba53388578e6",
+    "src/data/jma_snow.py": "c51370fd877067461a12dd9635b67904a2bf0c12b01e6a8b25c220c7b92c1ebf",
     "src/data/jtwc.py": "0c0c6cc33c44d1a2fbfe4ce71e7f912c6de8a9b9f0b62bfbc0caec36fe83c4a8",
     "src/data/mato_grosso_flood.py": "13f00c14b6503bb915cceab1750344d10b2678c7f27952ef8349bd2e6fa6fede",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
@@ -1128,5 +1128,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "d77d17e29f641f50b40ffce570885ef9ad0cebf10d1e5159880b39656e09c73d"
+  "registry_sha256": "377ba9604662306021220fdbc6807ca01594645fef8627826babf4c4a15da355"
 }

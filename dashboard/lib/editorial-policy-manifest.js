@@ -138,7 +138,7 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/data/gwis_wildfire_area.py": "3e8214b18e646a0dcb0159d6b89f2c8189a22dae7eada3228cf4afe526bcda60",
     "src/data/hot10_baselines.py": "da5a303d15522578863080ad79c7b72bf53c978f2534e7700e53de357b0e377a",
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
-    "src/data/jma_snow.py": "53babe86adc7ae849b446386e10166009d03913b08da4b161b2eba53388578e6",
+    "src/data/jma_snow.py": "c51370fd877067461a12dd9635b67904a2bf0c12b01e6a8b25c220c7b92c1ebf",
     "src/data/json_evidence.py": "06cfc76cbb5aaa39348a5d437742c2c37fc2f06b9f6489ff2ba6b6dbe16c1624",
     "src/data/jtwc.py": "0c0c6cc33c44d1a2fbfe4ce71e7f912c6de8a9b9f0b62bfbc0caec36fe83c4a8",
     "src/data/mato_grosso_flood.py": "13f00c14b6503bb915cceab1750344d10b2678c7f27952ef8349bd2e6fa6fede",
@@ -386,5 +386,5 @@ export const EDITORIAL_POLICY_MANIFEST = {
     "src/voice/safety.py": "5c5ffcc95358c7df45ae838c228759ad0eb6275c8f9053c8130c0a8824b63d9e"
   },
   "schema_version": 1,
-  "source_sha256": "60b524377f9fe65249b903f75aecabfd6cb24fa34b5b4ac05055551f31422f4d"
+  "source_sha256": "edb3e382c2a3b37ce40fe5d809bd652c93f64271db27fc5fa9248e5827417a33"
 }
