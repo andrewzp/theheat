@@ -1726,7 +1726,26 @@ def _decode_gist_state_json(content: str) -> dict:
     return value
 
 
-def _read_raw_gist_state(gist: dict, file_meta: dict) -> str:
+def _download_raw_gist_state(url: str, size: int) -> str:
+    _consume_gist_request()
+    with requests.Session() as session:
+        # The raw origin must not receive the API token or netrc credentials.
+        session.trust_env = False
+        with session.get(url, headers={"Cache-Control": "no-cache"}, timeout=30,
+                         stream=True, allow_redirects=False) as response:
+            if response.status_code != 200:
+                raise StateReadError("Gist raw state returned an incomplete or unavailable file")
+            body = bytearray()
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if len(body) + len(chunk) > size:
+                    raise StateReadError("Gist raw state length does not match its metadata")
+                body.extend(chunk)
+            if len(body) != size:
+                raise StateReadError("Gist raw state length does not match its metadata")
+            return body.decode("utf-8")
+
+
+def _read_raw_gist_state(gist: dict, file_meta: dict, *, retry_transport: bool = False) -> str:
     """Read the exact revision advertised by the configured Gist."""
     owner = gist.get("owner")
     login = owner.get("login") if isinstance(owner, dict) else None
@@ -1741,29 +1760,26 @@ def _read_raw_gist_state(gist: dict, file_meta: dict) -> str:
             or match[2] != GIST_ID or gist.get("id") != GIST_ID or unquote(match[3]) != STATE_FILENAME
             or file_meta.get("filename") != STATE_FILENAME or type(size) is not int or not 0 < size < 2**53):
         raise StateReadError("Gist raw state metadata does not match the configured state file")
-    _consume_gist_request()
+    url = match[0]
     try:
-        with requests.Session() as session:
-            # The raw file is a different origin. The token belongs to the
-            # metadata API; a fresh session also excludes netrc credentials.
-            session.trust_env = False
-            with session.get(match[0], headers={"Cache-Control": "no-cache"}, timeout=30,
-                             stream=True, allow_redirects=False) as response:
-                if response.status_code != 200:
-                    raise StateReadError("Gist raw state returned an incomplete or unavailable file")
-                body = bytearray()
-                for chunk in response.iter_content(chunk_size=64 * 1024):
-                    if len(body) + len(chunk) > size:
-                        raise StateReadError("Gist raw state length does not match its metadata")
-                    body.extend(chunk)
-                if len(body) != size:
-                    raise StateReadError("Gist raw state length does not match its metadata")
-                return body.decode("utf-8")
-    except (requests.RequestException, UnicodeError):
-        raise StateReadError("Gist raw state could not be read as complete UTF-8") from None
+        try:
+            return _download_raw_gist_state(url, size)
+        except (requests.Timeout, requests.ConnectionError, requests.exceptions.ChunkedEncodingError) as exc:
+            if not retry_transport or isinstance(exc, (requests.exceptions.SSLError, requests.exceptions.ProxyError)):
+                raise
+            # Use the same already-validated immutable URL and restart from byte
+            # zero. Do not re-read metadata, follow redirects, or reuse a prefix.
+            print("[state] Retrying one transient Gist raw state transfer")
+            return _download_raw_gist_state(url, size)
+    except requests.RequestException:
+        raise StateReadError("Gist raw state transfer failed") from None
+    except UnicodeError:
+        raise StateReadError("Gist raw state is not complete UTF-8") from None
 
 
-def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) -> BotState:
+def _read_gist_state(
+    *, strict: bool = False, route_sink: list | None = None, retry_raw_transport: bool = False,
+) -> BotState:
     """Read state.json; ``route_sink`` (P00c) receives the route file entry of the SAME GET.
 
     No extra request: the Gist envelope already carries every file. Absent file -> None.
@@ -1799,7 +1815,8 @@ def _read_gist_state(*, strict: bool = False, route_sink: list | None = None) ->
         truncated = file_meta.get("truncated", False)
         if type(truncated) is not bool:
             raise StateReadError("Gist state truncation flag is invalid")
-        content = _read_raw_gist_state(gist, file_meta) if truncated else file_meta["content"]
+        content = (_read_raw_gist_state(gist, file_meta, retry_transport=retry_raw_transport)
+                   if truncated else file_meta["content"])
         decoded = _decode_gist_state_json(content)
         if type(decoded) is not dict:
             raise StateReadError("Gist state root must be a JSON object")
@@ -1879,10 +1896,10 @@ def _read_sqlite_state() -> BotState:
         raise StateReadError(f"Failed to read SQLite state store: {exc}") from exc
 
 
-def read_state() -> BotState:
+def read_state(*, retry_raw_transport: bool = False) -> BotState:
     if _configured_backend() == "sqlite":
         return _read_sqlite_state()
-    return _read_gist_state(strict=True)
+    return _read_gist_state(strict=True, retry_raw_transport=retry_raw_transport)
 
 
 def _state_rev_value(snapshot: BotState | dict | None) -> int:

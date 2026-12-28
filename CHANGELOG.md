@@ -1,3 +1,10 @@
+## 0.9.109.242 — 2026-12-28
+
+- Allow one retry when a transient transfer interrupts the initial raw Gist
+  state read of an ordinary scheduled weather collector. Retry the same
+  complete file revision. Keep incomplete data, invalid UTF-8 and other
+  state refusals closed without repeating the sender or any model call.
+
 ## 0.9.109.241 — 2026-12-25
 
 - Clarify that the daily NASA precipitation threshold applies to each

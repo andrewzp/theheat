@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Callable
 
@@ -43,8 +44,18 @@ def main(dispatchers: dict[str, RunMode]) -> None:
         print(f"[main] ERROR: {exc}")
         sys.exit(1)
 
+    scheduled_collection = (
+        args.mode in {"alerts", "both"}
+        and os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+        and os.environ.get("GITHUB_REF") == "refs/heads/main"
+        and os.environ.get("GITHUB_RUN_ATTEMPT") == "1"
+        and os.environ.get("THEHEAT_ALERTS_CATCHUP") == "0"
+    )
     try:
-        bot_state = state.read_state()
+        # Only the collector's initial read can use the extra attempt. Its
+        # preceding sender is a separate process and is never replayed here.
+        bot_state = (state.read_state(retry_raw_transport=True)
+                     if scheduled_collection else state.read_state())
     except state.StateReadError as exc:
         print(f"[main] ERROR: {exc}")
         sys.exit(1)
