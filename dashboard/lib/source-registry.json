@@ -749,10 +749,10 @@
       ],
       "kind": "adapter",
       "entry_point": "src/orchestrator/sources/jma_snow_records.py:run_jma_snow_records",
-      "scope": "Observed 24-hour station snowfall above the same month's pre-winter mark in Japan.",
+      "scope": "Observed 24- or 72-hour station snowfall above the same month's pre-winter mark in Japan.",
       "data_family": "official_report",
-      "provenance": "Dated JMA 24-hour snowfall bulletin and official AMeDAS station catalog.",
-      "collection_rule": "Default off. At most one completed-day candidate and two public reads per check.",
+      "provenance": "Dated JMA snowfall bulletin for the claimed window and official AMeDAS station catalog.",
+      "collection_rule": "Default off. At most one candidate and six public reads under a shared deadline per collection.",
       "time_rule": "Completed Japan calendar day. Times and observations must be within the 36-hour window.",
       "claim_limit": "Same-station historical comparison. No countrywide record, snow depth or impact assertion.",
       "evidence_files": [
@@ -989,7 +989,7 @@
     "auto_publish_due"
   ],
   "referenced_code_sha256": {
-    "src/data/_bulletin_http.py": "6806d580107373d3da6215be7a2911f8029cdb0b99b379ed9d4159a6a3e40c18",
+    "src/data/_bulletin_http.py": "a96ed23f2773286d319e47d0595daaa46886eaa294800844b85f306226a4d5b9",
     "src/data/admin0_geography.py": "74b8c001d9349dac5cd4d0cc093e3281c2e3e70ea3858721685ba39f06f5eb0d",
     "src/data/air_quality_availability.py": "fe4ec7eba42a0b41d296407c54d168e73b76def9f58739a48ecda94a9f6eb536",
     "src/data/air_quality_contract.py": "7f9de8f7fcd6836a3e4fb32ea8c1a35a3c9981bcede6aea2d74770f12539d667",
@@ -1021,7 +1021,7 @@
     "src/data/gwis_wildfire_area.py": "3e8214b18e646a0dcb0159d6b89f2c8189a22dae7eada3228cf4afe526bcda60",
     "src/data/ice_mass.py": "6352519b96130b565a9507f558a289126b1e9524cc79437239c55c5f4f2dd737",
     "src/data/ina_river.py": "8de793d711fbc3e0f0b6c6cb3f1cb43e219fb2da59570131bef0bbd43be0d29d",
-    "src/data/jma_snow.py": "c51370fd877067461a12dd9635b67904a2bf0c12b01e6a8b25c220c7b92c1ebf",
+    "src/data/jma_snow.py": "183b500c0759d37c7e44e321fe17d4008fa87c8b8822fcb1c1c1e475ec060e52",
     "src/data/jtwc.py": "0c0c6cc33c44d1a2fbfe4ce71e7f912c6de8a9b9f0b62bfbc0caec36fe83c4a8",
     "src/data/mato_grosso_flood.py": "13f00c14b6503bb915cceab1750344d10b2678c7f27952ef8349bd2e6fa6fede",
     "src/data/methane.py": "061c60608f1d7c016b5afcce91c4d178d98e9f26ea1fdffb600e5f9cc6161355",
@@ -1046,7 +1046,7 @@
     "src/data/river_gauges.py": "0e503a6868b1ae2a4aeb1a12f8a57331e3d696dd62dcda74d1888958f521bfb2",
     "src/data/sanews_storms.py": "7a1606e5186b377015c91f50070c90e3cd27ba40d90ebab43b13f506a9bbebdd",
     "src/data/sea_ice.py": "eec43b1f5ab6ec2d0500fcdbb4f34849a157d29a300368a18456b5d6d6843ed7",
-    "src/data/source_registry.py": "e10e7c28e94c9d4d5a00993c62920ebe2fad0b877edc41b0fa5acab0c40f467c",
+    "src/data/source_registry.py": "c81d6cf647d5e7c640e7805c1639c643de332398b678920dd43ff423c0550e08",
     "src/data/spc_tornado.py": "6b23b1217c6fd3131ac4bd3db731a6442b8aa0067c482337aa6a37a1ea73b0c8",
     "src/data/temperature_evidence.py": "940dfab7d54645262f16785b21532a18ffd6af6cbf7cf0c6e116463741192458",
     "src/data/usgs_quakes.py": "d074863aba46097e0aa31a0c16c48158a2769c1403cac51e1e2054b2deb96650",
@@ -1060,7 +1060,7 @@
     "src/editorial/eccc_pressure_story.py": "66df4092960b0b35f673982b7a986396727274f1e3dfcfc3bf58483024b7b94d",
     "src/editorial/gwis_wildfire_story.py": "18b3e19c09018fc44fcf9b76bb90842a668e19c0ecad1117a24a767882555369",
     "src/editorial/ina_river_story.py": "9d2ff74855cb88c22a86e47c548858f7943efa35c478cf4e380815064b00484e",
-    "src/editorial/jma_snow_story.py": "a76122eb3e3a2dad598d3001e52f36051955f4de306f994c5afc59fdf258708b",
+    "src/editorial/jma_snow_story.py": "739de9eddcc393fd190ab562a196150de59d3f697ecf5dd8881773ac8ba43433",
     "src/editorial/jtwc_position_story.py": "801765596c86fe817cbd30afe6c8a0667ba769f229b4bda0de9211ef4be00b41",
     "src/editorial/mato_grosso_flood_story.py": "08499e63e92ae0df6e99414e199201ae49499ea4e6f05281c58c259a822710f8",
     "src/editorial/nhc_advisory.py": "ffa814251ed31011de5642d9fc3fc1a4aec92ea7ddd82d0a733ce49741400f7b",
@@ -1098,7 +1098,7 @@
     "src/orchestrator/sources/gpm_imerg.py": "afda60112a3c2c017386d1e06e734f090db47169504aed48e385908093e4e283",
     "src/orchestrator/sources/gwis_wildfire.py": "eeacc4da3a83f8e42deeaa262b417d24769165c76badeddc9f2c1b8f3545dd75",
     "src/orchestrator/sources/ice_mass.py": "95f7de55872f48814f0397b7730b41cb91d019a1333f466f12014039ae2edd7b",
-    "src/orchestrator/sources/jma_snow_records.py": "eddc826473e13b3fdb822b98999bca42df71c39a8f19f1a4a61da85137d2f413",
+    "src/orchestrator/sources/jma_snow_records.py": "4b5c96d09ddd32f9b505fb6aa35be327e00cf42d65d659639a5b02e805edee52",
     "src/orchestrator/sources/marine.py": "341775be8e06a3304f3f05078d55d82c52e43fc64ef9c4b8f1b934c5fe693aa3",
     "src/orchestrator/sources/mato_grosso_flood.py": "ab35cfe35232d69f7951c6628a726e069b3795bb82580056d96631da7ec94644",
     "src/orchestrator/sources/methane.py": "93647684e6a3c47e429cd9457d9fe806bfa9414bd4d6f3acfd095ded587396e6",
@@ -1128,5 +1128,5 @@
     "src/two_bot/intern/warnings.py": "04e0a4506ffbb29124c8d2960a5e5025305699297fcf8f9178b23caac2cd7a37"
   },
   "evidence_scope": "Referenced local code inventory; not live/provider/transitive-source qualification.",
-  "registry_sha256": "377ba9604662306021220fdbc6807ca01594645fef8627826babf4c4a15da355"
+  "registry_sha256": "349038bb918b5d72f3d36ad9a22f01859ffc0f409f91553af8a7720328de93b8"
 }

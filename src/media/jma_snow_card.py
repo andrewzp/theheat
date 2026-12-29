@@ -6,6 +6,7 @@ from src.posting.outbox_outcome import delivery_identity
 
 RECIPE = "jma_snow_automatic_graphic"
 KIND = "jma-24h-snow-record-bars-v1"
+KIND_72H = "jma-72h-snow-record-bars-v1"
 enabled = story.enabled
 
 
@@ -24,7 +25,7 @@ def render(bundle: dict) -> tuple[bytes, str]:
     left, right = 76, 1124
     canvas.text((left, 126), "THEHEAT", size=45, fill=lead)
     canvas.wrapped(left, 255, f"{record.station_name}, Japan", size=62, fill=ink, lines=2, pitch=67)
-    canvas.text((left, 406), f"{month} snowfall in 24 hours", size=49, fill=muted)
+    canvas.text((left, 406), f"{month} snowfall in {record.window_hours} hours", size=49, fill=muted)
     difference = record.snowfall_cm - record.previous_cm
     canvas.text((left, 500), f"{difference} cm above the prior mark", size=49, fill=ink)
     step = 10 if record.snowfall_cm <= 50 else 25 if record.snowfall_cm <= 125 else 50
@@ -49,7 +50,7 @@ def render(bundle: dict) -> tuple[bytes, str]:
     canvas.text((left, 1334), "Japan Meteorological Agency data", size=43, fill=muted)
     canvas.text((left, 1408), "Chart by TheHeat · preliminary JMA data", size=42, fill=muted)
     alt = (f"Two bars share a scale from zero. {record.station_name}, Japan recorded {record.snowfall_cm} cm "
-           f"of snowfall in the 24 hours ending {record.ended_at:%Y-%m-%d %H:%M} JST. "
+           f"of snowfall in the {record.window_hours} hours ending {record.ended_at:%Y-%m-%d %H:%M} JST. "
            f"The best {month} measurement before this winter was {record.previous_cm} cm, "
            f"in {record.previous_day.year}. Chart by TheHeat from preliminary Japan Meteorological Agency data: "
            f"{record.url}")
@@ -57,7 +58,8 @@ def render(bundle: dict) -> tuple[bytes, str]:
 
 
 def _recipe(bundle: dict, text: str, png: bytes, alt: str) -> dict:
-    return {"kind": KIND, "bundle_sha256": fingerprint(bundle), **delivery_identity(text, png, alt)}
+    kind = KIND_72H if story.validate_bundle(bundle).window_hours == 72 else KIND
+    return {"kind": kind, "bundle_sha256": fingerprint(bundle), **delivery_identity(text, png, alt)}
 
 
 def prepare(bundle: dict, text: str) -> dict:

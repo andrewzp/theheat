@@ -62,6 +62,8 @@ JMA_SNOW_FLAG = "THEHEAT_JMA_SNOW_RECORD_ENABLED"
 JMA_SNOW_KIND = "jma_observed_snow_record"
 JMA_SNOW_PRODUCT = "jma.amedas_24h_snowfall"
 JMA_SNOW_SCHEMA = "jma-same-station-snow-record-v1"
+JMA_SNOW_72H_PRODUCT = "jma.amedas_72h_snowfall"
+JMA_SNOW_72H_SCHEMA = "jma-same-station-72h-snow-record-v1"
 JMA_SNOW_PREFIX = "jma_snow_record_"
 ARPAE_RENO_FLAG = "THEHEAT_ARPAE_RENO_FLOOD_ENABLED"
 ARPAE_RENO_KIND = "arpae_observed_reno_flood"
@@ -171,7 +173,8 @@ def is_spc_tornado(value: Any) -> bool:
 
 
 def is_jma_snow(value: Any) -> bool:
-    return _bulletin_family(value, JMA_SNOW_KIND, JMA_SNOW_PREFIX, JMA_SNOW_SCHEMA, JMA_SNOW_PRODUCT)
+    return (_bulletin_family(value, JMA_SNOW_KIND, JMA_SNOW_PREFIX, JMA_SNOW_SCHEMA, JMA_SNOW_PRODUCT)
+            or _bulletin_family(value, JMA_SNOW_KIND, JMA_SNOW_PREFIX, JMA_SNOW_72H_SCHEMA, JMA_SNOW_72H_PRODUCT))
 
 
 def is_nws_snow(value: Any) -> bool:

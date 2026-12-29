@@ -235,7 +235,7 @@ def recommend_approval_policy(
 
         snow = jma_snow_story if tweet_type == jma_snow_story.KIND else nws_snow_story
         armed = snow.enabled() and autoship_on_critic_pass_enabled()
-        reason = ("Observed 24-hour snowfall with a same-station historical comparison and source-owned chart."
+        reason = ("Observed snowfall with a same-station historical comparison and source-owned chart."
                   if snow is jma_snow_story else
                   "Completed local calendar-day snowfall with a same-station date record and source-owned chart.")
         return ApprovalPolicy(key=tweet_type, mode="armed_auto" if armed else "manual_only",

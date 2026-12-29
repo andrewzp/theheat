@@ -35,8 +35,11 @@ def event_id(record: snow.Record) -> str:
 
 
 def _retained(record: snow.Record) -> dict:
-    return {**vars(record), "report_day": record.report_day.isoformat(),
-            "ended_at": record.ended_at.isoformat(), "previous_day": record.previous_day.isoformat()}
+    payload = {**vars(record), "report_day": record.report_day.isoformat(),
+               "ended_at": record.ended_at.isoformat(), "previous_day": record.previous_day.isoformat()}
+    if type(record.window_hours) is int and record.window_hours == 24:
+        del payload["window_hours"]  # Preserve the established 24-hour claim bytes.
+    return payload
 
 
 def _decode(value: object) -> snow.Record:
@@ -46,7 +49,8 @@ def _decode(value: object) -> snow.Record:
         record = snow.Record(**{**value, "report_day": date.fromisoformat(value["report_day"]),
                                 "ended_at": datetime.fromisoformat(value["ended_at"]),
                                 "previous_day": date.fromisoformat(value["previous_day"])})
-        if (not snow._STATION_ID.fullmatch(record.station_id) or not snow._ENGLISH_NAME.fullmatch(record.station_name)
+        if (not snow.valid_window(record.window_hours)
+                or not snow._STATION_ID.fullmatch(record.station_id) or not snow._ENGLISH_NAME.fullmatch(record.station_name)
                 or not all(re.fullmatch(r"[0-9a-f]{64}", field)
                            for field in (record.bulletin_sha256, record.catalog_sha256))
                 or not snow.record_qualifies(record.report_day, record.ended_at, record.snowfall_cm,
@@ -61,23 +65,25 @@ def _decode(value: object) -> snow.Record:
 def build_bundle(record: snow.Record) -> StoryBundle:
     raw = _retained(record)
     _decode(raw)
+    hours = record.window_hours
+    schema, product = ((scope.JMA_SNOW_SCHEMA, scope.JMA_SNOW_PRODUCT) if hours == 24
+                       else (scope.JMA_SNOW_72H_SCHEMA, scope.JMA_SNOW_72H_PRODUCT))
     return StoryBundle(
         signal_kind=KIND, country="JP", where=f"{record.station_name}, Japan",
         when=record.ended_at.isoformat(), event_id=event_id(record),
-        headline_metric={"label": "station_rolling_24h_snowfall", "value": record.snowfall_cm, "unit": "cm"},
+        headline_metric={"label": f"station_rolling_{hours}h_snowfall", "value": record.snowfall_cm, "unit": "cm"},
         current_facts=[
-            {"label": "observed_24h_ended_jst", "value": record.ended_at.isoformat()},
+            {"label": f"observed_{hours}h_ended_jst", "value": record.ended_at.isoformat()},
             {"label": "bulletin_calendar_day_jst", "value": record.report_day.isoformat()},
             {"label": "public_source_url", "value": record.url},
         ],
         historical_context={
-            "scope": "Same-station 24-hour snowfall for this calendar month before the current winter",
+            "scope": f"Same-station {hours}-hour snowfall for this calendar month before the current winter",
             "prior_record_cm": record.previous_cm,
             "prior_record_date": record.previous_day.isoformat(),
             "series_started": record.since_year,
         },
-        raw_signal_dump={"report_schema": scope.JMA_SNOW_SCHEMA, "source_product": scope.JMA_SNOW_PRODUCT,
-                         "evidence": raw},
+        raw_signal_dump={"report_schema": schema, "source_product": product, "evidence": raw},
     )
 
 
@@ -94,7 +100,7 @@ def validate_bundle(bundle: object) -> snow.Record:
 
 def body(record: snow.Record) -> str:
     month = MONTH_NAMES[record.report_day.month - 1]
-    return (f"{record.station_name}, Japan, got {record.snowfall_cm} cm of snow in 24 hours, "
+    return (f"{record.station_name}, Japan, got {record.snowfall_cm} cm of snow in {record.window_hours} hours, "
             f"{record.snowfall_cm - record.previous_cm} cm above its best {month} mark before this winter, JMA reports.")
 
 
@@ -114,7 +120,9 @@ def episode_hold(bundle: StoryBundle | dict, prior_drafts: Iterable[dict]) -> st
                     or not is_family({"signal_kind": draft.get("type"), "event_id": draft.get("event_id")})):
                 continue
             earlier = validate_bundle(draft["review_context"]["two_bot"]["bundle"])
-            if abs(earlier.ended_at - record.ended_at) < timedelta(hours=24):
+            start = max(earlier.ended_at - timedelta(hours=earlier.window_hours),
+                        record.ended_at - timedelta(hours=record.window_hours))
+            if start < min(earlier.ended_at, record.ended_at):
                 return "jma_snow_overlapping_observation"
     except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
         return "jma_snow_episode_history_unavailable"
@@ -134,7 +142,7 @@ def source_hold(bundle: StoryBundle | dict, *, now: Callable[[], datetime], live
             return "jma_snow_expired_or_incomplete"
         if len(body(record)) > 200 or automatic_text_hold(body(record)):
             return "jma_snow_copy_unqualified"
-        if live and record not in snow.fetch_records(record.report_day, now()):
+        if live and record not in snow.fetch_records(record.report_day, now(), window_hours=record.window_hours):
             return "jma_snow_source_changed"
         if not enabled():
             return "jma_snow_route_disabled"

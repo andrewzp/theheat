@@ -1,3 +1,10 @@
+## 0.9.109.245 — 2026-12-29
+
+- Check the Japanese weather agency’s completed 72-hour snowfall bulletin when its
+  24-hour bulletin yields no eligible story. Bind the reported window to the
+  historical comparison, copy, chart and live source checks. Keep the route off
+  by default and the existing one-story and freshness limits.
+
 ## 0.9.109.244 — 2026-12-28
 
 - Recognize the Japanese weather agency's annual snowfall record flag
