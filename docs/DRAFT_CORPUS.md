@@ -11,6 +11,114 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-29 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 29 13:56Z, `_state_rev` 4153,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–28: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~444.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 18 gist revisions read (Dec 28 18:55Z to Dec 29 13:56Z).
+
+**Why there's nothing fresh:** four alert runs since the Dec 28 pull (Dec 28 18:55Z, 22:26Z; Dec 29 02:55Z,
+12:21Z). One writer attempt in each of the first three, none in the fourth, `drafted: 0` four times. All
+three went to one new Bolivia rain cell at (-17.85, -64.55) for 27 Dec
+(`rain_report_imerg_cell_1154_721_2026-12-27`, 195.2 mm, 81 against 72), same text hash and bundle hash each
+time, killed at the critic each time. Nothing posted: the last post is still Seattle (Dec 21 05:28Z),
+~201.5h back.
+
+Three commits on main since #963: #969 (collector state read recovery), #970 (Asunción 1983 flood-mark
+qualifier), #971 (snowfall record flags). Runtime 0.9.109.242 at Dec 28 18:55Z, 0.9.109.244 in the other
+three runs. No text from the story types they touch (those flags are off in the runtime inventory).
+
+The text:
+
+> Bolivia: NASA satellites estimate 195.2 mm of water-equivalent precipitation in one grid cell and at least 150 mm in each of 3 adjacent cells in 24h on 27 Dec UTC.
+
+Killed, never pending, so not graded. Notes:
+- The #963 sentence again, figure, neighbour count and date swapped. 163 characters before the link. Each
+  qualifier once: estimate, satellite, water-equivalent, one grid cell, UTC date. No tilde, no restated
+  scope, no disclaimer close. One-decimal mm, no inches, no place below the country.
+- Kill code `missing_qualifier` three times (Dec 28 18:57Z, 22:34Z; Dec 29 02:57Z). One code this cycle. The
+  #963 sentence is now 0/11 at the critic over four texts: `missing_qualifier` ×7, `unnecessary_prose` ×4.
+- **Three same-code kills of one text and one bundle, and #963's deferral did not fire.** The first kill sat
+  under one `writer_negative_cache` key (`epoch` 6b9a5e13…), the second and third under another (`epoch`
+  2f1f314a…). The change falls between the 18:55Z run (0.9.109.242) and the 22:26Z run (0.9.109.244), so the
+  deploy appears to have restarted the count: 1, then 1, then 2. Read from the cache entries; the cause is
+  inferred, not logged. Two `missing_qualifier` kills in the new epoch were reached only at 02:57Z, and the
+  fourth run never tested them (next point).
+- No attempt at 12:21Z, and not because anything deferred. Grid discovery was held
+  (`rainfall_grid_frame_unqualified`, `rainfall_completed_window_expired`), the nomination was city rows only
+  (633 `rainfall_outside_automatic_range`), no `negative_cache` suppression row. The 27 Dec frame aged out.
+  At that write the cache entry shows one kill (02:57Z), not two.
+- The Dec 28 watch items: a 27 Dec frame did promote a cell (this one, seven qualifying cells in one tile).
+  The first Argentina cell did not come back; its frame was replaced.
+- "195.2 mm" is the same figure as the Dec 17 Bolivia text (15 Dec frame). Coincidence of two cells; noted
+  so nobody reads it as a duplicate.
+- The verdict is still a length and a hash (`response_chars` 352, 367, 360).
+- New in the log, not seen in earlier pulls because nobody looked: the critic is requested as
+  `gemini-2.5-pro` and resolved as `gemini-3.8-flash` on every call in the 40 revisions read (Dec 27–29).
+  Fact-check `gemini-2.5-flash` resolves to `gemini-3.5-flash-lite`. So the judge returning two codes for
+  one input (Dec 17, Dec 25, Dec 27, Dec 28) is a flash model, not the pro model the plan header names. A
+  fact for the operator; no proposal.
+
+What the runs saw and did not write:
+- Cold `absolute_extreme`: 330 rows across the four runs (83–91 against 78; Alamosa, Aspen, Berthoud Summit,
+  Bryce Canyon among them), held `type_has_no_automatic_arming_route`. Three more (Collbran, Ellicott, Monte
+  Vista, 86–87) lost to `bundle_capture_too_large` at 12:21Z.
+- `anomaly`: none over the gate this cycle (two rows at 71–72 against 74). 37 over-gate rows were lost to
+  `bundle_capture_too_large` on Dec 28.
+- `sea_ice_record`: Arctic, 83 against 60, in the two Dec 28 runs, held `type_has_no_automatic_arming_route`.
+- Coastal: Boston, MA, The Battery, NY and Seattle, WA (62–69 against 60), eight rows, no arming route.
+- `fire`: 13 FIRMS rows with no arming route (64–70 against 64; Australia, Chad, Ghana, and two unnamed
+  points). 15 more under the gate (60–63) at 22:26Z, when FIRMS was served via NOAA HMS. `fire_footprint`
+  failed in all four runs ("no eligible current incident report").
+- NWS alerts: 15 rows (Sierra Nevada, Tahoe, Yosemite, Thompson Pass), all `editorial_forecast_excluded`.
+- `river_flood`: eight gauge rows 0.6 to 2.2 ft over flood stage, all under the gate (52–56 against 62).
+  One `record_low` under the gate (69 against 72).
+- No CAMS, no reganom, no multi-day rain row this cycle.
+- All four runs `partial_failure` (`fire_footprint` each time). GHCN `degraded` in all four.
+  `ocean_sst_anomaly` on fallback once. Greenland and Antarctic ice mass served last-good (2026-09-30) in the
+  two Dec 28 runs. `automatic_selection` `degraded` at 12:21Z (0 potential types, 4 held).
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** eighteenth cycle in a row with nothing to grade. One Bolivia cell, one sentence, three
+identical kills, and the #963 deferral missed all three because a deploy landed between the first and the
+second. Thirty-four writer attempts on eight rain events, nothing drafted since Dec 11.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~444.5h (created Dec 11 02:35Z), reports "9 Dec UTC", twenty days back. Strict
+  stale, 17th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  nineteenth cycle. Still `pending` eleven and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: counted, weak, observational (31 cycles).** One cell held the writer slot three runs on an
+   unchanged bundle and text, one kill code. This is the exact case #963 was written for and it went through
+   three times. Nothing reached the queue or the timeline.
+2. **P_sat_rain (addressed): not seen, with text; 9th confirming cycle, cell-only again.** One text, same
+   discipline. No qualifier stack. Residue: one-decimal mm, no inches. The named-place text is still
+   outstanding.
+3. **P_close: not counted** (18th cycle without a graded draft). The killed text closes on the UTC date.
+4. **P_coastal_lead (archived): no coastal text.** Eight coastal rows, held before the writer. 9/9 stands.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations.
+   Wodehouse note, minor, as Dec 28: "195.2 mm" is tenth-of-a-millimetre precision on a figure the same
+   sentence calls an estimate. No graded text, so no A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: the #963 sentence is 0/11 at the critic. Its deferral count appears to reset when the release
+  changes (three kills, counts 1/1/2). Wording-level point for whoever next touches the rule: a count keyed
+  to the text and bundle hash should survive a deploy that changes neither. Logged against P_event_sat with
+  the two Dec 28 points (count any kill code; cover adjacent cells). No new proposal.
+- Operator: the critic alias `gemini-2.5-pro` resolves to `gemini-3.8-flash`. If that is not intended, it is
+  the first thing to check before reading anything into the kill codes.
+- Operator: one retained critic response would still settle what the critic wants from this sentence. The
+  log keeps the text, the bundle, the code, and the response length and hash, not the response.
+- Operator: state gist is 9.47 MB at the pull (peak 9.53 MB at Dec 29 02:57Z; 9.42 MB on Dec 28),
+  "approaching gist inline cliff" on every write.
+- Watch tomorrow: whether a 28 Dec IMERG frame promotes a cell, and whether a second `missing_qualifier`
+  kill inside one release then defers it.
+
 ## 2026-12-28 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 28 12:24Z, `_state_rev` 4135,
