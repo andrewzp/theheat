@@ -3,7 +3,7 @@
 import base64
 import csv
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 import io
 import json
 from urllib.parse import urlsplit
@@ -15,7 +15,10 @@ from src.editorial import jma_snow_story as story
 from src.editorial.revisions import approval_is_current, revoke_approval
 from src.media import jma_snow_card as card
 from src.orchestrator.sources.jma_snow_records import run_jma_snow_records
+from src.orchestrator.sources import jma_snow_records as runner
 from src.posting.outbox_outcome import delivery_identity
+from src.two_bot.types import MemorySlice
+from src.two_bot.writer import build_writer_user_prompt
 from tests import live_content_harness as h
 from tests.test_rainfall_grid_pipeline import (
     NOW, collect, enabled, grid_world, ordinary_grid_world, send,  # noqa: F401
@@ -39,9 +42,9 @@ def bulletin(*rows, header=None):
     return output.getvalue().encode("cp932")
 
 
-def records(bulletin_bytes=None, catalog=CATALOG):
+def records(bulletin_bytes=None, catalog=CATALOG, *, window_hours=24):
     payload = bulletin() if bulletin_bytes is None else bulletin_bytes
-    return snow._qualified(payload, catalog, snow._rows(payload, DAY))
+    return snow._qualified(payload, catalog, snow._rows(payload, DAY), window_hours=window_hours)
 
 
 def annual_record_row():
@@ -103,6 +106,47 @@ def test_completed_snowfall_retains_previous_winter_month_and_local_end():
     assert story.claims_hold(text, payload) == "jma_snow_bundle_invalid"
 
 
+def test_new_window_binds_product_copy_recipe_and_shared_event_identity():
+    [original] = records()
+    [record] = records(window_hours=72)
+    assert record.url.endswith(f"/snd72h{DAY:%m%d}.csv")
+    assert story.event_id(record) == story.event_id(original)
+    bundle = story.build_bundle(record).to_dict()
+    assert bundle["raw_signal_dump"]["source_product"] == "jma.amedas_72h_snowfall"
+    assert "window_hours" not in story.build_bundle(original).raw_signal_dump["evidence"]
+    assert "72 hours" in story.body(record)
+    assert "72 hours" in card.render(bundle)[1]
+    assert card.prepare(bundle, story.body(record))["kind"] == card.KIND_72H
+    prompt = build_writer_user_prompt(story.build_bundle(record), MemorySlice())
+    assert "Keep the 72-hour snowfall" in prompt and "Keep the 24-hour snowfall" not in prompt
+    assert story.claims_hold(story.body(original), bundle) == "jma_snow_copy_outside_supported_claim"
+    bundle["raw_signal_dump"]["source_product"] = "jma.amedas_24h_snowfall"
+    assert story.claims_hold(story.body(record), bundle) == "jma_snow_bundle_invalid"
+
+
+@pytest.mark.parametrize("window_hours", [True, 24.0, 72.0, "72", 48, 999])
+def test_unknown_observation_window_is_held(window_hours):
+    [record] = records()
+    with pytest.raises(snow.SnowHeld):
+        story.build_bundle(replace(record, window_hours=window_hours))
+
+
+def test_overlapping_24_and_72_hour_windows_do_not_make_two_stories():
+    [original] = records()
+    later = replace(original, station_id="22222", station_name="Shiroyuki", window_hours=72,
+                    report_day=original.report_day + timedelta(days=2), ended_at=original.ended_at + timedelta(days=2))
+
+    def prior_bundle(record):
+        bundle = story.build_bundle(record)
+        return {"status": "posted", "type": story.KIND, "event_id": bundle.event_id,
+                "review_context": {"two_bot": {"bundle": bundle.to_dict()}}}
+
+    assert story.episode_hold(story.build_bundle(later), [prior_bundle(original)]) == "jma_snow_overlapping_observation"
+    assert story.episode_hold(story.build_bundle(original), [prior_bundle(later)]) == "jma_snow_overlapping_observation"
+    touching = replace(later, report_day=later.report_day + timedelta(days=1), ended_at=later.ended_at + timedelta(days=1))
+    assert story.episode_hold(story.build_bundle(touching), [prior_bundle(original)]) is None
+
+
 @pytest.mark.parametrize(("index", "value"), [
     (11, "23"), (12, "4"), (13, "00"), (14, "15"), (15, "4"), (16, "13"),
     (17, "1"), (23, "31"), (24, "4"), (25, str(DAY.year)), (26, "01"), (28, "2020"),
@@ -130,6 +174,52 @@ def test_table_rejects_wrong_day_bad_header_and_duplicate_station():
         records(bulletin(elapsed, header=snow._header(DAY, "現在時刻")))
 
 
+@pytest.mark.parametrize(("local_hour", "wrong_day", "expects_old"), [(0, False, True), (12, False, False), (0, True, False)])
+def test_partial_new_day_can_use_previous_72h_only_inside_the_existing_clock(
+    monkeypatch, local_hour, wrong_day, expects_old,
+):
+    next_day = DAY + timedelta(days=1)
+    now = datetime.combine(next_day + timedelta(days=1), time(local_hour, 25), snow.LOCAL)
+    dates = (DAY if wrong_day else next_day).strftime("%Y %m %d").split()
+    partial = ROW.copy()
+    partial[4:9] = [*dates, "23", "00"]
+    recent = bulletin(partial, header=snow._header(next_day, "現在時刻"))
+    issued = bulletin()
+    requested, deadlines, nominations = [], set(), []
+
+    def read(url, *, deadline, media_type, limit):
+        requested.append(url)
+        deadlines.add(deadline)
+        http._validate(url, media_type, limit, None)
+        if url in (snow.bulletin_url(next_day), snow.bulletin_url(next_day, window_hours=72)):
+            return recent
+        if url == snow.bulletin_url(DAY, window_hours=72):
+            return issued
+        assert url == http.JMA_STATION_CATALOG
+        return CATALOG
+
+    def nominated(_state, **kwargs):
+        nominations.append(story.validate_bundle(kwargs["bundle"]))
+        return True
+
+    monkeypatch.setattr(story, "enabled", lambda: True)
+    monkeypatch.setattr(runner, "_utc_now", lambda: now)
+    monkeypatch.setattr(runner, "_enqueue_story_candidate", nominated)
+    monkeypatch.setattr(runner, "_record_source_run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(http, "fetch_page", read)
+    run_jma_snow_records({}, {"mode": "alerts"})
+    expected_reads = [snow.bulletin_url(next_day)]
+    if not wrong_day:
+        expected_reads.append(snow.bulletin_url(next_day, window_hours=72))
+    if expects_old:
+        expected_reads.extend([snow.bulletin_url(DAY, window_hours=72), http.JMA_STATION_CATALOG])
+        [record] = nominations
+        assert record.report_day == DAY and record.window_hours == 72
+    else:
+        assert nominations == []
+    assert requested == expected_reads and len(deadlines) == 1
+
+
 def test_source_contract_keeps_released_inventory_bytes():
     from hashlib import sha256
 
@@ -144,6 +234,30 @@ def test_source_contract_keeps_released_inventory_bytes():
     [new] = [row for row in current["products"] if row["source_id"] == story.SOURCE]
     assert new["product_id"] == "jma_snow_records.amedas_24h_snowfall"
     assert new["data_kind"] == "observed_station" and not new["claim_permission_granted"]
+
+
+def test_72_hour_source_extends_frozen_v27_as_the_same_adapter():
+    from src.data import source_product_contracts as products
+
+    previous = products.product_contract_document(schema=products.SPC_CONTRACT_SCHEMA)
+    assert previous["contracts_sha256"] == "88377e6d34be5ca570cee8171f410d9c6ab538eea5d4f067f693031719353997"
+    current = products.product_contract_document()
+    added_id = "jma_snow_records.amedas_72h_snowfall"
+    old_id = "jma_snow_records.amedas_24h_snowfall"
+    collection_rule = "Default off. At most one candidate and six public reads under a shared deadline per collection."
+    [added] = [p for p in current["products"] if p["product_id"] == added_id]
+    assert [p for p in current["products"] if p["product_id"] != added_id] == [
+        {**p, "configured_collection_rule": collection_rule} if p["product_id"] == old_id else p
+        for p in previous["products"]
+    ]
+    assert current["adapters"] == [
+        {**a, "chains": ["jma_snow_72h", story.SOURCE], "product_ids": [old_id, added_id]}
+        if a["source_id"] == story.SOURCE else a
+        for a in previous["adapters"]
+    ]
+    assert added["status"] == "conditional" and not added["claim_permission_granted"]
+    assert products.corroboration_groups([old_id, added_id]) == [[old_id, added_id]]
+    assert products.verify_product_contract_document(current) == current["contracts_sha256"]
 
 
 def test_catalog_join_rejects_changed_or_ambiguous_place():
@@ -171,6 +285,7 @@ def test_read_scope_stays_bounded(url, media_type, limit):
 @pytest.mark.parametrize("case", [
     "published", "annual_record", "disabled", "manual", "changed_before_writer", "changed_before_sender",
     "changed_during_upload", "revoked_after_alt", "overlap_added_after_alt", "disabled_during_upload", "missing_graphic",
+    "72h_published", "72h_changed_during_upload",
 ])
 def test_real_schedule_checks_and_x_chart_delivery(monkeypatch, ordinary_grid_world, case):  # noqa: F811
     transport, state, _, models, module = ordinary_grid_world
@@ -187,7 +302,10 @@ def test_real_schedule_checks_and_x_chart_delivery(monkeypatch, ordinary_grid_wo
     monkeypatch.setattr(http, "_request_page", http._request_inprocess)
     row = annual_record_row() if case == "annual_record" else ROW
     current = bulletin(row)
-    [record] = records(current)
+    fallback = case.startswith("72h_")
+    [record] = records(current, window_hours=72 if fallback else 24)
+    weak = ROW.copy()
+    weak[11] = "24"
     bundle = story.build_bundle(record)
     text = story.body(record)
     png, alt = card.render(bundle.to_dict())
@@ -201,6 +319,9 @@ def test_real_schedule_checks_and_x_chart_delivery(monkeypatch, ordinary_grid_wo
     def send_fixture(adapter, request, **options):
         nonlocal current
         url = urlsplit(request.url)
+        if fallback and request.url == snow.bulletin_url(DAY):
+            source_reads.append("primary_without_candidate")
+            return h._reply(request, 200, bulletin(weak), {"content-type": "text/csv"})
         if request.url == record.url:
             source_reads.append("bulletin")
             if case == "changed_before_writer" and source_reads.count("bulletin") > 1:
@@ -217,7 +338,7 @@ def test_real_schedule_checks_and_x_chart_delivery(monkeypatch, ordinary_grid_wo
             payload = json.loads(request.body)
             if phase == "upload":
                 assert base64.b64decode(payload["media"], validate=True) == png
-                if case == "changed_during_upload":
+                if case in {"changed_during_upload", "72h_changed_during_upload"}:
                     current = bulletin(changed)
                 if case == "disabled_during_upload":
                     monkeypatch.setenv(story.FLAG, "0")
@@ -254,14 +375,18 @@ def test_real_schedule_checks_and_x_chart_delivery(monkeypatch, ordinary_grid_wo
         draft["review_context"].pop(card.RECIPE)
     send(monkeypatch, ordinary_grid_world)
     row = state.get("publish_ledger", {}).get(bundle.event_id, {})
-    if case in {"published", "annual_record"}:
+    if fallback:
+        assert source_reads.count("primary_without_candidate") == 1
+        assert draft["review_context"][card.RECIPE]["kind"] == card.KIND_72H
+    if case in {"published", "annual_record", "72h_published"}:
         assert media_calls == ["upload", "metadata", "tweets"], draft.get("post_error")
         assert row["phase"] == "confirmed" and draft["status"] == "posted"
         send(monkeypatch, ordinary_grid_world, at=NOW + timedelta(minutes=5))
         assert media_calls == ["upload", "metadata", "tweets"]
     else:
         assert not transport.x_posts and draft["status"] == "pending"
-        if case in {"changed_during_upload", "revoked_after_alt", "overlap_added_after_alt", "disabled_during_upload"}:
+        if case in {"changed_during_upload", "revoked_after_alt", "overlap_added_after_alt", "disabled_during_upload",
+                    "72h_changed_during_upload"}:
             assert row["phase"] == "not_sent" and row["delivery_outcome"]["proof"] == "create_not_attempted"
             assert media_calls == (["upload"] if case == "disabled_during_upload" else ["upload", "metadata"])
         else:

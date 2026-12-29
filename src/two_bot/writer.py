@@ -373,9 +373,10 @@ def build_writer_user_prompt(
     if bundle.signal_kind == "jma_observed_snow_record":
         from src.editorial.jma_snow_story import body as snow_body, validate_bundle as validate_snow
 
-        prompt += ("\n\nUse this exact sentence or decline. Keep the 24-hour snowfall and pre-winter "
+        record = validate_snow(bundle)
+        prompt += (f"\n\nUse this exact sentence or decline. Keep the {record.window_hours}-hour snowfall and pre-winter "
                    "station comparison distinct from snow depth, countrywide ranks or a forecast.\n"
-                   + snow_body(validate_snow(bundle)))
+                   + snow_body(record))
     if bundle.signal_kind == "nws_observed_snow_record":
         from src.editorial import nws_snow_story
 

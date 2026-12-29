@@ -1,6 +1,6 @@
 {
   "identity": {
-    "archive_sha256": "489696b7b981847ca5a963eddf62ef6454adb4791f9c912056f24453bacafb1f",
+    "archive_sha256": "47929a8f2b35bc9d6c63b3bf502e43b4abf3dfc21003fb1ed7f51009201726b4",
     "deployment_files": {
       "api/graphic_preview.py": "984de6284b9eddef85db41cee9ab26c9d92954f12c7e13b6f87bf0bfb6640157",
       "api/graphic_reader_status.py": "5e9685d699625a4eea9d5be884b6e266939a0ad344a2997351ba79bd114407ba",
@@ -62,11 +62,11 @@
       "src/data/water_levels.py": "4868999eaaf6a95800439c3455efa4d67753e7b328161598b11d140d75e93c9e",
       "src/editorial/__init__.py": "ae88e85a4a7a2d49e32df9e41a7e424f8d61492db308742ece8f2fb6cac24896",
       "src/editorial/_util.py": "98efd5327d85052022b73cbee72931790a8457e7f133f0ff2bbd109cee5bfa05",
-      "src/editorial/approval.py": "3228820aded755b5dad99ba13aa265dfdc215267431b2f56915568e467aed3b3",
+      "src/editorial/approval.py": "a3963ddb7b9a67339bec7bd90c7250544141ad184cd163c660b7ec122abadabe",
       "src/editorial/candidates.py": "80d50c488f44fd879c137751701a306cfae78eb376c3da33b9b7f3150cf9270d",
       "src/editorial/hot10_contract.py": "68dbb3c9081af24c7869ede677659a530a701a7270606307b122624a706fa534",
       "src/editorial/marine_evidence.py": "d6c9bb8c7ca12133eefa9ddf6283977c7a86da65ef50869d686c352263c1099d",
-      "src/editorial/observed_scope.py": "667e3e57f19c5456f6834ba2d159e0198acc903f13e1f5ecb0a92c2e88686157",
+      "src/editorial/observed_scope.py": "eaa39b62eb5cf7cfd80dd9c4a673a79f60080fb3e2c8b5f5fc9be3f3f5e94bfd",
       "src/editorial/operator_claim_references.py": "f7d1d14d75b55cc9f273d3a98459f158f57c533521d153b1e86ee5bc7d95d1fd",
       "src/editorial/policy.py": "78e395bef6cff2aee4872fbc03a80a78e232089c9e5f76e3e9a85e1bf549b398",
       "src/editorial/publication.py": "571110f2e46ad6e3c1d841e932502dfe218b2c4e4b1d116cfada1981bf02ff22",
@@ -129,7 +129,7 @@
       "src/two_bot/types.py": "3e79ccf788baade9f27ac7e26babafc10f4dc288ab648a8db09d9a4fc6d01395"
     },
     "format": "saved-source-svg-preview-v2",
-    "policy_source_sha256": "edb3e382c2a3b37ce40fe5d809bd652c93f64271db27fc5fa9248e5827417a33",
+    "policy_source_sha256": "2794d0dbb7cf0b50a824417f63c3c155c3f8a831be1510cd1ea9d6dbed0d58b6",
     "resource_sources": {
       "src/dashboard_preview/delivered-renderer-profiles.json": "dashboard/lib/delivered-renderer-profiles.json",
       "src/data/registry/cities.csv": "data/cities.csv",
@@ -140,5 +140,5 @@
     },
     "schema_version": 1
   },
-  "runtime_sha256": "63fec2b651e86e3ff1616208274cef78291996bf4202c9b98f25336d84a00570"
+  "runtime_sha256": "34ab49e9c198252a585c9bed2c170641c7d90ed740d7edc43a2a755a0fdf81df"
 }

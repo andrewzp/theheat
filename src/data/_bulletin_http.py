@@ -57,7 +57,7 @@ JTWC_ACTIVE_FEED = "https://www.metoc.navy.mil/jtwc/rss/jtwc.rss?layout=enhanced
 JTWC_SOUTHERN_WARNING = re.compile(r"https://www\.metoc\.navy\.mil/jtwc/products/sh[0-9]{4}web\.txt")
 JMA_SNOW_BASE = "https://www.data.jma.go.jp/stats/data/mdrr/snc_rct/alltable"
 JMA_STATION_CATALOG = "https://www.jma.go.jp/bosai/amedas/const/amedastable.json"
-_JMA_SNOW_DAILY = re.compile(re.escape(JMA_SNOW_BASE) + r"/snd24h[0-9]{4}\.csv")
+_JMA_SNOW_DAILY = re.compile(re.escape(JMA_SNOW_BASE) + r"/snd(?:24|72)h[0-9]{4}\.csv")
 
 
 WIS2_BUCKET = "https://wis2globalcache.s3.us-east-1.amazonaws.com/"
