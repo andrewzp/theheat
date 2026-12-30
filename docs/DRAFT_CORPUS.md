@@ -11,6 +11,83 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-30 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 30 09:52Z, `_state_rev` 4168,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–29: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~468.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 15 gist revisions read (Dec 29 19:56Z to Dec 30 09:52Z).
+
+**Why there's nothing fresh:** three alert runs since the Dec 29 pull (Dec 29 19:56Z, 22:11Z; Dec 30 06:05Z).
+`writer_attempted: 0`, `drafted: 0` in all three. No text of any kind this cycle, the first such cycle since
+Dec 23. `automatic_selection` reported 0 potential types each run (6, 6 and 5 candidates, all held: fire and
+`coastal_observed_report`). Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~225.5h back.
+
+One commit on main since #971: #972 (72-hour JMA snowfall record recovery). All three runs are on it
+(0.9.109.245, `9f806b3`). No text from the story type it touches.
+
+Yesterday's watch item: the 28 Dec IMERG frame was served in all three runs (633 city readings, one grid
+download each) and promoted nothing. No grid-cell row in the suppressions read, no writer call, so the
+deferral was not tested. `writer_negative_cache` is empty at the pull.
+
+What the runs saw and did not write:
+- Funnel kills across the three runs: `automatic_policy` 464, `score_gate` 20, `bundle_retention` 12,
+  `editorial_scope` 1, `automatic_source` 1. The suppression log keeps 100 rows per write, so the row counts
+  below are floors.
+- Cold `absolute_extreme`: at least 261 rows (83–89 against 78; Taylor Park, Collbran, Manassa, Monte Vista,
+  Lizard Head Pass, Slumgullion among them), held `type_has_no_automatic_arming_route`. One more (Waverly, 88)
+  lost to `bundle_capture_too_large` in the rows read; twelve by the funnel count.
+- Coastal: Seattle, WA in all three runs (63–65 against 60) and San Francisco, CA at 06:05Z (63), four rows,
+  held `type_has_no_automatic_arming_route`.
+- `fire`: 13 FIRMS rows with no arming route (64–70 against 64; Brazil, near Kigali, and an unnamed point at
+  28.1N, 98.5E). Eight more one point under the gate (63 against 64). FIRMS served via MODIS_NRT at 06:05Z.
+- `fire_footprint`: one Oregon complex (27,142 ha), 60 against 72, twice. The source ran `degraded` here; it `failed` in all four Dec 29
+  runs.
+- `anomaly`: none over the gate (73 and 72 against 74).
+- `record`: Gann Valley calendar high, 74 against 72, held `autoship_source_stale` at 06:05Z.
+- `river_flood`: six gauge rows 0.5 to 1.9 ft over flood stage, all under the gate (51–55 against 62).
+- NWS alerts: one row (Thompson Pass), `editorial_forecast_excluded`.
+- No CAMS, no reganom, no rain cell, no sea-ice row (Mondays only).
+- All three runs `success`, after four `partial_failure` runs on Dec 29. GHCN
+  `degraded` in the first two (2 of 4 diff dates), clean at 06:05Z (3 of 4). GDACS `degraded` in all three
+  (limited GeoRSS product, 0 selected).
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** nineteenth cycle in a row with nothing to grade, and the first since Dec 23 with no
+writer call at all. The only type that has reached the writer since Dec 21 is the rain cell, and the 28 Dec
+frame did not produce one. Everything over a gate was held before the writer for want of an arming route.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~468.5h (created Dec 11 02:35Z), reports "9 Dec UTC", three weeks back. Strict
+  stale, 18th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  twentieth cycle. Still `pending` twelve and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: not seen, not counted.** No writer attempt, so nothing held a slot twice. Stays at 31
+   cycles, last Dec 29. First unseen cycle since Dec 26; this says the rain frame was quiet, not that
+   anything changed.
+2. **P_sat_rain (addressed): not seen, no text.** No tenth confirming cycle; nine stands. The named-place
+   text is still outstanding.
+3. **P_close: not counted** (19th cycle without a graded draft).
+4. **P_coastal_lead (archived): no coastal text.** Four coastal rows, held before the writer. 9/9 stands.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations: there is no text to observe. No A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: Seattle and San Francisco coastal rows cleared the gate and were held
+  `type_has_no_automatic_arming_route`. Seattle posted from this type on Dec 21. If the hold is intended,
+  nothing to do; if not, it is one reason the timeline has been silent nine days.
+- Operator: the three Dec 29 points on the #963 deferral (any kill code, adjacent cells, across releases)
+  stand untested. So does the critic alias (`gemini-2.5-pro` resolving to `gemini-3.8-flash`): no critic
+  call this cycle to check it against.
+- Operator: state gist is 9.54 MB at the pull (peak 9.57 MB at Dec 29 22:13Z; 9.47 MB on Dec 29),
+  "approaching gist inline cliff" on every write.
+- Watch tomorrow: whether a 29 Dec IMERG frame promotes a cell, and if so whether the sentence and the kill
+  are the same under 0.9.109.245.
+
 ## 2026-12-29 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 29 13:56Z, `_state_rev` 4153,
