@@ -11,6 +11,90 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2026-12-31 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Dec 31 07:54Z, `_state_rev` 4186,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–30: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~492.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 18 gist revisions read (Dec 30 15:59Z to Dec 31 07:54Z).
+
+**Why there's nothing fresh:** four alert runs since the Dec 30 pull (Dec 30 15:59Z, 19:29Z, 22:00Z; Dec 31
+06:05Z). `writer_attempted: 0`, `drafted: 0` in all four. No text of any kind, second cycle running.
+`automatic_selection` reported 0 potential types each run (4, 4, 3 and 2 candidates, all held: fire and
+`coastal_observed_report`). Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~249.5h back.
+
+No commit on main since #972. All four runs are on it (0.9.109.245, `9f806b3`).
+
+Yesterday's watch item: the 29 Dec IMERG frame was served in all four runs (633 city readings, one grid
+download each) and promoted nothing. No grid-cell row in the suppressions read, no writer call, so the #963
+deferral was not tested. `writer_negative_cache` is empty at the pull.
+
+What the runs saw and did not write:
+- Funnel kills across the four runs: `automatic_policy` 590, `score_gate` 28, `bundle_retention` 5,
+  `automatic_source` 3, `editorial_scope` 3, `evidence_contract` 1. The suppression log keeps 100 rows per
+  write, so the row counts below are floors.
+- Cold `absolute_extreme`: at least 352 rows (83–91 against 78; Alamosa, Antero Reservoir, Aspen, Berthoud
+  Summit, Black Mesa among them), held `type_has_no_automatic_arming_route`. One more (Clayton Springs, 85)
+  lost to `bundle_capture_too_large`.
+- Coastal: Seattle, WA in all four runs and San Francisco, CA in the first two (62–64 against 60), six rows,
+  held `type_has_no_automatic_arming_route`.
+- `fire`: seven FIRMS rows with no arming route. Near Kigali scored 82 against 64 at 06:05Z, the highest fire
+  score in the recent log; Australia (70) and an unnamed point at 26.4N, 95.0E (64) in the three Dec 30 runs.
+  Nine Central African Republic rows one point under the gate (63 against 64). FIRMS served via MODIS_NRT at
+  06:05Z.
+- `regional_anomaly`: "6 sampled cities in Central Brazil", 79 against 76, stopped at the evidence contract at
+  06:05Z: `missing_provenance (raw_signal_dump)`. Same stop as the Dec 22 and Dec 25 reganom rows.
+- METAR: one pair nominated in every run, held `awc_contrast_reader_context_unavailable`. No gust nominated.
+- `record`: three rows over the gate (Quebec/Jean Lesage, Ste-Foy, Topsfield 2; 72–74 against 72), held
+  `autoship_source_stale`. One under it (69).
+- `anomaly`: Great Falls at the gate (74 against 74), lost to `bundle_capture_too_large`. Six more under it
+  (71–73).
+- `fire_footprint`: one Colorado complex (41,279 ha) and the Oregon one again (27,142 ha), both 60 against
+  72. Source `degraded` at 06:05Z, skipped as already run in the other three.
+- `river_flood`: eight gauge rows 0.4 to 1.9 ft over flood stage, all under the gate (51–55 against 62).
+- NWS alerts: Pribilof Islands, three runs, `editorial_forecast_excluded`.
+- No CAMS, no rain cell, no sea-ice row (Mondays only).
+- All four runs `success`. GHCN `degraded` in all four (3 of 4 diff dates). GDACS `degraded` in all four
+  (limited GeoRSS product, 0 selected). SST anomaly `degraded` twice (fallback recovered every sample).
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** twentieth cycle in a row with nothing to grade, and the second with no writer call.
+The bot has not posted in ten days. Every candidate over a gate stopped before the writer: no arming route
+(cold extremes, coastal, fire), stale source (records), missing provenance (reganom), reader context (METAR
+pair). None of these is a voice problem and none is in this plan's scope.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~492.5h (created Dec 11 02:35Z), reports "9 Dec UTC", over three weeks back. Strict
+  stale, 19th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  21st cycle. Still `pending` thirteen and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: not seen, not counted.** No writer attempt, so nothing held a slot twice. Stays at 31
+   cycles, last Dec 29. Second unseen cycle. Both quiet cycles had no rain cell to promote; nothing changed
+   in the code path. A third would meet the archive rule on the count alone; see the plan note.
+2. **P_sat_rain (addressed): not seen, no text.** Nine confirming cycles stands. The named-place text is
+   still outstanding.
+3. **P_close: not counted** (20th cycle without a graded draft).
+4. **P_coastal_lead (archived): no coastal text.** Six coastal rows, held before the writer. 9/9 stands.
+5. No era-anchor, political-anchor, banned-opener, plant-comparison, Wodehouse or stranded-mechanic
+   observations: there is no text to observe. No A-grade mechanic to log.
+
+### Followups
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: ten days without a post. Coastal (Seattle, San Francisco), the Kigali fire at 82 and 352 cold
+  rows all cleared their gates and were held `type_has_no_automatic_arming_route`; the METAR pair is held on
+  reader context in every run. If these holds are intended, nothing to do.
+- Operator: the Central Brazil reganom row is the third to stop at `missing_provenance (raw_signal_dump)`
+  (Dec 22, Dec 25, Dec 31). Logged only.
+- Operator: the three Dec 29 points on the #963 deferral and the critic alias stand untested: no writer or
+  critic call this cycle.
+- Operator: state gist is 9.63 MB at the pull (peak 9.66 MB at Dec 30 22:08Z), "approaching gist inline
+  cliff" on every write.
+- Watch tomorrow: monthly sources run on the 1st (ENSO, NAO, AO, PDO). Whether a 30 Dec IMERG frame promotes
+  a cell, and whether P_event_sat goes a third cycle unseen.
+
 ## 2026-12-30 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 30 09:52Z, `_state_rev` 4168,
