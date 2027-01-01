@@ -11,6 +11,127 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2027-01-01 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Jan 1 13:33Z, `_state_rev` 4210,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–31: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~516.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 26 gist revisions read (Dec 31 15:30Z to Jan 1 13:33Z).
+
+**Why there's nothing fresh:** six alert runs since the Dec 31 pull (Dec 31 15:30Z, 16:19Z, 19:49Z; Jan 1
+01:21Z, 11:30Z, 12:40Z). Four writer attempts, one per run from 16:19Z to 11:30Z, `drafted: 0` in all six.
+All four attempts were on one storm: two rain cells in the Sierra Nevada, California, for 30 Dec, both 81
+against 72. Three were stopped by the local fact check, one by the critic. None reached pending, none is
+graded. Nothing posted: the last post is still Seattle (Dec 21 05:28Z), ~273.5h back.
+
+No commit on main since #972. All six runs are on it (0.9.109.245, `9f806b3`).
+
+The killed texts (links dropped), in order:
+- Dec 31 16:19Z, cell (37.85, -120.15), 168.6 mm, fact check `rainfall_country_required`: "168.6 mm of
+  water-equivalent precipitation over one grid cell in the US in 24 hours on 30 Dec UTC — NASA satellites
+  estimate."
+- Dec 31 19:49Z, same cell, same bundle hash, critic `weak_signal`: "168.6 mm of water-equivalent
+  precipitation estimated over one grid cell in the United States in 24 hours on 30 Dec UTC — NASA satellites
+  (IMERG)."
+- Jan 1 01:21Z, neighbouring cell (38.15, -119.85), 172.5 mm, fact check `rainfall_country_required`: "172.5 mm
+  of water-equivalent precipitation over one grid cell in the US (38.15°N, 119.85°W) in 24 hours on 30 Dec UTC
+  — NASA satellites estimate."
+- Jan 1 11:30Z, first cell again, same bundle hash, fact check `rainfall_country_required`: "168.6 mm of
+  water-equivalent precipitation over one grid cell in the US (37.85°N, 120.15°W) in 24 hours on 30 Dec UTC —
+  NASA satellites estimate."
+
+What these show:
+- **New kill code, same cause three times.** The local check (`rainfall_observed.claim_failures`) wants the
+  bundle's region name in the text as written: "United States". The writer wrote "the US" on three of four
+  texts and was stopped before any model saw it. The one text that spelled it out passed the check and went
+  to the critic.
+- **The writer stopped copying the reference.** Dec 15–29 the rain text was the code-built reference verbatim
+  or near it. All four today differ from it and from each other (four text hashes, two bundles). The reference
+  for this bundle reads "over one grid cell in United States": no article, because it prints `map_region`
+  straight. The likely reading is that the writer repaired the grammar and abbreviated while it was there.
+  Inferred from the texts; the writer's reasoning is not kept. The bundle also carries `country: "US"`.
+- **Coordinates and product name are back.** Decimal coordinates in parentheses on two texts, "(IMERG)" on
+  one. Hemisphere letters are right this time. Both are the pre-#923 habits. No tildes, no restated scope,
+  each qualifier once.
+- **Em dash before the attribution on all four.** The reference uses a comma. Minor.
+- First rain cell in the US. Still one-decimal mm, no inches, on the one country where inches would be read.
+- #927 rotation worked once: after the `weak_signal` kill the 01:21Z slot went to the neighbouring cell. The
+  11:30Z slot went back to the first cell. Local fact-check kills leave no deferral: `writer_negative_cache`
+  is empty at the pull. #963's deferral counts `missing_qualifier` only, so it was not tested.
+- Two cells held at `triage_cap` (`global_cap=1`) in each writer run, eight rows. The 12:40Z run served the
+  same 30 Dec frame and promoted nothing; no reason in the rows read.
+- Critic requested as `gemini-2.5-pro`, resolved as `gemini-3.8-flash` (three logged calls). Fact check and
+  newsworthiness resolve as `gemini-3.5-flash-lite`.
+
+What the runs saw and did not write:
+- Suppression rows read since the pull, by stage: `automatic_policy` 531, `editorial_scope` 28, `score_gate`
+  26, `triage_cap` 8, `fact_check` 3, `automatic_source` 2, `bundle_retention` 1, `critic` 1. The log keeps 100
+  rows per write, so these are floors.
+- Cold `absolute_extreme`: at least 362 rows, all six runs (83–91 against 78; Antero Reservoir, Gunnison, Monte
+  Vista, Blue Mesa Lake, Scofield Dam among them), held `type_has_no_automatic_arming_route`.
+- `coral_bleaching`: 48 regions in each of the three Jan 1 runs, 144 rows (73–88 against 72; Northern and
+  Southern Line Islands, Panama Pacific, Phoenix Islands at 88), held `type_has_no_automatic_arming_route`.
+  First coral rows in the recent log; the source came up with the new month.
+- Coastal: Seattle, WA in five runs and Anchorage, AK in one (62–63 against 60), held
+  `type_has_no_automatic_arming_route`.
+- `fire`: 19 FIRMS rows with no arming route (64–66 against 64; South Sudan, near Cape Town, South Africa,
+  Brazil, Australia). Six more one or two points under the gate.
+- METAR: one pair and two or three gusts nominated in every run, held
+  `awc_contrast_reader_context_unavailable` and `awc_gust_reader_context_unavailable`.
+- `record`: Hickerson Park over the gate twice (74–75 against 72), held `autoship_source_stale`. Three under.
+- `anomaly`: Andover #2 at the gate (74 against 74), lost to `bundle_capture_too_large`. Three under it.
+- CAMS: 24 dust rows and three PM2.5 rows (71–78 against 66–68), `editorial_forecast_excluded`. One NWS alert
+  (Eastern Sierra Slopes of Inyo County), same exclusion.
+- `river_flood`: 12 gauge rows 0.3 to 1.3 ft over flood stage, all under the gate (51–54 against 62).
+- `fire_footprint`: the Colorado (41,279 ha) and Oregon (27,142 ha) complexes again, 60 against 72.
+- Monthly sources ran on the 1st. ENSO, NAO and AO `success`, nothing promoted. PDO `degraded`, served
+  last-good from 2026-07-01.
+- No reganom row, no sea-ice row.
+- Run status: four of six `partial_failure`. Dec 31 15:30Z: `gpm_imerg` failed (three HTTP 503s on the 30 Dec
+  file; recovered at 16:19Z). All three Jan 1 runs: `ocean_sst` failed, `schema drift: missing required
+  field(s): 2027`. It was `success` in all three Dec 31 runs, so this started with the year. GHCN `degraded`
+  in all six; GDACS `degraded` in all six; CO2 served last-good (Dec 28) at 01:21Z.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** twenty-first cycle with nothing to grade, but the writer was called again after two
+silent cycles and lost three of four attempts to one word. "the US" fails a check that wants "United
+States". The bot has not posted in eleven days.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~516.5h (created Dec 11 02:35Z), reports "9 Dec UTC", over three weeks back. Strict
+  stale, 20th cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  22nd cycle. Still `pending` fourteen and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: counted, weak, observational.** One cell held the writer slot on three of four attempts
+   and one storm held all four. 32 cycles, last Jan 1. The unseen count resets; the archive question from
+   Dec 31 is moot.
+2. **P_rain_region (new): "the US" against a check that wants "United States".** Three deterministic kills on
+   two cells. Filed in the plan.
+3. **P_sat_rain (addressed): seen in its older form, weak.** Coordinates on two texts and the product name on
+   one, all killed. No qualifier stack. The nine-cycle confirming run ends; status stays addressed pending a
+   second sighting. The named-place text is still outstanding.
+4. **P_close: not counted** (21st cycle without a graded draft).
+5. **P_coastal_lead (archived): no coastal text.** Six coastal rows, held before the writer. 9/9 stands.
+6. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations. No
+   Wodehouse count on killed texts. No A-grade mechanic to log.
+
+### Followups
+- Operator: `ocean_sst` has failed every run of 2027 on a missing `2027` field. Looks like a year rollover in
+  the schema check. Three runs marked `partial_failure` so far.
+- Operator: the rain reference prints "in United States" for US cells. Either the reference gets the article
+  or the writer is told to keep the region name as given; see P_rain_region. Until then a US rain cell is
+  likely to die at the local check.
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: eleven days without a post. 362 cold rows, 144 coral rows, Seattle coastal and 19 fire rows
+  cleared their gates and were held `type_has_no_automatic_arming_route`; METAR pair and gusts held on reader
+  context every run. If these holds are intended, nothing to do.
+- Operator: PDO has served a July value since at least this cycle's runs. Logged only.
+- Operator: state gist is 9.77 MB at the pull (peak 9.77 MB at Jan 1 11:38Z), 25 `state_size` warnings.
+- Watch tomorrow: whether a 31 Dec frame promotes a US cell again and whether the writer repeats "the US".
+
 ## 2026-12-31 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Dec 31 07:54Z, `_state_rev` 4186,
