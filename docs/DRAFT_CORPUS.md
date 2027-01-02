@@ -11,6 +11,114 @@ that worked. Re-read this before any voice-engine intervention.
 
 Add new dated sections at the top. Oldest stays at the bottom.
 
+## 2027-01-02 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
+
+**Context:** Gist read via git-clone path (success; gist HEAD Jan 2 10:11Z, `_state_rev` 4225,
+`publication_control.enabled=true`). 1 pending, the same one as Dec 15–Jan 1: Bolivia `draft_20261211_023537_83`
+(`satellite_precipitation_report`, score 81, B-, ~540.5h, `approval_mode: manual`, still
+`publish_outcome: unknown`). Not re-graded. 16 gist revisions read (Jan 1 13:33Z to Jan 2 10:11Z).
+
+**Why there's nothing fresh:** three runs with an alerts pass since the Jan 1 pull (Jan 1 19:50Z [`both`],
+22:12Z; Jan 2 05:56Z). One writer attempt in each, `drafted: 0` in all three. All three attempts were on one
+cell: (37.05, -118.35), eastern Sierra Nevada, California, 189.6 mm for 31 Dec, 81 against 72. All three were
+stopped by the local fact check. None reached a model reviewer, none reached pending, none is graded. Nothing
+posted: the last post is still Seattle (Dec 21 05:28Z), ~297.5h back. No alerts run between 05:56Z and the
+pull, nine hours; yesterday had two in that window.
+
+No commit on main since #972. All three runs are on it (0.9.109.245, `9f806b3`).
+
+The killed texts (links dropped), in order:
+- Jan 1 19:53Z, fact check `rainfall_country_required`: "189.6 mm of water-equivalent precipitation over one
+  grid cell in the US in 24 hours on 31 Dec UTC, NASA satellites estimate."
+- Jan 1 22:14Z, same bundle hash, same text hash, same kill.
+- Jan 2 05:58Z, same bundle hash, fact check `rainfall_country_required`: "189.6 mm of water-equivalent
+  precipitation over one grid cell in the US in 24 hours on 31 Dec UTC — NASA satellites estimate."
+
+What these show:
+- **Second cycle, same word.** "the US" against a check that wants "United States": 3 of 3 today, 6 of 7
+  across the two cycles, three cells, two daily frames. The bundle is unchanged in kind: `map_region: United
+  States`, `country: "US"`.
+- **Two of three are byte-identical.** Same text hash at 19:53Z and 22:14Z. The third differs by one mark:
+  the comma before the attribution became an em dash.
+- **Closer to the reference than yesterday.** No coordinates, no "(IMERG)". Two of three keep the reference's
+  comma. The only departures are "the US" and, once, the dash. So yesterday's extras were not a trend; the
+  article repair is.
+- **One cell, three runs, no rotation.** The neighbouring cell (36.95, -118.35) was held at `triage_cap`
+  (`global_cap=1`) every run and never got the slot. #927 rotates after a critic kill; nothing rotates after
+  a local fact-check kill, and `writer_negative_cache` is empty at the pull. A deterministic failure is
+  retried at full writer cost until the frame expires.
+- Still one-decimal mm and no inches on a US cell.
+- No critic or fact-check model call this cycle: every text died at the local precheck. Writer ran as
+  `claude-sonnet-4-6` (three calls); newsworthiness requested as `gemini-2.5-flash`, resolved as
+  `gemini-3.5-flash-lite`.
+
+What the runs saw and did not write:
+- Suppression rows read since the pull, by stage: `automatic_policy` 271, `score_gate` 18, `editorial_scope`
+  4, `triage_cap` 3, `fact_check` 3, `automatic_source` 1. The log keeps 100 rows per write, so these are
+  floors (run funnels report `automatic_policy` 165, 165, 113).
+- `coral_bleaching`: 48–49 regions in each of the three runs, 146 rows, 52 distinct regions (73–88 against
+  72; Northern and Southern Line Islands, Panama Pacific East and West, Phoenix Islands at 88), held
+  `type_has_no_automatic_arming_route`. Second cycle.
+- Cold `absolute_extreme`: at least 111 rows (83–91 against 78; Dillon, Monte Vista, Fraser, Blue Mesa Lake,
+  Crested Butte, Antero Reservoir among them), held `type_has_no_automatic_arming_route`. Fewer than
+  yesterday's 362 because coral now fills most of the 100-row window.
+- Coastal: Los Angeles, CA in all three runs, San Francisco, CA in two, Anchorage, AK in one (62–63 against
+  60), held `type_has_no_automatic_arming_route`.
+- `precipitation_extreme`: Guayaquil, Ecuador in all three runs (73 against 70), held
+  `type_has_no_automatic_arming_route`. First over-gate city rain row in the recent log.
+- `fire`: five FIRMS rows with no arming route (near Kigali, Rwanda at 71 against 64; Australia and Ghana at
+  the gate). Eight more one point under it.
+- `record`: Great Falls Climate over the gate (76 against 72), held `autoship_source_stale`. One under (70).
+- `anomaly`: one row a point under the gate (73 against 74; 10.0°C below the monthly normal).
+- NWS alerts: Pribilof Islands twice, Yukon Delta Coast and San Bernardino, CA once each,
+  `editorial_forecast_excluded`.
+- `river_flood`: six gauge rows 0.1 to 0.4 ft over flood stage, all under the gate (50–51 against 62).
+- `fire_footprint`: the Colorado (41,279 ha) and Oregon (27,142 ha) complexes again, 60 against 72.
+- `automatic_selection`: 2 potential types, 53–54 held, in each run (yesterday 0 potential).
+- No reganom row, no sea-ice row, no METAR hold row in the rows read.
+- Run status: three of three `partial_failure`, all on `ocean_sst` (`schema drift: missing required
+  field(s): 2027`). That is six consecutive runs, every run of 2027. PDO `degraded` in the two Jan 1 runs,
+  last-good from 2026-07-01. GHCN and GDACS `degraded` in all three. FIRMS served via MODIS_NRT at 05:56Z.
+
+**Grade distribution (fresh):** none. **A-rate N/A (n=0).**
+
+**Headline finding:** twenty-second cycle with nothing to grade. The writer was called three times on one
+cell and wrote "the US" three times. Same deterministic kill as yesterday, now six texts. The bot has not
+posted in twelve days.
+
+### Carry-overs (not re-graded)
+- Bolivia — B- (Dec 11). ~540.5h (created Dec 11 02:35Z), reports "9 Dec UTC", over three weeks back. Strict
+  stale, 21st cycle. `publish_outcome: unknown` from the Dec 11 02:37Z send, no `tweet_id`, not reconciled,
+  23rd cycle. Still `pending` fifteen and a half days past the 7-day TTL, `updated_at` unchanged.
+
+### Patterns
+1. **P_event_sat: counted, weak, observational.** One cell held the writer slot on three of three runs with
+   an unchanged bundle and, twice, an unchanged text. 33 cycles, last Jan 2.
+2. **P_rain_region: counted, second cycle.** 3 of 3 texts. Cumulative 6 killed texts, 3 cells, 2 frames. The
+   repeat answers yesterday's watch item: it is not a one-off.
+3. **P_sat_rain (addressed): not seen.** No coordinates, no product name, no qualifier stack. Yesterday's
+   sighting stays a single one; status stays addressed.
+4. **P_close: not counted** (22nd cycle without a graded draft).
+5. **P_coastal_lead (archived): no coastal text.** Six coastal rows, held before the writer. 9/9 stands.
+6. No era-anchor, political-anchor, banned-opener, plant-comparison or stranded-mechanic observations. No
+   Wodehouse count on killed texts. No A-grade mechanic to log.
+
+### Followups
+- Operator: P_rain_region is now the one thing between the writer and a model review on US rain cells. Six
+  writer calls spent on it in two days. The reference-wording half (print "in the United States") is the
+  smaller change.
+- Operator: `ocean_sst` has failed all six runs of 2027 on a missing `2027` field. Every run this year is
+  `partial_failure`.
+- Operator: Bolivia is still pending past its TTL with an unproven send from Dec 11 02:37Z. Check the timeline
+  for that text, then reject or mark it posted by hand.
+- Operator: twelve days without a post. 146 coral rows, 111 cold rows, six coastal rows, Guayaquil rain and
+  five fire rows cleared their gates and were held `type_has_no_automatic_arming_route`. If these holds are
+  intended, nothing to do.
+- Operator: PDO still serving a July value. Logged only.
+- Operator: state gist is 9.82 MB at the pull (peak 9.85 MB at Jan 2 06:00Z), 16 `state_size` warnings since
+  the Jan 1 pull.
+- Watch tomorrow: whether a 1 Jan frame promotes a US cell and whether the count reaches a third cycle.
+
 ## 2027-01-01 — Daily corpus grading (0 fresh drafts; 1 carry-over, previously graded)
 
 **Context:** Gist read via git-clone path (success; gist HEAD Jan 1 13:33Z, `_state_rev` 4210,
